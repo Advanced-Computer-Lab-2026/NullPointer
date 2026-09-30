@@ -1,0 +1,19 @@
+{
+  "name": "university-scheduling-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ACL University Scheduling System (MERN)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n server,client -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "test": "npm --prefix server test",
+    "build": "npm --prefix client run build",
+    "format": "prettier --write \"server/**/*.js\" \"client/src/**/*.{js,jsx}\" \"docs/**/*.md\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.5",
+    "prettier": "^3.9.9"
+  }
+}
