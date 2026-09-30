@@ -18,4 +18,5 @@ export const env = {
   mongoUri: required('MONGODB_URI', 'mongodb://127.0.0.1:27017/uss_test'),
   jwtSecret: required('JWT_SECRET', 'test-secret'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
+  seedPassword: process.env.SEED_PASSWORD || 'Password123!', // password of every seeded account (development only)
 };
