@@ -10,6 +10,9 @@ export const ROLES = Object.freeze({
 export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
+
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
 export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 
