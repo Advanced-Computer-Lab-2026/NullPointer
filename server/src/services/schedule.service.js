@@ -3,6 +3,7 @@ import {
   ROLES,
   WEEK_DAYS,
   SLOT_TYPES,
+  SLOT_TYPE_VALUES,
   SCHEDULE_STATUS,
   SCHEDULE_STATUS_VALUES,
 } from '../config/constants.js';
@@ -45,6 +46,8 @@ const minutesBetween = (start, end) => {
   const [eh, em] = end.split(':').map(Number);
   return eh * 60 + em - (sh * 60 + sm);
 };
+// Slot types are stored in lowercase (lecture / tutorial / lab, see the Offering model). Older data may be capitalised.
+const slotTypeOf = (type) => String(type ?? '').toLowerCase();
 const byDayThenTime = (a, b) =>
   WEEK_DAYS.indexOf(a.day) - WEEK_DAYS.indexOf(b.day) || a.startTime.localeCompare(b.startTime);
 
@@ -67,7 +70,7 @@ export function toSessions(schedule, offeringsById, coursesById) {
       courseType: course.type ?? null,
       instructors: offering.instructors ?? [],
       slotId: String(slot._id),
-      type: slot.type ?? entry.slotType,
+      type: slotTypeOf(slot.type ?? entry.slotType),
       groupNumber: slot.groupNumber,
       day: slot.day,
       startTime: slot.startTime,
@@ -87,7 +90,7 @@ export function buildWeeklyCalendar(sessions = []) {
       .sort(
         (a, b) =>
           a.startTime.localeCompare(b.startTime) ||
-          SLOT_TYPES.indexOf(a.type) - SLOT_TYPES.indexOf(b.type),
+          SLOT_TYPE_VALUES.indexOf(a.type) - SLOT_TYPE_VALUES.indexOf(b.type),
       );
     for (let i = 0; i < daySessions.length; i += 1) {
       for (let j = i + 1; j < daySessions.length; j += 1) {
@@ -136,7 +139,7 @@ export function summarizeCourses(sessions = []) {
     courses.get(s.offeringId).types.add(s.type);
   }
   const list = [...courses.values()]
-    .map(({ types, ...c }) => ({ ...c, components: SLOT_TYPES.filter((t) => types.has(t)) }))
+    .map(({ types, ...c }) => ({ ...c, components: SLOT_TYPE_VALUES.filter((t) => types.has(t)) }))
     .sort((a, b) => a.code.localeCompare(b.code));
   return {
     courses: list,
@@ -168,9 +171,9 @@ export function buildCourseDetails(sessions, offeringId) {
     creditHours: first.creditHours,
     courseType: first.courseType,
     instructors: first.instructors,
-    lectures: ofType('Lecture'),
-    tutorials: ofType('Tutorial'),
-    labs: ofType('Lab'),
+    lectures: ofType(SLOT_TYPES.LECTURE),
+    tutorials: ofType(SLOT_TYPES.TUTORIAL),
+    labs: ofType(SLOT_TYPES.LAB),
     totalSessions: own.length,
     weeklyHours: Math.round((minutes / 60) * 100) / 100,
   };

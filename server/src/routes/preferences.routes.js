@@ -9,7 +9,7 @@ import {
   PREFERENCE_TYPES as T,
   PREFERENCE_TYPE_VALUES,
   WEEK_DAYS,
-  SLOT_TYPES,
+  SLOT_TYPE_VALUES,
   TIME_REGEX,
   MAX_PREFERENCES,
   PREFERENCE_NOTE_MAX,
@@ -59,7 +59,11 @@ const item = Joi.object({
   }),
   slotType: Joi.when('type', {
     is: T.PREFERRED_GROUP,
-    then: Joi.string().valid(...SLOT_TYPES),
+    // stored in lowercase like the Offering slots: "Tutorial" is accepted and saved as "tutorial"
+    then: Joi.string()
+      .lowercase()
+      .valid(...SLOT_TYPE_VALUES)
+      .messages({ 'any.only': 'Component must be lecture, tutorial or lab' }),
     otherwise: Joi.forbidden(),
   }),
 });

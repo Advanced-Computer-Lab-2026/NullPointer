@@ -53,7 +53,7 @@ describe('REQ-057 ranking and rules', () => {
     const ranked = rankPreferences([
       { type: 'desiredDayOff', day: 'Thursday' },
       { type: 'avoidedTimeRange', startTime: '15:45', endTime: '17:15' },
-      { type: 'preferredGroup', groupNumber: 2, courseCode: 'DMET 702', slotType: 'Tutorial' },
+      { type: 'preferredGroup', groupNumber: 2, courseCode: 'DMET 702', slotType: 'tutorial' },
     ]);
     expect(ranked.map((p) => `${p.priority}.${p.type}`)).toEqual([
       '1.desiredDayOff',
@@ -65,7 +65,7 @@ describe('REQ-057 ranking and rules', () => {
       type: 'preferredGroup',
       groupNumber: 2,
       courseCode: 'DMET 702',
-      slotType: 'Tutorial',
+      slotType: 'tutorial',
     });
   });
 
@@ -184,11 +184,13 @@ describe('REQ-057 /api/preferences/me', () => {
         items: [
           { type: 'desiredDayOff', day: 'Thursday' },
           { type: 'preferredDay', day: 'Sunday' },
+          { type: 'preferredGroup', groupNumber: 2, courseCode: 'CSEN 301', slotType: 'Tutorial' },
         ],
         note: '  I work on Thursdays ',
       });
     expect(res.status).toBe(200);
-    expect(res.body.data.preferences.items.map((p) => p.priority)).toEqual([1, 2]);
+    expect(res.body.data.preferences.items.map((p) => p.priority)).toEqual([1, 2, 3]);
+    expect(res.body.data.preferences.items[2].slotType).toBe('tutorial'); // stored in lowercase
     expect(res.body.data.preferences.note).toBe('I work on Thursdays');
     const [filter, update, options] = Preference.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ student: '64b0000000000000000000b1', term: openTerm._id });
