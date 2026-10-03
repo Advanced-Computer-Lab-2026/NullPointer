@@ -18,6 +18,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
 import ScheduleHeader from '../../components/ScheduleHeader';
 import CourseDetailsDialog from '../../components/CourseDetailsDialog';
+import SchedulePdfButtons from '../../components/SchedulePdfButtons';
 import { getMyCourses, getMySchedule } from '../../api/schedules';
 import { getErrorMessage } from '../../api/http';
 import { SESSION_COLORS, SLOT_TYPE_LABELS } from '../../utils/scheduleConstants';
@@ -103,6 +104,7 @@ function RegisteredCourses({ data, onSelect }) {
 }
 
 // REQ-031, REQ-032, REQ-033: a student's own weekly schedule, registered courses and course details.
+// REQ-049: download or print it once it is processed.
 export default function MySchedulePage() {
   const [state, setState] = useState({ loading: true, schedule: null, courses: null, error: '' });
   const [selected, setSelected] = useState(null);
@@ -147,7 +149,11 @@ export default function MySchedulePage() {
   return (
     <Stack spacing={3}>
       <Box>
-        <ScheduleHeader schedule={schedule} title="My schedule" />
+        <ScheduleHeader
+          schedule={schedule}
+          title="My schedule"
+          actions={<SchedulePdfButtons isFinal={schedule.isFinal} />}
+        />
         {schedule.status === 'Ready for Student Review' && (
           <Alert severity="info">
             Your advisor has prepared this schedule for your review. It becomes final once it is
