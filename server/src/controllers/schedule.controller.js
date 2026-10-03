@@ -1,5 +1,6 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as scheduleService from '../services/schedule.service.js';
+import { renderSchedulePdf, scheduleFileName } from '../services/schedulePdf.service.js';
 
 // GET /api/schedules/me (REQ-031): my current weekly schedule
 export const getMine = asyncHandler(async (req, res) => {
@@ -27,4 +28,19 @@ export const getMyCourse = asyncHandler(async (req, res) => {
     termId: req.query.termId,
   });
   res.json({ success: true, data });
+});
+
+// GET /api/schedules/me/pdf (REQ-049): download my processed schedule as a PDF.
+// ?disposition=inline opens it in the browser instead (used by the Print button).
+export const downloadMyPdf = asyncHandler(async (req, res) => {
+  const { termId, disposition } = req.query;
+  const data = await scheduleService.getMyProcessedScheduleForExport(req.user, { termId });
+  const pdf = await renderSchedulePdf(data);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `${disposition}; filename="${scheduleFileName(data)}"`,
+    'Content-Length': pdf.length,
+    'Cache-Control': 'no-store',
+  });
+  res.send(pdf);
 });

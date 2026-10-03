@@ -296,3 +296,14 @@ export async function getMyCourseDetails(user, offeringId, { termId } = {}) {
   if (!course) throw ApiError.notFound('This course is not one of your registered courses');
   return { scheduleId: header.scheduleId, term: header.term, status: header.status, course };
 }
+
+
+// REQ-049: everything needed to print or download the student's PROCESSED schedule
+export async function getMyProcessedScheduleForExport(user, { termId } = {}) {
+  const { header, sessions } = await loadVisibleSchedule(user.role, await ownProfile(user), {
+    isOwn: true,
+    termId,
+    onlyProcessed: true,
+  });
+  return { ...header, ...buildWeeklyCalendar(sessions), registered: summarizeCourses(sessions) };
+}

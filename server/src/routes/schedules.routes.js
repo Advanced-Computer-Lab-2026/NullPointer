@@ -18,6 +18,9 @@ const objectId = (name) =>
       'string.length': `${name} must be a valid id`,
     });
 const termQuery = Joi.object({ termId: objectId('termId') });
+const pdfQuery = termQuery.keys({
+  disposition: Joi.string().valid('attachment', 'inline').default('attachment'),
+});
 const offeringParams = Joi.object({ offeringId: objectId('offeringId').required() });
 const studentParams = Joi.object({
   studentId: Joi.string()
@@ -47,6 +50,14 @@ router.get(
   validate(offeringParams, 'params'),
   validate(termQuery, 'query'),
   controller.getMyCourse,
+);
+// REQ-049: download (or open to print) the processed schedule as a PDF
+router.get(
+  '/me/pdf',
+  authenticate,
+  students,
+  validate(pdfQuery, 'query'),
+  controller.downloadMyPdf,
 );
 // REQ-031: advisors, coordinators and administrators view a student's weekly schedule
 router.get(
