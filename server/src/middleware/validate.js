@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 export const validate =
   (schema, source = 'body') =>
   (req, _res, next) => {
+<<<<<<< HEAD
     const { error, value } = schema.validate(req[source], {
       abortEarly: false,
       stripUnknown: true,
@@ -14,6 +15,11 @@ export const validate =
         path: d.path.join('.'),
         message: d.message.replace(/"/g, ''),
       }));
+=======
+    const { error, value } = schema.validate(req[source], { abortEarly: false, stripUnknown: true });
+    if (error) {
+      const details = error.details.map((d) => ({ path: d.path.join('.'), message: d.message.replace(/"/g, '') }));
+>>>>>>> origin/dev
       return next(ApiError.badRequest('Validation failed', details));
     }
     req[source] = value;
