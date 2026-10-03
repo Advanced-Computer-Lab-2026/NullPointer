@@ -1,12 +1,22 @@
 import { Route, Routes } from 'react-router-dom';
+import AppLayout from './layouts/AppLayout';
+import ProtectedRoute from './routes/ProtectedRoute';
+import LoginPage from './pages/auth/LoginPage';
+import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
+import NotFoundPage from './pages/NotFoundPage';
 
-// Add your feature's pages here, for example:
-//   <Route path="/courses" element={<CoursesPage />} />
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<HomePage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }
