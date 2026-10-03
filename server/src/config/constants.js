@@ -10,6 +10,25 @@ export const ROLES = Object.freeze({
 export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
+
+export const SLOT_TYPES = Object.freeze({
+  LECTURE: 'lecture',
+  TUTORIAL: 'tutorial',
+  LAB: 'lab',
+});
+export const SLOT_TYPE_VALUES = Object.values(SLOT_TYPES);
+export const SLOT_DAYS = [
+  'Saturday',
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+];
+export const SLOT_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
 export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 
@@ -26,13 +45,9 @@ export const ADVISING_REASONS = [
   'Transfer',
 ];
 
-
-
-
 // Teaching week (Friday is the weekend) and the "HH:mm" time format, as agreed in docs/schema.md.
 export const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
-export const SLOT_TYPES = ['Lecture', 'Tutorial', 'Lab'];
 
 // REQ-057: kinds of scheduling preference an advising student can rank.
 export const PREFERENCE_TYPES = Object.freeze({
@@ -46,7 +61,6 @@ export const PREFERENCE_TYPES = Object.freeze({
 export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
 export const MAX_PREFERENCES = 20;
 export const PREFERENCE_NOTE_MAX = 500;
-
 
 // Student schedules (REQ-030-034, 049). Status names follow the workbook's workflow wording.
 // TODO(REQ-030): confirm these values with the owner of the Schedule model when it is merged.
