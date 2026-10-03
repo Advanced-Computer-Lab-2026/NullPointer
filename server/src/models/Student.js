@@ -19,10 +19,7 @@ const studentSchema = new mongoose.Schema(
     workflowStatus: { type: String }, // current step of the student's scheduling workflow; set by services only
   },
   { timestamps: true },
-<<<<<<< HEAD
   
-=======
->>>>>>> origin/dev
 );
 
 studentSchema.index({ advisor: 1 });

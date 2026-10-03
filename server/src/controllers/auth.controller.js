@@ -1,20 +1,14 @@
-<<<<<<< HEAD
 import User from '../models/User.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendResetTokenEmail } from '../services/emailOTP.service.js';
 import * as authService from '../services/auth.service.js';
 import { hashPassword } from '../utils/password.js';
-=======
-import { asyncHandler } from '../utils/asyncHandler.js';
-import * as authService from '../services/auth.service.js';
->>>>>>> origin/dev
 
 export const login = asyncHandler(async (req, res) => {
   const { token, user } = await authService.login(req.body.email, req.body.password);
   res.json({ success: true, data: { token, user: authService.toPublicUser(user) } });
 });
 
-<<<<<<< HEAD
 export const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: authService.toPublicUser(req.user) } });
 });
@@ -69,9 +63,3 @@ export const resetPassword = asyncHandler(async (req, res) => {
 
   res.status(200).json({ success: true, message: 'Password has been reset successfully.' });
 });
-=======
-// Returns the logged-in user; the frontend calls it on page load to restore the session.
-export const me = asyncHandler(async (req, res) => {
-  res.json({ success: true, data: { user: authService.toPublicUser(req.user) } });
-});
->>>>>>> origin/dev
