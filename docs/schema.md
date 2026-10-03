@@ -24,6 +24,7 @@ The planned field lists are a starting point, not a contract: change them when a
 |---|---|---|---|
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive` | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
+| `Preference` | An advising student's ranked scheduling preferences for one term. Submitting again updates it. | `student` (-> Student), `term`, `items[]` (embedded, sorted: `priority` 1 = most important, `type` from `PREFERENCE_TYPES`, then `day` / `startTime` + `endTime` / `groupNumber` + optional `courseCode`, `slotType` depending on the type), `note`, `submittedAt`, `revision`; unique on student + term | 057, 058 |
 
 ### Planned (Sprint 1)
 
@@ -37,7 +38,6 @@ The planned field lists are a starting point, not a contract: change them when a
 | `ScheduleTemplate` | Standard schedule for a major + semester + group (normal students). | `term`, `major`, `semester`, `groupNumber`, `courses[]` (`offering` + `slotIds[]`) | 028, 029 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
 | `AcademicRecord` | One row per course attempt: history, transcript, failed courses. | `student`, `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `status` (passed/failed/current/unattended), `grade`, `gradePoint` | 054-056, 061 |
-| `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `Notification` | In-app notifications. | `user`, `type`, `title`, `message`, `ref` (kind + id), `isRead`, `readAt` | 005 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 | `Wallet` + `WalletTransaction` | Balance and its history. The balance changes only together with a transaction row. | Wallet: `student` (unique), `balance`. Transaction: `student`, `type` (credit/debit), `amount`, `balanceAfter`, `description`, `related` | 089 |

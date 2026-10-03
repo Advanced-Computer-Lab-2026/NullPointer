@@ -25,3 +25,24 @@ export const ADVISING_REASONS = [
   'Undeclared major',
   'Transfer',
 ];
+
+
+
+
+// Teaching week (Friday is the weekend) and the "HH:mm" time format, as agreed in docs/schema.md.
+export const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+export const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const SLOT_TYPES = ['Lecture', 'Tutorial', 'Lab'];
+
+// REQ-057: kinds of scheduling preference an advising student can rank.
+export const PREFERENCE_TYPES = Object.freeze({
+  PREFERRED_DAY: 'preferredDay',
+  AVOIDED_DAY: 'avoidedDay',
+  DESIRED_DAY_OFF: 'desiredDayOff',
+  PREFERRED_TIME_RANGE: 'preferredTimeRange',
+  AVOIDED_TIME_RANGE: 'avoidedTimeRange',
+  PREFERRED_GROUP: 'preferredGroup',
+});
+export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
+export const MAX_PREFERENCES = 20;
+export const PREFERENCE_NOTE_MAX = 500;
