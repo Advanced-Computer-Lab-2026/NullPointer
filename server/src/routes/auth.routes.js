@@ -29,8 +29,37 @@ const loginSchema = Joi.object({
   }),
 });
 
-router.post('/login', loginLimiter, validate(loginSchema), controller.login); // REQ-001
+const forgotPasswordSchema = Joi.object({
+  email: Joi.string().trim().email().required().messages({
+    'string.empty': 'Email is required',
+    'string.email': 'Invalid email format',
+    'any.required': 'Email is required',
+  }),
+});
+
+const resetPasswordSchema = Joi.object({
+  email: Joi.string().trim().email().required().messages({
+    'string.empty': 'Email is required',
+    'string.email': 'Invalid email format',
+    'any.required': 'Email is required',
+  }),
+  otp: Joi.string().length(6).pattern(/^\d+$/).required().messages({
+    'string.empty': 'OTP is required',
+    'string.length': 'OTP must be 6 digits',
+    'string.pattern.base': 'OTP must be numeric',
+    'any.required': 'OTP is required',
+  }),
+  newPassword: Joi.string().min(6).required().messages({
+    'string.empty': 'New password is required',
+    'string.min': 'Password must be at least 6 characters',
+    'any.required': 'New password is required',
+  }),
+});
+
+router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.get('/me', authenticate, controller.me);
+router.post('/forgot-password', validate(forgotPasswordSchema), controller.requestPasswordReset);
+router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);
 router.post('/logout', authenticate, controller.logout); // REQ-003
 
 export default router;
