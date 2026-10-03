@@ -20,7 +20,7 @@ import ScheduleHeader from '../../components/ScheduleHeader';
 import CourseDetailsDialog from '../../components/CourseDetailsDialog';
 import { getMyCourses, getMySchedule } from '../../api/schedules';
 import { getErrorMessage } from '../../api/http';
-import { SESSION_COLORS } from '../../utils/scheduleConstants';
+import { SESSION_COLORS, SLOT_TYPE_LABELS } from '../../utils/scheduleConstants';
 
 // REQ-032: registered courses, credit hours of each and the total. Selecting a course opens REQ-033.
 function RegisteredCourses({ data, onSelect }) {
@@ -62,7 +62,7 @@ function RegisteredCourses({ data, onSelect }) {
                     {c.components.map((type) => (
                       <Chip
                         key={type}
-                        label={type}
+                        label={SLOT_TYPE_LABELS[type] ?? type}
                         size="small"
                         sx={{
                           bgcolor: SESSION_COLORS[type]?.bg,

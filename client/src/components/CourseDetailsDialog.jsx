@@ -15,7 +15,7 @@ import {
 } from '@mui/material';
 import { getMyCourse } from '../api/schedules';
 import { getErrorMessage } from '../api/http';
-import { SESSION_COLORS } from '../utils/scheduleConstants';
+import { SESSION_COLORS, SLOT_TYPE_LABELS } from '../utils/scheduleConstants';
 
 function SessionList({ title, type, sessions }) {
   const color = SESSION_COLORS[type];
@@ -44,7 +44,7 @@ function SessionList({ title, type, sessions }) {
                 {s.day} · {s.startTime} - {s.endTime}
               </Typography>
               <Typography variant="caption">
-                {type} group {s.groupNumber} · Room {s.room}
+                {SLOT_TYPE_LABELS[type]} group {s.groupNumber} · Room {s.room}
               </Typography>
             </Box>
           ))}
@@ -105,9 +105,9 @@ export default function CourseDetailsDialog({ offeringId, onClose }) {
               </Typography>
             )}
             <Divider />
-            <SessionList title="Lectures" type="Lecture" sessions={course.lectures} />
-            <SessionList title="Tutorials" type="Tutorial" sessions={course.tutorials} />
-            <SessionList title="Labs" type="Lab" sessions={course.labs} />
+            <SessionList title="Lectures" type="lecture" sessions={course.lectures} />
+            <SessionList title="Tutorials" type="tutorial" sessions={course.tutorials} />
+            <SessionList title="Labs" type="lab" sessions={course.labs} />
           </Stack>
         )}
       </DialogContent>

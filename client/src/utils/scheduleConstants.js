@@ -9,11 +9,18 @@ export const TIME_SLOTS = [
   { label: '5th', start: '15:45', end: '17:15' },
 ];
 
+// Slot types as the server sends them (lowercase, like the Offering model) and their display names
+export const SLOT_TYPE_LABELS = {
+  lecture: 'Lecture',
+  tutorial: 'Tutorial',
+  lab: 'Lab',
+};
+
 // Colours of lectures, tutorials and labs (the same colours as the printed PDF)
 export const SESSION_COLORS = {
-  Lecture: { bg: '#DBEAFE', border: '#3B82F6' },
-  Tutorial: { bg: '#DCFCE7', border: '#22C55E' },
-  Lab: { bg: '#FEF3C7', border: '#F59E0B' },
+  lecture: { bg: '#DBEAFE', border: '#3B82F6' },
+  tutorial: { bg: '#DCFCE7', border: '#22C55E' },
+  lab: { bg: '#FEF3C7', border: '#F59E0B' },
 };
 
 // Chip colour of each schedule status

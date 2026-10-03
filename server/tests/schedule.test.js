@@ -57,8 +57,9 @@ const offerings = new Map([
       course: 'c1',
       instructors: ['Dr. A'],
       slots: [
-        slot('s1', 'Lecture', 1, 'Saturday', '08:15', '09:45', 'H13'),
-        slot('s2', 'Tutorial', 3, 'Sunday', '10:00', '11:30', 'C7.201'),
+        slot('s1', 'lecture', 1, 'Saturday', '08:15', '09:45', 'H13'),
+        slot('s2', 'tutorial', 3, 'Sunday', '10:00', '11:30', 'C7.201'),
+        // 'Lab' is capitalised on purpose: older data must still work
         slot('s3', 'Lab', 3, 'Monday', '11:45', '13:15', 'C6.101'),
       ],
     },
@@ -70,8 +71,8 @@ const offerings = new Map([
       course: 'c2',
       instructors: ['Dr. B'],
       slots: [
-        slot('m1', 'Lecture', 1, 'Saturday', '10:00', '11:30', 'H14'),
-        slot('m2', 'Tutorial', 3, 'Sunday', '08:15', '09:45', 'C7.202'),
+        slot('m1', 'lecture', 1, 'Saturday', '10:00', '11:30', 'H14'),
+        slot('m2', 'tutorial', 3, 'Sunday', '08:15', '09:45', 'C7.202'),
       ],
     },
   ],
@@ -82,11 +83,11 @@ const schedule = (status, extra = {}) => ({
   kind: 'advising',
   status,
   entries: [
-    { offering: O1, courseCode: 'CSEN 301', slotType: 'Lecture', slotId: 's1' },
-    { offering: O1, courseCode: 'CSEN 301', slotType: 'Tutorial', slotId: 's2' },
-    { offering: O1, courseCode: 'CSEN 301', slotType: 'Lab', slotId: 's3' },
-    { offering: O2, courseCode: 'MATH 301', slotType: 'Lecture', slotId: 'm1' },
-    { offering: O2, courseCode: 'MATH 301', slotType: 'Tutorial', slotId: 'm2' },
+    { offering: O1, courseCode: 'CSEN 301', slotType: 'lecture', slotId: 's1' },
+    { offering: O1, courseCode: 'CSEN 301', slotType: 'tutorial', slotId: 's2' },
+    { offering: O1, courseCode: 'CSEN 301', slotType: 'lab', slotId: 's3' },
+    { offering: O2, courseCode: 'MATH 301', slotType: 'lecture', slotId: 'm1' },
+    { offering: O2, courseCode: 'MATH 301', slotType: 'tutorial', slotId: 'm2' },
   ],
   ...extra,
 });
@@ -125,12 +126,12 @@ describe('REQ-031 weekly calendar', () => {
       'Thursday',
     ]);
     expect(cal.days[0].sessions.map((s) => `${s.courseCode} ${s.type}`)).toEqual([
-      'CSEN 301 Lecture',
-      'MATH 301 Lecture',
+      'CSEN 301 lecture',
+      'MATH 301 lecture',
     ]);
     expect(cal.days[1].sessions[0]).toMatchObject({
       courseCode: 'MATH 301',
-      type: 'Tutorial',
+      type: 'tutorial',
       room: 'C7.202',
     });
     expect(cal.daysOff).toEqual(['Tuesday', 'Wednesday', 'Thursday']);
@@ -178,7 +179,7 @@ describe('REQ-032 registered courses', () => {
         name: 'Data Structures and Algorithms',
         creditHours: 6,
         courseType: 'core',
-        components: ['Lecture', 'Tutorial', 'Lab'],
+        components: ['lecture', 'tutorial', 'lab'],
       },
       {
         offeringId: O2,
@@ -186,7 +187,7 @@ describe('REQ-032 registered courses', () => {
         name: 'Mathematics III',
         creditHours: 8,
         courseType: 'core',
-        components: ['Lecture', 'Tutorial'],
+        components: ['lecture', 'tutorial'],
       },
     ]);
     expect(result.totalCreditHours).toBe(14);
@@ -207,7 +208,7 @@ describe('REQ-033 course details', () => {
     expect(d.lectures).toEqual([
       {
         slotId: 's1',
-        type: 'Lecture',
+        type: 'lecture',
         groupNumber: 1,
         day: 'Saturday',
         startTime: '08:15',
@@ -216,7 +217,7 @@ describe('REQ-033 course details', () => {
       },
     ]);
     expect(d.tutorials[0].groupNumber).toBe(3);
-    expect(d.labs[0].room).toBe('C6.101');
+    expect(d.labs[0]).toMatchObject({ type: 'lab', room: 'C6.101' }); // 'Lab' was normalised
     expect(buildCourseDetails(sessions(), O2).labs).toEqual([]);
     expect(buildCourseDetails(sessions(), 'nope')).toBeNull();
   });

@@ -1,6 +1,6 @@
 import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { SESSION_COLORS, TIME_SLOTS } from '../utils/scheduleConstants';
+import { SESSION_COLORS, SLOT_TYPE_LABELS, TIME_SLOTS } from '../utils/scheduleConstants';
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 
@@ -12,10 +12,11 @@ function slotIndexOf(session) {
 
 function SessionCard({ session, compact }) {
   const color = SESSION_COLORS[session.type] ?? { bg: '#F3F4F6', border: '#9CA3AF' };
+  const typeLabel = SLOT_TYPE_LABELS[session.type] ?? session.type;
   return (
     <Tooltip
       arrow
-      title={`${session.courseCode} ${session.courseName} | ${session.type} ${session.groupNumber} | ${session.startTime}-${session.endTime} | ${session.room}${session.instructors?.length ? ` | ${session.instructors.join(', ')}` : ''}`}
+      title={`${session.courseCode} ${session.courseName} | ${typeLabel} ${session.groupNumber} | ${session.startTime}-${session.endTime} | ${session.room}${session.instructors?.length ? ` | ${session.instructors.join(', ')}` : ''}`}
     >
       <Box
         sx={{
@@ -37,7 +38,7 @@ function SessionCard({ session, compact }) {
           {session.hasClash && <WarningAmberIcon sx={{ fontSize: 16, color: '#DC2626' }} />}
         </Stack>
         <Typography variant="caption" component="div" noWrap>
-          {session.type} {session.groupNumber} · {session.room}
+          {typeLabel} {session.groupNumber} · {session.room}
         </Typography>
         {!compact && (
           <Typography variant="caption" component="div" color="text.secondary" noWrap>
@@ -172,7 +173,7 @@ export default function WeeklyCalendar({ days }) {
                 borderRadius: 0.5,
               }}
             />
-            <Typography variant="caption">{type}</Typography>
+            <Typography variant="caption">{SLOT_TYPE_LABELS[type]}</Typography>
           </Stack>
         ))}
       </Stack>
@@ -183,7 +184,7 @@ export default function WeeklyCalendar({ days }) {
           {unplaced
             .map(
               (s) =>
-                `${s.courseCode} ${s.type} ${s.groupNumber} (${s.day} ${s.startTime}-${s.endTime}, ${s.room})`,
+                `${s.courseCode} ${SLOT_TYPE_LABELS[s.type] ?? s.type} ${s.groupNumber} (${s.day} ${s.startTime}-${s.endTime}, ${s.room})`,
             )
             .join('; ')}
         </Typography>
