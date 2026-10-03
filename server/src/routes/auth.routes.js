@@ -6,10 +6,7 @@ import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import * as controller from '../controllers/auth.controller.js';
 
-<<<<<<< HEAD
-=======
 // Mounted automatically at /api/auth
->>>>>>> origin/dev
 const router = Router();
 
 const loginLimiter = rateLimit({
@@ -32,7 +29,6 @@ const loginSchema = Joi.object({
   }),
 });
 
-<<<<<<< HEAD
 const forgotPasswordSchema = Joi.object({
   email: Joi.string().trim().email().required().messages({
     'string.empty': 'Email is required',
@@ -64,9 +60,5 @@ router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.get('/me', authenticate, controller.me);
 router.post('/forgot-password', validate(forgotPasswordSchema), controller.requestPasswordReset);
 router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);
-=======
-router.post('/login', loginLimiter, validate(loginSchema), controller.login); // REQ-001
-router.get('/me', authenticate, controller.me);
->>>>>>> origin/dev
 
 export default router;
