@@ -32,6 +32,32 @@ export async function createOffering(offeringData) {
   });
 }
 
+// Lists all publication states in a selected term, retaining populated details and slot virtuals.
+export async function listOfferings({ term: termId, page, limit }) {
+  const termExists = await Term.exists({ _id: termId });
+  if (!termExists) throw ApiError.notFound('Academic term not found');
+
+  const filter = { term: termId };
+  const [offerings, total] = await Promise.all([
+    Offering.find(filter)
+      .populate('course')
+      .populate('term')
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Offering.countDocuments(filter),
+  ]);
+
+  return { offerings, meta: { page, limit, total, pages: Math.ceil(total / limit) } };
+}
+
+// Loads a selected offering's full persisted metadata and slots with calculated remaining capacity.
+export async function getOffering(offeringId) {
+  const offering = await Offering.findById(offeringId).populate('course').populate('term');
+  if (!offering) throw ApiError.notFound('Course offering not found');
+  return offering;
+}
+
 // Returns only a published offering in the selected term for future scheduling services.
 // #TODO scheduling owners: call this immediately before scheduling; enforce atomicity with the
 // eventual schedule mutation if concurrent publication changes are introduced.
