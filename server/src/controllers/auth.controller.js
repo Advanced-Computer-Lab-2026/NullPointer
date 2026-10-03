@@ -13,6 +13,12 @@ export const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: authService.toPublicUser(req.user) } });
 });
 
+// REQ-003
+export const logout = asyncHandler(async (req, res) => {
+  await authService.logout(req.user, req.token);
+  res.json({ success: true, data: { message: 'Logged out' } });
+});
+
 export const requestPasswordReset = asyncHandler(async (req, res) => {
   const { email } = req.body;
   const normalizedEmail = email?.toLowerCase().trim();

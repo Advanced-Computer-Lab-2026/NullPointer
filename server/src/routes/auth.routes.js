@@ -60,5 +60,6 @@ router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.get('/me', authenticate, controller.me);
 router.post('/forgot-password', validate(forgotPasswordSchema), controller.requestPasswordReset);
 router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);
+router.post('/logout', authenticate, controller.logout); // REQ-003
 
 export default router;

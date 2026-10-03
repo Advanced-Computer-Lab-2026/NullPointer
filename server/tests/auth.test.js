@@ -1,14 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
+import { env } from '../src/config/env.js';
 import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
 import { authorize } from '../src/middleware/authorize.js';
-import { signToken } from '../src/utils/jwt.js';
+import { signToken, verifyToken } from '../src/utils/jwt.js';
 
+// The models are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({ default: { findOne: vi.fn(), findById: vi.fn() } }));
 vi.mock('../src/services/emailOTP.service.js', () => ({
   sendResetTokenEmail: vi.fn().mockResolvedValue(true),
 }));
+vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(), create: vi.fn() } }));
 
 const makeUser = (overrides = {}) => ({
   _id: '64b000000000000000000001',
@@ -23,7 +27,10 @@ const makeUser = (overrides = {}) => ({
 const findOneReturns = (user) =>
   User.findOne.mockReturnValue({ select: vi.fn().mockResolvedValue(user) });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  RevokedToken.exists.mockResolvedValue(null); // by default no token is revoked
+});
 
 describe('POST /api/auth/login (REQ-001)', () => {
   it('rejects a missing email or password with 400', async () => {
@@ -64,6 +71,7 @@ describe('POST /api/auth/login (REQ-001)', () => {
       .send({ email: 'Advisor1@guc.edu.eg', password: 'right-password' });
     expect(res.status).toBe(200);
     expect(typeof res.body.data.token).toBe('string');
+    expect(verifyToken(res.body.data.token).jti).toBeTruthy(); // every token carries a unique id
     expect(res.body.data.user).toEqual({
       id: '64b000000000000000000001',
       email: 'advisor1@guc.edu.eg',
@@ -103,6 +111,94 @@ describe('GET /api/auth/me and the authenticate middleware', () => {
       .get('/api/auth/me')
       .set('Authorization', `Bearer ${signToken(user)}`);
     expect(res.status).toBe(401);
+  });
+
+  it('rejects a token that was logged out', async () => {
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    RevokedToken.exists.mockResolvedValue({ _id: 'revoked' });
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${signToken(user)}`);
+    expect(res.status).toBe(401);
+    expect(res.body.message).toBe('This session has been logged out');
+  });
+});
+
+describe('POST /api/auth/logout (REQ-003)', () => {
+  it('returns 401 without a token', async () => {
+    const res = await request(app).post('/api/auth/logout');
+    expect(res.status).toBe(401);
+    expect(RevokedToken.create).not.toHaveBeenCalled();
+  });
+
+  it('stores the token id with its expiry and answers 200', async () => {
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    const token = signToken(user);
+    const { jti, exp } = verifyToken(token);
+
+    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(RevokedToken.create).toHaveBeenCalledTimes(1);
+    const saved = RevokedToken.create.mock.calls[0][0];
+    expect(saved.jti).toBe(jti);
+    expect(saved.user).toBe(user._id);
+    expect(saved.expiresAt.getTime()).toBe(exp * 1000);
+  });
+
+  it('does not touch the database for an old token that has no id', async () => {
+    const { default: jwt } = await import('jsonwebtoken');
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    const oldToken = jwt.sign({ sub: user._id, role: user.role }, env.jwtSecret, { expiresIn: '1h' });
+    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${oldToken}`);
+    expect(res.status).toBe(200);
+    expect(RevokedToken.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a token that was logged out', async () => {
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    RevokedToken.exists.mockResolvedValue({ _id: 'revoked' });
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${signToken(user)}`);
+    expect(res.status).toBe(401);
+    expect(res.body.message).toBe('This session has been logged out');
+  });
+});
+
+describe('POST /api/auth/logout (REQ-003)', () => {
+  it('returns 401 without a token', async () => {
+    const res = await request(app).post('/api/auth/logout');
+    expect(res.status).toBe(401);
+    expect(RevokedToken.create).not.toHaveBeenCalled();
+  });
+
+  it('stores the token id with its expiry and answers 200', async () => {
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    const token = signToken(user);
+    const { jti, exp } = verifyToken(token);
+
+    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(RevokedToken.create).toHaveBeenCalledTimes(1);
+    const saved = RevokedToken.create.mock.calls[0][0];
+    expect(saved.jti).toBe(jti);
+    expect(saved.user).toBe(user._id);
+    expect(saved.expiresAt.getTime()).toBe(exp * 1000);
+  });
+
+  it('does not touch the database for an old token that has no id', async () => {
+    const { default: jwt } = await import('jsonwebtoken');
+    const user = makeUser();
+    User.findById.mockResolvedValue(user);
+    const oldToken = jwt.sign({ sub: user._id, role: user.role }, env.jwtSecret, { expiresIn: '1h' });
+    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${oldToken}`);
+    expect(res.status).toBe(200);
+    expect(RevokedToken.create).not.toHaveBeenCalled();
   });
 });
 
