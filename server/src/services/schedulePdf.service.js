@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { WEEK_DAYS } from '../config/constants.js';
+import { WEEK_DAYS, SLOT_TYPE_VALUES } from '../config/constants.js';
 
 // GUC teaching slots, used as the columns of the printed timetable.
 export const PDF_TIME_SLOTS = [
@@ -18,10 +18,14 @@ const COLORS = {
   headerText: '#FFFFFF',
   dayFill: '#F3F4F6',
   dayOffFill: '#F9FAFB',
-  Lecture: '#DBEAFE',
-  Tutorial: '#DCFCE7',
-  Lab: '#FEF3C7',
+  lecture: '#DBEAFE',
+  tutorial: '#DCFCE7',
+  lab: '#FEF3C7',
 };
+
+// Slot types are stored in lowercase (lecture / tutorial / lab); the PDF shows them capitalised.
+const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
+const typeLabel = (type) => SLOT_TYPE_LABELS[type] ?? type;
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 
@@ -183,7 +187,7 @@ function drawGrid(doc, data, x, width) {
           doc
             .font('Helvetica')
             .fontSize(compact ? 7 : 8)
-            .text(`${s.type} ${s.groupNumber}  |  ${s.room}`, cx + 7, doc.y + 1, {
+            .text(`${typeLabel(s.type)} ${s.groupNumber}  |  ${s.room}`, cx + 7, doc.y + 1, {
               width: slotW - 14,
               lineBreak: false,
               ellipsis: true,
@@ -226,14 +230,14 @@ function drawGrid(doc, data, x, width) {
 
   // Legend
   let lx = x;
-  for (const type of ['Lecture', 'Tutorial', 'Lab']) {
+  for (const type of SLOT_TYPE_VALUES) {
     const ly = doc.y;
     doc.rect(lx, ly, 9, 9).fill(COLORS[type]);
     doc
       .fillColor(COLORS.text)
       .font('Helvetica')
       .fontSize(8)
-      .text(type, lx + 13, ly + 1, { lineBreak: false });
+      .text(typeLabel(type), lx + 13, ly + 1, { lineBreak: false });
     doc.y = ly;
     lx += 70;
   }
@@ -248,7 +252,7 @@ function drawGrid(doc, data, x, width) {
         `Outside the standard slots: ${unplaced
           .map(
             (s) =>
-              `${s.courseCode} ${s.type} ${s.groupNumber}, ${s.day} ${s.startTime}-${s.endTime}, ${s.room}`,
+              `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}, ${s.day} ${s.startTime}-${s.endTime}, ${s.room}`,
           )
           .join('; ')}`,
         x,
@@ -309,7 +313,9 @@ function drawCourses(doc, data, x, width) {
     cols.map((c) => c.label),
     { bold: true, fill: COLORS.dayFill },
   );
-  courses.forEach((c) => row([c.code, c.name, c.components.join(', '), c.creditHours]));
+  courses.forEach((c) =>
+    row([c.code, c.name, c.components.map(typeLabel).join(', '), c.creditHours]),
+  );
   row(['', 'Total', '', totalCreditHours], { bold: true });
 }
 

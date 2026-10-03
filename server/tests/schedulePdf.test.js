@@ -21,7 +21,7 @@ vi.mock('../src/services/scheduleLookup.js', () => ({
 const session = (courseCode, day, startTime, endTime, extra = {}) => ({
   courseCode,
   day,
-  type: 'Lecture',
+  type: 'lecture',
   groupNumber: 1,
   room: 'H13',
   startTime,
@@ -72,7 +72,7 @@ describe('REQ-049 PDF layout', () => {
       daysOff: days.filter((d) => d.isDayOff).map((d) => d.day),
       registered: {
         courses: [
-          { code: 'CSEN 301', name: 'Data Structures', components: ['Lecture'], creditHours: 6 },
+          { code: 'CSEN 301', name: 'Data Structures', components: ['lecture'], creditHours: 6 },
         ],
         totalCreditHours: 6,
       },
@@ -96,7 +96,7 @@ const offerings = new Map([
       slots: [
         {
           _id: 's1',
-          type: 'Lecture',
+          type: 'lecture',
           groupNumber: 1,
           day: 'Saturday',
           startTime: '08:15',
@@ -122,7 +122,7 @@ const scheduleWith = (status) => ({
   kind: 'standard',
   groupNumber: 3,
   status,
-  entries: [{ offering: OFFERING, courseCode: 'CSEN 102', slotType: 'Lecture', slotId: 's1' }],
+  entries: [{ offering: OFFERING, courseCode: 'CSEN 102', slotType: 'lecture', slotId: 's1' }],
 });
 const lookupReturns = (status) =>
   findSchedules.mockImplementation(async (_id, statuses) => ({
