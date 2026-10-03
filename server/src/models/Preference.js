@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import {
   PREFERENCE_TYPE_VALUES,
   WEEK_DAYS,
-  SLOT_TYPES,
+  SLOT_TYPE_VALUES,
   TIME_REGEX,
   PREFERENCE_NOTE_MAX,
 } from '../config/constants.js';
@@ -20,7 +20,7 @@ const preferenceItemSchema = new mongoose.Schema(
     endTime: { type: String, match: TIME_REGEX },
     groupNumber: { type: Number, min: 1 },
     courseCode: { type: String, trim: true },
-    slotType: { type: String, enum: SLOT_TYPES },
+    slotType: { type: String, enum: SLOT_TYPE_VALUES }, // lecture / tutorial / lab
   },
   { _id: false },
 );

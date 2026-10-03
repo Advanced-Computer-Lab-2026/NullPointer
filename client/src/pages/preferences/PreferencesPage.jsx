@@ -24,7 +24,11 @@ import { getErrorMessage } from '../../api/http';
 
 // Same values as the server (server/src/config/constants.js)
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-const SLOT_TYPES = ['Lecture', 'Tutorial', 'Lab'];
+const SLOT_TYPES = [
+  { value: 'lecture', label: 'Lecture' },
+  { value: 'tutorial', label: 'Tutorial' },
+  { value: 'lab', label: 'Lab' },
+];
 const MAX_PREFERENCES = 20;
 const NOTE_MAX = 500;
 
@@ -59,7 +63,7 @@ const toRow = (item) => ({
   ...item,
   day: item.day ?? '',
   courseCode: item.courseCode ?? '',
-  slotType: item.slotType ?? '',
+  slotType: item.slotType?.toLowerCase() ?? '',
 });
 
 // Editable row -> request item. The order of the list is the priority (#1 first).
@@ -212,8 +216,8 @@ function PreferenceRow({ row, index, count, disabled, hasError, onChange, onMove
             >
               <MenuItem value="">Any</MenuItem>
               {SLOT_TYPES.map((c) => (
-                <MenuItem key={c} value={c}>
-                  {c}
+                <MenuItem key={c.value} value={c.value}>
+                  {c.label}
                 </MenuItem>
               ))}
             </TextField>
