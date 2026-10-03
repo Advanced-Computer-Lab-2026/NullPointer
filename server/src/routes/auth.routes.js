@@ -31,5 +31,6 @@ const loginSchema = Joi.object({
 
 router.post('/login', loginLimiter, validate(loginSchema), controller.login); // REQ-001
 router.get('/me', authenticate, controller.me);
+router.post('/logout', authenticate, controller.logout); // REQ-003
 
 export default router;

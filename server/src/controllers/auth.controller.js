@@ -10,3 +10,9 @@ export const login = asyncHandler(async (req, res) => {
 export const me = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { user: authService.toPublicUser(req.user) } });
 });
+
+// REQ-003
+export const logout = asyncHandler(async (req, res) => {
+  await authService.logout(req.user, req.token);
+  res.json({ success: true, data: { message: 'Logged out' } });
+});
