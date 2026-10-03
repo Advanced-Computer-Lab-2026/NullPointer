@@ -5,6 +5,8 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import NotFoundPage from './pages/NotFoundPage';
+import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import { ROLES } from './utils/constants';
 
 export default function App() {
   return (
@@ -14,6 +16,9 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
+            <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />
