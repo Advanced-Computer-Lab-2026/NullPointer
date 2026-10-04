@@ -25,3 +25,8 @@ export const ADVISING_REASONS = [
   'Undeclared major',
   'Transfer',
 ];
+
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+export const SEASONS = ['Winter', 'Spring', 'Summer']; 
+export const COURSE_CODE_REGEX = /^[A-Z]+ \d{2,4}$/; // "CSEN 102", "CHEMp 102"
