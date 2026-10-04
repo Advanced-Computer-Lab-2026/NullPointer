@@ -47,6 +47,8 @@ const createCourseSchema = Joi.object({
   return value;
 });
 
-router.post('/', validate(createCourseSchema), controller.create); 
+router.get('/', controller.list); // REQ-19
+router.get('/:id', controller.getOne); // REQ-19 (any fixed GET path must be declared above this line)
+router.post('/', validate(createCourseSchema), controller.create);
 
 export default router;

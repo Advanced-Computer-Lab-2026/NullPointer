@@ -6,3 +6,14 @@ export const create = asyncHandler(async (req, res) => {
   const course = await courseService.createCourse(req.body);
   res.status(201).json({ success: true, data: course });
 });
+
+// REQ-19
+export const list = asyncHandler(async (req, res) => {
+  const { courses, meta } = await courseService.listCourses(req.query);
+  res.json({ success: true, data: courses, meta });
+});
+
+export const getOne = asyncHandler(async (req, res) => {
+  const course = await courseService.getCourseById(req.params.id);
+  res.json({ success: true, data: course });
+});

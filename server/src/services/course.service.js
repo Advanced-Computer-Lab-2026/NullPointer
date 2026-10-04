@@ -19,3 +19,30 @@ export async function createCourse(data) {
 
   return Course.create(data); // a concurrent duplicate code is caught by the unique index (errorHandler -> 409)
 }
+
+// Invalid, zero or negative values fall back to the default instead of failing.
+const toPositiveInt = (value, fallback) => {
+  const n = Number.parseInt(value, 10);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+
+// REQ-19: the course catalogue (electives included), sorted by code, one page at a time.
+export async function listCourses(query = {}) {
+  const page = toPositiveInt(query.page, 1);
+  const limit = toPositiveInt(query.limit, 20);
+  const [courses, total] = await Promise.all([
+    Course.find()
+      .sort({ code: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Course.countDocuments(),
+  ]);
+  return { courses, meta: { page, limit, total, pages: Math.ceil(total / limit) } };
+}
+
+// REQ-19: the details of one course. A malformed id is a CastError, which the errorHandler turns into 400.
+export async function getCourseById(id) {
+  const course = await Course.findById(id);
+  if (!course) throw ApiError.notFound('Course not found');
+  return course;
+}
