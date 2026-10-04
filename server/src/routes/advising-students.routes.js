@@ -14,4 +14,10 @@ router.get(
   advisingStudentsController.getAllAdvisingStudents,
 ); // REQ-050
 
+router.get('/search',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  advisingStudentsController.searchAdvisingStudent
+); // REQ-051
+
 export default router;
