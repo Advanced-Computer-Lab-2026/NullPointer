@@ -6,6 +6,7 @@ import { ROLES } from '../utils/constants';
 // This only hides the link: also guard the route in App.jsx and the endpoint on the server.
 const navItems = [
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
+  { label: 'Schedule Templates', path: '/schedule-templates', roles: [ROLES.COORDINATOR] },
 ];
 
 export default navItems;

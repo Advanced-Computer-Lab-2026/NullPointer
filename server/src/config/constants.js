@@ -10,6 +10,25 @@ export const ROLES = Object.freeze({
 export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
+
+export const SLOT_TYPES = Object.freeze({
+  LECTURE: 'lecture',
+  TUTORIAL: 'tutorial',
+  LAB: 'lab',
+});
+export const SLOT_TYPE_VALUES = Object.values(SLOT_TYPES);
+export const SLOT_DAYS = [
+  'Saturday',
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+];
+export const SLOT_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
 export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 
@@ -25,3 +44,11 @@ export const ADVISING_REASONS = [
   'Undeclared major',
   'Transfer',
 ];
+
+// REQ-028: standard schedule templates for normal students.
+export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
+export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
+// Workbook curriculum note: 2 hours = 1 lecture, tutorial or lab.
+export const HOURS_PER_SESSION = 2;
+// An odd hour is covered by a session held every other week, in week A or week B.
+export const ALTERNATING_WEEKS = ['A', 'B'];
