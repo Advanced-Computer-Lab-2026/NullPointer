@@ -1,0 +1,269 @@
+import { useRef, useState } from 'react';
+import {
+  Alert, Box, Button, Chip, CircularProgress, Divider, FormControlLabel, MenuItem,
+  Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
+  TableRow, TextField, Typography,
+} from '@mui/material';
+import { createOffering } from '../api/offerings';
+import { getErrorMessage } from '../api/http';
+import {
+  buildOfferingPayload, createOfferingDraft, createRow, createSlot,
+  OFFERING_MAJORS, SLOT_DAYS, SLOT_TYPES, validateOfferingDraft,
+} from '../utils/offerings';
+
+const FIELD_GRID = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 };
+
+// Provide one consistently labelled controlled field and its local change handler.
+function DraftField({ label, value, onValue, options, type = 'text', ...props }) {
+  // Pass only the entered value to the owning draft row.
+  function handleChange(event) {
+    onValue(event.target.value);
+  }
+  return (
+    <TextField label={label} value={value} onChange={handleChange} select={Boolean(options)}
+      type={type} required fullWidth {...props}>
+      {/* Render only the real supported choices, with no fabricated record options. */}
+      {options?.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+    </TextField>
+  );
+}
+
+// Display the created server record and its authoritative slot capacity values.
+function CreatedOffering({ result }) {
+  const { offering, submitted } = result;
+  return (
+    <Paper component="section" aria-labelledby="created-heading" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+      <Typography id="created-heading" component="h2" variant="h6">Created offering</Typography>
+      <Typography sx={{ mt: 1 }}>{submitted.course.code} — {submitted.course.name}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+        Offering ID: {offering._id} · Academic term ID: {offering.term}
+      </Typography>
+      <Chip sx={{ my: 2 }} label={offering.isPublished ? 'Published' : 'Unpublished'}
+        color={offering.isPublished ? 'success' : 'default'} />
+      <Typography>Instructors: {offering.instructors.join(', ')}</Typography>
+      {/* Show persisted eligible groups, rather than a client-side capacity estimate. */}
+      <Typography>Eligible groups: {offering.eligibleGroups.map((group) => `${group.major}, semester ${group.semester}`).join('; ')}</Typography>
+      <TableContainer sx={{ mt: 2 }}>
+        <Table size="small" aria-label="Created slots and server-calculated capacities">
+          <TableHead><TableRow>
+            <TableCell>Type / group</TableCell><TableCell>Day / time</TableCell>
+            <TableCell>Room</TableCell><TableCell align="right">Maximum</TableCell>
+            <TableCell align="right">Assigned</TableCell><TableCell align="right">Remaining</TableCell>
+          </TableRow></TableHead>
+          <TableBody>
+            {/* Every returned lecture, tutorial and lab retains its server identifier and counts. */}
+            {offering.slots.map((slot) => (
+              <TableRow key={slot._id}>
+                <TableCell>{slot.type} / {slot.groupNumber}</TableCell>
+                <TableCell>{slot.day}<br />{slot.startTime}–{slot.endTime}</TableCell>
+                <TableCell>{slot.room}</TableCell><TableCell align="right">{slot.maxCapacity}</TableCell>
+                <TableCell align="right">{slot.assignedCount}</TableCell>
+                <TableCell align="right">{slot.remainingCapacity}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Paper>
+  );
+}
+
+// Let administrators create offering metadata and all groups in a single backend request.
+export default function OfferingsPage() {
+  const [draft, setDraft] = useState(createOfferingDraft);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [details, setDetails] = useState([]);
+  const [result, setResult] = useState(null);
+  const submissionLock = useRef(false);
+  const feedbackRef = useRef(null);
+
+  // Replace only one top-level draft property.
+  function updateField(field, value) {
+    // Use the latest draft when React batches updates.
+    setDraft((previous) => ({ ...previous, [field]: value }));
+  }
+
+  // Preserve exact curriculum code spacing while editing the course metadata.
+  function updateCourse(field, value) {
+    // Keep the other course field intact.
+    setDraft((previous) => ({ ...previous, course: { ...previous.course, [field]: value } }));
+  }
+
+  // Update a stable dynamic row without relying on its current array index.
+  function updateRow(collection, key, field, value) {
+    // Keep unaffected rows unchanged.
+    setDraft((previous) => ({ ...previous, [collection]: previous[collection].map(
+      // Replace the specified field on the matching row.
+      (row) => row.key === key ? { ...row, [field]: value } : row,
+    ) }));
+  }
+
+  // Append a new empty instructor, eligible group or slot.
+  function addRow(collection, row) {
+    // Append against the latest state to avoid losing quick successive additions.
+    setDraft((previous) => ({ ...previous, [collection]: [...previous[collection], row] }));
+  }
+
+  // Remove the selected optional row; the form retains at least one row per collection.
+  function removeRow(collection, key) {
+    // Filter by a stable identifier, not by editable group numbers.
+    setDraft((previous) => ({ ...previous, [collection]: previous[collection].filter(
+      // Retain all rows except the requested row.
+      (row) => row.key !== key,
+    ) }));
+  }
+
+  // Focus feedback so keyboard and screen-reader users can discover the request result.
+  function focusFeedback() {
+    // Wait for React to render the updated feedback element.
+    requestAnimationFrame(() => feedbackRef.current?.focus());
+  }
+
+  // Validate and submit once, retaining user input when the server rejects a request.
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submissionLock.current) return;
+    setError('');
+    setDetails([]);
+    const validationError = validateOfferingDraft(draft);
+    if (validationError) {
+      setError(validationError);
+      focusFeedback();
+      return;
+    }
+    const submitted = buildOfferingPayload(draft);
+    submissionLock.current = true;
+    setSubmitting(true);
+    try {
+      const offering = await createOffering(submitted);
+      setResult({ offering, submitted });
+      setDraft(createOfferingDraft());
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+      setDetails(requestError.response?.data?.details ?? []);
+    } finally {
+      submissionLock.current = false;
+      setSubmitting(false);
+      focusFeedback();
+    }
+  }
+
+  return (
+    <Box sx={{ maxWidth: 1100, mx: 'auto', minWidth: 0 }}>
+      <Typography component="h1" variant="h4" gutterBottom>Create a course offering</Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>
+        Set the course, academic term, instructors and eligible students, then add its teaching groups.
+      </Typography>
+      <Box ref={feedbackRef} tabIndex={-1} aria-live="polite" sx={{ outline: 'none' }}>
+        {error && <Alert severity="error" sx={{ mb: 3 }}>
+          {error}
+          {/* Expose actionable server validation paths without hiding its main message. */}
+          {details.map((detail, index) => <Typography variant="body2" key={`${detail.path}-${index}`}>
+            {detail.path}: {detail.message}
+          </Typography>)}
+        </Alert>}
+        {result && !error && <Alert severity="success" sx={{ mb: 3 }}>Course offering created successfully.</Alert>}
+      </Box>
+      {result && <CreatedOffering result={result} />}
+      <Paper component="form" onSubmit={handleSubmit} sx={{ p: { xs: 2, sm: 3 } }}>
+        <Box component="fieldset" disabled={submitting} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+          <Typography component="h2" variant="h6" sx={{ mb: 2 }}>Course and academic term</Typography>
+          <Box sx={FIELD_GRID}>
+            <DraftField label="Course code" value={draft.course.code}
+              // Keep the exact curriculum code, including its case and spacing.
+              onValue={(value) => updateCourse('code', value)} helperText="Enter the exact code from the MET and DMET curriculum." />
+            <DraftField label="Course name" value={draft.course.name}
+              // Update only the course name.
+              onValue={(value) => updateCourse('name', value)} />
+            <DraftField label="Academic term ID" value={draft.term}
+              // The current backend accepts an existing term identifier.
+              onValue={(value) => updateField('term', value)}
+              helperText="Use the existing term's 24-character ID; its academic year and season come from that term." />
+            <Box><FormControlLabel control={<Switch checked={draft.isPublished}
+              // Submit publication as an explicit boolean.
+              onChange={(event) => updateField('isPublished', event.target.checked)} />} label="Publish offering" />
+              <Typography variant="body2" color="text.secondary">Only published offerings can be scheduled in their selected term.</Typography>
+            </Box>
+          </Box>
+          <Divider sx={{ my: 3 }} />
+          <Typography component="h2" variant="h6" sx={{ mb: 2 }}>Instructors</Typography>
+          <Stack spacing={2}>
+            {/* Each instructor is editable independently under the approved name-based contract. */}
+            {draft.instructors.map((row, index) => <Stack key={row.key} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <DraftField label={`Instructor ${index + 1} name`} value={row.name}
+                // Edit the specified instructor row.
+                onValue={(value) => updateRow('instructors', row.key, 'name', value)} />
+              <Button disabled={draft.instructors.length === 1} aria-label={`Remove instructor ${index + 1}`}
+                // Remove this instructor without altering other names.
+                onClick={() => removeRow('instructors', row.key)}>Remove</Button>
+            </Stack>)}
+          </Stack>
+          <Button sx={{ mt: 1 }}
+            // Add a blank instructor row.
+            onClick={() => addRow('instructors', createRow({ name: '' }))}>Add instructor</Button>
+          <Divider sx={{ my: 3 }} />
+          <Typography component="h2" variant="h6" sx={{ mb: 2 }}>Eligible major / semester groups</Typography>
+          <Stack spacing={2}>
+            {/* Eligible groups follow the supported CS and DMET server values. */}
+            {draft.eligibleGroups.map((row, index) => <Box key={row.key} sx={FIELD_GRID}>
+              <DraftField label={`Eligible group ${index + 1} major`} value={row.major} options={OFFERING_MAJORS}
+                // Update this group's major.
+                onValue={(value) => updateRow('eligibleGroups', row.key, 'major', value)} />
+              <DraftField label={`Eligible group ${index + 1} semester`} value={row.semester} type="number"
+                slotProps={{ htmlInput: { min: 1, max: 12, step: 1 } }}
+                // Update this group's semester.
+                onValue={(value) => updateRow('eligibleGroups', row.key, 'semester', value)} />
+              <Button disabled={draft.eligibleGroups.length === 1} aria-label={`Remove eligible group ${index + 1}`}
+                // Remove this eligible group.
+                onClick={() => removeRow('eligibleGroups', row.key)}>Remove group</Button>
+            </Box>)}
+          </Stack>
+          <Button sx={{ mt: 1 }}
+            // Add an empty eligible group rather than choosing student eligibility automatically.
+            onClick={() => addRow('eligibleGroups', createRow({ major: '', semester: '' }))}>Add eligible group</Button>
+          <Divider sx={{ my: 3 }} />
+          <Typography component="h2" variant="h6">Lecture, tutorial and lab slots</Typography>
+          <Typography color="text.secondary" sx={{ mb: 2 }}>
+            Include at least one lecture. Tutorials and labs are optional. Assigned students and remaining seats are calculated by the system after creation.
+          </Typography>
+          <Stack spacing={2}>
+            {/* Render every dynamic slot with all writable timetable and capacity fields. */}
+            {draft.slots.map((slot, index) => <Paper key={slot.key} variant="outlined" sx={{ p: 2 }}>
+              <Typography component="h3" variant="subtitle1" sx={{ mb: 2 }}>Slot {index + 1}</Typography>
+              <Box sx={FIELD_GRID}>
+                {/* Field metadata keeps the identical slot input shapes concise and consistent. */}
+                {[
+                  { field: 'type', label: 'Type', options: SLOT_TYPES },
+                  { field: 'groupNumber', label: 'Group number', type: 'number' },
+                  { field: 'day', label: 'Day', options: SLOT_DAYS },
+                  { field: 'room', label: 'Room' },
+                  { field: 'startTime', label: 'Start time', type: 'time' },
+                  { field: 'endTime', label: 'End time', type: 'time' },
+                  { field: 'maxCapacity', label: 'Maximum capacity', type: 'number' },
+                ].map(({ field, label, type, options }) => <DraftField key={field} label={`${label} (slot ${index + 1})`}
+                  value={slot[field]} type={type} options={options}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: type === 'number' ? { min: 1, step: 1 } : type === 'time' ? { step: 60 } : {} }}
+                  // Update only this slot's chosen field.
+                  onValue={(value) => updateRow('slots', slot.key, field, value)} />)}
+              </Box>
+              <Button sx={{ mt: 1 }} disabled={draft.slots.length === 1} aria-label={`Remove slot ${index + 1}`}
+                // Remove an optional slot; submission still checks the mandatory lecture.
+                onClick={() => removeRow('slots', slot.key)}>Remove slot</Button>
+            </Paper>)}
+          </Stack>
+          <Stack direction="row" sx={{ my: 2, flexWrap: 'wrap', gap: 1 }}>
+            {/* Allow all approved lecture/tutorial/lab configurations. */}
+            {SLOT_TYPES.map((type) => <Button key={type} variant="outlined"
+              // Start another blank slot of the requested type.
+              onClick={() => addRow('slots', createSlot(type))}>Add {type}</Button>)}
+          </Stack>
+          <Button type="submit" variant="contained" disabled={submitting}
+            startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : null}>
+            {submitting ? 'Creating offering...' : 'Create offering'}
+          </Button>
+        </Box>
+      </Paper>
+    </Box>
+  );
+}
