@@ -15,3 +15,6 @@ export const ROLE_LABELS = {
   coordinator: 'Coordinator',
   administrator: 'Administrator',
 };
+
+// Keep season choices aligned with server/src/config/constants.js.
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];

@@ -1,0 +1,175 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import app from '../src/app.js';
+import User from '../src/models/User.js';
+import Term from '../src/models/Term.js';
+import { signToken } from '../src/utils/jwt.js';
+import { assertDeadlineOpen } from '../src/utils/deadline.js';
+
+const termId = '64b000000000000000000016';
+const admin = { _id: termId, role: 'administrator', isActive: true };
+const payload = {
+  academicYear: '2026/2027',
+  season: 'Winter',
+  termStart: '2026-09-01T00:00:00+03:00',
+  termEnd: '2027-01-31T23:59:59+02:00',
+  teachingStart: '2026-09-15T00:00:00Z',
+  teachingEnd: '2027-01-15T23:59:59Z',
+  advisingDeadline: '2026-09-10T23:59:59.123+03:00',
+  swapDeadline: '2026-09-20T23:59:59Z',
+};
+
+// Exercise real HTTP middleware/controller/service while replacing only database IO.
+beforeEach(() => {
+  vi.spyOn(User, 'findById').mockResolvedValue(admin);
+  vi.spyOn(Term, 'create').mockResolvedValue(new Term({ ...payload, _id: termId }));
+  vi.spyOn(Term, 'findByIdAndUpdate').mockResolvedValue(new Term({ ...payload, _id: termId }));
+});
+// Restore database methods and clock between independent test cases.
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+// Attach an actual signed administrator JWT to the selected mutation.
+function mutation(method, body, id = termId) {
+  return request(app)
+    [method](method === 'post' ? '/api/terms' : `/api/terms/${id}`)
+    .set('Authorization', `Bearer ${signToken(admin)}`)
+    .send(body);
+}
+
+describe('academic term HTTP contracts (mocked database IO)', () => {
+  // Verify unauthenticated and malformed bearer tokens cannot mutate either endpoint.
+  it.each(['post', 'patch'])('%s requires valid authentication', async (method) => {
+    const url = method === 'post' ? '/api/terms' : `/api/terms/${termId}`;
+    for (const token of ['', 'Bearer garbage']) {
+      const response = await request(app)[method](url).set('Authorization', token).send(payload);
+      expect(response.status).toBe(401);
+      expect(response.body.success).toBe(false);
+    }
+    expect(Term.create).not.toHaveBeenCalled();
+    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+  // Every other stakeholder must be denied by the backend regardless of UI navigation.
+  it.each(['advisor', 'coordinator', 'normal_student', 'advising_student'])(
+    'denies %s',
+    async (role) => {
+      User.findById.mockResolvedValue({ ...admin, role });
+      expect((await mutation('post', payload)).status).toBe(403);
+      expect((await mutation('patch', { season: 'Summer' })).status).toBe(403);
+    },
+  );
+  // Inactive and removed accounts must lose access even with a correctly signed JWT.
+  it.each([null, { ...admin, isActive: false }])('rejects unavailable account %j', async (user) => {
+    User.findById.mockResolvedValue(user);
+    expect((await mutation('post', payload)).status).toBe(401);
+  });
+  // Ensure all dates reach persistence and the envelope serializes timezone instants exactly.
+  it('creates the complete term and returns UTC milliseconds', async () => {
+    const response = await mutation('post', { ...payload, untrusted: 'removed' });
+    expect(response.status).toBe(201);
+    expect(response.body.success).toBe(true);
+    expect(response.body.data.term._id).toBe(termId);
+    expect(response.body.data.term.advisingDeadline).toBe('2026-09-10T20:59:59.123Z');
+    expect(Term.create).toHaveBeenCalledWith(payload);
+  });
+  // Invalid creation fields must be stopped before any database call.
+  it.each([
+    {},
+    { ...payload, season: 'Autumn' },
+    { ...payload, termStart: '2026-09-01' },
+    { ...payload, termStart: '2026-09-01T12:00:00' },
+    { ...payload, termEnd: null },
+  ])('rejects invalid creation %j', async (input) => {
+    const response = await mutation('post', input);
+    expect(response.status).toBe(400);
+    expect(response.body.details.length).toBeGreaterThan(0);
+    expect(Term.create).not.toHaveBeenCalled();
+  });
+  // Prove partial writes use only supplied fields and enable atomic update validators.
+  it('updates an expired deadline atomically and preserves omitted values', async () => {
+    const changes = { advisingDeadline: '2001-01-01T00:00:00Z' };
+    Term.findByIdAndUpdate.mockResolvedValue(new Term({ ...payload, ...changes, _id: termId }));
+    const response = await mutation('patch', {
+      ...changes,
+      _id: 'injected',
+      $set: { season: 'Summer' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.term.season).toBe(payload.season);
+    expect(response.body.data.term._id).toBe(termId);
+    expect(Term.findByIdAndUpdate).toHaveBeenCalledWith(
+      termId,
+      { $set: changes },
+      { returnDocument: 'after', runValidators: true },
+    );
+  });
+  // Ensure malformed IDs, empty/unknown bodies and bad field values never reach persistence.
+  it.each([
+    [{}, termId],
+    [{ unknown: 'x' }, termId],
+    [{ season: 'Autumn' }, termId],
+    [{ swapDeadline: '' }, termId],
+    [{ season: 'Summer' }, 'bad-id'],
+  ])('rejects invalid patch %j', async (body, id) => {
+    expect((await mutation('patch', body, id)).status).toBe(400);
+    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+  // Missing term IDs must retain the documented 404 error envelope.
+  it('reports a missing stored term', async () => {
+    Term.findByIdAndUpdate.mockResolvedValue(null);
+    const response = await mutation('patch', { season: 'Summer' });
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ success: false, message: 'Academic term not found' });
+  });
+  // Check duplicate-key translation for both mutations without claiming a live index write.
+  it.each(['post', 'patch'])('maps %s database duplicate error to 409', async (method) => {
+    const duplicate = { code: 11000, keyValue: { academicYear: '2026/2027', season: 'Winter' } };
+    (method === 'post' ? Term.create : Term.findByIdAndUpdate).mockRejectedValue(duplicate);
+    expect((await mutation(method, payload)).status).toBe(409);
+  });
+});
+
+describe('Term schema and exact deadline boundaries', () => {
+  // Direct model validation enforces year semantics not delegated to HTTP regex validation.
+  it.each(['2026/2028', 'bad'])('rejects nonconsecutive academic year %s', (academicYear) => {
+    expect(new Term({ ...payload, academicYear }).validateSync().errors.academicYear).toBeDefined();
+  });
+  // Approved unrestricted chronology must survive model validation and schema metadata.
+  it('preserves all field types, required dates, timestamps and unique identity index', () => {
+    expect(
+      new Term({ ...payload, termEnd: '2000-01-01T00:00:00Z' }).validateSync(),
+    ).toBeUndefined();
+    for (const name of Object.keys(payload).slice(2)) {
+      expect(Term.schema.path(name).instance).toBe('Date');
+      expect(Term.schema.path(name).isRequired).toBe(true);
+    }
+    expect(Term.schema.options.timestamps).toBe(true);
+    expect(Term.schema.indexes()).toContainEqual([
+      { academicYear: 1, season: 1 },
+      { unique: true },
+    ]);
+  });
+  // Deadlines permit the exact millisecond and reject the first subsequent millisecond.
+  it.each([-1, 0, 1])('evaluates relative deadline offset %d milliseconds', (offset) => {
+    vi.useFakeTimers();
+    const deadline = new Date('2026-10-04T20:59:59.123Z');
+    vi.setSystemTime(deadline.getTime() + offset);
+    if (offset > 0) {
+      try {
+        assertDeadlineOpen(deadline);
+        throw new Error('guard did not block');
+      } catch (error) {
+        expect(error.statusCode).toBe(403);
+      }
+    } else expect(() => assertDeadlineOpen(deadline)).not.toThrow();
+  });
+  // Invalid stored values must fail closed rather than authorize an affected action.
+  it.each([undefined, null, '2026-10-04T20:00:00Z', new Date('invalid')])(
+    'fails closed for %j',
+    (value) => {
+      expect(() => assertDeadlineOpen(value)).toThrow(TypeError);
+    },
+  );
+});

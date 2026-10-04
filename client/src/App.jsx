@@ -4,6 +4,8 @@ import ProtectedRoute from './routes/ProtectedRoute';
 import LoginPage from './pages/auth/LoginPage';
 import HomePage from './pages/HomePage';
 import NotFoundPage from './pages/NotFoundPage';
+import TermsPage from './pages/terms/TermsPage';
+import { ROLES } from './utils/constants';
 
 // Add your feature's pages inside the <AppLayout> route below, for example:
 //   <Route path="/courses" element={<CoursesPage />} />
@@ -19,6 +21,9 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/terms" element={<TermsPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />
