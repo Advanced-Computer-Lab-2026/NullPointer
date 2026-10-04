@@ -9,24 +9,47 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import dayjs from 'dayjs';
-import { getAdvisingStudents } from '../../api/advisingStudents';
+import { getAdvisingStudents, searchAdvisingStudents } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 
 // REQ-050: advisors see every advising student, including those assigned to other advisors.
+// REQ-051: advisors can search by student ID, full name or GUC email.
 export default function AdvisingStudentsPage() {
   const [students, setStudents] = useState([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Runs on first load and whenever the search text changes.
+  // The 300ms timer waits until the user stops typing, so we don't call the server on every keystroke.
   useEffect(() => {
-    getAdvisingStudents()
-      .then(setStudents)
-      .catch((e) => setError(getErrorMessage(e)))
-      .finally(() => setLoading(false));
-  }, []);
+    let ignore = false; // protects against an older request finishing after a newer one
+    const timer = setTimeout(() => {
+      const term = search.trim();
+      setLoading(true);
+      setError('');
+      const request = term ? searchAdvisingStudents(term) : getAdvisingStudents();
+      request
+        .then((data) => {
+          if (!ignore) setStudents(data);
+        })
+        .catch((e) => {
+          if (!ignore) setError(getErrorMessage(e));
+        })
+        .finally(() => {
+          if (!ignore) setLoading(false);
+        });
+    }, 300);
+
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
 
   return (
     <>
@@ -34,10 +57,23 @@ export default function AdvisingStudentsPage() {
         Advising Students
       </Typography>
 
+      <TextField
+        label="Search by student ID, name or email"
+        size="small"
+        fullWidth
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        sx={{ mb: 2, maxWidth: 480 }}
+      />
+
       {loading && <CircularProgress />}
       {error && <Alert severity="error">{error}</Alert>}
       {!loading && !error && students.length === 0 && (
-        <Alert severity="info">No advising students found.</Alert>
+        <Alert severity="info">
+          {search.trim()
+            ? 'No advising students match your search.'
+            : 'No advising students found.'}
+        </Alert>
       )}
 
       {!loading && !error && students.length > 0 && (
