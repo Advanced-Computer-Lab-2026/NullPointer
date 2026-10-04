@@ -3,53 +3,73 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
-  Divider,
+  IconButton,
   Stack,
   Typography,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import { getMyCourse } from '../api/schedules';
 import { getErrorMessage } from '../api/http';
-import { SESSION_COLORS, SLOT_TYPE_LABELS } from '../utils/scheduleConstants';
+import { SLOT_TYPE_LABELS, slotTone } from '../utils/scheduleConstants';
 
 function SessionList({ title, type, sessions }) {
-  const color = SESSION_COLORS[type];
   return (
     <Box>
-      <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
+      <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
         {title}
       </Typography>
       {sessions.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          None for this course
+        <Typography variant="body2" color="textSecondary">
+          This course has no {title.toLowerCase()}.
         </Typography>
       ) : (
-        <Stack spacing={0.75}>
+        <Stack spacing={1}>
           {sessions.map((s) => (
             <Box
               key={s.slotId}
-              sx={{
-                p: 1,
-                borderRadius: 1,
-                bgcolor: color.bg,
-                borderLeft: `4px solid ${color.border}`,
+              sx={(theme) => {
+                const tone = slotTone(theme, type);
+                return {
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '110px 120px 1fr' },
+                  gap: { xs: 0.25, sm: 2 },
+                  alignItems: 'center',
+                  px: 1.5,
+                  py: 1.25,
+                  borderRadius: 1.5,
+                  bgcolor: tone.bg,
+                  borderLeft: `3px solid ${tone.main}`,
+                };
               }}
             >
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                {s.day} · {s.startTime} - {s.endTime}
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                {s.day}
               </Typography>
-              <Typography variant="caption">
-                {SLOT_TYPE_LABELS[type]} group {s.groupNumber} · Room {s.room}
+              <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {s.startTime}–{s.endTime}
+              </Typography>
+              <Typography variant="body2" color="textSecondary">
+                {SLOT_TYPE_LABELS[type]} group {s.groupNumber}, room {s.room}
               </Typography>
             </Box>
           ))}
         </Stack>
       )}
+    </Box>
+  );
+}
+
+function Fact({ label, value }) {
+  return (
+    <Box>
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+        {label}
+      </Typography>
+      <Typography sx={{ fontWeight: 700 }}>{value}</Typography>
     </Box>
   );
 }
@@ -75,9 +95,43 @@ export default function CourseDetailsDialog({ offeringId, onClose }) {
   const { loading, course, error } = state;
 
   return (
-    <Dialog open={Boolean(offeringId)} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{course ? `${course.code} · ${course.name}` : 'Course details'}</DialogTitle>
-      <DialogContent dividers>
+    <Dialog
+      open={Boolean(offeringId)}
+      onClose={onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="course-details-title"
+      slotProps={{ paper: { sx: { borderRadius: 3 } } }}
+    >
+      <Box sx={{ px: 3, pt: 3, pb: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Box id="course-details-title">
+            <Typography color="primary" sx={{ fontWeight: 700 }}>
+              {course?.code ?? 'Course details'}
+            </Typography>
+            <Typography variant="h5" component="h2" sx={{ fontWeight: 700, lineHeight: 1.25 }}>
+              {course?.name ?? ''}
+            </Typography>
+          </Box>
+          <IconButton aria-label="Close" onClick={onClose} sx={{ mt: -1, mr: -1 }}>
+            <CloseIcon />
+          </IconButton>
+        </Stack>
+        {course && (
+          <Stack direction="row" spacing={4} sx={{ mt: 2, flexWrap: 'wrap', rowGap: 1.5 }}>
+            <Fact label="Credit hours" value={course.creditHours} />
+            <Fact label="Hours per week" value={course.weeklyHours} />
+            <Fact label="Classes per week" value={course.totalSessions} />
+            {course.instructors.length > 0 && (
+              <Fact
+                label={course.instructors.length > 1 ? 'Instructors' : 'Instructor'}
+                value={course.instructors.join(', ')}
+              />
+            )}
+          </Stack>
+        )}
+      </Box>
+      <DialogContent sx={{ px: 3, py: 2.5 }}>
         {loading && (
           <Box sx={{ py: 4, textAlign: 'center' }}>
             <CircularProgress />
@@ -85,33 +139,14 @@ export default function CourseDetailsDialog({ offeringId, onClose }) {
         )}
         {error && <Alert severity="error">{error}</Alert>}
         {course && (
-          <Stack spacing={2}>
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-              <Chip label={`${course.creditHours} credit hours`} color="primary" />
-              <Chip label={`${course.weeklyHours} hours / week`} variant="outlined" />
-              <Chip label={`${course.totalSessions} sessions / week`} variant="outlined" />
-              {course.courseType && (
-                <Chip
-                  label={course.courseType}
-                  variant="outlined"
-                  sx={{ textTransform: 'capitalize' }}
-                />
-              )}
-            </Stack>
-            {course.instructors.length > 0 && (
-              <Typography variant="body2">
-                <strong>Instructor{course.instructors.length > 1 ? 's' : ''}:</strong>{' '}
-                {course.instructors.join(', ')}
-              </Typography>
-            )}
-            <Divider />
+          <Stack spacing={2.5}>
             <SessionList title="Lectures" type="lecture" sessions={course.lectures} />
             <SessionList title="Tutorials" type="tutorial" sessions={course.tutorials} />
             <SessionList title="Labs" type="lab" sessions={course.labs} />
           </Stack>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
     </Dialog>
