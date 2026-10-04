@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { AppBar, Box, Button, Drawer, List, ListItemButton, ListItemText, Toolbar, Typography } from '@mui/material';
+import NotificationBell from '../components/NotificationBell';
 import useAuth from '../hooks/useAuth';
 import navItems from './navItems';
 import { ROLE_LABELS } from '../utils/constants';
@@ -18,6 +19,7 @@ export default function AppLayout() {
           <Typography variant="h6" sx={{ flexGrow: 1 }}>
             University Scheduling System
           </Typography>
+          <NotificationBell />
           <Typography variant="body2" sx={{ mr: 2 }}>
             {user.fullName} ({ROLE_LABELS[user.role]})
           </Typography>
