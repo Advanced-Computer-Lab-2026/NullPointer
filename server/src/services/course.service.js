@@ -7,15 +7,7 @@ export async function createCourse(data) {
     throw ApiError.conflict(`A course with code ${data.code} already exists`);
   }
 
-  // Every prerequisite must already be in the catalogue.
-  if (data.prerequisites?.length) {
-    const found = await Course.find({ code: { $in: data.prerequisites } }).select('code');
-    const foundCodes = new Set(found.map((c) => c.code));
-    const missing = data.prerequisites.filter((code) => !foundCodes.has(code));
-    if (missing.length) {
-      throw ApiError.badRequest(`Prerequisite course(s) not found: ${missing.join(', ')}`);
-    }
-  }
+  await assertPrerequisitesExist(data.prerequisites);
 
   return Course.create(data); // a concurrent duplicate code is caught by the unique index (errorHandler -> 409)
 }
@@ -45,4 +37,41 @@ export async function getCourseById(id) {
   const course = await Course.findById(id);
   if (!course) throw ApiError.notFound('Course not found');
   return course;
+}
+
+// Checks that every prerequisite code is in the catalogue (shared by create and update).
+async function assertPrerequisitesExist(codes) {
+  if (!codes?.length) return;
+  const found = await Course.find({ code: { $in: codes } }).select('code');
+  const foundCodes = new Set(found.map((c) => c.code));
+  const missing = codes.filter((code) => !foundCodes.has(code));
+  if (missing.length) {
+    throw ApiError.badRequest(`Prerequisite course(s) not found: ${missing.join(', ')}`);
+  }
+}
+
+// REQ-20: an administrator edits a course. `data` holds only the fields to change, already validated by Joi.
+// The code is the course's identity (other courses list it as a prerequisite), so it cannot be changed.
+export async function updateCourse(id, data) {
+  const course = await Course.findById(id);
+  if (!course) throw ApiError.notFound('Course not found');
+
+  const { code, ...changes } = data;
+  if (code && code !== course.code) throw ApiError.badRequest('Course code cannot be changed');
+
+  course.set(changes);
+
+  // The rules that depend on several fields are checked on the final result, not only on what was sent.
+  if (course.type === 'core' && !course.recommendedSemesters.length) {
+    throw ApiError.badRequest('A core course needs a recommended semester');
+  }
+  if (course.recommendedSemesters.some((s) => !course.majors.includes(s.major))) {
+    throw ApiError.badRequest('Each recommended semester must use one of the selected majors');
+  }
+  if (course.prerequisites.includes(course.code)) {
+    throw ApiError.badRequest('A course cannot be its own prerequisite');
+  }
+  if (changes.prerequisites) await assertPrerequisitesExist(course.prerequisites);
+
+  return course.save(); // the schema validates enums and minimums again (errorHandler -> 400)
 }

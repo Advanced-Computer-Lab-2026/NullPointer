@@ -47,6 +47,24 @@ const createCourseSchema = Joi.object({
   return value;
 });
 
+// REQ-20: every field is optional, but at least one must be sent. No defaults here: a default would overwrite saved values.
+const updateCourseSchema = Joi.object({
+  code: Joi.forbidden().messages({ 'any.unknown': 'Course code cannot be changed' }),
+  name: Joi.string().trim(),
+  creditHours: Joi.number().min(0),
+  lectureHours: Joi.number().min(0),
+  tutorialHours: Joi.number().min(0),
+  labHours: Joi.number().min(0),
+  type: Joi.string().valid(...COURSE_TYPES),
+  majors: Joi.array().items(Joi.string().valid(...MAJORSCODE)).unique().min(1),
+  recommendedSemesters: Joi.array().items(semesterEntry).unique('major'),
+  offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique().min(1),
+  prerequisites: Joi.array().items(code).unique(),
+})
+  .min(1)
+  .messages({ 'object.min': 'Send at least one field to update' });
+
+router.patch('/:id', validate(updateCourseSchema), controller.update); 
 router.get('/', controller.list); // REQ-19
 router.get('/:id', controller.getOne); // REQ-19 (any fixed GET path must be declared above this line)
 router.post('/', validate(createCourseSchema), controller.create);

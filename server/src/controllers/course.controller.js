@@ -17,3 +17,9 @@ export const getOne = asyncHandler(async (req, res) => {
   const course = await courseService.getCourseById(req.params.id);
   res.json({ success: true, data: course });
 });
+
+// REQ-20
+export const update = asyncHandler(async (req, res) => {
+  const course = await courseService.updateCourse(req.params.id, req.body);
+  res.json({ success: true, data: course });
+});
