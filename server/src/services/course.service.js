@@ -62,8 +62,8 @@ export async function updateCourse(id, data) {
   course.set(changes);
 
   // The rules that depend on several fields are checked on the final result, not only on what was sent.
-  if (course.type === 'core' && !course.recommendedSemesters.length) {
-    throw ApiError.badRequest('A core course needs a recommended semester');
+  if (!course.recommendedSemesters.length) {
+    throw ApiError.badRequest('A course needs at least one recommended semester');
   }
   if (course.recommendedSemesters.some((s) => !course.majors.includes(s.major))) {
     throw ApiError.badRequest('Each recommended semester must use one of the selected majors');

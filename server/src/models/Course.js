@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { COURSE_TYPES, SEASONS, MAJORSCODE,COURSE_CODE_REGEX } from '../config/constants.js';
+import { COURSE_TYPES, SEASONS, MAJORSCODE, COURSE_CODE_REGEX } from '../config/constants.js';
 
 const semesterSchema = new mongoose.Schema(
   {
@@ -19,7 +19,11 @@ const courseSchema = new mongoose.Schema(
     labHours: { type: Number, default: 0, min: 0 },
     type: { type: String, enum: COURSE_TYPES, required: true },
     majors: [{ type: String, enum: MAJORSCODE }], // majors the course belongs to
-    recommendedSemesters: { type: [semesterSchema], default: [] }, // e.g. DMET 502: [{DMET,5},{CSEN,7}]
+    // e.g. DMET 502: [{DMET,5},{CSEN,7}]. Every course needs at least one, even for writers that skip Joi (seed, CSV import).
+    recommendedSemesters: {
+      type: [semesterSchema],
+      validate: { validator: (v) => v.length > 0, message: 'A course needs at least one recommended semester' },
+    },
     offeringSeasons: [{ type: String, enum: SEASONS }],
     prerequisites: { type: [String], default: [] }, // course codes, checked in the service
   },

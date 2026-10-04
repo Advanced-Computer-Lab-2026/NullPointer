@@ -13,7 +13,7 @@ router.use(authenticate, authorize(ROLES.ADMINISTRATOR));
 const hours = Joi.number().min(0).default(0);
 
 const code = Joi.string().trim().pattern(COURSE_CODE_REGEX).messages({
-  'string.pattern.base': 'Course code must look like "CSEN 102" (capital letters, one space, 2-4 digits)',
+  'string.pattern.base': 'Course code must look like "CSEN 102" (letters, one space, 2-4 digits)',
 });
 
 const semesterEntry = Joi.object({
@@ -33,15 +33,17 @@ const createCourseSchema = Joi.object({
   recommendedSemesters: Joi.array()
     .items(semesterEntry)
     .unique('major') // one semester per major
-    .default([])
-    .when('type', { is: 'core', then: Joi.array().min(1).required() }), // core courses need a semester
+    .min(1) // every course needs at least one recommended semester, whatever its type
+    .required(),
   offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique().min(1).required(),
   prerequisites: Joi.array().items(code).unique().default([]),
 }).custom((value, helpers) => {
-  if (value.recommendedSemesters.some((s) => !value.majors.includes(s.major))) {
+  // Fields that failed their own rule may be missing here, so default them to empty lists instead of crashing.
+  const { majors = [], recommendedSemesters = [], prerequisites = [] } = value;
+  if (recommendedSemesters.some((s) => !majors.includes(s.major))) {
     return helpers.message('Each recommended semester must use one of the selected majors');
   }
-  if (value.prerequisites.includes(value.code)) {
+  if (prerequisites.includes(value.code)) {
     return helpers.message('A course cannot be its own prerequisite');
   }
   return value;
@@ -57,8 +59,8 @@ const updateCourseSchema = Joi.object({
   labHours: Joi.number().min(0),
   type: Joi.string().valid(...COURSE_TYPES),
   majors: Joi.array().items(Joi.string().valid(...MAJORSCODE)).unique().min(1),
-  recommendedSemesters: Joi.array().items(semesterEntry).unique('major'),
-  offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique().min(1),
+  recommendedSemesters: Joi.array().items(semesterEntry).unique('major').min(1), // an empty list is never accepted
+  offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique(),
   prerequisites: Joi.array().items(code).unique(),
 })
   .min(1)
