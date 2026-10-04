@@ -4,7 +4,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   IconButton,
   MenuItem,
@@ -15,10 +14,20 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+import BeachAccessOutlinedIcon from '@mui/icons-material/BeachAccessOutlined';
+import ThumbUpAltOutlinedIcon from '@mui/icons-material/ThumbUpAltOutlined';
+import DoNotDisturbOnOutlinedIcon from '@mui/icons-material/DoNotDisturbOnOutlined';
+import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
+import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PageHeader from '../../components/PageHeader';
 import { getMyPreferences, saveMyPreferences } from '../../api/preferences';
 import { getErrorMessage } from '../../api/http';
 
@@ -32,14 +41,31 @@ const SLOT_TYPES = [
 const MAX_PREFERENCES = 20;
 const NOTE_MAX = 500;
 
+// Each preference type: its label, icon and the theme colour that shows whether it asks for or against something.
 const TYPES = [
-  { value: 'desiredDayOff', label: 'Desired day off' },
-  { value: 'preferredDay', label: 'Preferred day' },
-  { value: 'avoidedDay', label: 'Avoided day' },
-  { value: 'preferredTimeRange', label: 'Preferred time range' },
-  { value: 'avoidedTimeRange', label: 'Avoided time range' },
-  { value: 'preferredGroup', label: 'Preferred group' },
+  {
+    value: 'desiredDayOff',
+    label: 'Desired day off',
+    icon: BeachAccessOutlinedIcon,
+    tone: 'primary',
+  },
+  { value: 'preferredDay', label: 'Preferred day', icon: ThumbUpAltOutlinedIcon, tone: 'success' },
+  { value: 'avoidedDay', label: 'Avoided day', icon: DoNotDisturbOnOutlinedIcon, tone: 'warning' },
+  {
+    value: 'preferredTimeRange',
+    label: 'Preferred time range',
+    icon: ScheduleOutlinedIcon,
+    tone: 'success',
+  },
+  {
+    value: 'avoidedTimeRange',
+    label: 'Avoided time range',
+    icon: TimerOffOutlinedIcon,
+    tone: 'warning',
+  },
+  { value: 'preferredGroup', label: 'Preferred group', icon: GroupsOutlinedIcon, tone: 'info' },
 ];
+const typeInfo = (type) => TYPES.find((t) => t.value === type) ?? TYPES[0];
 
 const isDayType = (type) => ['desiredDayOff', 'preferredDay', 'avoidedDay'].includes(type);
 const isRangeType = (type) => ['preferredTimeRange', 'avoidedTimeRange'].includes(type);
@@ -85,7 +111,12 @@ function toItem(row) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// One ranked preference
+// ---------------------------------------------------------------------------
 function PreferenceRow({ row, index, count, disabled, hasError, onChange, onMove, onRemove }) {
+  const info = typeInfo(row.type);
+  const Icon = info.icon;
   const set = (field) => (e) => onChange({ ...row, [field]: e.target.value });
   const setType = (e) => {
     const type = e.target.value;
@@ -95,18 +126,64 @@ function PreferenceRow({ row, index, count, disabled, hasError, onChange, onMove
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 1.5, borderColor: hasError ? 'error.main' : undefined }}>
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={1.5}
-        sx={{ alignItems: { md: 'center' } }}
+    <Box
+      sx={(theme) => ({
+        display: 'grid',
+        gridTemplateColumns: { xs: '40px 1fr', md: '40px 1fr auto' },
+        gap: 1.5,
+        alignItems: 'center',
+        p: 1.5,
+        borderRadius: 2,
+        border: 1,
+        borderColor: hasError ? 'error.main' : 'divider',
+        bgcolor: hasError ? alpha(theme.palette.error.main, 0.06) : 'background.paper',
+        transition: theme.transitions.create(['border-color', 'background-color']),
+      })}
+    >
+      {/* Rank and type icon */}
+      <Box
+        sx={(theme) => ({
+          width: 40,
+          height: 40,
+          borderRadius: '50%',
+          display: 'grid',
+          placeItems: 'center',
+          position: 'relative',
+          color: `${info.tone}.main`,
+          bgcolor: alpha(theme.palette[info.tone].main, theme.palette.mode === 'dark' ? 0.2 : 0.12),
+        })}
       >
-        <Chip
-          label={`#${index + 1}`}
-          color={index === 0 ? 'primary' : 'default'}
-          sx={{ fontWeight: 700, minWidth: 48, alignSelf: { xs: 'flex-start', md: 'center' } }}
-        />
+        <Icon fontSize="small" />
+        <Box
+          component="span"
+          sx={{
+            position: 'absolute',
+            top: -6,
+            right: -6,
+            minWidth: 20,
+            height: 20,
+            px: 0.5,
+            borderRadius: 10,
+            fontSize: 11,
+            fontWeight: 700,
+            lineHeight: '20px',
+            textAlign: 'center',
+            color: 'primary.contrastText',
+            bgcolor: index === 0 ? 'primary.main' : 'text.secondary',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+          aria-label={`Priority ${index + 1}`}
+        >
+          {index + 1}
+        </Box>
+      </Box>
 
+      {/* Fields */}
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1.5}
+        sx={{ flexWrap: 'wrap', rowGap: 1.5 }}
+      >
         <TextField
           select
           size="small"
@@ -223,51 +300,208 @@ function PreferenceRow({ row, index, count, disabled, hasError, onChange, onMove
             </TextField>
           </>
         )}
-
-        <Box sx={{ flexGrow: 1 }} />
-        <Stack direction="row">
-          <Tooltip title="Higher priority">
-            <span>
-              <IconButton
-                size="small"
-                aria-label="Higher priority"
-                onClick={() => onMove(index, -1)}
-                disabled={disabled || index === 0}
-              >
-                <ArrowUpwardIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Lower priority">
-            <span>
-              <IconButton
-                size="small"
-                aria-label="Lower priority"
-                onClick={() => onMove(index, 1)}
-                disabled={disabled || index === count - 1}
-              >
-                <ArrowDownwardIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Remove">
-            <span>
-              <IconButton
-                size="small"
-                color="error"
-                aria-label="Remove"
-                onClick={() => onRemove(index)}
-                disabled={disabled}
-              >
-                <DeleteOutlinedIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Stack>
       </Stack>
+
+      {/* Reorder and remove */}
+      <Stack
+        direction="row"
+        sx={{ gridColumn: { xs: '2', md: 'auto' }, justifySelf: { xs: 'start', md: 'end' } }}
+      >
+        <Tooltip title="Move up">
+          <span>
+            <IconButton
+              size="small"
+              aria-label="Move up"
+              onClick={() => onMove(index, -1)}
+              disabled={disabled || index === 0}
+            >
+              <ArrowUpwardIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title="Move down">
+          <span>
+            <IconButton
+              size="small"
+              aria-label="Move down"
+              onClick={() => onMove(index, 1)}
+              disabled={disabled || index === count - 1}
+            >
+              <ArrowDownwardIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title="Remove">
+          <span>
+            <IconButton
+              size="small"
+              color="error"
+              aria-label="Remove"
+              onClick={() => onRemove(index)}
+              disabled={disabled}
+            >
+              <DeleteOutlinedIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Stack>
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Live preview: how the ranked preferences shape the week
+// ---------------------------------------------------------------------------
+const DAY_RULES = {
+  desiredDayOff: { label: 'Day off', tone: 'primary' },
+  preferredDay: { label: 'Preferred', tone: 'success' },
+  avoidedDay: { label: 'Avoid', tone: 'warning' },
+};
+
+function WeekPreview({ rows }) {
+  // the highest-ranked rule wins for each day
+  const byDay = new Map();
+  rows.forEach((row, index) => {
+    if (isDayType(row.type) && row.day && !byDay.has(row.day)) {
+      byDay.set(row.day, { ...DAY_RULES[row.type], rank: index + 1 });
+    }
+  });
+  const ranges = rows
+    .map((row, index) => ({ row, rank: index + 1 }))
+    .filter(({ row }) => isRangeType(row.type));
+  const groups = rows
+    .map((row, index) => ({ row, rank: index + 1 }))
+    .filter(({ row }) => row.type === 'preferredGroup');
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3 }}>
+      <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
+        Your week, as you asked for it
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Updates as you edit. Your advisor sees the same priorities.
+      </Typography>
+
+      <Stack spacing={0.75}>
+        {DAYS.map((day) => {
+          const rule = byDay.get(day);
+          return (
+            <Box
+              key={day}
+              sx={(theme) => ({
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                px: 1.5,
+                py: 1,
+                borderRadius: 1.5,
+                border: 1,
+                borderColor: rule ? alpha(theme.palette[rule.tone].main, 0.5) : 'divider',
+                bgcolor: rule
+                  ? alpha(
+                      theme.palette[rule.tone].main,
+                      theme.palette.mode === 'dark' ? 0.18 : 0.08,
+                    )
+                  : 'transparent',
+                ...(rule?.tone === 'primary' && {
+                  backgroundImage: `repeating-linear-gradient(135deg, transparent 0 6px, ${alpha(
+                    theme.palette.primary.main,
+                    0.1,
+                  )} 6px 12px)`,
+                }),
+              })}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {day}
+              </Typography>
+              {rule ? (
+                <Typography variant="caption" sx={{ fontWeight: 700, color: `${rule.tone}.main` }}>
+                  #{rule.rank} {rule.label}
+                </Typography>
+              ) : (
+                <Typography variant="caption" color="textDisabled">
+                  No preference
+                </Typography>
+              )}
+            </Box>
+          );
+        })}
+      </Stack>
+
+      {(ranges.length > 0 || groups.length > 0) && (
+        <Stack spacing={0.5} sx={{ mt: 2 }}>
+          {ranges.map(({ row, rank }) => (
+            <Typography key={row.key} variant="body2" color="textSecondary">
+              <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                #{rank}
+              </Box>{' '}
+              {row.type === 'avoidedTimeRange' ? 'Avoid' : 'Prefer'} {row.startTime}–{row.endTime}{' '}
+              {row.day ? `on ${row.day}` : 'every day'}
+            </Typography>
+          ))}
+          {groups.map(({ row, rank }) => (
+            <Typography key={row.key} variant="body2" color="textSecondary">
+              <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                #{rank}
+              </Box>{' '}
+              Group {row.groupNumber}
+              {row.courseCode.trim() ? ` for ${row.courseCode.trim().toUpperCase()}` : ''}
+              {row.slotType ? ` (${row.slotType})` : ''}
+            </Typography>
+          ))}
+        </Stack>
+      )}
     </Paper>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Deadline badge
+// ---------------------------------------------------------------------------
+function Deadline({ locked, deadline }) {
+  const daysLeft = Math.max(0, deadline.diff(dayjs(), 'day'));
+  return (
+    <Box
+      sx={(theme) => ({
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        px: 2,
+        py: 1.25,
+        borderRadius: 2,
+        border: 1,
+        borderColor: locked ? 'divider' : alpha(theme.palette.success.main, 0.5),
+        bgcolor: locked
+          ? 'action.hover'
+          : alpha(theme.palette.success.main, theme.palette.mode === 'dark' ? 0.16 : 0.08),
+      })}
+    >
+      {locked ? (
+        <LockOutlinedIcon color="disabled" />
+      ) : (
+        <EventAvailableOutlinedIcon color="success" />
+      )}
+      <Box>
+        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          {locked
+            ? `Closed on ${deadline.format('D MMM YYYY')}`
+            : `Open until ${deadline.format('D MMM, HH:mm')}`}
+        </Typography>
+        <Typography variant="caption" color="textSecondary">
+          {locked
+            ? 'The advising deadline has passed'
+            : daysLeft === 0
+              ? 'Last day to submit'
+              : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
 // REQ-057: an advising student submits or updates ranked scheduling preferences before the advising deadline.
 export default function PreferencesPage() {
@@ -329,7 +563,14 @@ export default function PreferencesPage() {
       </Box>
     );
   }
-  if (loadError) return <Alert severity="warning">{loadError}</Alert>;
+  if (loadError) {
+    return (
+      <Stack spacing={3}>
+        <PageHeader title="Scheduling preferences" />
+        <Alert severity="warning">{loadError}</Alert>
+      </Stack>
+    );
+  }
 
   const locked = !info.isOpen;
   const deadline = dayjs(info.term.advisingDeadline);
@@ -342,113 +583,129 @@ export default function PreferencesPage() {
   );
 
   return (
-    <Stack spacing={2.5} sx={{ maxWidth: 1100 }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1}
-        sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between' }}
-      >
-        <Box>
-          <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
-            Scheduling preferences
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {info.term.season} {info.term.academicYear} ·{' '}
-            {info.submitted
-              ? `Last updated ${dayjs(info.preferences.updatedAt).format('D MMM YYYY, HH:mm')} (version ${info.preferences.revision})`
-              : 'Not submitted yet'}
-          </Typography>
-        </Box>
-        <Chip
-          color={locked ? 'default' : 'success'}
-          variant={locked ? 'outlined' : 'filled'}
-          label={
-            locked
-              ? `Closed since ${deadline.format('D MMM YYYY')}`
-              : `Open until ${deadline.format('D MMM YYYY, HH:mm')}`
-          }
-        />
-      </Stack>
-
-      <Alert severity="info">{info.disclaimer}</Alert>
-      {locked && (
-        <Alert severity="warning">
-          The advising deadline has passed. Your preferences can no longer be changed.
-        </Alert>
-      )}
-
-      <Box>
-        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-          Your preferences, by priority
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          #1 matters most. Use the arrows to change the order.
-        </Typography>
-      </Box>
-
-      {rows.length === 0 && (
-        <Paper variant="outlined" sx={{ p: 3, textAlign: 'center', color: 'text.secondary' }}>
-          {locked
-            ? 'No preferences were submitted.'
-            : 'No preferences yet. Add your first one below.'}
-        </Paper>
-      )}
-      {rows.map((row, index) => (
-        <PreferenceRow
-          key={row.key}
-          row={row}
-          index={index}
-          count={rows.length}
-          disabled={locked || saving}
-          hasError={rowsWithErrors.has(index)}
-          onChange={(r) => update(index, r)}
-          onMove={move}
-          onRemove={remove}
-        />
-      ))}
-
-      <Box>
-        <Button
-          startIcon={<AddIcon />}
-          onClick={add}
-          disabled={locked || saving || rows.length >= MAX_PREFERENCES}
-        >
-          Add preference
-        </Button>
-        {rows.length >= MAX_PREFERENCES && (
-          <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-            Maximum {MAX_PREFERENCES} preferences
-          </Typography>
-        )}
-      </Box>
-
-      <TextField
-        label="Note to your advisor (optional)"
-        multiline
-        minRows={2}
-        value={note}
-        onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
-        disabled={locked || saving}
-        helperText={`${note.length}/${NOTE_MAX}`}
+    <Stack spacing={3} sx={{ maxWidth: 1280 }}>
+      <PageHeader
+        title="Scheduling preferences"
+        description={`Tell your advisor how you would like your ${info.term.season} ${info.term.academicYear} week to look. ${
+          info.submitted
+            ? `Last saved ${dayjs(info.preferences.updatedAt).format('D MMM YYYY, HH:mm')} (version ${info.preferences.revision}).`
+            : 'You have not submitted any preferences yet.'
+        }`}
+        actions={<Deadline locked={locked} deadline={deadline} />}
       />
 
-      {saveError && (
-        <Alert severity="error" onClose={() => setSaveError(null)}>
-          {saveError.message}
-          {saveError.details.length > 1 && (
-            <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-              {saveError.details.map((d) => (
-                <li key={`${d.path}-${d.message}`}>{d.message}</li>
-              ))}
-            </Box>
-          )}
-        </Alert>
-      )}
+      <Alert severity="info" variant="outlined">
+        {info.disclaimer}
+      </Alert>
 
-      <Box>
-        <Button variant="contained" size="large" onClick={handleSave} disabled={locked || saving}>
-          {saving ? 'Saving…' : info.submitted ? 'Update preferences' : 'Submit preferences'}
-        </Button>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 340px' },
+          gap: 3,
+          alignItems: 'start',
+        }}
+      >
+        {/* Ranked list */}
+        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}>
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
+            Ranked preferences
+          </Typography>
+          <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+            Number 1 matters most. Use the arrows to change the order.
+          </Typography>
+
+          <Stack spacing={1.5}>
+            {rows.length === 0 && (
+              <Box
+                sx={{
+                  py: 5,
+                  px: 2,
+                  textAlign: 'center',
+                  borderRadius: 2,
+                  border: 1,
+                  borderStyle: 'dashed',
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography sx={{ fontWeight: 600 }}>
+                  {locked ? 'No preferences were submitted' : 'Start with what matters most to you'}
+                </Typography>
+                {!locked && (
+                  <Typography variant="body2" color="textSecondary">
+                    For example a day off, a time to avoid, or the tutorial group you want.
+                  </Typography>
+                )}
+              </Box>
+            )}
+
+            {rows.map((row, index) => (
+              <PreferenceRow
+                key={row.key}
+                row={row}
+                index={index}
+                count={rows.length}
+                disabled={locked || saving}
+                hasError={rowsWithErrors.has(index)}
+                onChange={(r) => update(index, r)}
+                onMove={move}
+                onRemove={remove}
+              />
+            ))}
+
+            {!locked && (
+              <Button
+                variant="outlined"
+                startIcon={<AddIcon />}
+                onClick={add}
+                disabled={saving || rows.length >= MAX_PREFERENCES}
+                sx={{ borderStyle: 'dashed', py: 1.25 }}
+              >
+                {rows.length >= MAX_PREFERENCES
+                  ? `Maximum ${MAX_PREFERENCES} preferences`
+                  : 'Add preference'}
+              </Button>
+            )}
+          </Stack>
+        </Paper>
+
+        {/* Preview, note and submit */}
+        <Stack spacing={2} sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
+          <WeekPreview rows={rows} />
+
+          <TextField
+            label="Note to your advisor (optional)"
+            multiline
+            minRows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
+            disabled={locked || saving}
+            helperText={`${note.length}/${NOTE_MAX}`}
+          />
+
+          {saveError && (
+            <Alert severity="error" onClose={() => setSaveError(null)}>
+              {saveError.message}
+              {saveError.details.length > 1 && (
+                <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                  {saveError.details.map((d) => (
+                    <li key={`${d.path}-${d.message}`}>{d.message}</li>
+                  ))}
+                </Box>
+              )}
+            </Alert>
+          )}
+
+          <Button
+            variant="contained"
+            size="large"
+            onClick={handleSave}
+            disabled={locked || saving}
+            fullWidth
+          >
+            {saving ? 'Saving…' : info.submitted ? 'Update preferences' : 'Submit preferences'}
+          </Button>
+        </Stack>
       </Box>
 
       <Snackbar open={Boolean(saved)} autoHideDuration={3500} onClose={() => setSaved('')}>

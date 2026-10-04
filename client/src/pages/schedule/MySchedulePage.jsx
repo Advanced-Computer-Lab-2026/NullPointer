@@ -1,104 +1,27 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Chip,
-  CircularProgress,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import WeeklyCalendar from '../../components/WeeklyCalendar';
+import { Box, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
+import PageHeader from '../../components/PageHeader';
 import ScheduleHeader from '../../components/ScheduleHeader';
+import WeeklyCalendar from '../../components/WeeklyCalendar';
+import RegisteredCoursesTable from '../../components/RegisteredCoursesTable';
 import CourseDetailsDialog from '../../components/CourseDetailsDialog';
 import SchedulePdfButtons from '../../components/SchedulePdfButtons';
 import { getMyCourses, getMySchedule } from '../../api/schedules';
 import { getErrorMessage } from '../../api/http';
-import { SESSION_COLORS, SLOT_TYPE_LABELS } from '../../utils/scheduleConstants';
 
-// REQ-032: registered courses, credit hours of each and the total. Selecting a course opens REQ-033.
-function RegisteredCourses({ data, onSelect }) {
-  const { courses, courseCount, totalCreditHours } = data;
+function Section({ title, description, children }) {
   return (
-    <Box>
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 600 }}>
-        Registered courses
+    <Box component="section">
+      <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+        {title}
       </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        {courseCount} course{courseCount === 1 ? '' : 's'}. Select a course to see its lecture,
-        tutorial and lab details.
-      </Typography>
-      <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>Code</TableCell>
-              <TableCell>Course</TableCell>
-              <TableCell>Components</TableCell>
-              <TableCell align="right">Credit hours</TableCell>
-              <TableCell padding="checkbox" />
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {courses.map((c) => (
-              <TableRow
-                key={c.offeringId}
-                hover
-                tabIndex={0}
-                sx={{ cursor: 'pointer' }}
-                onClick={() => onSelect(c.offeringId)}
-                onKeyDown={(e) => e.key === 'Enter' && onSelect(c.offeringId)}
-              >
-                <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{c.code}</TableCell>
-                <TableCell>{c.name}</TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5}>
-                    {c.components.map((type) => (
-                      <Chip
-                        key={type}
-                        label={SLOT_TYPE_LABELS[type] ?? type}
-                        size="small"
-                        sx={{
-                          bgcolor: SESSION_COLORS[type]?.bg,
-                          borderLeft: `3px solid ${SESSION_COLORS[type]?.border}`,
-                        }}
-                      />
-                    ))}
-                  </Stack>
-                </TableCell>
-                <TableCell align="right">{c.creditHours}</TableCell>
-                <TableCell padding="checkbox">
-                  <ChevronRightIcon color="action" />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-          <TableFooter>
-            <TableRow>
-              <TableCell
-                colSpan={3}
-                sx={{ fontWeight: 700, fontSize: '0.95rem', color: 'text.primary' }}
-              >
-                Total credit hours
-              </TableCell>
-              <TableCell
-                align="right"
-                sx={{ fontWeight: 700, fontSize: '0.95rem', color: 'text.primary' }}
-              >
-                {totalCreditHours}
-              </TableCell>
-              <TableCell />
-            </TableRow>
-          </TableFooter>
-        </Table>
-      </Paper>
+      {description && (
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
+          {description}
+        </Typography>
+      )}
+      {children}
     </Box>
   );
 }
@@ -137,32 +60,48 @@ export default function MySchedulePage() {
   }
   if (error) {
     return (
-      <>
-        <Typography variant="h5" component="h1" sx={{ fontWeight: 600, mb: 2 }}>
-          My schedule
-        </Typography>
-        <Alert severity="info">{error}</Alert>
-      </>
+      <Stack spacing={3}>
+        <PageHeader title="My schedule" />
+        <Paper
+          variant="outlined"
+          sx={{ p: { xs: 3, sm: 5 }, borderRadius: 3, textAlign: 'center', borderStyle: 'dashed' }}
+        >
+          <EventNoteOutlinedIcon color="disabled" sx={{ fontSize: 48 }} />
+          <Typography variant="h6" component="p" sx={{ fontWeight: 700, mt: 1 }}>
+            {error}
+          </Typography>
+          <Typography color="textSecondary" sx={{ maxWidth: 480, mx: 'auto' }}>
+            Your weekly schedule appears here as soon as it is shared with you.
+          </Typography>
+        </Paper>
+      </Stack>
     );
   }
 
   return (
-    <Stack spacing={3}>
-      <Box>
-        <ScheduleHeader
-          schedule={schedule}
-          title="My schedule"
-          actions={<SchedulePdfButtons isFinal={schedule.isFinal} />}
+    <Stack spacing={4}>
+      <ScheduleHeader
+        schedule={schedule}
+        title="My schedule"
+        creditHours={courses.totalCreditHours}
+        actions={<SchedulePdfButtons isFinal={schedule.isFinal} />}
+      />
+
+      <Section title="This week">
+        <WeeklyCalendar days={schedule.days} />
+      </Section>
+
+      <Section
+        title="Registered courses"
+        description="Select a course to see its lecture, tutorial and lab details."
+      >
+        <RegisteredCoursesTable
+          courses={courses.courses}
+          totalCreditHours={courses.totalCreditHours}
+          onSelect={setSelected}
         />
-        {schedule.status === 'Ready for Student Review' && (
-          <Alert severity="info">
-            Your advisor has prepared this schedule for your review. It becomes final once it is
-            processed.
-          </Alert>
-        )}
-      </Box>
-      <WeeklyCalendar days={schedule.days} />
-      <RegisteredCourses data={courses} onSelect={setSelected} />
+      </Section>
+
       <CourseDetailsDialog key={selected} offeringId={selected} onClose={() => setSelected(null)} />
     </Stack>
   );

@@ -1,6 +1,13 @@
-import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
+import dayjs from 'dayjs';
+import { Box, Stack, Tooltip, Typography } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { SESSION_COLORS, SLOT_TYPE_LABELS, TIME_SLOTS } from '../utils/scheduleConstants';
+import {
+  SLOT_TYPE_LABELS,
+  SLOT_TYPE_ORDER,
+  TIME_SLOTS,
+  slotTone,
+} from '../utils/scheduleConstants';
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 
@@ -10,39 +17,58 @@ function slotIndexOf(session) {
   );
 }
 
+const typeLabel = (type) => SLOT_TYPE_LABELS[type] ?? type;
+const todayName = () => dayjs().format('dddd');
+
 function SessionCard({ session, compact }) {
-  const color = SESSION_COLORS[session.type] ?? { bg: '#F3F4F6', border: '#9CA3AF' };
-  const typeLabel = SLOT_TYPE_LABELS[session.type] ?? session.type;
   return (
     <Tooltip
       arrow
-      title={`${session.courseCode} ${session.courseName} | ${typeLabel} ${session.groupNumber} | ${session.startTime}-${session.endTime} | ${session.room}${session.instructors?.length ? ` | ${session.instructors.join(', ')}` : ''}`}
+      title={`${session.courseCode} ${session.courseName}, ${typeLabel(session.type)} group ${session.groupNumber}, ${session.startTime}–${session.endTime}, room ${session.room}${session.instructors?.length ? `, ${session.instructors.join(', ')}` : ''}`}
     >
       <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          bgcolor: color.bg,
-          borderLeft: `4px solid ${session.hasClash ? '#DC2626' : color.border}`,
-          outline: session.hasClash ? '1px solid #DC2626' : 'none',
-          borderRadius: 1,
-          px: 1,
-          py: compact ? 0.25 : 0.75,
-          overflow: 'hidden',
+        sx={(theme) => {
+          const tone = slotTone(theme, session.type);
+          return {
+            flex: 1,
+            minHeight: 0,
+            px: 1.25,
+            py: compact ? 0.5 : 1,
+            borderRadius: 1.5,
+            bgcolor: tone.bg,
+            borderLeft: `3px solid ${session.hasClash ? theme.palette.error.main : tone.main}`,
+            outline: session.hasClash ? `1px solid ${theme.palette.error.main}` : 'none',
+            overflow: 'hidden',
+          };
         }}
       >
         <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-          <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+          <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }} noWrap>
             {session.courseCode}
           </Typography>
-          {session.hasClash && <WarningAmberIcon sx={{ fontSize: 16, color: '#DC2626' }} />}
+          {session.hasClash && <WarningAmberIcon color="error" sx={{ fontSize: 16 }} />}
         </Stack>
-        <Typography variant="caption" component="div" noWrap>
-          {typeLabel} {session.groupNumber} · {session.room}
-        </Typography>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+          <Typography
+            variant="caption"
+            noWrap
+            sx={(theme) => ({ fontWeight: 600, color: slotTone(theme, session.type).main })}
+          >
+            {typeLabel(session.type)} {session.groupNumber}
+          </Typography>
+          <Typography variant="caption" color="textSecondary" noWrap>
+            {session.room}
+          </Typography>
+        </Stack>
         {!compact && (
-          <Typography variant="caption" component="div" color="text.secondary" noWrap>
-            {session.startTime} - {session.endTime}
+          <Typography
+            variant="caption"
+            component="div"
+            color="textSecondary"
+            sx={{ fontVariantNumeric: 'tabular-nums' }}
+            noWrap
+          >
+            {session.startTime}–{session.endTime}
           </Typography>
         )}
       </Box>
@@ -51,11 +77,12 @@ function SessionCard({ session, compact }) {
 }
 
 /**
- * Saturday–Thursday weekly calendar (REQ-031).
+ * Saturday–Thursday weekly calendar (REQ-031). Today's row is marked; days off are hatched.
  * Props: days = [{ day, isDayOff, sessions: [{ courseCode, courseName, type, groupNumber, startTime, endTime, room, hasClash }] }]
  */
 export default function WeeklyCalendar({ days }) {
-  const columns = `110px repeat(${TIME_SLOTS.length}, minmax(140px, 1fr))`;
+  const columns = `120px repeat(${TIME_SLOTS.length}, minmax(150px, 1fr))`;
+  const today = todayName();
 
   // Put every session into its time-slot column; anything outside the standard slots is listed below.
   const unplaced = [];
@@ -71,120 +98,152 @@ export default function WeeklyCalendar({ days }) {
 
   return (
     <Box>
-      <Box sx={{ overflowX: 'auto' }}>
+      <Box
+        sx={{
+          overflowX: 'auto',
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 3,
+          bgcolor: 'background.paper',
+        }}
+      >
         <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: columns,
-            minWidth: 820,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: 2,
-            overflow: 'hidden',
-          }}
+          role="table"
+          aria-label="Weekly schedule"
+          sx={{ display: 'grid', gridTemplateColumns: columns, minWidth: 880 }}
         >
-          {/* Header row */}
-          <Box sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', p: 1.5 }}>
-            <Typography variant="subtitle2">Day</Typography>
-          </Box>
+          {/* Header row: the GUC slots */}
+          <Box role="columnheader" sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }} />
           {TIME_SLOTS.map((slot) => (
             <Box
+              role="columnheader"
               key={slot.label}
-              sx={{
-                bgcolor: 'primary.main',
-                color: 'primary.contrastText',
-                p: 1,
-                textAlign: 'center',
-              }}
+              sx={{ px: 1.5, py: 1.5, borderBottom: 1, borderLeft: 1, borderColor: 'divider' }}
             >
-              <Typography variant="subtitle2">{slot.label} slot</Typography>
-              <Typography variant="caption">
-                {slot.start} - {slot.end}
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                {slot.label} slot
+              </Typography>
+              <Typography
+                variant="caption"
+                color="textSecondary"
+                sx={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {slot.start}–{slot.end}
               </Typography>
             </Box>
           ))}
 
           {/* Day rows */}
-          {rows.map(({ day, isDayOff, cells }) => [
-            <Box
-              key={`${day}-label`}
-              sx={{
-                bgcolor: 'grey.100',
-                p: 1.5,
-                borderTop: 1,
-                borderColor: 'divider',
-                display: 'flex',
-                alignItems: 'center',
-              }}
-            >
-              <Typography variant="subtitle2">{day}</Typography>
-            </Box>,
-            isDayOff ? (
+          {rows.map(({ day, isDayOff, cells }, r) => {
+            const isToday = day === today;
+            const last = r === rows.length - 1;
+            return [
               <Box
-                key={`${day}-off`}
-                sx={{
-                  gridColumn: `span ${TIME_SLOTS.length}`,
-                  borderTop: 1,
-                  borderColor: 'divider',
-                  bgcolor: 'grey.50',
+                role="rowheader"
+                key={`${day}-label`}
+                sx={(theme) => ({
+                  px: 2,
+                  py: 1.5,
                   display: 'flex',
-                  alignItems: 'center',
+                  flexDirection: 'column',
                   justifyContent: 'center',
-                  minHeight: 76,
-                }}
+                  borderBottom: last ? 0 : 1,
+                  borderColor: 'divider',
+                  boxShadow: isToday ? `inset 3px 0 0 ${theme.palette.primary.main}` : 'none',
+                  bgcolor: isToday ? alpha(theme.palette.primary.main, 0.06) : 'transparent',
+                })}
               >
-                <Chip label="Day off" size="small" variant="outlined" />
-              </Box>
-            ) : (
-              cells.map((cell, i) => (
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {day}
+                </Typography>
+                {isToday && (
+                  <Typography variant="caption" color="primary" sx={{ fontWeight: 600 }}>
+                    Today
+                  </Typography>
+                )}
+              </Box>,
+              isDayOff ? (
                 <Box
-                  key={`${day}-${TIME_SLOTS[i].label}`}
-                  sx={{
-                    borderTop: 1,
-                    borderLeft: 1,
-                    borderColor: 'divider',
-                    p: 0.5,
-                    minHeight: 76,
+                  key={`${day}-off`}
+                  sx={(theme) => ({
+                    gridColumn: `span ${TIME_SLOTS.length}`,
+                    minHeight: 84,
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: 0.5,
-                  }}
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderLeft: 1,
+                    borderBottom: last ? 0 : 1,
+                    borderColor: 'divider',
+                    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 8px, ${alpha(
+                      theme.palette.text.primary,
+                      0.04,
+                    )} 8px 16px)`,
+                  })}
                 >
-                  {cell.map((s) => (
-                    <SessionCard key={s.slotId} session={s} compact={cell.length > 1} />
-                  ))}
+                  <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
+                    Day off
+                  </Typography>
                 </Box>
-              ))
-            ),
-          ])}
+              ) : (
+                cells.map((cell, i) => (
+                  <Box
+                    key={`${day}-${TIME_SLOTS[i].label}`}
+                    sx={(theme) => ({
+                      p: 0.75,
+                      minHeight: 84,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 0.5,
+                      borderLeft: 1,
+                      borderBottom: last ? 0 : 1,
+                      borderColor: 'divider',
+                      bgcolor: isToday ? alpha(theme.palette.primary.main, 0.03) : 'transparent',
+                    })}
+                  >
+                    {cell.map((s) => (
+                      <SessionCard key={s.slotId} session={s} compact={cell.length > 1} />
+                    ))}
+                  </Box>
+                ))
+              ),
+            ];
+          })}
         </Box>
       </Box>
 
       {/* Legend */}
-      <Stack direction="row" spacing={2} sx={{ mt: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-        {Object.entries(SESSION_COLORS).map(([type, c]) => (
+      <Stack direction="row" spacing={2.5} sx={{ mt: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+        {SLOT_TYPE_ORDER.map((type) => (
           <Stack key={type} direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
             <Box
-              sx={{
-                width: 14,
-                height: 14,
-                bgcolor: c.bg,
-                borderLeft: `3px solid ${c.border}`,
-                borderRadius: 0.5,
+              sx={(theme) => {
+                const tone = slotTone(theme, type);
+                return {
+                  width: 14,
+                  height: 14,
+                  borderRadius: 0.5,
+                  bgcolor: tone.bg,
+                  borderLeft: `3px solid ${tone.main}`,
+                };
               }}
             />
-            <Typography variant="caption">{SLOT_TYPE_LABELS[type]}</Typography>
+            <Typography variant="caption" color="textSecondary">
+              {typeLabel(type)}
+            </Typography>
           </Stack>
         ))}
+        <Typography variant="caption" color="textSecondary">
+          Friday is the weekend.
+        </Typography>
       </Stack>
 
       {unplaced.length > 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
           Outside the standard slots:{' '}
           {unplaced
             .map(
               (s) =>
-                `${s.courseCode} ${SLOT_TYPE_LABELS[s.type] ?? s.type} ${s.groupNumber} (${s.day} ${s.startTime}-${s.endTime}, ${s.room})`,
+                `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber} (${s.day} ${s.startTime}–${s.endTime}, ${s.room})`,
             )
             .join('; ')}
         </Typography>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Stack, Tooltip } from '@mui/material';
+import { Alert, Button, Stack, Tooltip, Typography } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import PrintIcon from '@mui/icons-material/Print';
 import { getMySchedulePdf } from '../api/schedules';
@@ -91,6 +91,11 @@ export default function SchedulePdfButtons({ isFinal }) {
           </span>
         </Tooltip>
       </Stack>
+      {!isFinal && (
+        <Typography variant="caption" color="textSecondary">
+          {hint}
+        </Typography>
+      )}
       {error && (
         <Alert severity="error" onClose={() => setError('')}>
           {error}

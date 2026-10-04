@@ -4,20 +4,36 @@ import {
   Box,
   Button,
   CircularProgress,
+  InputAdornment,
   Paper,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import WeeklyCalendar from '../../components/WeeklyCalendar';
+import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
+import PageHeader from '../../components/PageHeader';
 import ScheduleHeader from '../../components/ScheduleHeader';
+import WeeklyCalendar from '../../components/WeeklyCalendar';
+import RegisteredCoursesTable from '../../components/RegisteredCoursesTable';
 import { getStudentSchedule } from '../../api/schedules';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
+import { coursesFromDays } from '../../utils/scheduleConstants';
 
 const STUDENT_ID_PATTERN = /^\d{2}-\d{4,5}$/; // same rule as the server, for example 64-10001
+
+function Section({ title, children }) {
+  return (
+    <Box component="section">
+      <Typography variant="h6" component="h2" sx={{ fontWeight: 700, mb: 1.5 }}>
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  );
+}
 
 // REQ-031: advisors, coordinators and administrators view a student's weekly schedule.
 // Advisors see advising students' schedules, including drafts. Administrators can only view.
@@ -28,6 +44,7 @@ export default function StudentSchedulePage() {
 
   const trimmed = studentId.trim();
   const invalid = trimmed !== '' && !STUDENT_ID_PATTERN.test(trimmed);
+  const isAdvisor = user.role === ROLES.ADVISOR;
 
   async function handleSearch(e) {
     e.preventDefault();
@@ -42,42 +59,57 @@ export default function StudentSchedulePage() {
   }
 
   const { loading, schedule, error } = state;
+  const registered = schedule ? coursesFromDays(schedule.days) : null;
 
   return (
-    <Stack spacing={3}>
-      <Box>
-        <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
-          Student schedules
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {user.role === ROLES.ADVISOR
-            ? "Enter an advising student's ID to view their schedule, including drafts."
-            : "Enter a student's ID to view their weekly schedule."}
-        </Typography>
-      </Box>
+    <Stack spacing={4}>
+      <PageHeader
+        title="Student schedules"
+        description={
+          isAdvisor
+            ? "Look up an advising student's schedule, including drafts you are still preparing."
+            : "Look up any student's weekly schedule."
+        }
+      />
 
-      <Paper component="form" onSubmit={handleSearch} variant="outlined" sx={{ p: 2 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+      <Paper
+        component="form"
+        onSubmit={handleSearch}
+        variant="outlined"
+        sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}
+      >
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.5}
+          sx={{ alignItems: 'flex-start' }}
+        >
           <TextField
-            size="small"
             label="Student ID"
             placeholder="64-10001"
             value={studentId}
             onChange={(e) => setStudentId(e.target.value)}
             error={invalid}
-            helperText={invalid ? 'Student ID must look like 64-10001' : ' '}
-            sx={{ width: { sm: 260 } }}
+            helperText={invalid ? 'Student IDs look like 64-10001' : 'For example 64-10001'}
+            sx={{ width: { xs: '100%', sm: 320 } }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon color="action" />
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
-          <Box>
-            <Button
-              type="submit"
-              variant="contained"
-              startIcon={<SearchIcon />}
-              disabled={!trimmed || invalid || loading}
-            >
-              View schedule
-            </Button>
-          </Box>
+          <Button
+            type="submit"
+            variant="contained"
+            size="large"
+            disabled={!trimmed || invalid || loading}
+            sx={{ height: 56, px: 3 }}
+          >
+            View schedule
+          </Button>
         </Stack>
       </Paper>
 
@@ -86,22 +118,39 @@ export default function StudentSchedulePage() {
           <CircularProgress />
         </Box>
       )}
-      {error && <Alert severity="info">{error}</Alert>}
-      {schedule && (
-        <Box>
-          <ScheduleHeader schedule={schedule} title={`Schedule of ${schedule.student.fullName}`} />
-          {schedule.status === 'Draft' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This schedule is a draft. The student cannot see it yet.
-            </Alert>
-          )}
-          {user.role === ROLES.ADMINISTRATOR && (
-            <Alert severity="info" sx={{ mb: 2 }}>
-              Read-only view.
-            </Alert>
-          )}
-          <WeeklyCalendar days={schedule.days} />
+
+      {error && <Alert severity="warning">{error}</Alert>}
+
+      {!loading && !error && !schedule && (
+        <Box sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
+          <PersonSearchOutlinedIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
+          <Typography sx={{ mt: 1 }}>Enter a student ID to see their week.</Typography>
         </Box>
+      )}
+
+      {schedule && (
+        <>
+          <ScheduleHeader
+            schedule={schedule}
+            title={schedule.student.fullName}
+            creditHours={registered.totalCreditHours}
+            audience="staff"
+          />
+          {user.role === ROLES.ADMINISTRATOR && (
+            <Alert severity="info" variant="outlined">
+              You are viewing this schedule read-only.
+            </Alert>
+          )}
+          <Section title="Week">
+            <WeeklyCalendar days={schedule.days} />
+          </Section>
+          <Section title="Registered courses">
+            <RegisteredCoursesTable
+              courses={registered.courses}
+              totalCreditHours={registered.totalCreditHours}
+            />
+          </Section>
+        </>
       )}
     </Stack>
   );
