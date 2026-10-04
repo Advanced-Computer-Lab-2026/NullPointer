@@ -1,11 +1,14 @@
 import express from 'express';
-import { getAssignedAdvisor } from '../controllers/advisor.controller.js';
+import { getAssignedAdvisor, addAdvisor } from '../controllers/advisor.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
+import { authorize } from '../middleware/authorize.js'; // Adjust path if needed
 
 const router = express.Router();
 
-// Remove the strict authorize('student') middleware if the role string varies, 
-// or ensure authenticate handles it. Here, authentication alone is enough since the endpoint is specifically /my-advisor.
+// Route for students to view their assigned advisor (REQ-015)
 router.get('/my-advisor', authenticate, getAssignedAdvisor);
+
+// Route for coordinators to add an advisor (REQ-011)
+router.post('/add', authenticate, authorize('coordinator'), addAdvisor);
 
 export default router;
