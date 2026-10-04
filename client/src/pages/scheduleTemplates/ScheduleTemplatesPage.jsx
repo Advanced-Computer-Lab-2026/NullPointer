@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link as RouterLink, useLocation } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -23,10 +23,12 @@ import { getErrorMessage } from '../../api/http';
 import { TEMPLATE_STATUS_LABELS } from '../../utils/constants';
 
 const termLabel = (t) => `${t.season} ${t.academicYear}`;
+const groupName = (t) => `${t.major} semester ${t.semester} group ${t.groupNumber}`;
 
-// REQ-028: the Coordinator's standard schedule templates for normal students, per term.
+// REQ-028 / REQ-029: the Coordinator's standard schedule templates for normal students, per term.
 export default function ScheduleTemplatesPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [terms, setTerms] = useState(null);
   const [termsError, setTermsError] = useState('');
   const [term, setTerm] = useState(location.state?.term ?? '');
@@ -62,6 +64,16 @@ export default function ScheduleTemplatesPage() {
   const templates = isCurrent ? result.templates : [];
   const error = termsError || (isCurrent ? result.error : '');
 
+  // Drops the saved notice from the history entry so it does not come back later.
+  const clearNotice = (nextTerm) =>
+    navigate(location.pathname, { replace: true, state: nextTerm ? { term: nextTerm } : null });
+
+  // Switches the term; the notice belongs to the previous term, so it is cleared.
+  const changeTerm = (e) => {
+    setTerm(e.target.value);
+    if (notice) clearNotice(e.target.value);
+  };
+
   return (
     <>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
@@ -73,7 +85,7 @@ export default function ScheduleTemplatesPage() {
           size="small"
           label="Term"
           value={term}
-          onChange={(e) => setTerm(e.target.value)}
+          onChange={changeTerm}
           sx={{ minWidth: 200 }}
           disabled={!terms?.length}
         >
@@ -95,7 +107,7 @@ export default function ScheduleTemplatesPage() {
       </Box>
 
       {notice && (
-        <Alert severity="success" sx={{ mb: 2 }}>
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => clearNotice(term)}>
           {notice}
         </Alert>
       )}
@@ -124,6 +136,7 @@ export default function ScheduleTemplatesPage() {
                 <TableCell>Courses</TableCell>
                 <TableCell>Created by</TableCell>
                 <TableCell>Last update</TableCell>
+                <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -142,6 +155,26 @@ export default function ScheduleTemplatesPage() {
                   <TableCell>{t.courseCount}</TableCell>
                   <TableCell>{t.createdBy ?? '—'}</TableCell>
                   <TableCell>{dayjs(t.updatedAt).format('YYYY-MM-DD HH:mm')}</TableCell>
+                  <TableCell>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      component={RouterLink}
+                      to={`/schedule-templates/${t._id}/edit`}
+                      aria-label={
+                        t.inUse
+                          ? `View ${groupName(t)}, assigned to students`
+                          : `Edit ${groupName(t)}`
+                      }
+                    >
+                      {t.inUse ? 'View' : 'Edit'}
+                    </Button>
+                    {t.inUse && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Assigned to students
+                      </Typography>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -8,6 +8,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
 import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
+import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
 import { ROLES } from './utils/constants';
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
             <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
+            <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
           </Route>
         </Route>
       </Route>

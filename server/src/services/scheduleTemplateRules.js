@@ -51,8 +51,9 @@ function sessions(count, kind, type) {
 // courses: the Coordinator's picks [{ offering, slots: [{ slotId, week? }] }].
 // offerings: the published offerings of the cohort, with `course` populated.
 // requireComplete: true when publishing; a draft may be partial but never wrong.
+// groupNumber: optional; when a number, every picked slot must belong to that study group.
 // Returns a list of readable problems (empty = valid).
-export function validateTemplate({ courses, offerings, requireComplete }) {
+export function validateTemplate({ courses, offerings, requireComplete, groupNumber }) {
   const issues = [];
   const offeringsById = new Map(offerings.map((o) => [String(o._id), o]));
   const usedOfferings = new Set();
@@ -89,6 +90,11 @@ export function validateTemplate({ courses, offerings, requireComplete }) {
         continue;
       }
       usedSlots.add(String(pick.slotId));
+      if (typeof groupNumber === 'number' && slot.groupNumber !== groupNumber) {
+        issues.push(
+          `${describeSlot(code, slot)} is group ${slot.groupNumber}, but this template is for group ${groupNumber}`,
+        );
+      }
       counts[slot.type][pick.week ? 'alternating' : 'weekly'] += 1;
       placed.push({ label: describeSlot(code, slot), slot, week: pick.week });
     }

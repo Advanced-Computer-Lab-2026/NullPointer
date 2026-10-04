@@ -6,8 +6,8 @@ import { ALTERNATING_WEEKS, MAJORS, TEMPLATE_STATUS_VALUES } from '../config/con
 const pickedSlotSchema = new mongoose.Schema(
   {
     slotId: { type: mongoose.Schema.Types.ObjectId, required: true },
-    // Set only for a session held every other week (odd hours); empty means weekly.
-    week: { type: String, enum: ALTERNATING_WEEKS },
+    // Set only for a session held every other week (odd hours); null or missing means weekly.
+    week: { type: String, enum: [...ALTERNATING_WEEKS, null], default: null },
   },
   { _id: false },
 );
@@ -16,9 +16,19 @@ const templateCourseSchema = new mongoose.Schema(
   {
     offering: { type: mongoose.Schema.Types.ObjectId, ref: 'Offering', required: true },
     slots: { type: [pickedSlotSchema], default: [] },
+    // The earlier planned shape, kept in sync with slots so code and data using it still work.
+    slotIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
   },
   { _id: false },
 );
+
+// Accepts the older slotIds-only shape (all weekly) and always mirrors slots back into slotIds.
+templateCourseSchema.pre('validate', function syncSlotIds() {
+  if (this.slots.length === 0 && this.slotIds.length > 0) {
+    this.slots = this.slotIds.map((slotId) => ({ slotId, week: null }));
+  }
+  this.slotIds = this.slots.map((slot) => slot.slotId);
+});
 
 const scheduleTemplateSchema = new mongoose.Schema(
   {
@@ -28,7 +38,7 @@ const scheduleTemplateSchema = new mongoose.Schema(
     groupNumber: { type: Number, required: true, min: 1 },
     status: { type: String, enum: TEMPLATE_STATUS_VALUES, required: true },
     courses: { type: [templateCourseSchema], default: [] },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },
 );

@@ -2,6 +2,7 @@
 // Course codes, names and lecture/tutorial/lab hours are the 1st-semester rows of the workbook's
 // MET and DMET Curriculum sheet. The term dates, slot days/times, rooms, capacities and instructor are
 // INVENTED demo values. Safe to run twice: only missing documents are created.
+import { SLOT_DAYS, SLOT_TYPE_VALUES } from '../src/config/constants.js';
 import Term from '../src/models/Term.js';
 import Course from '../src/models/Course.js';
 import Offering from '../src/models/Offering.js';
@@ -79,28 +80,226 @@ export const demoSlots = {
   ],
 };
 
+// A second term, so semester 2 can be offered again, this time with spare slots (an offering is one
+// course in one term, so the same courses cannot be offered twice in Winter).
+export const springTerm = {
+  academicYear: '2026/2027',
+  season: 'Spring',
+  termStart: new Date('2027-02-06'),
+  termEnd: new Date('2027-06-12'),
+  teachingStart: new Date('2027-02-13'),
+  teachingEnd: new Date('2027-05-20'),
+  advisingDeadline: new Date('2027-02-01'),
+  swapDeadline: new Date('2027-02-25'),
+};
+
+// More cohorts for testing templates. Course codes, names and hours are rows of the curriculum sheet.
+// `extra` (default 0) adds that many spare slots of every needed session type to each group, so a
+// Coordinator can try to pick more than the course needs; `season` defaults to Winter.
+// Which major takes a course in semester 7 is NOT stated by the sheet: the split below is a demo choice.
+// Every cohort gets complete, clash-free timetables for groups 1 and 2. In semesters 2 and 7 (CS) two
+// odd-hour courses share one time for their every-other-week lecture, so "Find partner" has a match;
+// in semester 3 and DMET semester 7 the odd-hour course has no partner.
+export const extraCohorts = [
+  {
+    label: 'Semester 2 (CS and DMET)',
+    eligibleGroups: [
+      { major: 'CS', semester: 2 },
+      { major: 'DMET', semester: 2 },
+    ],
+    groups: [1, 2],
+    courses: [
+      ['MATH 203', 'Mathematics I', 4, 4, 0],
+      ['PHYS 202', 'Physics II', 3, 2, 0],
+      ['CSEN 202', 'Introduction to Computer Programming', 2, 2, 2],
+      ['ENGD 301', 'Engineering Drawing & Design', 1, 2, 0],
+      ['ELCT 201', 'Digital Logic Design', 2, 2, 0],
+    ],
+  },
+  {
+    label: 'Semester 3 (CS and DMET)',
+    eligibleGroups: [
+      { major: 'CS', semester: 3 },
+      { major: 'DMET', semester: 3 },
+    ],
+    groups: [1, 2],
+    courses: [
+      ['MATH 301', 'Mathematics III', 4, 4, 0],
+      ['PHYSt 301', 'Physics III (t)', 3, 2, 0],
+      ['ELCT 301', 'Electric Circuits I', 2, 2, 2],
+      ['CSEN 301', 'Data Structures and Algorithms', 2, 2, 2],
+    ],
+  },
+  {
+    label: 'Semester 7 (CS)',
+    eligibleGroups: [{ major: 'CS', semester: 7 }],
+    groups: [1, 2],
+    courses: [
+      ['CSEN 701', 'Embedded System Architecture', 3, 2, 0],
+      ['CSEN 702', 'Microprocessors', 3, 2, 0],
+      ['CSEN 703', 'Analysis and Design of Algorithms', 2, 2, 0],
+    ],
+  },
+  {
+    label: 'Semester 7 (DMET)',
+    eligibleGroups: [{ major: 'DMET', semester: 7 }],
+    groups: [1, 2],
+    courses: [
+      ['DMET 702', 'Visualization and Animation', 3, 2, 2],
+      ['DMET 703', 'Video and Audio Technology', 2, 2, 0],
+      ['DMET 704', 'Multimedia & Networking', 2, 2, 0],
+      ['DMET 502', 'Computer Graphics', 2, 2, 2],
+    ],
+  },
+  {
+    label: 'Semester 4 (CS and DMET), spare slots',
+    eligibleGroups: [
+      { major: 'CS', semester: 4 },
+      { major: 'DMET', semester: 4 },
+    ],
+    groups: [1, 2],
+    extra: 1,
+    courses: [
+      ['MATH 401', 'Mathematics IV Probability and Statistics', 2, 2, 0],
+      ['CSEN 403', 'Concepts of Programming Languages', 2, 2, 0],
+      ['CSIS 402', 'Computer Organization and System Programming', 2, 2, 0],
+      ['CSEN 401', 'Computer Programming Lab', 2, 0, 2],
+      ['ELCT 401', 'Electric Circuits II', 2, 2, 2],
+      ['COMM 401', 'Signal and System Theory', 2, 2, 2],
+    ],
+  },
+  {
+    label: 'Semester 5 (CS), two spare slots',
+    eligibleGroups: [{ major: 'CS', semester: 5 }],
+    groups: [1, 2],
+    extra: 2,
+    courses: [
+      ['MATH 501', 'Mathematics V (Discrete Math)', 2, 2, 0],
+      ['CSEN 501', 'Data Base I', 2, 2, 2],
+      ['CSEN 503', 'Introduction to Communication Networks', 2, 2, 0],
+      ['CSEN 605', 'Digital System Design', 2, 2, 0],
+      ['CSEN 502', 'Theory of Computation', 4, 2, 0],
+    ],
+  },
+  {
+    label: 'Semester 2 (CS and DMET), spare slots, Spring term',
+    season: 'Spring',
+    eligibleGroups: [
+      { major: 'CS', semester: 2 },
+      { major: 'DMET', semester: 2 },
+    ],
+    groups: [1, 2],
+    extra: 1,
+    courses: [
+      ['MATH 203', 'Mathematics I', 4, 4, 0],
+      ['PHYS 202', 'Physics II', 3, 2, 0],
+      ['CSEN 202', 'Introduction to Computer Programming', 2, 2, 2],
+      ['ENGD 301', 'Engineering Drawing & Design', 1, 2, 0],
+      ['ELCT 201', 'Digital Logic Design', 2, 2, 0],
+    ],
+  },
+];
+
+// 24 two-hour times (four a day, Saturday to Thursday), none overlapping.
+const CELLS = SLOT_DAYS.flatMap((day) =>
+  ['08:30', '10:45', '13:00', '15:15'].map((startTime) => ({ day, startTime })),
+);
+
+// Builds the slots of one group for every course of a cohort, one distinct time per session.
+// Lectures are floor(hours / 2) weekly sessions plus one more when the hours are odd; tutorials and
+// labs are hours / 2 sessions. The first two odd-hour lectures share a time so they can alternate.
+export function buildCohortSlots(cohort, groupNumber) {
+  let next = ((groupNumber - 1) * 7) % CELLS.length;
+  // Takes the next unused time of this group.
+  const take = () => CELLS[next++ % CELLS.length];
+  const oddCount = cohort.courses.filter(([, , lecture]) => lecture % 2 === 1).length;
+  const sharedCell = oddCount >= 2 ? take() : null;
+  let oddSeen = 0;
+  const slots = {};
+  // Builds one slot of the given type at the given time.
+  const makeSlot = (type, cell, room) => ({
+    type,
+    groupNumber,
+    day: cell.day,
+    startTime: cell.startTime,
+    endTime: END[cell.startTime],
+    room,
+    maxCapacity: CAPACITY[type],
+  });
+  cohort.courses.forEach(([code, , lecture, tutorial, lab], index) => {
+    const list = [];
+    // Adds one slot of the given type at the given time.
+    const add = (type, cell, room) => list.push(makeSlot(type, cell, room));
+    for (let i = 0; i < Math.floor(lecture / 2); i += 1) add('lecture', take(), `H${index + 1}`);
+    if (lecture % 2 === 1) {
+      oddSeen += 1;
+      add('lecture', sharedCell && oddSeen <= 2 ? sharedCell : take(), `H${index + 1}`);
+    }
+    for (let i = 0; i < Math.ceil(tutorial / 2); i += 1) add('tutorial', take(), `C3.2${index}`);
+    for (let i = 0; i < Math.ceil(lab / 2); i += 1) add('lab', take(), `C6.1${index}`);
+    slots[code] = list;
+  });
+  // Spare slots come after every course's needed slots, so a complete clash-free choice always
+  // exists; a spare may share a time with another course's slot, which makes picking it a clash.
+  const spareRooms = { lecture: 'H9', tutorial: 'C3.99', lab: 'C6.99' };
+  cohort.courses.forEach(([code, , lecture, tutorial, lab]) => {
+    const hours = { lecture, tutorial, lab };
+    for (const type of SLOT_TYPE_VALUES) {
+      if (hours[type] === 0) continue;
+      for (let i = 0; i < (cohort.extra ?? 0); i += 1) {
+        slots[code].push(makeSlot(type, take(), spareRooms[type]));
+      }
+    }
+  });
+  return slots;
+}
+
+// Creates a course unless it exists, and its published offering unless that exists.
+async function ensureOffering(term, courseData, eligibleGroups, slots) {
+  const course =
+    (await Course.findOne({ code: courseData.code })) ?? (await Course.create(courseData));
+  if (await Offering.exists({ course: course._id, term: term._id })) return false;
+  await Offering.create({
+    course: course._id,
+    term: term._id,
+    instructors: ['Demo Instructor'],
+    eligibleGroups,
+    isPublished: true,
+    slots,
+  });
+  return true;
+}
+
+// Finds a term by year and season, or creates it.
+async function ensureTerm(data) {
+  return (
+    (await Term.findOne({ academicYear: data.academicYear, season: data.season })) ??
+    (await Term.create(data))
+  );
+}
+
 export default async function seed() {
-  const term =
-    (await Term.findOne({ academicYear: demoTerm.academicYear, season: demoTerm.season })) ??
-    (await Term.create(demoTerm));
+  const term = await ensureTerm(demoTerm);
+  const terms = { Winter: term, Spring: await ensureTerm(springTerm) };
 
   let created = 0;
+  const semesterOne = [
+    { major: 'CS', semester: 1 },
+    { major: 'DMET', semester: 1 },
+  ];
   for (const courseData of demoCourses) {
-    const course =
-      (await Course.findOne({ code: courseData.code })) ?? (await Course.create(courseData));
-    if (await Offering.exists({ course: course._id, term: term._id })) continue;
-    await Offering.create({
-      course: course._id,
-      term: term._id,
-      instructors: ['Demo Instructor'],
-      eligibleGroups: [
-        { major: 'CS', semester: 1 },
-        { major: 'DMET', semester: 1 },
-      ],
-      isPublished: true,
-      slots: demoSlots[courseData.code],
-    });
-    created += 1;
+    if (await ensureOffering(term, courseData, semesterOne, demoSlots[courseData.code]))
+      created += 1;
   }
-  console.log(`  demo term ${term.academicYear} ${term.season}: ${created} offerings created`);
+
+  for (const cohort of extraCohorts) {
+    const perGroup = cohort.groups.map((group) => buildCohortSlots(cohort, group));
+    for (const [code, name, lectureHours, tutorialHours, labHours] of cohort.courses) {
+      const slots = perGroup.flatMap((groupSlots) => groupSlots[code]);
+      const courseData = { code, name, lectureHours, tutorialHours, labHours };
+      const cohortTerm = terms[cohort.season ?? 'Winter'];
+      if (await ensureOffering(cohortTerm, courseData, cohort.eligibleGroups, slots)) created += 1;
+    }
+  }
+  console.log(`  demo terms ${term.academicYear} Winter and Spring: ${created} offerings created`);
 }
