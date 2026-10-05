@@ -19,10 +19,10 @@ const rows = [
   ['DMET 502', 'Multimedia Systems', 6, 3, 1, 1, 'core', ['DMET', 'CSEN'], { DMET: 5, CSEN: 7 }, WS, ['DMET 301']],
   ['MATH 101', 'Mathematics I', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
   ['MATH 201', 'Mathematics II', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, ['MATH 101']],
-  ['CSEN 801', 'Machine Learning', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], {}, ['Winter'], ['CSEN 301']],
-  ['CSEN 802', 'Computer Vision', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], {}, ['Spring'], ['CSEN 301']],
-  ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], {}, ALL_SEASONS, []],
-  ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], {}, ALL_SEASONS, []],
+  ['CSEN 801', 'Machine Learning', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Winter'], ['CSEN 301']],
+  ['CSEN 802', 'Computer Vision', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Spring'], ['CSEN 301']],
+  ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
+  ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, []],
 ];
 
 export const courses = rows.map(
