@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
 import Term from '../src/models/Term.js';
 import { signToken } from '../src/utils/jwt.js';
 import { assertDeadlineOpen } from '../src/utils/deadline.js';
@@ -21,6 +22,7 @@ const payload = {
 
 // Exercise real HTTP middleware/controller/service while replacing only database IO.
 beforeEach(() => {
+  vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'create').mockResolvedValue(new Term({ ...payload, _id: termId }));
   vi.spyOn(Term, 'findByIdAndUpdate').mockResolvedValue(new Term({ ...payload, _id: termId }));
@@ -40,6 +42,20 @@ function mutation(method, body, id = termId) {
 }
 
 describe('academic term HTTP contracts (mocked database IO)', () => {
+  // Re-evaluate the historical creation case for every supported season.
+  it.each(['Winter', 'Spring', 'Summer'])('creates supported season %s', async (season) => {
+    expect((await mutation('post', { ...payload, season })).status).toBe(201);
+    expect(Term.create).toHaveBeenCalledWith({ ...payload, season });
+  });
+  // Re-evaluate complete and identity-only updates without adding fields or chronology rules.
+  it.each([{ ...payload, season: 'Spring' }, { season: 'Summer' }])(
+    'updates recognized identity and dates %j', async (changes) => {
+      expect((await mutation('patch', changes)).status).toBe(200);
+      expect(Term.findByIdAndUpdate).toHaveBeenCalledWith(termId, { $set: changes }, {
+        returnDocument: 'after', runValidators: true,
+      });
+    },
+  );
   // Verify unauthenticated and malformed bearer tokens cannot mutate either endpoint.
   it.each(['post', 'patch'])('%s requires valid authentication', async (method) => {
     const url = method === 'post' ? '/api/terms' : `/api/terms/${termId}`;
@@ -81,6 +97,9 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
     { ...payload, termStart: '2026-09-01' },
     { ...payload, termStart: '2026-09-01T12:00:00' },
     { ...payload, termEnd: null },
+    { ...payload, termStart: '2026-02-29T12:00:00Z' },
+    { ...payload, termStart: '2026-04-31T12:00:00Z' },
+    { ...payload, termStart: '+002026-02-29T12:00:00Z' },
   ])('rejects invalid creation %j', async (input) => {
     const response = await mutation('post', input);
     expect(response.status).toBe(400);
@@ -105,12 +124,22 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
       { returnDocument: 'after', runValidators: true },
     );
   });
+  // Future action checks consume the updated deadline returned by storage.
+  it('permits extending an expired deadline and evaluating its latest stored value', async () => {
+    const changes = { advisingDeadline: '2099-01-01T00:00:00Z' };
+    const stored = new Term({ ...payload, ...changes, _id: termId });
+    Term.findByIdAndUpdate.mockResolvedValue(stored);
+    expect((await mutation('patch', changes)).status).toBe(200);
+    expect(() => assertDeadlineOpen(stored.advisingDeadline)).not.toThrow();
+  });
   // Ensure malformed IDs, empty/unknown bodies and bad field values never reach persistence.
   it.each([
     [{}, termId],
     [{ unknown: 'x' }, termId],
     [{ season: 'Autumn' }, termId],
     [{ swapDeadline: '' }, termId],
+    [{ advisingDeadline: '2026-02-29T12:00:00+03:00' }, termId],
+    [{ swapDeadline: '2026-04-31T12:00:00Z' }, termId],
     [{ season: 'Summer' }, 'bad-id'],
   ])('rejects invalid patch %j', async (body, id) => {
     expect((await mutation('patch', body, id)).status).toBe(400);
@@ -132,6 +161,12 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
 });
 
 describe('Term schema and exact deadline boundaries', () => {
+  // Keep timezone-qualified ISO leap-year dates accepted by the existing backend contract.
+  it.each(['2024-02-29T12:00:00Z', '2000-02-29T12:00:00Z', '+002026-02-28T12:00:00Z', '-000004-02-29T12:00:00Z'])(
+    'accepts valid calendar date %s', async (termStart) => {
+      expect((await mutation('post', { ...payload, termStart })).status).toBe(201);
+    },
+  );
   // Direct model validation enforces year semantics not delegated to HTTP regex validation.
   it.each(['2026/2028', 'bad'])('rejects nonconsecutive academic year %s', (academicYear) => {
     expect(new Term({ ...payload, academicYear }).validateSync().errors.academicYear).toBeDefined();

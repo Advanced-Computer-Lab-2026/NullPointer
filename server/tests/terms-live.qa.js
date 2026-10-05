@@ -106,13 +106,11 @@ try {
   process.exitCode = 1;
 } finally {
   if (mongoose.connection.readyState === 1) {
-    // Delete only records owned by this run after checking the exact isolated database boundary.
+    // Retain all live QA records and report their IDs for reproducible audit evidence.
     assert.equal(mongoose.connection.name, qaDatabase);
     assert.match(qaDatabase, /^uss_tfqa_\d+_\d+$/);
-    await Term.deleteMany({ _id: { $in: ownedTerms } });
-    await User.deleteMany({ _id: { $in: ownedUsers } });
     console.log(
-      `QA cleanup complete: ${ownedTerms.length} owned terms, ${ownedUsers.length} owned users.`,
+      `QA records retained in ${qaDatabase}: terms=${ownedTerms.join(',')}; users=${ownedUsers.join(',')}.`,
     );
   }
   await mongoose.disconnect();

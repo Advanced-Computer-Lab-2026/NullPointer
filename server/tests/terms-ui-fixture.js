@@ -5,8 +5,11 @@ process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/unused_browser_qa';
 
 const { default: app } = await import('../src/app.js');
 const { default: User } = await import('../src/models/User.js');
+const { default: RevokedToken } = await import('../src/models/RevokedToken.js');
 const { default: Term } = await import('../src/models/Term.js');
 const records = new Map();
+// Fixture tokens are not revoked; avoid contacting MongoDB during authentication.
+RevokedToken.exists = async function findFixtureRevocation() { return null; };
 const accounts = [
   { _id: '64b000000000000000000001', email: 'qa.admin@guc.edu.eg',
     fullName: 'QA Administrator', role: 'administrator', isActive: true },
