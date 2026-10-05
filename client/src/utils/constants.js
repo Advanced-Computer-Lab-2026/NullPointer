@@ -16,6 +16,9 @@ export const ROLE_LABELS = {
   administrator: 'Administrator',
 };
 
+// Keep season choices aligned with server/src/config/constants.js.
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+
 // Course catalogue (REQ-18 to REQ-20). The server is the authority, these only drive the form controls.
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
 export const MAJOR_CODES = ['CSEN', 'DMET'];

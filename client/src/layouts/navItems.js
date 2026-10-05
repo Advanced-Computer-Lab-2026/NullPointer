@@ -7,6 +7,7 @@ import { ROLES } from '../utils/constants';
 const navItems = [
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
+  { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] }
 ];
