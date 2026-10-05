@@ -69,3 +69,10 @@ export const SCHEDULE_STATUS = Object.freeze({
   PROCESSED: 'processed',
 });
 export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUS);
+
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const SEASONS = ['Winter', 'Spring', 'Summer'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // "CSEN 102", "CHEMp 102"
+// REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
+export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];

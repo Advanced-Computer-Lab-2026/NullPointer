@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, Container, Paper, TextField, Typography } from '@mui/material';
 import useAuth from '../../hooks/useAuth';
 import { getErrorMessage } from '../../api/http';
@@ -68,6 +68,11 @@ export default function LoginPage() {
           <Button type="submit" variant="contained" fullWidth disabled={submitting} sx={{ mt: 2 }}>
             {submitting ? 'Logging in...' : 'Log in'}
           </Button>
+          <Box sx={{ mt: 2, textAlign: 'center' }}>
+            <RouterLink to="/forgot-password" style={{ color: '#1976d2', textDecoration: 'none' }}>
+              Forgot your password?
+            </RouterLink>
+          </Box>
         </Box>
       </Paper>
     </Container>
