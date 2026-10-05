@@ -12,3 +12,9 @@ export const searchAdvisingStudent = asyncHandler(async (req, res) => {
   const students = await advisingStudentsService.searchAdvisingStudent(search);
   res.json({ success: true, data: students });
 });
+
+export const filterAdvisingStudents = asyncHandler(async (req, res) => {
+  const filters = req.query;
+  const students = await advisingStudentsService.filterAdvisingStudents(filters);
+  res.json({ success: true, data: students });
+});
