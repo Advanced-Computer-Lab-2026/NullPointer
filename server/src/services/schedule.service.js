@@ -15,17 +15,16 @@ import { findStudentByUserId, findStudentByStudentId, findSchedules } from './sc
 
 /**
  * Which schedule statuses a viewer may see for a student, or null if they may not see it at all.
- * - Normal Student: only their own Processed schedule.
- * - Advising Student: only their own schedule once Ready for Student Review, or Processed (drafts stay hidden).
- * - Advisor: an advising student's Draft, Ready for Student Review or Processed schedule.
+ * The Schedule model (REQ-030) only stores processed schedules for now, so students see their own processed one.
+ * - Normal and advising students: only their own processed schedule.
+ * - Advisor: advising students' schedules only.
  * - Coordinator: any student's schedule. Administrator: any student's schedule, read-only.
  */
 export function visibleStatuses(viewerRole, targetRole, isOwnSchedule) {
   switch (viewerRole) {
     case ROLES.NORMAL_STUDENT:
-      return isOwnSchedule ? [SCHEDULE_STATUS.PROCESSED] : null;
     case ROLES.ADVISING_STUDENT:
-      return isOwnSchedule ? [SCHEDULE_STATUS.READY_FOR_REVIEW, SCHEDULE_STATUS.PROCESSED] : null;
+      return isOwnSchedule ? [SCHEDULE_STATUS.PROCESSED] : null;
     case ROLES.ADVISOR:
       return targetRole === ROLES.ADVISING_STUDENT ? [...SCHEDULE_STATUS_VALUES] : null;
     case ROLES.COORDINATOR:
@@ -41,6 +40,8 @@ export function visibleStatuses(viewerRole, targetRole, isOwnSchedule) {
 // ---------------------------------------------------------------------------
 
 const overlaps = (a, b) => a.startTime < b.endTime && b.startTime < a.endTime;
+// Week A and week B sessions never meet, so they cannot clash with each other.
+const sameWeeks = (a, b) => !a.week || !b.week || a.week === b.week;
 const minutesBetween = (start, end) => {
   const [sh, sm] = start.split(':').map(Number);
   const [eh, em] = end.split(':').map(Number);
@@ -52,30 +53,47 @@ const byDayThenTime = (a, b) =>
   WEEK_DAYS.indexOf(a.day) - WEEK_DAYS.indexOf(b.day) || a.startTime.localeCompare(b.startTime);
 
 /**
- * One row per assigned lecture/tutorial/lab, with its course details.
- * Entries whose offering, slot or course no longer exists are skipped.
+ * The picked slots of a schedule: an advising schedule lists them in `entries`;
+ * a standard schedule keeps `entries` empty and uses its group's template.
  */
-export function toSessions(schedule, offeringsById, coursesById) {
+function pickedSlots(schedule, templatesById) {
+  const entries = schedule?.entries ?? [];
+  if (entries.length) return entries;
+  const template = templatesById?.get(String(schedule?.template));
+  return (template?.courses ?? []).flatMap((course) => {
+    const slots = course.slots?.length
+      ? course.slots
+      : (course.slotIds ?? []).map((slotId) => ({ slotId, week: null }));
+    return slots.map(({ slotId, week }) => ({ offering: course.offering, slotId, week }));
+  });
+}
+
+/**
+ * One row per assigned lecture/tutorial/lab, with its course details.
+ * Picks whose offering, slot or course no longer exists are skipped.
+ */
+export function toSessions(schedule, offeringsById, coursesById, templatesById) {
   const sessions = [];
-  for (const entry of schedule?.entries ?? []) {
-    const offering = offeringsById.get(String(entry.offering));
-    const slot = offering?.slots?.find((s) => String(s._id) === String(entry.slotId));
+  for (const pick of pickedSlots(schedule, templatesById)) {
+    const offering = offeringsById.get(String(pick.offering));
+    const slot = offering?.slots?.find((s) => String(s._id) === String(pick.slotId));
     if (!offering || !slot) continue;
     const course = coursesById.get(String(offering.course)) ?? {};
     sessions.push({
       offeringId: String(offering._id),
-      courseCode: course.code ?? entry.courseCode,
+      courseCode: course.code ?? pick.courseCode,
       courseName: course.name ?? '',
       creditHours: course.creditHours ?? 0,
       courseType: course.type ?? null,
       instructors: offering.instructors ?? [],
       slotId: String(slot._id),
-      type: slotTypeOf(slot.type ?? entry.slotType),
+      type: slotTypeOf(slot.type ?? pick.slotType),
       groupNumber: slot.groupNumber,
       day: slot.day,
       startTime: slot.startTime,
       endTime: slot.endTime,
       room: slot.room,
+      week: pick.week ?? null, // 'A' or 'B' = every other week, null = every week
     });
   }
   return sessions;
@@ -94,7 +112,7 @@ export function buildWeeklyCalendar(sessions = []) {
       );
     for (let i = 0; i < daySessions.length; i += 1) {
       for (let j = i + 1; j < daySessions.length; j += 1) {
-        if (overlaps(daySessions[i], daySessions[j])) {
+        if (overlaps(daySessions[i], daySessions[j]) && sameWeeks(daySessions[i], daySessions[j])) {
           daySessions[i].hasClash = true;
           daySessions[j].hasClash = true;
         }
@@ -152,7 +170,7 @@ export function summarizeCourses(sessions = []) {
 export function buildCourseDetails(sessions, offeringId) {
   const own = sessions.filter((s) => s.offeringId === String(offeringId)).sort(byDayThenTime);
   if (!own.length) return null;
-  const pick = ({ slotId, type, groupNumber, day, startTime, endTime, room }) => ({
+  const pick = ({ slotId, type, groupNumber, day, startTime, endTime, room, week }) => ({
     slotId,
     type,
     groupNumber,
@@ -160,9 +178,14 @@ export function buildCourseDetails(sessions, offeringId) {
     startTime,
     endTime,
     room,
+    week,
   });
   const ofType = (type) => own.filter((s) => s.type === type).map(pick);
-  const minutes = own.reduce((sum, s) => sum + minutesBetween(s.startTime, s.endTime), 0);
+  // a session held every other week counts as half its length per week
+  const minutes = own.reduce(
+    (sum, s) => sum + minutesBetween(s.startTime, s.endTime) * (s.week ? 0.5 : 1),
+    0,
+  );
   const [first] = own;
   return {
     offeringId: first.offeringId,
@@ -217,7 +240,7 @@ export async function loadVisibleSchedule(
     ? statuses.filter((s) => s === SCHEDULE_STATUS.PROCESSED)
     : statuses;
 
-  const { schedules, termsById, offeringsById, coursesById } = await findSchedules(
+  const { schedules, termsById, templatesById, offeringsById, coursesById } = await findSchedules(
     profile._id,
     allowed,
     termId,
@@ -246,7 +269,7 @@ export async function loadVisibleSchedule(
       isFinal: schedule.status === SCHEDULE_STATUS.PROCESSED,
       updatedAt: schedule.updatedAt ?? null,
     },
-    sessions: toSessions(schedule, offeringsById, coursesById),
+    sessions: toSessions(schedule, offeringsById, coursesById, templatesById),
   };
 }
 

@@ -14,7 +14,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { getMyCourse } from '../api/schedules';
 import { getErrorMessage } from '../api/http';
-import { SLOT_TYPE_LABELS, slotTone } from '../utils/scheduleConstants';
+import { SLOT_TYPE_LABELS, slotTone, weekLabel } from '../utils/scheduleConstants';
 
 function SessionList({ title, type, sessions }) {
   return (
@@ -42,7 +42,7 @@ function SessionList({ title, type, sessions }) {
                   py: 1.25,
                   borderRadius: 1.5,
                   bgcolor: tone.bg,
-                  borderLeft: `3px solid ${tone.main}`,
+                  borderLeft: `3px ${s.week ? 'dashed' : 'solid'} ${tone.main}`,
                 };
               }}
             >
@@ -54,6 +54,7 @@ function SessionList({ title, type, sessions }) {
               </Typography>
               <Typography variant="body2" color="textSecondary">
                 {SLOT_TYPE_LABELS[type]} group {s.groupNumber}, room {s.room}
+                {s.week ? `. ${weekLabel(s.week)}` : ''}
               </Typography>
             </Box>
           ))}

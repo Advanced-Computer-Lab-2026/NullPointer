@@ -7,6 +7,7 @@ import {
   SLOT_TYPE_ORDER,
   TIME_SLOTS,
   slotTone,
+  weekLabel,
 } from '../utils/scheduleConstants';
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
@@ -24,7 +25,7 @@ function SessionCard({ session, compact }) {
   return (
     <Tooltip
       arrow
-      title={`${session.courseCode} ${session.courseName}, ${typeLabel(session.type)} group ${session.groupNumber}, ${session.startTime}–${session.endTime}, room ${session.room}${session.instructors?.length ? `, ${session.instructors.join(', ')}` : ''}`}
+      title={`${session.courseCode} ${session.courseName}, ${typeLabel(session.type)} group ${session.groupNumber}, ${session.startTime}–${session.endTime}, room ${session.room}${session.week ? `, ${weekLabel(session.week).toLowerCase()}` : ''}${session.instructors?.length ? `, ${session.instructors.join(', ')}` : ''}`}
     >
       <Box
         sx={(theme) => {
@@ -36,17 +37,27 @@ function SessionCard({ session, compact }) {
             py: compact ? 0.5 : 1,
             borderRadius: 1.5,
             bgcolor: tone.bg,
-            borderLeft: `3px solid ${session.hasClash ? theme.palette.error.main : tone.main}`,
+            borderLeft: `3px ${session.week ? 'dashed' : 'solid'} ${
+              session.hasClash ? theme.palette.error.main : tone.main
+            }`,
             outline: session.hasClash ? `1px solid ${theme.palette.error.main}` : 'none',
             overflow: 'hidden',
           };
         }}
       >
-        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
           <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }} noWrap>
             {session.courseCode}
           </Typography>
           {session.hasClash && <WarningAmberIcon color="error" sx={{ fontSize: 16 }} />}
+          {session.week && (
+            <Typography
+              variant="caption"
+              sx={{ ml: 'auto', fontWeight: 700, color: 'text.secondary', whiteSpace: 'nowrap' }}
+            >
+              Wk {session.week}
+            </Typography>
+          )}
         </Stack>
         <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
           <Typography
@@ -83,6 +94,7 @@ function SessionCard({ session, compact }) {
 export default function WeeklyCalendar({ days }) {
   const columns = `120px repeat(${TIME_SLOTS.length}, minmax(150px, 1fr))`;
   const today = todayName();
+  const hasAlternating = days.some((d) => d.sessions.some((s) => s.week));
 
   // Put every session into its time-slot column; anything outside the standard slots is listed below.
   const unplaced = [];
@@ -232,6 +244,11 @@ export default function WeeklyCalendar({ days }) {
             </Typography>
           </Stack>
         ))}
+        {hasAlternating && (
+          <Typography variant="caption" color="textSecondary">
+            Dashed edge, Wk A or Wk B: held every other week.
+          </Typography>
+        )}
         <Typography variant="caption" color="textSecondary">
           Friday is the weekend.
         </Typography>
@@ -243,7 +260,7 @@ export default function WeeklyCalendar({ days }) {
           {unplaced
             .map(
               (s) =>
-                `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber} (${s.day} ${s.startTime}–${s.endTime}, ${s.room})`,
+                `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber} (${s.day} ${s.startTime}–${s.endTime}, ${s.room}${s.week ? `, week ${s.week}` : ''})`,
             )
             .join('; ')}
         </Typography>

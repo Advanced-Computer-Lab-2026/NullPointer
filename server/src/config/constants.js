@@ -62,12 +62,10 @@ export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
 export const MAX_PREFERENCES = 20;
 export const PREFERENCE_NOTE_MAX = 500;
 
-// Student schedules (REQ-030-034, 049). Status names follow the workbook's workflow wording.
-// TODO(REQ-030): confirm these values with the owner of the Schedule model when it is merged.
+// Student schedules (REQ-030-034, 049), as defined by the Schedule model (REQ-030).
+// Only processed schedules are stored for now; add statuses here if the Schedule model gets more.
 export const SCHEDULE_KINDS = ['standard', 'advising'];
 export const SCHEDULE_STATUS = Object.freeze({
-  DRAFT: 'Draft',
-  READY_FOR_REVIEW: 'Ready for Student Review',
-  PROCESSED: 'Processed',
+  PROCESSED: 'processed',
 });
 export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUS);

@@ -24,7 +24,7 @@ vi.mock('../src/services/scheduleLookup.js', () => ({
   findSchedules: vi.fn(),
 }));
 
-const ALL = ['Draft', 'Ready for Student Review', 'Processed'];
+const ALL = ['processed'];
 const O1 = '64b0000000000000000000a1';
 const O2 = '64b0000000000000000000a2';
 const slot = (_id, type, groupNumber, day, startTime, endTime, room) => ({
@@ -91,24 +91,50 @@ const schedule = (status, extra = {}) => ({
   ],
   ...extra,
 });
-const sessions = () => toSessions(schedule('Processed'), offerings, courses);
+const sessions = () => toSessions(schedule('processed'), offerings, courses);
+
+// A standard (normal student) schedule: no entries, the classes come from the group's template.
+const T1 = '64b0000000000000000000b1';
+const templates = new Map([
+  [
+    T1,
+    {
+      _id: T1,
+      courses: [
+        {
+          offering: O1,
+          slots: [
+            { slotId: 's1', week: null },
+            { slotId: 's3', week: 'A' },
+          ],
+        },
+        { offering: O2, slotIds: ['m1'] }, // older template shape: weekly slots listed in slotIds
+      ],
+    },
+  ],
+]);
+const standardSchedule = {
+  _id: 'sch2',
+  term: 't1',
+  kind: 'standard',
+  status: 'processed',
+  groupNumber: 3,
+  template: T1,
+  entries: [],
+};
 
 describe('REQ-031 visibility rules', () => {
-  it('normal student: only their own processed schedule', () => {
-    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(['Processed']);
+  it('normal and advising students: only their own processed schedule', () => {
+    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(['processed']);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(['processed']);
     expect(visibleStatuses('normal_student', 'normal_student', false)).toBeNull();
+    expect(visibleStatuses('advising_student', 'advising_student', false)).toBeNull();
   });
-  it('advising student: own schedule once ready for review or processed (drafts hidden)', () => {
-    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual([
-      'Ready for Student Review',
-      'Processed',
-    ]);
-  });
-  it('advisor: every status of an advising student, but not normal students', () => {
+  it('advisor: advising students only, not normal students', () => {
     expect(visibleStatuses('advisor', 'advising_student', false)).toEqual(ALL);
     expect(visibleStatuses('advisor', 'normal_student', false)).toBeNull();
   });
-  it('coordinator and administrator: every status', () => {
+  it('coordinator and administrator: any student', () => {
     expect(visibleStatuses('coordinator', 'normal_student', false)).toEqual(ALL);
     expect(visibleStatuses('administrator', 'advising_student', false)).toEqual(ALL);
   });
@@ -158,8 +184,26 @@ describe('REQ-031 weekly calendar', () => {
     const cal = buildWeeklyCalendar(clash);
     expect(cal.summary.hasClashes).toBe(true);
   });
+  it('a standard schedule takes its classes from the group template, with weeks', () => {
+    const list = toSessions(standardSchedule, offerings, courses, templates);
+    expect(list.map((x) => `${x.courseCode} ${x.type} ${x.week}`)).toEqual([
+      'CSEN 301 lecture null',
+      'CSEN 301 lab A',
+      'MATH 301 lecture null',
+    ]);
+    expect(
+      toSessions({ ...standardSchedule, template: 'missing' }, offerings, courses, templates),
+    ).toEqual([]);
+  });
+  it('week A and week B sessions at the same time do not clash', () => {
+    const base = { ...sessions()[0], startTime: '08:15', endTime: '09:45', day: 'Tuesday' };
+    const a = { ...base, slotId: 'a', week: 'A' };
+    const b = { ...base, slotId: 'b', offeringId: 'o9', week: 'B' };
+    expect(buildWeeklyCalendar([a, b]).summary.hasClashes).toBe(false);
+    expect(buildWeeklyCalendar([a, { ...b, week: null }]).summary.hasClashes).toBe(true);
+  });
   it('skips entries whose offering or slot no longer exists', () => {
-    const broken = schedule('Processed', {
+    const broken = schedule('processed', {
       entries: [
         { offering: 'missing', slotId: 's1' },
         { offering: O1, slotId: 'gone' },
@@ -214,12 +258,16 @@ describe('REQ-033 course details', () => {
         startTime: '08:15',
         endTime: '09:45',
         room: 'H13',
+        week: null,
       },
     ]);
     expect(d.tutorials[0].groupNumber).toBe(3);
     expect(d.labs[0]).toMatchObject({ type: 'lab', room: 'C6.101' }); // 'Lab' was normalised
     expect(buildCourseDetails(sessions(), O2).labs).toEqual([]);
     expect(buildCourseDetails(sessions(), 'nope')).toBeNull();
+    // a lab every other week counts as half its length per week
+    const alternating = sessions().map((x) => (x.slotId === 's3' ? { ...x, week: 'B' } : x));
+    expect(buildCourseDetails(alternating, O1).weeklyHours).toBe(3.75);
   });
 });
 
@@ -248,6 +296,7 @@ const lookupReturns = (scheduleList) =>
   findSchedules.mockImplementation(async (_id, statuses) => ({
     schedules: scheduleList.filter((s) => statuses.includes(s.status)),
     termsById: new Map([['t1', term]]),
+    templatesById: templates,
     offeringsById: offerings,
     coursesById: courses,
   }));
@@ -267,36 +316,40 @@ describe('REQ-031/032/033 endpoints', () => {
     expect((await request(app).get('/api/schedules/me')).status).toBe(401);
   });
 
-  it('shows an advising student their review-ready schedule', async () => {
-    lookupReturns([schedule('Ready for Student Review')]);
+  it('shows an advising student their processed schedule', async () => {
+    lookupReturns([schedule('processed')]);
     const res = await get('/api/schedules/me', 'advising_student');
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
-      status: 'Ready for Student Review',
-      isFinal: false,
+      status: 'processed',
+      isFinal: true,
       student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
     });
     expect(res.body.data.daysOff).toEqual(['Tuesday', 'Wednesday', 'Thursday']);
   });
 
-  it('hides a draft from the advising student', async () => {
-    lookupReturns([schedule('Draft')]);
+  it('shows a normal student the standard schedule of their group', async () => {
+    findStudentByUserId.mockResolvedValue(profile('normal_student'));
+    lookupReturns([standardSchedule]);
+    const res = await get('/api/schedules/me', 'normal_student');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ kind: 'standard', groupNumber: 3, isFinal: true });
+    expect(res.body.data.summary.totalSessions).toBe(3);
+    expect(res.body.data.days[2].sessions[0]).toMatchObject({ type: 'lab', week: 'A' });
+  });
+
+  it('says when there is no schedule yet, or one with an unknown status', async () => {
+    lookupReturns([schedule('draft')]);
     const res = await get('/api/schedules/me', 'advising_student');
     expect(res.status).toBe(404);
     expect(res.body.message).toBe('Your schedule is not available yet');
   });
 
-  it('hides a review-ready schedule from a normal student (processed only)', async () => {
-    findStudentByUserId.mockResolvedValue(profile('normal_student'));
-    lookupReturns([schedule('Ready for Student Review')]);
-    expect((await get('/api/schedules/me', 'normal_student')).status).toBe(404);
-  });
-
-  it('lets an advisor see an advising student draft', async () => {
-    lookupReturns([schedule('Draft')]);
+  it("lets an advisor see an advising student's schedule", async () => {
+    lookupReturns([schedule('processed')]);
     const res = await get('/api/schedules/students/64-10001', 'advisor');
     expect(res.status).toBe(200);
-    expect(res.body.data.status).toBe('Draft');
+    expect(res.body.data.status).toBe('processed');
   });
 
   it('blocks an advisor from a normal student', async () => {
@@ -310,7 +363,7 @@ describe('REQ-031/032/033 endpoints', () => {
   });
 
   it('REQ-032 returns courses and total credit hours', async () => {
-    lookupReturns([schedule('Processed')]);
+    lookupReturns([schedule('processed')]);
     const res = await get('/api/schedules/me/courses', 'advising_student');
     expect(res.status).toBe(200);
     expect(res.body.data.courses.map((c) => c.code)).toEqual(['CSEN 301', 'MATH 301']);
@@ -318,7 +371,7 @@ describe('REQ-031/032/033 endpoints', () => {
   });
 
   it('REQ-033 returns one course and rejects a course the student is not registered in', async () => {
-    lookupReturns([schedule('Processed')]);
+    lookupReturns([schedule('processed')]);
     const ok = await get(`/api/schedules/me/courses/${O1}`, 'advising_student');
     expect(ok.status).toBe(200);
     expect(ok.body.data.course).toMatchObject({ code: 'CSEN 301', totalSessions: 3 });

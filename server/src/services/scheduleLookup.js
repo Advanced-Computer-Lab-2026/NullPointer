@@ -3,11 +3,13 @@ import Student from '../models/Student.js';
 import '../models/User.js'; // registers the User model used by populate('user')
 
 // ALL database reads for REQ-031/032/033/049 live in this file.
-// The Course, Offering and Schedule models belong to teammates (REQ-018, REQ-022, REQ-030) and are not on dev yet,
-// so this reads their collections directly, using the field names agreed in docs/schema.md:
-//   schedules: { student, term, kind, status, groupNumber, entries: [{ offering, courseCode, slotType, slotId }] }
-//   offerings: { course, term, instructors[], slots: [{ _id, type, groupNumber, day, startTime, endTime, room }] }
-//   courses:   { code, name, creditHours, type }
+// The Course, Offering, ScheduleTemplate and Schedule models belong to teammates (REQ-018, REQ-022, REQ-028, REQ-030)
+// and are not on dev yet, so this reads their collections directly, using their field names:
+//   schedules:         { student, term, kind, status, groupNumber, template, entries: [{ offering, courseCode, slotType, slotId, week }] }
+//                      standard schedules keep `entries` empty and point to their group's `template`
+//   scheduletemplates: { term, major, semester, groupNumber, courses: [{ offering, slots: [{ slotId, week }], slotIds }] }
+//   offerings:         { course, term, instructors[], slots: [{ _id, type, groupNumber, day, startTime, endTime, room }] }
+//   courses:           { code, name, creditHours, type }
 // TODO: when those models are merged into dev, replace the collection reads below with the models.
 // Nothing outside this file needs to change.
 
@@ -26,7 +28,7 @@ export const findStudentByStudentId = (studentId) =>
 
 /**
  * The student's schedules with one of the given statuses (optionally for one term), with everything needed
- * to display them: { schedules, termsById, offeringsById, coursesById }.
+ * to display them: { schedules, termsById, templatesById, offeringsById, coursesById }.
  */
 export async function findSchedules(studentProfileId, statuses, termId) {
   const filter = {
@@ -36,16 +38,21 @@ export async function findSchedules(studentProfileId, statuses, termId) {
   if (termId) filter.term = new mongoose.Types.ObjectId(String(termId));
   const schedules = await col('schedules').find(filter).toArray();
 
-  const [terms, offerings] = await Promise.all([
+  const [terms, templates] = await Promise.all([
     col('terms')
       .find({ _id: { $in: ids(schedules.map((s) => s.term)) } })
       .toArray(),
-    col('offerings')
-      .find({
-        _id: { $in: ids(schedules.flatMap((s) => (s.entries ?? []).map((e) => e.offering))) },
-      })
+    col('scheduletemplates')
+      .find({ _id: { $in: ids(schedules.map((s) => s.template)) } })
       .toArray(),
   ]);
+  const offeringIds = [
+    ...schedules.flatMap((s) => (s.entries ?? []).map((e) => e.offering)),
+    ...templates.flatMap((t) => (t.courses ?? []).map((c) => c.offering)),
+  ];
+  const offerings = await col('offerings')
+    .find({ _id: { $in: ids(offeringIds) } })
+    .toArray();
   const courses = await col('courses')
     .find({ _id: { $in: ids(offerings.map((o) => o.course)) } })
     .toArray();
@@ -53,6 +60,7 @@ export async function findSchedules(studentProfileId, statuses, termId) {
   return {
     schedules,
     termsById: byId(terms),
+    templatesById: byId(templates),
     offeringsById: byId(offerings),
     coursesById: byId(courses),
   };
