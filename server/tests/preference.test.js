@@ -10,6 +10,7 @@ import { signToken } from '../src/utils/jwt.js';
 
 // Models and the term lookup are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
+vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-003: no token is logged out
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Preference.js', () => ({
   default: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },

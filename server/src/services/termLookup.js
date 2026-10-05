@@ -1,19 +1,13 @@
-import mongoose from 'mongoose';
+import Term from '../models/Term.js';
 
-// Read-only access to the `terms` collection for features that only need a term's dates.
-// The Term model is owned by REQ-016/017; reading the collection directly avoids defining a second Term model.
-// Once Term.js is on dev this can switch to: import Term from '../models/Term.js'.
-const terms = () => mongoose.connection.collection('terms');
+// Term lookups used by the preferences feature (REQ-057). The Term model is owned by REQ-016/017.
 
-export const findTermById = (id) =>
-  terms().findOne({ _id: new mongoose.Types.ObjectId(String(id)) });
+export const findTermById = (id) => Term.findById(id).lean();
 
 // The term currently being advised: the one whose advising deadline is the nearest still ahead.
 export const findOpenAdvisingTerm = (now = new Date()) =>
-  terms()
-    .find({ advisingDeadline: { $gt: now } })
+  Term.findOne({ advisingDeadline: { $gt: now } })
     .sort({ advisingDeadline: 1 })
-    .limit(1)
-    .next();
+    .lean();
 
-export const findLatestTerm = () => terms().find().sort({ termStart: -1 }).limit(1).next();
+export const findLatestTerm = () => Term.findOne().sort({ termStart: -1 }).lean();
