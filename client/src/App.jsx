@@ -5,8 +5,12 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import CoursesPage from './pages/courses/CoursesPage';
-import { ROLES } from './utils/constants';
+
+import ProfilePage from './pages/profile/ProfilePage';
+import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
+import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import { ROLES } from './utils/constants';
 
 export default function App() {
   return (
@@ -18,6 +22,11 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
             <Route path="/courses" element={<CoursesPage />} />
+                        </Route>
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
+            <Route path="/advising-students" element={<AdvisingStudentsPage />} />
           </Route>
         </Route>
       </Route>

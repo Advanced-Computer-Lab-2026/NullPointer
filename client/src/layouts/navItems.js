@@ -4,6 +4,11 @@ import { ROLES } from '../utils/constants';
 //   { label: 'Students', path: '/students', roles: [ROLES.COORDINATOR, ROLES.ADVISOR] }
 // `roles` = who sees the link (leave it out to show it to everyone). Import ROLES from '../utils/constants'.
 // This only hides the link: also guard the route in App.jsx and the endpoint on the server.
-const navItems = [{ label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] }];
+const navItems = [
+  { label: 'My Profile', path: '/profile' },
+  { label: 'Notifications', path: '/notifications' },
+  { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
+  { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] }
+];
 
 export default navItems;
