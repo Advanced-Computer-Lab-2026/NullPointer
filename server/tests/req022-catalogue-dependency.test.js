@@ -63,11 +63,12 @@ describe('REQ022 complete catalogue dependency', () => {
 
   // Optional catalogue teaching-hour fields retain upstream defaults and trim semantics.
   it('uses upstream defaults without inventing course metadata', () => {
-    const course = new Course({ code: ' CSEN 102 ', name: ' Catalogue fixture ', creditHours: 0, type: 'elective' });
+    const course = new Course({ code: ' CSEN 102 ', name: ' Catalogue fixture ', creditHours: 0, type: 'elective',
+      recommendedSemesters: [{ major: 'CSEN', semester: 1 }] });
     expect(course.validateSync()).toBeUndefined();
     expect(course.toObject()).toMatchObject({ code: 'CSEN 102', name: 'Catalogue fixture',
       creditHours: 0, lectureHours: 0, tutorialHours: 0, labHours: 0,
-      recommendedSemesters: [], prerequisites: [] });
+      recommendedSemesters: [{ major: 'CSEN', semester: 1 }], prerequisites: [] });
   });
 });
 

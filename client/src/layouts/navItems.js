@@ -8,7 +8,9 @@ const navItems = [
   { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR] },
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
+  { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
+  { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] }
 ];
 
 export default navItems;

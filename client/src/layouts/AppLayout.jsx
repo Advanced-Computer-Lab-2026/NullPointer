@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { AppBar, Box, Button, Drawer, IconButton, List, ListItemButton, ListItemText, Toolbar, Typography } from '@mui/material';
+import {
+  AppBar,
+  Box,
+  Button,
+  Drawer,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Toolbar,
+  Typography,
+} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationBell from '../components/NotificationBell';
 import useAuth from '../hooks/useAuth';
@@ -13,39 +24,60 @@ const DRAWER_WIDTH = 240;
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  // Show only navigation links allowed for the current account role.
-  const visibleItems = navItems.filter((item) => !item.roles || item.roles.includes(user.role));
+  const visibleItems = navItems.filter(
+    // Show navigation only for the current user's permitted roles.
+    (item) => !item.roles || item.roles.includes(user.role),
+  );
 
-  // Close temporary navigation after a mobile user chooses a destination.
+  // Close mobile navigation after choosing a destination or dismissing the drawer.
   function closeNavigation() {
     setMobileOpen(false);
   }
 
-  // Open the mobile navigation without consuming form width on smaller screens.
+  // Open navigation on narrow screens without reserving permanent sidebar space.
   function openNavigation() {
     setMobileOpen(true);
   }
 
-  const navigation = (
-    <List component="nav" aria-label="Main navigation">
-      <ListItemButton component={NavLink} to="/" end onClick={closeNavigation}>
-        <ListItemText primary="Home" />
+  // Render identical role-filtered links in desktop and mobile navigation.
+  function renderNavItem(item) {
+    return (
+      <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={closeNavigation}>
+        <ListItemText primary={item.label} />
       </ListItemButton>
-      {/* Role-filtered links share the same desktop and mobile navigation. */}
-      {visibleItems.map((item) => (
-        <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={closeNavigation}>
-          <ListItemText primary={item.label} />
+    );
+  }
+
+  const navigation = (
+    <Box component="nav" aria-label="Main navigation">
+      <Toolbar />
+      <List>
+        <ListItemButton component={NavLink} to="/" end onClick={closeNavigation}>
+          <ListItemText primary="Home" />
         </ListItemButton>
-      ))}
-    </List>
+        {visibleItems.map(renderNavItem)}
+      </List>
+    </Box>
   );
 
   return (
     <Box sx={{ display: 'flex' }}>
-      <AppBar position="fixed" sx={{ zIndex: 1201 }}>
+      <AppBar
+        position="fixed"
+        sx={{
+          // Keep the shared bar above both navigation drawer variants.
+          zIndex: (theme) => theme.zIndex.drawer + 1,
+        }}
+      >
         <Toolbar>
-          <IconButton color="inherit" aria-label="Open navigation" onClick={openNavigation}
-            sx={{ display: { sm: 'none' }, mr: 1 }}><MenuIcon /></IconButton>
+          <IconButton
+            color="inherit"
+            aria-label="Open navigation"
+            onClick={openNavigation}
+            sx={{ display: { sm: 'none' }, mr: 1 }}
+          >
+            <MenuIcon />
+          </IconButton>
           <Typography variant="h6" sx={{ flexGrow: 1, fontSize: { xs: '1rem', sm: '1.25rem' } }}>
             University Scheduling System
           </Typography>
@@ -53,22 +85,31 @@ export default function AppLayout() {
           <Typography variant="body2" sx={{ mr: 2, display: { xs: 'none', md: 'block' } }}>
             {user.fullName} ({ROLE_LABELS[user.role]})
           </Typography>
-          <Button color="inherit" onClick={logout}>
+          <Button color="inherit" onClick={logout} sx={{ flexShrink: 0 }}>
             Log out
           </Button>
         </Toolbar>
       </AppBar>
       <Drawer
         variant="permanent"
-        sx={{ display: { xs: 'none', sm: 'block' }, width: DRAWER_WIDTH, flexShrink: 0,
-          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' } }}
+        sx={{
+          display: { xs: 'none', sm: 'block' },
+          width: DRAWER_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' },
+        }}
       >
-        <Toolbar />
         {navigation}
       </Drawer>
-      <Drawer variant="temporary" open={mobileOpen} onClose={closeNavigation}
-        sx={{ display: { xs: 'block', sm: 'none' }, '& .MuiDrawer-paper': { width: DRAWER_WIDTH } }}>
-        <Toolbar />
+      <Drawer
+        variant="temporary"
+        open={mobileOpen}
+        onClose={closeNavigation}
+        sx={{
+          display: { xs: 'block', sm: 'none' },
+          '& .MuiDrawer-paper': { width: DRAWER_WIDTH },
+        }}
+      >
         {navigation}
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, sm: 3 } }}>

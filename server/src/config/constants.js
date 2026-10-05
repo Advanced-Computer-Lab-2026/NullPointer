@@ -15,7 +15,7 @@ export const SEASONS = TERM_SEASONS;
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
 // Catalogue major codes follow the curriculum sheet; student majors retain their existing values.
 export const MAJORSCODE = ['CSEN', 'DMET'];
-export const COURSE_CODE_REGEX = /^[A-Z]+ \d{2,4}$/;
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // Catalogue codes include CHEMp 102.
 export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
 
 export const SLOT_TYPES = Object.freeze({

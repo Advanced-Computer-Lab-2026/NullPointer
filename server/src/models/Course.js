@@ -18,10 +18,18 @@ const courseSchema = new mongoose.Schema(
     tutorialHours: { type: Number, default: 0, min: 0 },
     labHours: { type: Number, default: 0, min: 0 },
     type: { type: String, enum: COURSE_TYPES, required: true },
-    majors: [{ type: String, enum: MAJORSCODE }],
-    recommendedSemesters: { type: [semesterSchema], default: [] },
+    majors: [{ type: String, enum: MAJORSCODE }], // majors the course belongs to
+    // For example, DMET 502 may recommend DMET semester 5 and CSEN semester 7.
+    recommendedSemesters: {
+      type: [semesterSchema],
+      validate: {
+        // Keep the catalogue invariant for writers that bypass Joi.
+        validator: (semesters) => semesters.length > 0,
+        message: 'A course needs at least one recommended semester',
+      },
+    },
     offeringSeasons: [{ type: String, enum: SEASONS }],
-    prerequisites: { type: [String], default: [] },
+    prerequisites: { type: [String], default: [] }, // course codes, checked in the service
   },
   { timestamps: true },
 );

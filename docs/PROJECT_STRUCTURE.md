@@ -5,6 +5,7 @@ This repo is a monorepo: one Git repository with two apps.
 (React + Vite). Everything is plain JavaScript (no TypeScript).
 
 The shared foundation exists: login, the `User` and `Student` models, role checks, the app shell and seed accounts.
+Academic-term creation/update (REQ-016/017) and administrator term selection are also implemented; see the current file and API map below.
 **Everything else is added by whoever implements the requirement**, following the "How to add a feature" steps at the bottom.
 
 Folders that contain only a `.gitkeep` file are intentionally empty. Put your files in them and leave the `.gitkeep` alone.
@@ -89,6 +90,60 @@ these so the UI stays consistent), `dayjs` date and time handling, `oxlint` lint
 | `PROJECT_STRUCTURE.md` | This file. Update it when you add a new top-level folder.                                                          |
 | `schema.md`            | The database design: every collection, key fields and relationships. Update it in the same PR as any model change. |
 | `ATLAS_SETUP.md`       | How to create and connect the MongoDB Atlas database.                                                              |
+
+## Academic terms: current implementation (REQ-016/017)
+
+The existing folder descriptions above remain applicable. These files extend them for academic-term administration:
+
+| File | Responsibility |
+| --- | --- |
+| `server/src/models/Term.js` | Required academic year, season and six dates; timestamps and unique year/season index. See `schema.md` for the stored-field contract. |
+| `server/src/config/constants.js` | Shared `TERM_SEASONS` and `ACADEMIC_YEAR_REGEX`. |
+| `server/src/middleware/term.validation.js` | Joi schemas for creation, partial update, 24-character hexadecimal ID and bounded list pagination; validates timezone-qualified timestamps and real calendar dates. |
+| `server/src/routes/terms.routes.js` | Wires GET/POST/PATCH with authentication, administrator authorization and request validation. Automatically mounted at `/api/terms`. |
+| `server/src/controllers/term.controller.js` | Handles HTTP statuses and success envelopes. |
+| `server/src/services/term.service.js` | Lists, creates and atomically updates persisted terms without `req`/`res`. |
+| `server/src/utils/deadline.js` | Shared `assertDeadlineOpen()` for owners of future advising/swap actions. Allows the exact instant and blocks strictly afterward. |
+| `client/src/api/terms.js` | Uses the shared authenticated HTTP client for creation, partial updates and fetching every list page. |
+| `client/src/utils/terms.js` | Eight-field form definition, validation and browser-local picker/UTC conversion, preserving original loaded instants and milliseconds. |
+| `client/src/pages/terms/TermsPage.jsx` | Administrator create/update screen with six native date/time pickers, stored-term dropdown, prefill, selectable update fields, read-only/copyable ID and saved-server-response display. |
+| `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/terms` route and Academic terms navigation link. Backend role checks remain mandatory. |
+| `server/tests/terms.test.js`, `client/tests/terms.test.jsx` | Existing automated term regressions; backend HTTP/model/deadline checks and frontend form/API/role/timezone checks. |
+| `server/tests/terms-live.qa.js`, `server/tests/terms-browser-live.qa.js` | Opt-in live Atlas/API and browser-backed persistence verification. Retain database test records under current agent instructions. |
+| `server/tests/terms-ui-fixture.js` | In-memory browser fixture; its results do not establish real database persistence. |
+| `codex-agent-notes/features/` | Feature decisions, per-file change records and independent review handoffs. |
+| `codex-agent-notes/test-logs/` | Standardized QA reports and manual test instructions. |
+
+### API contract
+
+All three endpoints require a valid administrator bearer token. They use the existing route -> middleware -> controller -> service -> model flow.
+
+| Method / endpoint | Request | Successful response |
+| --- | --- | --- |
+| `POST /api/terms` | Body with all eight fields: `academicYear`, `season`, `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`. | `201`, `{ "success": true, "data": { "term": ... } }`. |
+| `GET /api/terms?page=1&limit=20` | Optional positive integer `page` and `limit`; defaults `1`/`20`, maximum limit `100`, maximum page `floor(Number.MAX_SAFE_INTEGER / 100)`. | `200`, `{ "success": true, "data": [...], "meta": { "page": 1, "limit": 20, "total": 0, "pages": 0 } }`; metadata reflects the actual query/count. |
+| `PATCH /api/terms/:termId` | A 24-character hexadecimal ID and at least one recognized field from the creation body. | `200`, `{ "success": true, "data": { "term": ... } }`, containing the updated record. |
+
+GET includes every stored term without filtering expired deadlines and sorts by `createdAt` descending, then `_id` descending for deterministic pagination. Empty results have `data: []`; `pages` is `ceil(total / limit)`. There is no separate term-detail or deletion endpoint. Listing is supporting functionality for the requested update selector, not an implementation of another functional requirement.
+
+Creation/update dates must be valid ISO timestamps with a time and `Z` or an explicit `+/-HH:mm` offset. Responses serialize MongoDB dates as UTC ISO instants. `academicYear` must be consecutive `YYYY/YYYY`; `season` is exactly `Winter`, `Spring` or `Summer`. No date-order, containment, overlap or future-only rules apply. PATCH preserves omitted values and the identifier, validates the atomic update, and permits changing expired deadlines without retroactive workflow changes. Unknown fields are stripped by shared validation, so they cannot overwrite `_id`, timestamps or inject update operators; an empty/unknown-only update is rejected.
+
+Errors use `{ "success": false, "message": "..." }`, with `details: [{ "path": "...", "message": "..." }]` when supplied by validation. Expected statuses are `400` for invalid fields, dates, identifiers, empty updates or pagination; `401` for missing/invalid authentication; `403` for a non-administrator; `404` for a valid update ID with no stored term; and `409` for duplicate year/season identities on creation or update. The unique database index enforces concurrency-safe identity uniqueness.
+
+### Frontend and manual verification
+
+Run `npm run dev:server` and `npm run dev:client` from the repository root in separate terminals, or use the existing `npm run dev` combined command. Sign in as an administrator and open `/terms` (normally `http://localhost:5173/terms`).
+
+1. In **Create term**, provide academic year/season and all six date/time values. Pickers use the browser timezone, shown on the page, and automatically send UTC ISO timestamps. No manual ISO entry is required.
+2. In **Update term**, choose any stored term from the dropdown. The frontend fetches every page with `limit=100`; users do not need to call the API themselves. Fields are prefilled in local time and the selected 24-character ID is visible and copyable. If clipboard access is unavailable, the ID is selected for the user's copy shortcut.
+3. Select only fields to change and save. Unselected fields retain their stored values. The last-saved panel displays the complete server-confirmed record, including returned UTC dates. List loading, errors/retry and empty states are shown; creation remains available if lookup fails.
+4. Refresh and reselect the term to verify persisted values. Test duplicate year/season rejection and non-administrator denial using the current manual QA cards.
+
+Pickers support seconds and milliseconds. Invalid calendar values and nonexistent local daylight-saving times are rejected. A newly selected time in a repeated daylight-saving hour uses the browser's first occurrence; unchanged loaded values preserve their original instant, including a second occurrence and millisecond precision.
+
+Current manual reports: `codex-agent-notes/test-logs/feature_req_016_test_05_10_2026.md`, `feature_req_017_test_05_10_2026.md` and `feature_academic_term_picker_test_05_10_2026.md` in the same folder. The picker report supersedes older manual ISO/typed-ID instructions. Existing regression commands are `npm --prefix server test` and `npm --prefix client test`; lint/build use `npm --prefix client run lint` and `npm run build`. Consult report prerequisites before running opt-in live QA; database test records must be retained, and no database reset is implied.
+
+Term administration supplies persisted deadlines and the reusable guard only. Owners of dependent advising/swap requirements must load the current stored deadline and check it immediately before their mutation, with their own authorization and atomicity controls. Those action endpoints are outside REQ-016/017; the guard's tests do not establish enforcement in absent workflows.
 
 ## Logging in while developing
 
