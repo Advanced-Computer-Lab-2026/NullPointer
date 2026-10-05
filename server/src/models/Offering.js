@@ -3,19 +3,12 @@ import {
   MAJORS,
   SLOT_DAYS,
   SLOT_TIME_REGEX,
-  SLOT_TYPES,
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 
 // Requires at least one value for offering metadata arrays.
 function hasValues(values) {
   return Array.isArray(values) && values.length > 0;
-}
-
-// Every supported course configuration includes lectures; tutorials and labs are optional.
-function hasLecture(slots) {
-  // Identify lecture slots without imposing optional tutorial or lab requirements.
-  return Array.isArray(slots) && slots.some((slot) => slot.type === SLOT_TYPES.LECTURE);
 }
 
 // Compares zero-padded HH:mm values within the same timetable day.
@@ -92,7 +85,7 @@ const offeringSchema = new mongoose.Schema(
     slots: {
       type: [slotSchema],
       required: true,
-      validate: { validator: hasLecture, message: 'At least one lecture slot is required' },
+      validate: { validator: hasValues, message: 'At least one slot is required' },
     },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },

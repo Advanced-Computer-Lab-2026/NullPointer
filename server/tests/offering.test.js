@@ -9,13 +9,12 @@ import Offering from '../src/models/Offering.js';
 import { signToken } from '../src/utils/jwt.js';
 import { createOfferingSchema } from '../src/middleware/offering.validation.js';
 import { createOffering, getPublishedOfferingForTerm } from '../src/services/offering.service.js';
-import { resolveCatalogueCourseStub } from '../src/services/course-catalogue.stub.js';
 
 const id = '64b000000000000000000001';
 const user = { _id: id, role: 'administrator', isActive: true };
 // Produce a fresh valid writable payload for each test.
 function payload() {
-  return { course: { code: 'CSEN 704', name: 'Software Engineering' }, term: id,
+  return { course: id, term: id,
     instructors: ['Instructor'], eligibleGroups: [{ major: 'CS', semester: 7 }],
     isPublished: false, slots: [{ type: 'lecture', groupNumber: 1, day: 'Saturday',
       startTime: '08:00', endTime: '10:00', room: 'C1', maxCapacity: 30 }] };
@@ -45,7 +44,7 @@ describe('REQ022 validation and model invariants', () => {
   });
   // Slots enforce positive integers, enums, same-day time ordering and protected counts.
   it.each([
-    ['type', 'lab'], ['groupNumber', 0], ['groupNumber', 1.5], ['day', 'Friday'],
+    ['type', 'invalid'], ['groupNumber', 0], ['groupNumber', 1.5], ['day', 'Friday'],
     ['startTime', '24:00'], ['startTime', '8:00'], ['endTime', '08:00'],
     ['endTime', '07:00'], ['room', ' '], ['maxCapacity', 0], ['maxCapacity', 1.5],
     ['assignedCount', 1], ['remainingCapacity', 1], ['extra', true],
@@ -55,7 +54,7 @@ describe('REQ022 validation and model invariants', () => {
     expect(createOfferingSchema.validate(data).error).toBeDefined();
   });
   // Direct model validation independently protects storage even outside the route.
-  it('validates metadata, lecture, time, capacity and remaining-capacity virtual', () => {
+  it('validates metadata, slots, time, capacity and remaining-capacity virtual', () => {
     const data = { ...payload(), course: id };
     const valid = new Offering(data);
     expect(valid.validateSync()).toBeUndefined();
@@ -79,7 +78,7 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
     vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
     vi.spyOn(User, 'findById').mockResolvedValue(user);
     vi.spyOn(Term, 'findById').mockResolvedValue({ _id: id });
-    vi.spyOn(Course, 'findOneAndUpdate').mockResolvedValue({ _id: id, ...payload().course });
+    vi.spyOn(Course, 'findById').mockResolvedValue({ _id: id });
     // Keep this callback scoped to the current test fixture.
     vi.spyOn(Offering, 'create').mockImplementation(async (data) => new Offering(data));
   });
@@ -122,9 +121,9 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
     expect(Offering.create).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
-  it('rejects an absent term before creating a stub course', async () => {
+  it('rejects an absent term before reading the catalogue course', async () => {
     Term.findById.mockResolvedValue(null); expect((await post()).status).toBe(404);
-    expect(Course.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(Course.findById).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
   it('reports duplicate course-term and generic persistence errors safely in JSON', async () => {
@@ -142,24 +141,28 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
 });
 
 // Group checks at this feature integration boundary.
-describe('REQ018 stub and publication dependency', () => {
+describe('REQ018 catalogue and publication dependency', () => {
   // Verify the stated behavior with an independent input scenario.
-  it('preserves exact code/name using insert-only atomic upsert', async () => {
-    const spy = vi.spyOn(Course, 'findOneAndUpdate').mockResolvedValue({ _id: id, ...payload().course });
-    await resolveCatalogueCourseStub(payload().course);
-    expect(spy).toHaveBeenCalledWith({ code: 'CSEN 704' }, { $setOnInsert: payload().course },
-      { upsert: true, returnDocument: 'after', runValidators: true });
+  it('references the existing catalogue course without creating or updating it', async () => {
+    vi.spyOn(Term, 'findById').mockResolvedValue({ _id: id });
+    const find = vi.spyOn(Course, 'findById').mockResolvedValue({ _id: id });
+    const create = vi.spyOn(Course, 'create');
+    const update = vi.spyOn(Course, 'findOneAndUpdate');
+    vi.spyOn(Offering, 'create').mockResolvedValue({ course: id });
+    expect((await createOffering(payload())).course).toBe(id);
+    expect(find).toHaveBeenCalledWith(id);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
-  it('reuses the winning concurrent stub, rejects name conflict and propagates failures', async () => {
-    const conflict = { code: 11000 };
-    const upsert = vi.spyOn(Course, 'findOneAndUpdate').mockRejectedValue(conflict);
-    const find = vi.spyOn(Course, 'findOne').mockResolvedValue({ _id: id, ...payload().course });
-    expect((await resolveCatalogueCourseStub(payload().course))._id).toBe(id);
-    find.mockResolvedValue(null); await expect(resolveCatalogueCourseStub(payload().course)).rejects.toBe(conflict);
-    upsert.mockRejectedValue(new Error('offline')); await expect(resolveCatalogueCourseStub(payload().course)).rejects.toThrow('offline');
-    upsert.mockResolvedValue({ _id: id, name: 'Other' });
-    await expect(resolveCatalogueCourseStub(payload().course)).rejects.toMatchObject({ statusCode: 409 });
+  it('rejects a missing catalogue course and propagates lookup failures without writing', async () => {
+    vi.spyOn(Term, 'findById').mockResolvedValue({ _id: id });
+    const find = vi.spyOn(Course, 'findById').mockResolvedValue(null);
+    const create = vi.spyOn(Offering, 'create');
+    await expect(createOffering(payload())).rejects.toMatchObject({ statusCode: 404 });
+    find.mockRejectedValue(new Error('offline'));
+    await expect(createOffering(payload())).rejects.toThrow('offline');
+    expect(create).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
   it('allows only a published offering in exactly the requested term', async () => {

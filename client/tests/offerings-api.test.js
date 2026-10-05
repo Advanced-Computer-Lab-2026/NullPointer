@@ -6,7 +6,7 @@ import { createOffering } from '../src/api/offerings';
 it('posts the writable payload and returns the actual offering envelope', async () => {
   const offering = { _id: 'actual-server-id' };
   const spy = vi.spyOn(http, 'post').mockResolvedValue({ data: { success: true, data: { offering } } });
-  expect(await createOffering({ course: { code: 'CSEN 704' } })).toBe(offering);
-  expect(spy).toHaveBeenCalledWith('/offerings', { course: { code: 'CSEN 704' } });
+  expect(await createOffering({ course: '64b000000000000000000002' })).toBe(offering);
+  expect(spy).toHaveBeenCalledWith('/offerings', { course: '64b000000000000000000002' });
   spy.mockRestore();
 });

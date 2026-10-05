@@ -5,7 +5,7 @@ import OfferingsPage from '../src/pages/OfferingsPage';
 import ProtectedRoute from '../src/routes/ProtectedRoute';
 import navItems from '../src/layouts/navItems';
 import { createOffering } from '../src/api/offerings';
-import { buildOfferingPayload, createOfferingDraft, createSlot, validateOfferingDraft } from '../src/utils/offerings';
+import { buildOfferingPayload, createOfferingDraft, createSlot, getOfferingFieldErrors, getOfferingServerFieldErrors, validateOfferingDraft } from '../src/utils/offerings';
 
 // Isolate this external boundary while preserving actual component behavior.
 vi.mock('../src/api/offerings', () => ({ createOffering: vi.fn() }));
@@ -17,7 +17,7 @@ beforeEach(() => { vi.clearAllMocks(); });
 // Create valid form values without adding automatic sample data to the product.
 function draft() {
   const data = createOfferingDraft();
-  data.course = { code: ' CSEN 704 ', name: ' Software Engineering ' };
+  data.course = ' 64b000000000000000000002 ';
   data.term = '64b000000000000000000001'; data.instructors[0].name = ' Instructor ';
   data.eligibleGroups[0] = { ...data.eligibleGroups[0], major: 'CS', semester: '7' };
   data.slots[0] = { ...data.slots[0], groupNumber: '1', day: 'Saturday', room: ' C1 ', startTime: '08:00', endTime: '10:00', maxCapacity: '30' };
@@ -32,7 +32,7 @@ function choose(label, value) {
 }
 // Fill the minimum valid user-visible form using real inputs.
 function fill() {
-  enter('Course code', 'CSEN 704'); enter('Course name', 'Software Engineering');
+  enter('Catalogue course ID', '64b000000000000000000002');
   enter('Academic term ID', '64b000000000000000000001'); enter('Instructor 1 name', 'Instructor');
   choose('Eligible group 1 major', 'CS'); enter('Eligible group 1 semester', '7');
   enter('Group number (slot 1)', '1'); choose('Day \\(slot 1\\)', 'Saturday');
@@ -44,27 +44,27 @@ function fill() {
 describe('offering draft contract', () => {
   // Verify the stated behavior with an independent input scenario.
   it('starts blank with one lecture and distinct stable row keys', () => {
-    const data = createOfferingDraft(); expect(data.course.code).toBe(''); expect(data.isPublished).toBe(false);
+    const data = createOfferingDraft(); expect(data.course).toBe(''); expect(data.isPublished).toBe(false);
     expect(data.slots[0].type).toBe('lecture'); expect(data.slots[0].room).toBe('');
     expect(createSlot('lab').key).not.toBe(createSlot('lab').key);
   });
   // Verify the stated behavior with an independent input scenario.
-  it('preserves exact code, trims names, converts numbers, excludes UI keys and owned counts', () => {
+  it('trims catalogue IDs and names, converts numbers, excludes UI keys and owned counts', () => {
     const data = draft(); expect(validateOfferingDraft(data)).toBe('');
     const result = buildOfferingPayload(data);
-    expect(result.course).toEqual({ code: ' CSEN 704 ', name: 'Software Engineering' });
+    expect(result.course).toBe('64b000000000000000000002');
     expect(result.slots[0]).toEqual({ type: 'lecture', groupNumber: 1, day: 'Saturday', room: 'C1', startTime: '08:00', endTime: '10:00', maxCapacity: 30 });
     expect(result.instructors).toEqual(['Instructor']); expect(result.eligibleGroups[0].semester).toBe(7);
   });
   // Target each client validation branch with a minimal invalid mutation.
-  it.each(['course', 'term', 'instructor', 'major', 'semester', 'lecture', 'type', 'day', 'start', 'end', 'room', 'group', 'capacity'])('rejects invalid %s', (rule) => {
+  it.each(['course', 'term', 'instructor', 'major', 'semester', 'slots', 'type', 'day', 'start', 'end', 'room', 'group', 'capacity'])('rejects invalid %s', (rule) => {
     const data = draft();
-    if (rule === 'course') data.course.code = ' ';
+    if (rule === 'course') data.course = ' ';
     if (rule === 'term') data.term = 'bad';
     if (rule === 'instructor') data.instructors[0].name = ' ';
     if (rule === 'major') data.eligibleGroups[0].major = 'MET';
     if (rule === 'semester') data.eligibleGroups[0].semester = '13';
-    if (rule === 'lecture') data.slots[0].type = 'lab';
+    if (rule === 'slots') data.slots = [];
     if (rule === 'type') data.slots.push({ ...data.slots[0], type: 'bad' });
     if (rule === 'day') data.slots[0].day = 'Friday';
     if (rule === 'start') data.slots[0].startTime = '24:00';
@@ -73,6 +73,11 @@ describe('offering draft contract', () => {
     if (rule === 'group') data.slots[0].groupNumber = '1.5';
     if (rule === 'capacity') data.slots[0].maxCapacity = '0';
     expect(validateOfferingDraft(data)).not.toBe('');
+    const paths = { course: 'course', term: 'term', instructor: 'instructors.0', major: 'eligibleGroups.0.major', semester: 'eligibleGroups.0.semester', type: 'slots.1.type', day: 'slots.0.day', start: 'slots.0.startTime', end: 'slots.0.endTime', room: 'slots.0.room', group: 'slots.0.groupNumber', capacity: 'slots.0.maxCapacity' };
+    if (paths[rule]) expect(getOfferingFieldErrors(data)[paths[rule]]).toBeTruthy();
+    if (rule === 'end') {
+      expect(getOfferingServerFieldErrors({ response: { data: { details: [{ path: 'slots[0]', message: 'Slot endTime must be after startTime' }] } } }, data)).toEqual({ 'slots.0.endTime': 'Slot endTime must be after startTime' });
+    }
   });
 });
 
@@ -96,25 +101,65 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
   });
   // Verify the stated behavior with an independent input scenario.
   it('adds/removes instructors, groups and all slot types while preserving row values', () => {
-    render(<OfferingsPage />); enter('Course code', 'CSEN 704');
+    render(<OfferingsPage />); enter('Catalogue course ID', '64b000000000000000000002');
     for (const name of ['Add instructor', 'Add eligible group', 'Add tutorial', 'Add lab', 'Add lecture']) fireEvent.click(screen.getByRole('button', { name, exact: true }));
     expect(screen.getByLabelText(/Instructor 2 name/)).toBeTruthy();
     enter('Instructor 1 name', 'First instructor');
     enter('Instructor 2 name', 'Second instructor');
     expect(screen.getByLabelText(/Instructor 1 name/).value).toBe('First instructor');
     expect(screen.getByLabelText(/Maximum capacity \(slot 4\)/)).toBeTruthy();
+    fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    expect(screen.getByLabelText(/Room \(slot 2\)/).getAttribute('aria-invalid')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Remove instructor 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove eligible group 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove slot 2' }));
     expect(screen.queryByLabelText(/Instructor 2 name/)).toBeNull();
-    expect(screen.getByLabelText(/Course code/).value).toBe('CSEN 704');
+    expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('64b000000000000000000002');
     expect(screen.getByRole('button', { name: 'Remove instructor 1' }).disabled).toBe(true);
+    expect(screen.getByLabelText(/Room \(slot 2\)/).getAttribute('aria-invalid')).toBe('false');
   });
   // Verify the stated behavior with an independent input scenario.
   it('reports invalid form feedback and never calls the API', async () => {
+    const scroll = vi.fn();
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
     render(<OfferingsPage />); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
-    expect(await screen.findByText('Enter the exact curriculum course code and course name.')).toBeTruthy();
+    expect(await screen.findByText('Enter a valid 24-character catalogue course ID.')).toBeTruthy();
     expect(createOffering).not.toHaveBeenCalled();
+    const course = screen.getByLabelText(/Catalogue course ID/);
+    expect(course.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText(/Room \(slot 1\)/).getAttribute('aria-invalid')).toBe('true');
+    // The first invalid control receives focus without scrolling the feedback banner.
+    await waitFor(() => expect(document.activeElement).toBe(course));
+    expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(scroll.mock.instances[0].getAttribute('data-error-path')).toBe('course');
+    enter('Catalogue course ID', '64b000000000000000000003');
+    expect(course.getAttribute('aria-invalid')).toBe('false');
+    enter('Academic term ID', '64b000000000000000000001');
+    enter('Instructor 1 name', 'Instructor');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    const major = screen.getByRole('combobox', { name: /Eligible group 1 major/ });
+    // Select fields receive their accessible control's focus in visible form order.
+    await waitFor(() => expect(document.activeElement).toBe(major));
+    expect(major.getAttribute('aria-invalid')).toBe('true');
+    fill();
+    enter('Room (slot 1)', '');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    const room = screen.getByLabelText(/Room \(slot 1\)/);
+    // A nested slot error scrolls to that exact field, regardless of its page position.
+    await waitFor(() => expect(document.activeElement).toBe(room));
+    expect(scroll.mock.instances.at(-1).getAttribute('data-error-path')).toBe('slots.0.room');
+    enter('Room (slot 1)', 'C1');
+    fireEvent.click(screen.getByRole('button', { name: 'Add lab', exact: true }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    const laterGroup = screen.getByLabelText(/Group number \(slot 2\)/);
+    // Newly added slots retain their exact numeric API index in error feedback.
+    await waitFor(() => expect(document.activeElement).toBe(laterGroup));
+    expect(scroll.mock.instances.at(-1).getAttribute('data-error-path')).toBe('slots.1.groupNumber');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove slot 1', exact: true }));
+    expect(screen.getByRole('combobox', { name: /Type \(slot 1\)/ }).textContent).toBe('lab');
+    expect(screen.getByLabelText(/Group number \(slot 1\)/).getAttribute('aria-invalid')).toBe('false');
+    Element.prototype.scrollIntoView = originalScroll;
   });
   // Verify the stated behavior with an independent input scenario.
   it('locks repeated submissions, exposes loading, renders server capacities and resets on success', async () => {
@@ -132,14 +177,22 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
       slots: [{ ...result.slots[0], _id: 'slot-id', assignedCount: 7, remainingCapacity: 23 }] }));
     expect(screen.getByText('Course offering created successfully.')).toBeTruthy();
     expect(screen.getByRole('cell', { name: '7' })).toBeTruthy(); expect(screen.getByRole('cell', { name: '23' })).toBeTruthy();
-    expect(screen.getByText('Published')).toBeTruthy(); expect(screen.getByLabelText(/Course code/).value).toBe('');
+    expect(screen.getByText('Published')).toBeTruthy(); expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('');
   });
   // Verify the stated behavior with an independent input scenario.
   it('retains input, exposes backend detail paths, and permits retry after failure', async () => {
     createOffering.mockRejectedValue({ isAxiosError: true, response: { data: { message: 'Term not found', details: [{ path: 'term', message: 'Unknown term' }] } } });
     render(<OfferingsPage />); fill(); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     expect(await screen.findByText('Term not found')).toBeTruthy(); expect(screen.getByText('term: Unknown term')).toBeTruthy();
-    expect(screen.getByLabelText(/Course code/).value).toBe('CSEN 704');
+    const term = screen.getByLabelText(/Academic term ID/);
+    expect(term.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Unknown term')).toBeTruthy();
+    // Request completion re-enables the precise invalid field before delayed focus.
+    await waitFor(() => expect(document.activeElement).toBe(term));
+    expect(getOfferingServerFieldErrors({ response: { data: { message: 'Catalogue course not found' } } }, draft())).toEqual({ course: 'Catalogue course not found' });
+    expect(getOfferingServerFieldErrors({ response: { data: { message: 'Academic term not found' } } }, draft())).toEqual({ term: 'Academic term not found' });
+    expect(Object.keys(getOfferingServerFieldErrors({ response: { data: { message: 'Duplicate value for: course, term' } } }, draft()))).toEqual(['course', 'term']);
+    expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('64b000000000000000000002');
     // Keep this callback scoped to the current test fixture.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create offering' }).disabled).toBe(false));
     fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));

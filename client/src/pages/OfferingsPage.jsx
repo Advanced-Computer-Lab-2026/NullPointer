@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Divider, FormControlLabel, MenuItem,
   Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
@@ -8,20 +8,22 @@ import { createOffering } from '../api/offerings';
 import { getErrorMessage } from '../api/http';
 import {
   buildOfferingPayload, createOfferingDraft, createRow, createSlot,
-  OFFERING_MAJORS, SLOT_DAYS, SLOT_TYPES, validateOfferingDraft,
+  getOfferingFieldErrors, getOfferingServerFieldErrors,
+  OFFERING_MAJORS, SLOT_DAYS, SLOT_TYPES,
 } from '../utils/offerings';
 
 const FIELD_GRID = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 };
 
 // Provide one consistently labelled controlled field and its local change handler.
-function DraftField({ label, value, onValue, options, type = 'text', ...props }) {
+function DraftField({ label, value, onValue, options, type = 'text', fieldPath, fieldError, helperText, ...props }) {
   // Pass only the entered value to the owning draft row.
   function handleChange(event) {
     onValue(event.target.value);
   }
   return (
     <TextField label={label} value={value} onChange={handleChange} select={Boolean(options)}
-      type={type} required fullWidth {...props}>
+      type={type} required fullWidth data-error-path={fieldError ? fieldPath : undefined}
+      error={Boolean(fieldError)} helperText={fieldError || helperText} {...props}>
       {/* Render only the real supported choices, with no fabricated record options. */}
       {options?.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
     </TextField>
@@ -30,11 +32,11 @@ function DraftField({ label, value, onValue, options, type = 'text', ...props })
 
 // Display the created server record and its authoritative slot capacity values.
 function CreatedOffering({ result }) {
-  const { offering, submitted } = result;
+  const { offering } = result;
   return (
     <Paper component="section" aria-labelledby="created-heading" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
       <Typography id="created-heading" component="h2" variant="h6">Created offering</Typography>
-      <Typography sx={{ mt: 1 }}>{submitted.course.code} — {submitted.course.name}</Typography>
+      <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>Catalogue course ID: {offering.course}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
         Offering ID: {offering._id} · Academic term ID: {offering.term}
       </Typography>
@@ -74,24 +76,61 @@ export default function OfferingsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [details, setDetails] = useState([]);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [result, setResult] = useState(null);
   const submissionLock = useRef(false);
   const feedbackRef = useRef(null);
+  const formRef = useRef(null);
+  const pendingErrorFocus = useRef(false);
+
+  // Remove obsolete feedback while preserving errors on other untouched fields.
+  function clearFieldErrors(prefix, relatedPath) {
+    setError('');
+    setDetails([]);
+    // A removed row invalidates all later API indices in its collection.
+    setFieldErrors((previous) => Object.fromEntries(Object.entries(previous).filter(
+      // Keep errors unrelated to the changed field or collection.
+      ([path]) => path !== prefix && !path.startsWith(`${prefix}.`) && path !== relatedPath,
+    )));
+  }
+
+  // Share field error wiring without changing the controlled form values.
+  function errorProps(path) {
+    return { fieldPath: path, fieldError: fieldErrors[path], disabled: submitting };
+  }
+
+  // Follow visible form order, including accessible MUI select controls.
+  function focusFirstError() {
+    // React must render errors and re-enable the form before focusing a field.
+    requestAnimationFrame(() => {
+      const wrapper = formRef.current?.querySelector('[data-error-path]');
+      const control = wrapper?.querySelector('[role="combobox"], input:not([type="hidden"]), button');
+      control?.focus({ preventScroll: true });
+      wrapper?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  // Schedule field focus only after React commits errors and removes disabled controls.
+  useEffect(() => {
+    if (pendingErrorFocus.current && !submitting) {
+      pendingErrorFocus.current = false;
+      focusFirstError();
+    }
+  }, [fieldErrors, submitting]);
 
   // Replace only one top-level draft property.
   function updateField(field, value) {
+    clearFieldErrors(field);
     // Use the latest draft when React batches updates.
     setDraft((previous) => ({ ...previous, [field]: value }));
   }
 
-  // Preserve exact curriculum code spacing while editing the course metadata.
-  function updateCourse(field, value) {
-    // Keep the other course field intact.
-    setDraft((previous) => ({ ...previous, course: { ...previous.course, [field]: value } }));
-  }
-
   // Update a stable dynamic row without relying on its current array index.
   function updateRow(collection, key, field, value) {
+    // Match the currently displayed index before clearing this row's error.
+    const index = draft[collection].findIndex((row) => row.key === key);
+    const path = collection === 'instructors' ? `${collection}.${index}` : `${collection}.${index}.${field}`;
+    clearFieldErrors(path, collection === 'slots' && field === 'startTime' ? `slots.${index}.endTime` : undefined);
     // Keep unaffected rows unchanged.
     setDraft((previous) => ({ ...previous, [collection]: previous[collection].map(
       // Replace the specified field on the matching row.
@@ -107,6 +146,7 @@ export default function OfferingsPage() {
 
   // Remove the selected optional row; the form retains at least one row per collection.
   function removeRow(collection, key) {
+    clearFieldErrors(collection);
     // Filter by a stable identifier, not by editable group numbers.
     setDraft((previous) => ({ ...previous, [collection]: previous[collection].filter(
       // Retain all rows except the requested row.
@@ -126,26 +166,32 @@ export default function OfferingsPage() {
     if (submissionLock.current) return;
     setError('');
     setDetails([]);
-    const validationError = validateOfferingDraft(draft);
-    if (validationError) {
-      setError(validationError);
-      focusFeedback();
+    const validationErrors = getOfferingFieldErrors(draft);
+    setFieldErrors(validationErrors);
+    if (Object.keys(validationErrors).length) {
+      pendingErrorFocus.current = true;
+      setError('Correct the highlighted fields.');
       return;
     }
     const submitted = buildOfferingPayload(draft);
     submissionLock.current = true;
     setSubmitting(true);
+    let hasFieldErrors = false;
     try {
       const offering = await createOffering(submitted);
-      setResult({ offering, submitted });
+      setResult({ offering });
       setDraft(createOfferingDraft());
     } catch (requestError) {
       setError(getErrorMessage(requestError));
-      setDetails(requestError.response?.data?.details ?? []);
+      setDetails(Array.isArray(requestError.response?.data?.details) ? requestError.response.data.details : []);
+      const serverErrors = getOfferingServerFieldErrors(requestError, draft);
+      hasFieldErrors = Object.keys(serverErrors).length > 0;
+      pendingErrorFocus.current = hasFieldErrors;
+      setFieldErrors(serverErrors);
     } finally {
       submissionLock.current = false;
       setSubmitting(false);
-      focusFeedback();
+      if (!hasFieldErrors) focusFeedback();
     }
   }
 
@@ -166,24 +212,26 @@ export default function OfferingsPage() {
         {result && !error && <Alert severity="success" sx={{ mb: 3 }}>Course offering created successfully.</Alert>}
       </Box>
       {result && <CreatedOffering result={result} />}
-      <Paper component="form" onSubmit={handleSubmit} sx={{ p: { xs: 2, sm: 3 } }}>
+      <Paper component="form" ref={formRef} noValidate onSubmit={handleSubmit} sx={{ p: { xs: 2, sm: 3 } }}>
         <Box component="fieldset" disabled={submitting} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
           <Typography component="h2" variant="h6" sx={{ mb: 2 }}>Course and academic term</Typography>
           <Box sx={FIELD_GRID}>
-            <DraftField label="Course code" value={draft.course.code}
-              // Keep the exact curriculum code, including its case and spacing.
-              onValue={(value) => updateCourse('code', value)} helperText="Enter the exact code from the MET and DMET curriculum." />
-            <DraftField label="Course name" value={draft.course.name}
-              // Update only the course name.
-              onValue={(value) => updateCourse('name', value)} />
+            <DraftField label="Catalogue course ID" value={draft.course}
+              {...errorProps('course')}
+              // Reference an existing catalogue course rather than creating one with the offering.
+              onValue={(value) => updateField('course', value)}
+              helperText="Use an existing catalogue course's 24-character ID." />
             <DraftField label="Academic term ID" value={draft.term}
+              {...errorProps('term')}
               // The current backend accepts an existing term identifier.
               onValue={(value) => updateField('term', value)}
               helperText="Use the existing term's 24-character ID; its academic year and season come from that term." />
-            <Box><FormControlLabel control={<Switch checked={draft.isPublished}
+            <Box data-error-path={fieldErrors.isPublished ? 'isPublished' : undefined}><FormControlLabel control={<Switch checked={draft.isPublished}
+              disabled={submitting} slotProps={{ input: { 'aria-invalid': Boolean(fieldErrors.isPublished), 'aria-describedby': fieldErrors.isPublished ? 'publication-error' : undefined } }}
               // Submit publication as an explicit boolean.
               onChange={(event) => updateField('isPublished', event.target.checked)} />} label="Publish offering" />
               <Typography variant="body2" color="text.secondary">Only published offerings can be scheduled in their selected term.</Typography>
+              {fieldErrors.isPublished && <Typography id="publication-error" variant="body2" color="error">{fieldErrors.isPublished}</Typography>}
             </Box>
           </Box>
           <Divider sx={{ my: 3 }} />
@@ -192,6 +240,7 @@ export default function OfferingsPage() {
             {/* Each instructor is editable independently under the approved name-based contract. */}
             {draft.instructors.map((row, index) => <Stack key={row.key} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
               <DraftField label={`Instructor ${index + 1} name`} value={row.name}
+                {...errorProps(`instructors.${index}`)}
                 // Edit the specified instructor row.
                 onValue={(value) => updateRow('instructors', row.key, 'name', value)} />
               <Button disabled={draft.instructors.length === 1} aria-label={`Remove instructor ${index + 1}`}
@@ -208,9 +257,11 @@ export default function OfferingsPage() {
             {/* Eligible groups follow the supported CS and DMET server values. */}
             {draft.eligibleGroups.map((row, index) => <Box key={row.key} sx={FIELD_GRID}>
               <DraftField label={`Eligible group ${index + 1} major`} value={row.major} options={OFFERING_MAJORS}
+                {...errorProps(`eligibleGroups.${index}.major`)}
                 // Update this group's major.
                 onValue={(value) => updateRow('eligibleGroups', row.key, 'major', value)} />
               <DraftField label={`Eligible group ${index + 1} semester`} value={row.semester} type="number"
+                {...errorProps(`eligibleGroups.${index}.semester`)}
                 slotProps={{ htmlInput: { min: 1, max: 12, step: 1 } }}
                 // Update this group's semester.
                 onValue={(value) => updateRow('eligibleGroups', row.key, 'semester', value)} />
@@ -225,7 +276,7 @@ export default function OfferingsPage() {
           <Divider sx={{ my: 3 }} />
           <Typography component="h2" variant="h6">Lecture, tutorial and lab slots</Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
-            Include at least one lecture. Tutorials and labs are optional. Assigned students and remaining seats are calculated by the system after creation.
+            Add the lecture, tutorial or lab groups delivered for this offering. Assigned students and remaining seats are calculated by the system after creation.
           </Typography>
           <Stack spacing={2}>
             {/* Render every dynamic slot with all writable timetable and capacity fields. */}
@@ -242,13 +293,14 @@ export default function OfferingsPage() {
                   { field: 'endTime', label: 'End time', type: 'time' },
                   { field: 'maxCapacity', label: 'Maximum capacity', type: 'number' },
                 ].map(({ field, label, type, options }) => <DraftField key={field} label={`${label} (slot ${index + 1})`}
+                  {...errorProps(`slots.${index}.${field}`)}
                   value={slot[field]} type={type} options={options}
                   slotProps={{ inputLabel: { shrink: true }, htmlInput: type === 'number' ? { min: 1, step: 1 } : type === 'time' ? { step: 60 } : {} }}
                   // Update only this slot's chosen field.
                   onValue={(value) => updateRow('slots', slot.key, field, value)} />)}
               </Box>
               <Button sx={{ mt: 1 }} disabled={draft.slots.length === 1} aria-label={`Remove slot ${index + 1}`}
-                // Remove an optional slot; submission still checks the mandatory lecture.
+                // Remove a slot while retaining at least one teaching group.
                 onClick={() => removeRow('slots', slot.key)}>Remove slot</Button>
             </Paper>)}
           </Stack>

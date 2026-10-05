@@ -11,6 +11,11 @@ export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
 export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const SEASONS = TERM_SEASONS;
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+// Catalogue major codes follow the curriculum sheet; student majors retain their existing values.
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const COURSE_CODE_REGEX = /^[A-Z]+ \d{2,4}$/;
 export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
 
 export const SLOT_TYPES = Object.freeze({

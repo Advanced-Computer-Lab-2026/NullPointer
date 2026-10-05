@@ -12,7 +12,7 @@ export function createRow(values) {
 // Start with empty required fields rather than invented course or timetable data.
 export function createOfferingDraft() {
   return {
-    course: { code: '', name: '' },
+    course: '',
     term: '',
     instructors: [createRow({ name: '' })],
     eligibleGroups: [createRow({ major: '', semester: '' })],
@@ -26,37 +26,74 @@ export function createSlot(type) {
   return createRow({ type, groupNumber: '', day: '', startTime: '', endTime: '', room: '', maxCapacity: '' });
 }
 
-// Validate the current contract without imposing curriculum or overlap rules.
+// Preserve the existing string result while sharing the precise field validation rules.
 export function validateOfferingDraft(draft) {
-  if (!/\S/.test(draft.course.code) || !draft.course.name.trim()) {
-    return 'Enter the exact curriculum course code and course name.';
+  return Object.values(getOfferingFieldErrors(draft))[0] || '';
+}
+
+// Associate every invalid value with the exact form field that can correct it.
+export function getOfferingFieldErrors(draft) {
+  const errors = {};
+  if (!/^[a-f\d]{24}$/i.test(draft.course.trim())) errors.course = 'Enter a valid 24-character catalogue course ID.';
+  if (!/^[a-f\d]{24}$/i.test(draft.term.trim())) errors.term = 'Enter a valid 24-character academic term ID.';
+  if (!draft.instructors.length) errors.instructors = 'Add at least one instructor.';
+  if (!draft.eligibleGroups.length) errors.eligibleGroups = 'Add at least one eligible group.';
+  if (!draft.slots.length) errors.slots = 'Add at least one teaching slot.';
+  for (const [index, row] of draft.instructors.entries()) {
+    if (!row.name.trim()) errors[`instructors.${index}`] = 'Enter an instructor name.';
   }
-  if (!/^[a-f\d]{24}$/i.test(draft.term.trim())) return 'Enter a valid 24-character academic term ID.';
-  // Require every dynamically added instructor row to contain a name.
-  if (draft.instructors.some((row) => !row.name.trim())) return 'Complete every instructor name.';
-  // Validate each eligible major and semester against the existing server contract.
-  if (draft.eligibleGroups.some((row) => !OFFERING_MAJORS.includes(row.major)
-    || !Number.isInteger(Number(row.semester)) || Number(row.semester) < 1 || Number(row.semester) > 12)) {
-    return 'Choose a major and a semester from 1 to 12 for every eligible group.';
-  }
-  // A lecture is required; optional tutorials and labs use the same slot shape.
-  if (!draft.slots.some((slot) => slot.type === 'lecture')) return 'Add at least one lecture slot.';
-  for (const [index, slot] of draft.slots.entries()) {
-    if (!SLOT_TYPES.includes(slot.type) || !SLOT_DAYS.includes(slot.day)
-      || !TIME_PATTERN.test(slot.startTime) || !TIME_PATTERN.test(slot.endTime)
-      || slot.endTime <= slot.startTime || !slot.room.trim()
-      || !Number.isSafeInteger(Number(slot.groupNumber)) || Number(slot.groupNumber) < 1
-      || !Number.isSafeInteger(Number(slot.maxCapacity)) || Number(slot.maxCapacity) < 1) {
-      return `Complete slot ${index + 1}: positive whole group/capacity values and an end time after its start are required.`;
+  for (const [index, row] of draft.eligibleGroups.entries()) {
+    if (!OFFERING_MAJORS.includes(row.major)) errors[`eligibleGroups.${index}.major`] = 'Choose a major.';
+    if (!Number.isInteger(Number(row.semester)) || Number(row.semester) < 1 || Number(row.semester) > 12) {
+      errors[`eligibleGroups.${index}.semester`] = 'Enter a whole semester from 1 to 12.';
     }
   }
-  return '';
+  for (const [index, slot] of draft.slots.entries()) {
+    const prefix = `slots.${index}`;
+    if (!SLOT_TYPES.includes(slot.type)) errors[`${prefix}.type`] = 'Choose a slot type.';
+    if (!Number.isSafeInteger(Number(slot.groupNumber)) || Number(slot.groupNumber) < 1) errors[`${prefix}.groupNumber`] = 'Enter a positive whole group number.';
+    if (!SLOT_DAYS.includes(slot.day)) errors[`${prefix}.day`] = 'Choose a day.';
+    if (!slot.room.trim()) errors[`${prefix}.room`] = 'Enter a room.';
+    if (!TIME_PATTERN.test(slot.startTime)) errors[`${prefix}.startTime`] = 'Enter a valid start time.';
+    if (!TIME_PATTERN.test(slot.endTime)) errors[`${prefix}.endTime`] = 'Enter a valid end time.';
+    else if (TIME_PATTERN.test(slot.startTime) && slot.endTime <= slot.startTime) errors[`${prefix}.endTime`] = 'End time must be after start time.';
+    if (!Number.isSafeInteger(Number(slot.maxCapacity)) || Number(slot.maxCapacity) < 1) errors[`${prefix}.maxCapacity`] = 'Enter a positive whole maximum capacity.';
+  }
+  return errors;
+}
+
+// Translate API paths and known reference failures into editable form fields.
+export function getOfferingServerFieldErrors(requestError, draft) {
+  const errors = {};
+  const data = requestError.response?.data;
+  for (const detail of Array.isArray(data?.details) ? data.details : []) {
+    let path = Array.isArray(detail.path) ? detail.path.join('.') : String(detail.path ?? '').replace(/\[(\d+)\]/g, '.$1');
+    if (/^slots\.\d+$/.test(path) && /endTime|end time/i.test(detail.message)) path += '.endTime';
+    if (path === 'instructors') path = 'instructors.0';
+    if (path === 'eligibleGroups') path = 'eligibleGroups.0.major';
+    if (path === 'slots') path = 'slots.0.type';
+    const [collection, index, field] = path.split('.');
+    const row = draft[collection]?.[Number(index)];
+    if (['course', 'term', 'isPublished'].includes(path)
+      || (collection === 'instructors' && row && !field)
+      || (['eligibleGroups', 'slots'].includes(collection) && row && field in row)) {
+      errors[path] = detail.message;
+    }
+  }
+  if (data?.message === 'Catalogue course not found') errors.course = data.message;
+  if (data?.message === 'Academic term not found') errors.term = data.message;
+  if (data?.message?.startsWith('Duplicate value for:')) {
+    for (const field of data.message.slice('Duplicate value for:'.length).split(',')) {
+      if (['course', 'term'].includes(field.trim())) errors[field.trim()] = 'An offering already exists for this course and academic term.';
+    }
+  }
+  return errors;
 }
 
 // Convert form strings to API numbers and omit all UI identifiers and server-owned counts.
 export function buildOfferingPayload(draft) {
   return {
-    course: { code: draft.course.code, name: draft.course.name.trim() },
+    course: draft.course.trim(),
     term: draft.term.trim(),
     // Instructor names are the approved temporary contract.
     instructors: draft.instructors.map((row) => row.name.trim()),
