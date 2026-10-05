@@ -187,11 +187,12 @@ function drawGrid(doc, data, x, width) {
           doc
             .font('Helvetica')
             .fontSize(compact ? 7 : 8)
-            .text(`${typeLabel(s.type)} ${s.groupNumber}  |  ${s.room}`, cx + 7, doc.y + 1, {
-              width: slotW - 14,
-              lineBreak: false,
-              ellipsis: true,
-            });
+            .text(
+              `${typeLabel(s.type)} ${s.groupNumber}  |  ${s.room}${s.week ? `  |  Week ${s.week}` : ''}`,
+              cx + 7,
+              doc.y + 1,
+              { width: slotW - 14, lineBreak: false, ellipsis: true },
+            );
           if (!compact) {
             doc
               .fillColor(COLORS.muted)
@@ -241,6 +242,13 @@ function drawGrid(doc, data, x, width) {
     doc.y = ly;
     lx += 70;
   }
+  if (data.days.some((d) => d.sessions.some((s) => s.week))) {
+    doc
+      .fillColor(COLORS.muted)
+      .font('Helvetica')
+      .fontSize(8)
+      .text('Week A / Week B: held every other week', lx + 10, doc.y + 1, { lineBreak: false });
+  }
   doc.y += 14;
 
   if (unplaced.length) {
@@ -252,7 +260,7 @@ function drawGrid(doc, data, x, width) {
         `Outside the standard slots: ${unplaced
           .map(
             (s) =>
-              `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}, ${s.day} ${s.startTime}-${s.endTime}, ${s.room}`,
+              `${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}, ${s.day} ${s.startTime}-${s.endTime}, ${s.room}${s.week ? `, week ${s.week}` : ''}`,
           )
           .join('; ')}`,
         x,

@@ -122,7 +122,9 @@ const scheduleWith = (status) => ({
   kind: 'standard',
   groupNumber: 3,
   status,
-  entries: [{ offering: OFFERING, courseCode: 'CSEN 102', slotType: 'lecture', slotId: 's1' }],
+  entries: [
+    { offering: OFFERING, courseCode: 'CSEN 102', slotType: 'lecture', slotId: 's1', week: 'A' },
+  ],
 });
 const lookupReturns = (status) =>
   findSchedules.mockImplementation(async (_id, statuses) => ({
@@ -151,7 +153,7 @@ beforeEach(() => {
 
 describe('REQ-049 /api/schedules/me/pdf', () => {
   it('downloads the processed schedule as a PDF', async () => {
-    lookupReturns('Processed');
+    lookupReturns('processed');
     const res = await request(app)
       .get('/api/schedules/me/pdf')
       .set('Authorization', tokenFor('normal_student'))
@@ -170,16 +172,16 @@ describe('REQ-049 /api/schedules/me/pdf', () => {
   });
 
   it('can open the PDF in the browser for printing', async () => {
-    lookupReturns('Processed');
+    lookupReturns('processed');
     const res = await request(app)
       .get('/api/schedules/me/pdf?disposition=inline')
       .set('Authorization', tokenFor('normal_student'));
     expect(res.headers['content-disposition']).toMatch(/^inline;/);
   });
 
-  it('refuses a schedule that is not processed yet', async () => {
+  it('refuses when there is no processed schedule yet', async () => {
     findStudentByUserId.mockResolvedValue(profile('advising_student'));
-    lookupReturns('Ready for Student Review');
+    lookupReturns('draft');
     const res = await request(app)
       .get('/api/schedules/me/pdf')
       .set('Authorization', tokenFor('advising_student'));
