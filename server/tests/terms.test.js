@@ -26,6 +26,13 @@ beforeEach(() => {
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'create').mockResolvedValue(new Term({ ...payload, _id: termId }));
   vi.spyOn(Term, 'findByIdAndUpdate').mockResolvedValue(new Term({ ...payload, _id: termId }));
+  const query = {
+    sort: vi.fn().mockReturnThis(),
+    skip: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue([new Term({ ...payload, _id: termId })]),
+  };
+  vi.spyOn(Term, 'find').mockReturnValue(query);
+  vi.spyOn(Term, 'countDocuments').mockResolvedValue(1);
 });
 // Restore database methods and clock between independent test cases.
 afterEach(() => {
@@ -40,6 +47,54 @@ function mutation(method, body, id = termId) {
     .set('Authorization', `Bearer ${signToken(admin)}`)
     .send(body);
 }
+
+describe('administrator term selection list', () => {
+  // The browser receives complete term fields and IDs in the existing list envelope.
+  it('lists stored terms with default pagination and stable ordering', async () => {
+    const response = await request(app).get('/api/terms')
+      .set('Authorization', `Bearer ${signToken(admin)}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data[0]).toMatchObject({ _id: termId, academicYear: payload.academicYear });
+    expect(response.body.meta).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
+    const query = Term.find.mock.results[0].value;
+    expect(query.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+    expect(query.skip).toHaveBeenCalledWith(0);
+    expect(query.limit).toHaveBeenCalledWith(20);
+  });
+  // Fetching later pages lets the selector include terms beyond the first hundred.
+  it('applies requested pagination and returns an empty list without inventing terms', async () => {
+    Term.countDocuments.mockResolvedValue(0);
+    const query = Term.find();
+    Term.find.mockClear();
+    query.limit.mockResolvedValue([]);
+    const response = await request(app).get('/api/terms?page=2&limit=100')
+      .set('Authorization', `Bearer ${signToken(admin)}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual([]);
+    expect(response.body.meta).toEqual({ page: 2, limit: 100, total: 0, pages: 0 });
+    expect(query.skip).toHaveBeenCalledWith(100);
+  });
+  // Invalid or unsafe pagination is rejected before database reads.
+  it.each(['page=0', 'page=1.5', 'limit=101', 'limit=0', 'page=9007199254740991'])(
+    'rejects invalid pagination %s', async (query) => {
+      const response = await request(app).get(`/api/terms?${query}`)
+        .set('Authorization', `Bearer ${signToken(admin)}`);
+      expect(response.status).toBe(400);
+      expect(Term.find).not.toHaveBeenCalled();
+    },
+  );
+  // Term discovery uses the same authentication and administrator restrictions as editing.
+  it('denies unauthenticated requests and non-administrator roles', async () => {
+    expect((await request(app).get('/api/terms')).status).toBe(401);
+    for (const role of ['advisor', 'coordinator', 'normal_student', 'advising_student']) {
+      User.findById.mockResolvedValue({ ...admin, role });
+      const response = await request(app).get('/api/terms')
+        .set('Authorization', `Bearer ${signToken(admin)}`);
+      expect(response.status).toBe(403);
+    }
+    expect(Term.find).not.toHaveBeenCalled();
+  });
+});
 
 describe('academic term HTTP contracts (mocked database IO)', () => {
   // Re-evaluate the historical creation case for every supported season.

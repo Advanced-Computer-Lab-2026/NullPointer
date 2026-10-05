@@ -6,11 +6,20 @@ import { validate } from '../middleware/validate.js';
 import {
   createTermSchema,
   updateTermSchema,
+  listTermsSchema,
   termIdSchema,
 } from '../middleware/term.validation.js';
-import { createTerm, updateTerm } from '../controllers/term.controller.js';
+import { createTerm, listTerms, updateTerm } from '../controllers/term.controller.js';
 
 const router = Router();
+
+router.get(
+  '/',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(listTermsSchema, 'query'),
+  listTerms,
+);
 
 router.post(
   '/',

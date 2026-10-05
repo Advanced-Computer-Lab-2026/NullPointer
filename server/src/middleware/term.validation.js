@@ -42,6 +42,12 @@ const termFields = {
 export const createTermSchema = Joi.object(termFields).prefs({ presence: 'required' });
 export const updateTermSchema = Joi.object(termFields).min(1).required();
 
+// Bound pagination so even the largest permitted page produces a safe integer offset.
+export const listTermsSchema = Joi.object({
+  page: Joi.number().integer().min(1).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(1),
+  limit: Joi.number().integer().min(1).max(100).default(20),
+});
+
 export const termIdSchema = Joi.object({
   termId: Joi.string().hex().length(24).required(),
 });

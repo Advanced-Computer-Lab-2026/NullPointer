@@ -4,13 +4,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import TermsPage from '../src/pages/terms/TermsPage';
 import ProtectedRoute from '../src/routes/ProtectedRoute';
 import { AuthContext } from '../src/context/AuthContext';
-import { createTerm, updateTerm } from '../src/api/terms';
+import { createTerm, getTerms, updateTerm } from '../src/api/terms';
 import http from '../src/api/http';
 import navItems from '../src/layouts/navItems';
-import { emptyTermValues, isValidTermTimestamp, validateTermPayload } from '../src/utils/terms';
+import { emptyTermValues, isValidTermTimestamp, toIsoTermDate, toLocalTermDate, validateTermPayload } from '../src/utils/terms';
 
 vi.mock('../src/api/http', () => ({
-  default: { post: vi.fn(), patch: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
   // Surface the backend envelope through the shared helper boundary.
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
 }));
@@ -22,6 +22,7 @@ const saved = { ...values, _id: '64b000000000000000000016', termStart: '2026-10-
 beforeEach(() => {
   vi.clearAllMocks();
   window.scrollTo = vi.fn();
+  http.get.mockResolvedValue({ data: { data: [saved], meta: { pages: 1 } } });
   http.post.mockResolvedValue({ data: { data: { term: saved } } });
   http.patch.mockResolvedValue({ data: { data: { term: saved } } });
 });
@@ -32,9 +33,9 @@ afterEach(cleanup);
 function populate() {
   for (const [name, value] of Object.entries(values)) {
     if (name !== 'season')
-      fireEvent.change(document.querySelector(`[name="${name}"]`), { target: { value } });
+      fireEvent.change(document.querySelector(`[name="${name}"]`), { target: { value: name === 'academicYear' ? value : toLocalTermDate(value) } });
   }
-  fireEvent.mouseDown(screen.getByRole('combobox'));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Season' }));
   fireEvent.click(screen.getByRole('option', { name: 'Winter' }));
 }
 
@@ -62,6 +63,42 @@ describe('term input and API contract helpers', () => {
     expect(validateTermPayload({}, 'bad')).toHaveProperty('termId');
     expect(validateTermPayload({ termEnd: '2001-01-01T00:00:00Z' }, saved._id)).toEqual({});
   });
+  // Local picker conversion uses the selected date's offset and preserves stored precision.
+  it('converts local picker values and rejects rolled calendar dates', () => {
+    const instant = '2026-10-04T20:59:59.123Z';
+    const local = toLocalTermDate(instant);
+    expect(toIsoTermDate(local, instant)).toBe(instant);
+    expect(toIsoTermDate(local)).toBe(instant);
+    expect(toIsoTermDate('')).toBe('');
+    expect(toLocalTermDate('')).toBe('');
+    expect(() => toIsoTermDate('2026-02-29T12:00')).toThrow();
+    expect(() => toIsoTermDate('not a date')).toThrow();
+  });
+  // Equivalent picker serialization must preserve the later instant of a repeated DST hour.
+  it('preserves folded instants and rejects DST gaps using a date-specific timezone', () => {
+    const previousTimezone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const folded = '2026-11-01T06:30:00.000Z';
+      expect(toLocalTermDate(folded)).toBe('2026-11-01T01:30:00.000');
+      expect(toIsoTermDate('2026-11-01T01:30', folded)).toBe(folded);
+      expect(toIsoTermDate('2026-11-01T01:30:00', folded)).toBe(folded);
+      expect(() => toIsoTermDate('2026-03-08T02:30')).toThrow('does not exist');
+      expect(toIsoTermDate('2026-01-01T12:00')).toBe('2026-01-01T17:00:00.000Z');
+      expect(toIsoTermDate('2026-07-01T12:00')).toBe('2026-07-01T16:00:00.000Z');
+    } finally {
+      if (previousTimezone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTimezone;
+    }
+  });
+  // Terms beyond the first page must also appear in the selector's backing list.
+  it('loads every backend page', async () => {
+    const second = { ...saved, _id: '64b000000000000000000017' };
+    http.get.mockResolvedValueOnce({ data: { data: [saved], meta: { pages: 2 } } })
+      .mockResolvedValueOnce({ data: { data: [second], meta: { pages: 2 } } });
+    expect(await getTerms()).toEqual([saved, second]);
+    expect(http.get).toHaveBeenNthCalledWith(2, '/terms', { params: { page: 2, limit: 100 } });
+  });
   // Endpoint wrappers must unwrap data.term and encode IDs using shared HTTP methods.
   it('posts complete payload and patches only selected values', async () => {
     expect(await createTerm(values)).toEqual(saved);
@@ -73,6 +110,28 @@ describe('term input and API contract helpers', () => {
 });
 
 describe('actual rendered term form interactions with mocked HTTP', () => {
+  // An initial lookup started before two saves must not remove either newly created record.
+  it('retains all locally saved terms when a stale list request finishes', async () => {
+    let resolveList;
+    http.get.mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
+    const second = { ...saved, _id: '64b000000000000000000017', season: 'Spring' };
+    http.post.mockResolvedValueOnce({ data: { data: { term: saved } } })
+      .mockResolvedValueOnce({ data: { data: { term: second } } });
+    render(<TermsPage />);
+    populate();
+    fireEvent.click(screen.getByRole('button', { name: 'Create academic term' }));
+    await screen.findByText('Academic term created successfully.');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Season' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Spring' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create academic term' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+    await screen.findByText('Academic term created successfully.');
+    await act(async () => { resolveList({ data: { data: [], meta: { pages: 0 } } }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    expect(screen.getByRole('option', { name: '2026/2027 - Winter' })).toBeDefined();
+    expect(screen.getByRole('option', { name: '2026/2027 - Spring' })).toBeDefined();
+  });
   // Empty submissions must expose all required input errors without a network mutation.
   it('shows required errors and blocks an empty creation', () => {
     render(<TermsPage />);
@@ -86,47 +145,71 @@ describe('actual rendered term form interactions with mocked HTTP', () => {
     populate();
     fireEvent.click(screen.getByRole('button', { name: 'Create academic term' }));
     await screen.findByText('Academic term created successfully.');
-    expect(http.post).toHaveBeenCalledWith('/terms', values);
+    expect(http.post).toHaveBeenCalledWith('/terms', Object.fromEntries(Object.entries(values).map(([name, value]) => [name, name === 'academicYear' || name === 'season' ? value : new Date(value).toISOString()])));
     fireEvent.click(screen.getByRole('button', { name: 'Edit this term' }));
     expect(document.querySelector('#term-id').value).toBe(saved._id);
-    expect(document.querySelector('#term-termStart').value).toBe(saved.termStart);
+    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart));
     expect(document.querySelector('#term-termStart').disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Update advising deadline' }));
     fireEvent.change(document.querySelector('#term-advisingDeadline'), {
-      target: { value: '2001-01-01T00:00:00Z' },
+      target: { value: toLocalTermDate('2001-01-01T00:00:00Z') },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
     await screen.findByText('Academic term updated successfully.');
     expect(http.patch).toHaveBeenCalledWith(`/terms/${saved._id}`, {
-      advisingDeadline: '2001-01-01T00:00:00Z',
+      advisingDeadline: '2001-01-01T00:00:00.000Z',
     });
     expect(window.scrollTo).toHaveBeenCalled();
   });
-  // Prevent empty updates and invalid targets while keeping unselected input controls disabled.
-  it('validates no selected fields and an invalid target ID', () => {
+  // The fetched selector prefills the record and requires an explicit field selection.
+  it('loads a term from the dropdown and rejects an empty update', async () => {
     render(<TermsPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
+    expect(document.querySelector('#term-id').value).toBe(saved._id);
+    expect(document.querySelector('#term-id').readOnly).toBe(true);
+    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart));
     fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
     expect(screen.getByText('Select at least one field to update.')).toBeDefined();
-    expect(screen.getByText('Enter a 24-character hexadecimal term ID.')).toBeDefined();
     expect(http.patch).not.toHaveBeenCalled();
   });
-  // Correcting an arbitrary target ID and returning to creation must clear stale validation.
-  it('edits a target ID, shows patch errors and switches back to creation', async () => {
+  // Server failures retain the selected target and local drafts.
+  it('shows patch errors and switches back to creation', async () => {
     http.patch.mockRejectedValue({ response: { data: { message: 'Academic term not found' } } });
     render(<TermsPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
-    fireEvent.change(document.querySelector('#term-id'), { target: { value: saved._id } });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Update advising deadline' }));
-    fireEvent.change(document.querySelector('#term-advisingDeadline'), {
-      target: { value: values.advisingDeadline },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
     await screen.findByText('Academic term not found');
     expect(document.querySelector('#term-id').value).toBe(saved._id);
     fireEvent.click(screen.getByRole('button', { name: 'Create term' }));
-    expect(screen.getByRole('button', { name: 'Create academic term' })).toBeDefined();
     expect(screen.queryByText('Academic term not found')).toBeNull();
+  });
+  // Retrieval errors offer retry and never require a direct API call.
+  it('retries a failed list and reports an empty list', async () => {
+    http.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: { data: [], meta: { pages: 0 } } });
+    render(<TermsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await screen.findByText('Could not load terms: Network error');
+    expect(screen.getByRole('button', { name: 'Save selected changes' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('No academic terms yet. Create a term first.');
+  });
+  // Failed clipboard access selects the visible ID for keyboard copying.
+  it('offers a copy fallback for the selected ID', async () => {
+    render(<TermsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy term ID' }));
+    await screen.findByText('Copy unavailable. The term ID is selected; use your copy shortcut.');
+    expect(document.querySelector('#term-id').selectionEnd).toBe(24);
   });
   // Slow requests must disable mutation and mode controls, preventing duplicate submissions.
   it('shows loading and locks input until the request resolves', async () => {

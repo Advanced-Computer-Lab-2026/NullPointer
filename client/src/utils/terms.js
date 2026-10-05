@@ -18,6 +18,37 @@ export function emptyTermValues() {
   return values;
 }
 
+// Show a stored instant in the browser's local calendar without dropping milliseconds.
+export function toLocalTermDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  const pad = (part, width = 2) => String(part).padStart(width, '0');
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+
+// Convert a local picker value to UTC, rejecting calendar rollover and missing DST times.
+export function toIsoTermDate(value, originalValue) {
+  if (!value) return '';
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(value);
+  if (!parts) throw new Error('Choose a valid local date and time.');
+  const [, year, month, day, hour, minute, second = '0', fraction = '0'] = parts;
+  const expected = [Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), Number(fraction.padEnd(3, '0'))];
+  if (originalValue) {
+    const original = new Date(originalValue);
+    const originalParts = [original.getFullYear(), original.getMonth(), original.getDate(), original.getHours(), original.getMinutes(), original.getSeconds(), original.getMilliseconds()];
+    if (originalParts.every((part, index) => part === expected[index])) return original.toISOString();
+  }
+  const date = new Date(0);
+  date.setFullYear(expected[0], expected[1], expected[2]);
+  date.setHours(expected[3], expected[4], expected[5], expected[6]);
+  const actual = [date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()];
+  if (actual.some((part, index) => part !== expected[index])) {
+    throw new Error('This date and time does not exist in your timezone. Choose another time.');
+  }
+  return date.toISOString();
+}
+
 // Reject impossible calendar dates that JavaScript would otherwise silently roll forward.
 export function isValidTermTimestamp(value) {
   const dateParts = /^(\d{4})-(\d{2})-(\d{2})T/.exec(value);
