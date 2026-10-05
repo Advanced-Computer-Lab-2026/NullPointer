@@ -39,40 +39,29 @@ export function slotTone(theme, type) {
   };
 }
 
-// The schedule workflow, in order. Students never see drafts.
-// `student` and `staff` are the explanations shown to each audience.
-export const SCHEDULE_STEPS = [
-  {
-    status: 'Draft',
-    label: 'Draft',
-    student: 'Your advisor is still preparing your schedule.',
-    staff: 'The advisor is still preparing this schedule. The student cannot see it yet.',
-  },
-  {
-    status: 'Ready for Student Review',
-    label: 'Ready for review',
-    student:
-      'Your advisor has prepared this schedule for your review. It becomes final once it is processed.',
-    staff: 'Shared with the student for review.',
-  },
-  {
-    status: 'Processed',
+// Schedule statuses as stored by the Schedule model (REQ-030), with what each audience is told.
+// Only processed schedules exist for now; add a status here if the model gets more.
+export const SCHEDULE_STATUSES = {
+  processed: {
     label: 'Processed',
     student: 'This is your final schedule for the term.',
     staff: 'This is the final schedule for the term.',
   },
-];
+};
+
+// Label for a session held every other week (week is 'A', 'B' or null).
+export const weekLabel = (week) => (week ? `Week ${week} only` : '');
 
 const minutes = (time) => {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
 };
 
-/** Contact hours per week from the calendar days (sum of session lengths). */
+/** Contact hours per week from the calendar days. A week A/B session counts as half its length. */
 export function weeklyHours(days) {
   const total = days
     .flatMap((d) => d.sessions)
-    .reduce((sum, s) => sum + minutes(s.endTime) - minutes(s.startTime), 0);
+    .reduce((sum, s) => sum + (minutes(s.endTime) - minutes(s.startTime)) * (s.week ? 0.5 : 1), 0);
   return Math.round((total / 60) * 10) / 10;
 }
 

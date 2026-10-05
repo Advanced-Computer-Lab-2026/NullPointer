@@ -3,84 +3,50 @@ import { Box, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CheckIcon from '@mui/icons-material/Check';
 import PageHeader from './PageHeader';
-import { SCHEDULE_STEPS, TIME_SLOTS, slotTone, weeklyHours } from '../utils/scheduleConstants';
+import { SCHEDULE_STATUSES, TIME_SLOTS, slotTone, weeklyHours } from '../utils/scheduleConstants';
 
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const slotIndexOf = (s) =>
   TIME_SLOTS.findIndex((slot) => overlaps(slot, { start: s.startTime, end: s.endTime }));
 
-// Where the schedule is in the workflow: Draft -> Ready for review -> Processed
-function StatusTracker({ status, audience }) {
-  const current = SCHEDULE_STEPS.findIndex((s) => s.status === status);
+// The schedule's status as a badge, with what it means for this audience.
+function StatusBadge({ status, audience }) {
+  const info = SCHEDULE_STATUSES[status] ?? { label: status, student: '', staff: '' };
+  const final = status === 'processed';
   return (
-    <Box>
+    <Stack
+      direction={{ xs: 'column', sm: 'row' }}
+      spacing={1.5}
+      sx={{ alignItems: { sm: 'center' } }}
+    >
       <Stack
-        component="ol"
         direction="row"
-        sx={{ listStyle: 'none', m: 0, p: 0, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}
-      >
-        {SCHEDULE_STEPS.map((step, i) => {
-          const done = i < current || (i === current && step.status === 'Processed');
-          const active = i === current;
-          return (
-            <Stack
-              component="li"
-              key={step.status}
-              direction="row"
-              sx={{ alignItems: 'center' }}
-              aria-current={active ? 'step' : undefined}
-            >
-              {i > 0 && (
-                <Box
-                  sx={{
-                    width: { xs: 16, sm: 32 },
-                    height: 2,
-                    mx: 1,
-                    borderRadius: 1,
-                    bgcolor: i <= current ? 'primary.main' : 'divider',
-                  }}
-                />
-              )}
-              <Box
-                sx={(theme) => ({
-                  width: 24,
-                  height: 24,
-                  borderRadius: '50%',
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: done || active ? 'primary.contrastText' : 'text.secondary',
-                  bgcolor: done || active ? 'primary.main' : 'transparent',
-                  border: done || active ? 0 : 1,
-                  borderColor: 'divider',
-                  boxShadow: active
-                    ? `0 0 0 4px ${alpha(theme.palette.primary.main, 0.18)}`
-                    : 'none',
-                })}
-              >
-                {done ? <CheckIcon sx={{ fontSize: 16 }} /> : i + 1}
-              </Box>
-              <Typography
-                variant="body2"
-                sx={{
-                  ml: 1,
-                  fontWeight: active ? 700 : 500,
-                  color: active ? 'text.primary' : 'text.secondary',
-                }}
-              >
-                {step.label}
-              </Typography>
-            </Stack>
-          );
+        spacing={0.75}
+        sx={(theme) => ({
+          alignSelf: 'flex-start',
+          alignItems: 'center',
+          px: 1.25,
+          py: 0.5,
+          borderRadius: 5,
+          fontWeight: 700,
+          color: final ? 'success.main' : 'text.secondary',
+          bgcolor: alpha(
+            final ? theme.palette.success.main : theme.palette.text.primary,
+            theme.palette.mode === 'dark' ? 0.16 : 0.08,
+          ),
         })}
+      >
+        {final && <CheckIcon sx={{ fontSize: 16 }} />}
+        <Typography variant="body2" sx={{ fontWeight: 700, color: 'inherit' }}>
+          {info.label}
+        </Typography>
       </Stack>
-      {current >= 0 && (
-        <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-          {SCHEDULE_STEPS[current][audience]}
+      {info[audience] && (
+        <Typography variant="body2" color="textSecondary">
+          {info[audience]}
         </Typography>
       )}
-    </Box>
+    </Stack>
   );
 }
 
@@ -170,7 +136,7 @@ export default function ScheduleHeader({
 
       <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
         <Box sx={{ px: { xs: 2, sm: 3 }, py: 2.25, borderBottom: 1, borderColor: 'divider' }}>
-          <StatusTracker status={schedule.status} audience={audience} />
+          <StatusBadge status={schedule.status} audience={audience} />
         </Box>
         <Box
           sx={{
