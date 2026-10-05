@@ -2,7 +2,7 @@ import Student from '../models/Student.js';
 import User from '../models/User.js';
 import { ROLES } from '../config/constants.js';
 import mongoose from 'mongoose';
-
+import { ApiError } from '../utils/ApiError.js';
 export const getAllAdvisingStudents = async () => {
   const userIds = await User.find({ role: ROLES.ADVISING_STUDENT }).distinct('_id');
 
