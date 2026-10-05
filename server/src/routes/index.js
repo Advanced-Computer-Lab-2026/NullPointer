@@ -9,7 +9,10 @@ const routesDir = path.dirname(fileURLToPath(import.meta.url));
 // Example: students.routes.js -> /api/students. Nobody has to edit this file when adding routes.
 export async function buildApiRouter() {
   const router = Router();
-  const files = fs.readdirSync(routesDir).filter((f) => f.endsWith('.routes.js')).sort();
+  const files = fs
+    .readdirSync(routesDir)
+    .filter((f) => f.endsWith('.routes.js'))
+    .sort();
   for (const file of files) {
     const name = file.replace('.routes.js', '');
     const mod = await import(pathToFileURL(path.join(routesDir, file)).href);

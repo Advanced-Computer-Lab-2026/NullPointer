@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Alert, Paper, Typography } from '@mui/material';
 import http, { getErrorMessage } from '../api/http';
 import useAuth from '../hooks/useAuth';
+import AdvisorInfo from '../components/AdvisorInfo';
+import { ROLES } from '../utils/constants';
 
 // Temporary home page: greets the user and shows whether the API and database are reachable.
 // Replace it with a real dashboard later.
@@ -22,7 +24,7 @@ export default function HomePage() {
       <Typography variant="h5" component="h1" gutterBottom>
         Welcome, {user.fullName}
       </Typography>
-      <Paper sx={{ p: 2 }}>
+      <Paper sx={{ p: 2, mb: 2 }}>
         <Typography variant="subtitle2" gutterBottom>
           System status
         </Typography>
@@ -33,6 +35,8 @@ export default function HomePage() {
           </Alert>
         )}
       </Paper>
+
+      {user?.role === ROLES.ADVISING_STUDENT && <AdvisorInfo />}
     </>
   );
 }

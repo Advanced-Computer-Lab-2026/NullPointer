@@ -44,3 +44,6 @@ export const ADVISING_REASONS = [
   'Undeclared major',
   'Transfer',
 ];
+
+// REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
+export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];

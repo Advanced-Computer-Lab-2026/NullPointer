@@ -2,10 +2,15 @@ import { describe, it, expect } from 'vitest';
 import Joi from 'joi';
 import { validate } from '../src/middleware/validate.js';
 
-const schema = Joi.object({ name: Joi.string().trim().required(), age: Joi.number().integer().min(18) });
+const schema = Joi.object({
+  name: Joi.string().trim().required(),
+  age: Joi.number().integer().min(18),
+});
 const run = (req, source) => {
   let error;
-  validate(schema, source)(req, {}, (e) => { error = e; });
+  validate(schema, source)(req, {}, (e) => {
+    error = e;
+  });
   return error;
 };
 

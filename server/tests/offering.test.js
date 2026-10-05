@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
 import Term from '../src/models/Term.js';
 import Course from '../src/models/Course.js';
 import Offering from '../src/models/Offering.js';
@@ -75,6 +76,7 @@ describe('REQ022 validation and model invariants', () => {
 describe('REQ022 real HTTP middleware/controller with isolated database boundary', () => {
   // Supply a real validated Mongoose document while mocking only persistence methods.
   beforeEach(() => {
+    vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
     vi.spyOn(User, 'findById').mockResolvedValue(user);
     vi.spyOn(Term, 'findById').mockResolvedValue({ _id: id });
     vi.spyOn(Course, 'findOneAndUpdate').mockResolvedValue({ _id: id, ...payload().course });
