@@ -34,10 +34,10 @@ Folders that contain only a `.gitkeep` file are intentionally empty. Put your fi
 | `src/config/env.js` | Reads and checks environment variables. Import `env` from here instead of using `process.env`. |
 | `src/config/db.js` | The MongoDB Atlas connection. |
 | `src/config/constants.js` | Shared enums and rules: `ROLES`, email domains, student ID format, majors. Add new shared values here. |
-| `src/routes/` | **URL definitions.** One file per area, named `<name>.routes.js`, is mounted automatically at `/api/<name>` (`students.routes.js` becomes `/api/students`). A route file only wires a URL and its middleware to a controller function. Existing: `health.routes.js`, `auth.routes.js`, `advising-students.routes.js`. |
-| `src/controllers/` | Receive the request, call a service, send `{ success: true, data }`. No business rules here. Existing: `auth.controller.js`, `advisingStudents.controller.js`. |
-| `src/services/` | The real logic: business rules, database queries, calling other services (email, PDF). No `req` or `res` here. Existing: `auth.service.js`, `advisingStudents.service.js`. |
-| `src/models/` | Mongoose models (the database collections), one file per model. Existing: `User.js` (login identity of all 5 roles), `Student.js` (student academic profile), `RevokedToken.js` (logged-out login tokens, REQ-003). See `docs/schema.md`. |
+| `src/routes/` | **URL definitions.** One file per area, named `<name>.routes.js`, is mounted automatically at `/api/<name>` (`students.routes.js` becomes `/api/students`). A route file only wires a URL and its middleware to a controller function. Existing: `health.routes.js`, `auth.routes.js`, `advising-students.routes.js`, `advisor.routes.js`. |
+| `src/controllers/` | Receive the request, call a service, send `{ success: true, data }`. No business rules here. Existing: `auth.controller.js`, `advisingStudents.controller.js`, `advisor.controller.js`. |
+| `src/services/` | The real logic: business rules, database queries, calling other services (email, PDF). No `req` or `res` here. Existing: `auth.service.js`, `advisingStudents.service.js`, `advisor.service.js`. |
+| `src/models/` | Mongoose models (the database collections), one file per model. Existing: `User.js` (login identity of all 5 roles), `Student.js` (student academic profile), `RevokedToken.js` (logged-out login tokens, REQ-003), `Advisor.js` (advisor management, REQ-011). See `docs/schema.md`. |
 | `src/middleware/` | Code that runs before controllers. `authenticate` (valid, not logged-out login token required; sets `req.user` and `req.token`), `authorize(...roles)` (only these roles), `validate(joiSchema)` (checks the request body), `notFound`, `errorHandler`. |
 | `src/utils/` | Small helpers. `ApiError` (throw errors with a status code), `asyncHandler` (lets async controllers throw safely), `jwt` (sign and verify tokens; every token has a unique id), `password` (hash and compare). |
 | `seeds/` | Scripts that fill the database with test data. `npm run seed` runs every `NN-name.seed.js` in order; `01-users.seed.js` creates the test accounts. Add `02-...`, `03-...` for your own data and keep them safe to run twice. |
@@ -68,7 +68,7 @@ repeated requests (login, OTP). Dev only: `nodemon` auto-restart, `vitest` + `su
 | `src/index.css` | Global CSS only. |
 | `src/api/` | Talking to the backend. `http.js` is the shared axios instance (adds the login token, logs the user out when the token expires, gives `getErrorMessage`). `auth.js` has the login, logout and current-user calls. `advisingStudents.js` has the retrieved advising students list. Add one file per area, for example `courses.js` with `getCourses()`. |
 | `src/pages/` | **One file per screen**, for example `CoursesPage.jsx` (files that contain JSX use `.jsx`, all others `.js`). Group in subfolders when an area has several pages. Existing: `auth/LoginPage.jsx`, `HomePage.jsx`, `NotFoundPage.jsx`, `advisingStudents/AdvisingStudentsPage.jsx`. |
-| `src/components/` | *(empty)* Reusable UI pieces used by more than one page (tables, dialogs, forms, the weekly calendar). |
+| `src/components/` | Reusable UI pieces used by more than one page (tables, dialogs, forms, the weekly calendar). Existing: `AddAdvisor.jsx`, `AdvisorInfo.jsx`, `ForgotPassword.jsx`. |
 | `src/layouts/` | The frame around logged-in pages. `AppLayout.jsx` is the top bar + sidebar; `navItems.js` lists the sidebar links and which roles see them. |
 | `src/context/` | App-wide state. `AuthContext.js` + `AuthProvider.jsx` hold the logged-in user and the login/logout functions. |
 | `src/hooks/` | Reusable hooks. `useAuth.js` gives any component `{ user, login, logout }`. |
