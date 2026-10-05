@@ -100,3 +100,25 @@ export const filterAdvisingStudents = async (filters = {}) => {
   }));
 
 }
+
+
+//view and select an advising student from the displayed search or filter results to open the student's advising details
+
+export const getAdvisingStudentDetailsById = async (studentId) => {
+  if (!mongoose.isValidObjectId(studentId)) throw ApiError.badRequest('Invalid student id');
+
+  const student = await Student.findById(studentId)
+    .populate('user', 'fullName email role')
+    .populate('advisor', 'fullName email')
+    .lean();
+
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) throw ApiError.notFound('Advising student not found');
+
+  return {
+    ...student,
+    user: { _id: student.user._id, fullName: student.user.fullName, email: student.user.email },
+    workflowStatus: student.workflowStatus || 'Not Started',
+    blockingStep: null,
+    lastUpdated: student.updatedAt,
+  };
+}
