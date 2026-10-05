@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import RevokedToken from '../models/RevokedToken.js';
 import { ApiError } from '../utils/ApiError.js';
 import { signToken } from '../utils/jwt.js';
 
@@ -18,4 +19,10 @@ export async function login(email, password) {
   if (!passwordOk) throw ApiError.unauthorized('Invalid email or password'); // same message for unknown email and wrong password
   if (!user.isActive) throw ApiError.forbidden('This account is inactive');
   return { token: signToken(user), user };
+}
+
+// REQ-003: revoke the token that made this request. `token` is req.token from the authenticate middleware.
+export async function logout(user, token) {
+  if (!token?.jti) return; // an old token without an id cannot be revoked; it simply expires on its own
+  await RevokedToken.create({ jti: token.jti, user: user._id, expiresAt: new Date(token.exp * 1000) });
 }
