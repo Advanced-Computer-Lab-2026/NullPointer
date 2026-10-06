@@ -29,17 +29,16 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
 | `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
 | `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
-| `Course` | Catalogue entry (electives included). | `code` (unique, exactly as in the curriculum sheet, e.g. `CSEN 102`), `name`, `creditHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemester`, `offeringSeasons[]`, `prerequisites[]` (course codes), `lectureHours`, `tutorialHours`, `labHours` | 018-021, 128 |
+| `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35); future consumers 023, 025-027 |
 
 ### Planned (Sprint 1)
 
-The original planning rows remain below for team reference. `Term` is now **built** for REQ-016/017; its current contract is detailed after the table.
+The remaining planning rows are team reference only. `Term` and `Offering` are built; their current contracts are detailed below.
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
 | `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
 | `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
-| `Offering` | A course offered in a term, with its slots. | `course`, `term`, `instructors[]`, `eligibleGroups[]` (major + semester), `isPublished`, `slots[]` (embedded: `type`, `groupNumber`, `day`, `startTime`, `endTime`, `room`, `maxCapacity`, `assignedCount`); unique on course + term | 022, 023, 025-027 |
 | `ScheduleTemplate` | Standard schedule for a major + semester + group (normal students). | `term`, `major`, `semester`, `groupNumber`, `courses[]` (`offering` + `slotIds[]`) | 028, 029 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
 | `AcademicRecord` | One row per course attempt: history, transcript, failed courses. | `student`, `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `status` (passed/failed/current/unattended), `grade`, `gradePoint` | 054-056, 061 |
@@ -64,6 +63,48 @@ The compound unique index `{ academicYear: 1, season: 1 }` prevents duplicate id
 There are exactly six date/deadline fields. No chronological ordering, containment, term-overlap or future-only constraint is imposed. An administrator may update any of the eight fields, including an expired deadline. Atomic partial updates preserve omitted fields and `_id`, run model validators and maintain `updatedAt`. Changing a deadline does not retroactively change past actions or workflow/request statuses.
 
 Dependent advising and swap services must read the current stored term and call `assertDeadlineOpen()` from `server/src/utils/deadline.js` immediately before the affected mutation. The exact deadline instant is allowed; strictly later actions receive `403`. Missing or invalid stored deadline dates fail closed with `TypeError`. The guard does not restrict term administration or read-only actions. Advising/swap action endpoints and their authorization/atomicity are the responsibility of those separate requirement owners; supplying the term and guard does not claim those workflows are implemented.
+
+### Implemented Offering contract (REQ-022 / USS-35)
+
+`server/src/models/Offering.js` defines MongoDB collection `offerings`. The administrator
+creates an offering through `POST /api/offerings`. The service resolves existing Course
+and Term records; it does not create or modify either dependency. Academic year and
+season belong to the referenced Term rather than duplicate Offering fields.
+
+| Field | Stored type / rule |
+| --- | --- |
+| `course`, `term` | Required ObjectId references to `Course` and `Term`; HTTP input requires 24-character hexadecimal IDs. |
+| `instructors` | Required nonempty array of trimmed nonempty names. Names are the current contract because no instructor reference model exists. |
+| `eligibleGroups` | Required nonempty array of `{ major, semester }`. Major uses `MAJORS`: `CS` or `DMET`; semester is an integer from 1 through 12. Embedded groups have timestamps and no `_id`. |
+| `isPublished` | Required Boolean. The HTTP body must contain an actual Boolean; the UI initially selects false. |
+| `slots` | Required nonempty array of embedded teaching groups. Any nonempty combination of lecture, tutorial and lab is accepted, including lab-only. |
+| `_id`, `createdAt`, `updatedAt` | Supplied by Mongoose for the offering; each slot also receives its own identifier and timestamps. |
+
+| Slot field | Stored type / rule |
+| --- | --- |
+| `type` | Required `lecture`, `tutorial` or `lab` from `SLOT_TYPE_VALUES`. |
+| `groupNumber` | Required positive safe integer. |
+| `day` | Required `Saturday`, `Sunday`, `Monday`, `Tuesday`, `Wednesday` or `Thursday`. |
+| `startTime`, `endTime` | Required zero-padded 24-hour `HH:mm` strings, `00:00` through `23:59`; end must be strictly after start on the same day. |
+| `room` | Required trimmed nonempty string. |
+| `maxCapacity` | Required positive safe integer. |
+| `assignedCount` | Server initializes this to zero. Stored values must be nonnegative integers no greater than maximum capacity. Creation input cannot supply this field. |
+| `remainingCapacity` | Serialized virtual equal to `maxCapacity - assignedCount`; not stored or accepted in creation input. |
+
+The unique index `{ course: 1, term: 1 }` prevents duplicate course/term offerings,
+including concurrent creation. Ensure the index exists in the target database before
+serving writes. Offering creation writes the offering and its slots together in one
+document. It does not infer eligibility, required slot types or capacities from catalogue
+hours or recommended semesters. Catalogue major codes (`CSEN`, `DMET`) and recommended
+semesters (1-10) remain distinct from offering eligibility (`CS`, `DMET`, semesters 1-12).
+
+`getPublishedOfferingForTerm(offeringId, termId)` loads an offering in the selected term,
+returns 404 for missing/wrong-term offerings and 403 for unpublished ones. This is a
+service guard for future scheduling callers, not a scheduling endpoint. Editing or
+listing offerings, assigning students, and downstream scheduling mutations are outside
+REQ-022's current implementation. Future owners must call the guard immediately before
+their mutation and handle concurrency if publication can change. See [REQ-22.md](REQ-22.md)
+for the API contract and manual verification.
 
 ### Planned (Sprint 2, sketch only)
 `SwapRequest`, `SlotChangeRequest`, `MandatoryRemovalRequest`, `ExtraHoursRequest`, `FinancialRecord`, `GraduationPlan`,
@@ -100,7 +141,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
 
 ## Design decisions
 1. **One `User` collection with five roles** (`normal_student`, `advising_student`, `advisor`, `coordinator`, `administrator`): matches the five stakeholders in the workbook, so authorisation is a single check. A student moving from normal to advising is a change of `role`.
-2. **Slots are embedded in `Offering`**, so a seat can be taken with one atomic update on one document (the "last seat" rules). Pattern:
+2. **Slots are embedded in `Offering`**. Future seat-assignment features can take a seat with one atomic update on one document (the "last seat" rules); REQ-022 only creates slots with zero assignments. Proposed pattern:
    `Offering.updateOne({ _id, slots: { $elemMatch: { _id: slotId, assignedCount: { $lt: max } } } }, { $inc: { 'slots.$.assignedCount': 1 } })`
    and treat `modifiedCount === 0` as "slot is full". Schedules refer to a slot by offering id + `slotId`.
 3. **Prerequisites are stored as course codes**, not references, so the CSV import stays simple. Check in the service that the codes exist.

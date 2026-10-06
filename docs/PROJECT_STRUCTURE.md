@@ -5,8 +5,9 @@ This repo is a monorepo: one Git repository with two apps.
 (React + Vite). Everything is plain JavaScript (no TypeScript).
 
 The shared foundation exists: login, the `User` and `Student` models, role checks, the app shell and seed accounts.
-Academic-term creation/update (REQ-016/017) and administrator term selection are also implemented; see the current file and API map below.
-**Everything else is added by whoever implements the requirement**, following the "How to add a feature" steps at the bottom.
+Academic-term creation/update (REQ-016/017), catalogue creation/viewing/editing (REQ-018/019/020)
+and course-offering creation (REQ-022 / USS-35) are also implemented. See the current
+file and API maps below; remaining features follow the "How to add a feature" steps.
 
 Folders that contain only a `.gitkeep` file are intentionally empty. Put your files in them and leave the `.gitkeep` alone.
 
@@ -90,6 +91,7 @@ these so the UI stays consistent), `dayjs` date and time handling, `oxlint` lint
 | `PROJECT_STRUCTURE.md` | This file. Update it when you add a new top-level folder.                                                          |
 | `schema.md`            | The database design: every collection, key fields and relationships. Update it in the same PR as any model change. |
 | `ATLAS_SETUP.md`       | How to create and connect the MongoDB Atlas database.                                                              |
+| `REQ-22.md`            | Course-offering API contract, current scope and portable manual test steps. |
 
 ## Academic terms: current implementation (REQ-016/017)
 
@@ -159,8 +161,71 @@ Term administration supplies persisted deadlines and the reusable guard only. Ow
 
 Students only ever see their own processed schedule. A standard (normal student) schedule takes its classes from the
 group's `ScheduleTemplate`; an advising schedule lists them in `entries`. Classes held every other week are marked
-Week A or Week B. The Offering, ScheduleTemplate and Schedule models are owned by REQ-022, REQ-028 and REQ-030: until
-they are on `dev`, `scheduleLookup.js` reads their collections directly, and it is the only file to change when they arrive.
+Week A or Week B. Terms, courses and offerings are read through their models. The ScheduleTemplate and Schedule models
+(REQ-028, REQ-030) are not on `dev` yet, so `scheduleLookup.js` reads those two collections directly; it is the only file to change.
+
+## Course offerings: current implementation (REQ-022 / USS-35)
+
+| File | Responsibility |
+| --- | --- |
+| `server/src/models/Offering.js` | Course/Term references, instructor names, eligibility/publication, embedded teaching slots, unique course/term index and remaining-capacity virtual. See [schema.md](schema.md). |
+| `server/src/config/constants.js` | Shared offering majors, slot types, days and `HH:mm` pattern, alongside the merged catalogue and term constants. |
+| `server/src/middleware/offering.validation.js` | Required creation fields, existing-record ID format, eligibility and slot validation; rejects client-supplied assignment/remaining counts. |
+| `server/src/routes/offerings.routes.js` | Administrator-only authenticated POST, mounted at `/api/offerings`. |
+| `server/src/controllers/offering.controller.js` | Returns HTTP 201 with `{ success: true, data: { offering } }`. |
+| `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, and exports the selected-term publication guard for future scheduling services. |
+| `server/src/models/Course.js`, `server/src/models/Term.js` | Persisted dependencies owned by catalogue and term requirements; offering creation performs no dependency writes. |
+| `client/src/api/offerings.js` | Authenticated creation request using the shared HTTP client; extracts `data.offering`. |
+| `client/src/utils/offerings.js` | Blank Course/Term reference draft, dynamic rows, payload conversion, precise local validation and mapping of server paths/reference errors to fields. |
+| `client/src/pages/OfferingsPage.jsx` | Administrator form with API-backed Course/Term dropdowns, retryable lookup states, returned offering/slot table, inline field errors and smooth scrolling/focus to the first affected field. |
+| `client/src/api/courses.js`, `client/src/api/terms.js` | Existing paginated catalogue and academic-term APIs used to populate the offering reference dropdowns. |
+| `server/seeds/03-courses.seed.js`, `server/seeds/04-terms.seed.js` | Repeat-safe local catalogue and academic-term fixtures used by the offering workflow. |
+| `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/offerings` page and **Create course offering** navigation link. |
+| `server/tests/offering.test.js`, `server/tests/req022-catalogue-dependency.test.js` | HTTP/service/model/dependency regressions, publication guard and supported teaching-group combinations. |
+| `client/tests/offerings.test.jsx`, `client/tests/offerings-api.test.js` | Form/API/role/error/focus/scroll regression checks. |
+| `server/tests/offering-atlas.live.js`, `server/tests/offering-browser-server.live.js`, `server/tests/offering-browser-readback.live.js` | Opt-in live persistence/browser fixtures and independent readback; use only with a configured test database and retain created records. |
+
+### Offering API and frontend contract
+
+`POST /api/offerings` requires a valid administrator bearer token. Required body fields
+are `course`, `term`, `instructors`, `eligibleGroups`, `isPublished` and `slots`.
+The first two fields are existing 24-character hexadecimal catalogue/term IDs, not
+course codes or new dependency objects. The offering form loads existing records through
+`GET /api/courses` and `GET /api/terms`, then submits the selected record IDs; administrators
+do not need to copy or type identifiers manually. Course options display their code and name,
+while term options display their academic year and season. Both dropdowns show loading and
+retryable error states when their lookups are unavailable.
+Catalogue list responses use `data: courses` plus `meta`;
+term list responses use `data: terms` plus `meta`. Both are paginated.
+
+Successful creation returns `201`, `{ "success": true, "data": { "offering": ... } }`.
+The offering includes Course/Term IDs, instructors, eligible groups, publication status,
+timestamps, and slot identifiers/counts. Every new slot has assigned count zero and
+remaining capacity equal to its maximum. Errors use the shared
+`{ "success": false, "message": "...", "details": [...] }` envelope, with `details`
+present when supplied by validation. Expected statuses: `400` for invalid/missing input
+or supplied server-owned counts; `401` for missing/invalid/revoked authentication; `403`
+for a non-administrator; `404` for a missing Course or Term; `409` for a duplicate
+course/term pair. Unknown fields are stripped by shared validation.
+
+At least one instructor, eligible group and teaching slot is required. Lecture,
+tutorial and lab combinations are optional; lab-only is valid. Exact field rules and
+a request example are in [REQ-22.md](REQ-22.md). Invalid fields display inline messages;
+local errors, server validation paths, missing references and duplicate reference
+errors focus and center the first affected control after rendering. Unmapped request
+errors appear in the feedback area. Failed requests preserve entered values; successful
+creation resets the draft and displays the authoritative server record.
+
+There is currently no offering GET, PATCH, DELETE, student-assignment or scheduling
+endpoint. The publication service helper checks selected-term membership/publication,
+but absent downstream callers prevent an end-to-end scheduling enforcement claim.
+
+See [REQ-22.md](REQ-22.md) for manual frontend, API and database verification. The latest
+post-merge automated run passed 345 backend and 55 client cases plus build/lint; earlier
+REQ-022 live database/browser checks establish creation persistence before the final
+merge. Live checks were not rerun after that merge. Documentation-only changes do not
+alter those recorded results. Run `npm --prefix server test`, `npm --prefix client test`,
+`npm --prefix client run lint -- src` and `npm run build` to repeat the automated checks.
 
 ## Logging in while developing
 
@@ -176,8 +241,8 @@ two normal students (emails like `ahmed.hassan@student.guc.edu.eg`). All use the
 1. `src/models/Course.js` defines the Mongoose model. Check `docs/schema.md` first and update it with your change.
 2. `src/services/course.service.js` holds the logic and database queries; throw `ApiError` for problems.
 3. `src/controllers/course.controller.js` calls the service and replies `{ success: true, data }`.
-4. `src/routes/courses.routes.js` defines the URLs. Protect them: `router.post('/', authenticate, authorize(ROLES.COORDINATOR), validate(schema), controller.create)`. It is mounted at `/api/courses` automatically.
-5. Add `seeds/02-courses.seed.js` if others need data to test your feature, and a test in `tests/` for the tricky rules.
+4. `src/routes/courses.routes.js` defines the URLs. The existing catalogue uses administrator authorization; for example, `router.post('/', authenticate, authorize(ROLES.ADMINISTRATOR), validate(schema), controller.create)`. It is mounted at `/api/courses` automatically.
+5. The existing catalogue seed is `seeds/03-courses.seed.js`. For a new area, use an unused numbered seed if others need test data, and add a test in `tests/` for the tricky rules.
 
 **Frontend**
 

@@ -19,6 +19,7 @@ const navItems = [
     path: '/student-schedules',
     roles: [ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR],
   },
+  { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR] },
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
   { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
