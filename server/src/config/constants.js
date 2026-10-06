@@ -80,14 +80,6 @@ export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
 export const MAX_PREFERENCES = 20;
 export const PREFERENCE_NOTE_MAX = 500;
 
-// Student schedules (REQ-030-034, 049), as defined by the Schedule model (REQ-030).
-// Only processed schedules are stored for now; add statuses here if the Schedule model gets more.
-export const SCHEDULE_KINDS = ['standard', 'advising'];
-export const SCHEDULE_STATUS = Object.freeze({
-  PROCESSED: 'processed',
-});
-export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUS);
-
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
 export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
 
