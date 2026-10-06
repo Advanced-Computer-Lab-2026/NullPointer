@@ -159,8 +159,10 @@ Term administration supplies persisted deadlines and the reusable guard only. Ow
 | `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, and exports the selected-term publication guard for future scheduling services. |
 | `server/src/models/Course.js`, `server/src/models/Term.js` | Persisted dependencies owned by catalogue and term requirements; offering creation performs no dependency writes. |
 | `client/src/api/offerings.js` | Authenticated creation request using the shared HTTP client; extracts `data.offering`. |
-| `client/src/utils/offerings.js` | Blank Course/Term ID draft, dynamic rows, payload conversion, precise local validation and mapping of server paths/reference errors to fields. |
-| `client/src/pages/OfferingsPage.jsx` | Administrator form and returned offering/slot table; inline field errors and smooth scrolling/focus to the first affected field. |
+| `client/src/utils/offerings.js` | Blank Course/Term reference draft, dynamic rows, payload conversion, precise local validation and mapping of server paths/reference errors to fields. |
+| `client/src/pages/OfferingsPage.jsx` | Administrator form with API-backed Course/Term dropdowns, retryable lookup states, returned offering/slot table, inline field errors and smooth scrolling/focus to the first affected field. |
+| `client/src/api/courses.js`, `client/src/api/terms.js` | Existing paginated catalogue and academic-term APIs used to populate the offering reference dropdowns. |
+| `server/seeds/03-courses.seed.js`, `server/seeds/04-terms.seed.js` | Repeat-safe local catalogue and academic-term fixtures used by the offering workflow. |
 | `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/offerings` page and **Create course offering** navigation link. |
 | `server/tests/offering.test.js`, `server/tests/req022-catalogue-dependency.test.js` | HTTP/service/model/dependency regressions, publication guard and supported teaching-group combinations. |
 | `client/tests/offerings.test.jsx`, `client/tests/offerings-api.test.js` | Form/API/role/error/focus/scroll regression checks. |
@@ -171,11 +173,11 @@ Term administration supplies persisted deadlines and the reusable guard only. Ow
 `POST /api/offerings` requires a valid administrator bearer token. Required body fields
 are `course`, `term`, `instructors`, `eligibleGroups`, `isPublished` and `slots`.
 The first two fields are existing 24-character hexadecimal catalogue/term IDs, not
-course codes or new dependency objects. The offering form accepts IDs entered by the
-administrator; it does not contain hardcoded record IDs or a Course/Term lookup dropdown.
-Use administrator `GET /api/courses` (Postman or browser Network response), or Compass,
-to copy the Course `_id`; the catalogue screen does not display it. The `/terms` screen
-provides **Copy term ID**, and `GET /api/terms` also returns IDs.
+course codes or new dependency objects. The offering form loads existing records through
+`GET /api/courses` and `GET /api/terms`, then submits the selected record IDs; administrators
+do not need to copy or type identifiers manually. Course options display their code and name,
+while term options display their academic year and season. Both dropdowns show loading and
+retryable error states when their lookups are unavailable.
 Catalogue list responses use `data: courses` plus `meta`;
 term list responses use `data: terms` plus `meta`. Both are paginated.
 

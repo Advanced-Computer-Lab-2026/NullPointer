@@ -34,8 +34,8 @@ export function validateOfferingDraft(draft) {
 // Associate every invalid value with the exact form field that can correct it.
 export function getOfferingFieldErrors(draft) {
   const errors = {};
-  if (!/^[a-f\d]{24}$/i.test(draft.course.trim())) errors.course = 'Enter a valid 24-character catalogue course ID.';
-  if (!/^[a-f\d]{24}$/i.test(draft.term.trim())) errors.term = 'Enter a valid 24-character academic term ID.';
+  if (!/^[a-f\d]{24}$/i.test(draft.course.trim())) errors.course = 'Choose a catalogue course.';
+  if (!/^[a-f\d]{24}$/i.test(draft.term.trim())) errors.term = 'Choose an academic term.';
   if (!draft.instructors.length) errors.instructors = 'Add at least one instructor.';
   if (!draft.eligibleGroups.length) errors.eligibleGroups = 'Add at least one eligible group.';
   if (!draft.slots.length) errors.slots = 'Add at least one teaching slot.';

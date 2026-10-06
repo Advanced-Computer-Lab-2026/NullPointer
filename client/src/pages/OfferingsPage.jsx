@@ -4,8 +4,10 @@ import {
   Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, TextField, Typography,
 } from '@mui/material';
+import { getAllCourses } from '../api/courses';
 import { createOffering } from '../api/offerings';
 import { getErrorMessage } from '../api/http';
+import { getTerms } from '../api/terms';
 import {
   buildOfferingPayload, createOfferingDraft, createRow, createSlot,
   getOfferingFieldErrors, getOfferingServerFieldErrors,
@@ -25,7 +27,11 @@ function DraftField({ label, value, onValue, options, type = 'text', fieldPath, 
       type={type} required fullWidth data-error-path={fieldError ? fieldPath : undefined}
       error={Boolean(fieldError)} helperText={fieldError || helperText} {...props}>
       {/* Render only the real supported choices, with no fabricated record options. */}
-      {options?.map((option) => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+      {options?.map((option) => {
+        const optionValue = typeof option === 'string' ? option : option.value;
+        const optionLabel = typeof option === 'string' ? option : option.label;
+        return <MenuItem key={optionValue} value={optionValue}>{optionLabel}</MenuItem>;
+      })}
     </TextField>
   );
 }
@@ -73,6 +79,11 @@ function CreatedOffering({ result }) {
 // Let administrators create offering metadata and all groups in a single backend request.
 export default function OfferingsPage() {
   const [draft, setDraft] = useState(createOfferingDraft);
+  const [courses, setCourses] = useState([]);
+  const [terms, setTerms] = useState([]);
+  const [lookupLoading, setLookupLoading] = useState(true);
+  const [lookupError, setLookupError] = useState('');
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [details, setDetails] = useState([]);
@@ -82,6 +93,31 @@ export default function OfferingsPage() {
   const feedbackRef = useRef(null);
   const formRef = useRef(null);
   const pendingErrorFocus = useRef(false);
+
+  // Load selectable catalogue courses and academic terms through their existing APIs.
+  useEffect(() => {
+    let active = true;
+    Promise.all([getAllCourses(), getTerms()])
+      .then(([loadedCourses, loadedTerms]) => {
+        if (!active) return;
+        setCourses(loadedCourses);
+        setTerms(loadedTerms);
+      })
+      .catch((requestError) => {
+        if (active) setLookupError(getErrorMessage(requestError));
+      })
+      .finally(() => {
+        if (active) setLookupLoading(false);
+      });
+    return () => { active = false; };
+  }, [lookupAttempt]);
+
+  // Retry both reference lookups without changing the entered offering draft.
+  function retryLookups() {
+    setLookupLoading(true);
+    setLookupError('');
+    setLookupAttempt((attempt) => attempt + 1);
+  }
 
   // Remove obsolete feedback while preserving errors on other untouched fields.
   function clearFieldErrors(prefix, relatedPath) {
@@ -212,20 +248,28 @@ export default function OfferingsPage() {
         {result && !error && <Alert severity="success" sx={{ mb: 3 }}>Course offering created successfully.</Alert>}
       </Box>
       {result && <CreatedOffering result={result} />}
+      {lookupError && <Alert severity="error" sx={{ mb: 3 }} action={<Button color="inherit" onClick={retryLookups}>Retry</Button>}>
+        Could not load courses and academic terms: {lookupError}
+      </Alert>}
+      {lookupLoading && <Typography role="status" sx={{ mb: 2 }}>Loading courses and academic terms...</Typography>}
       <Paper component="form" ref={formRef} noValidate onSubmit={handleSubmit} sx={{ p: { xs: 2, sm: 3 } }}>
         <Box component="fieldset" disabled={submitting} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
           <Typography component="h2" variant="h6" sx={{ mb: 2 }}>Course and academic term</Typography>
           <Box sx={FIELD_GRID}>
-            <DraftField label="Catalogue course ID" value={draft.course}
+            <DraftField label="Catalogue course" value={draft.course}
+              options={courses.map((course) => ({ value: course._id, label: `${course.code} - ${course.name}` }))}
               {...errorProps('course')}
+              disabled={submitting || lookupLoading || Boolean(lookupError) || !courses.length}
               // Reference an existing catalogue course rather than creating one with the offering.
               onValue={(value) => updateField('course', value)}
-              helperText="Use an existing catalogue course's 24-character ID." />
-            <DraftField label="Academic term ID" value={draft.term}
+              helperText={lookupLoading ? 'Loading catalogue courses...' : 'Choose an existing catalogue course.'} />
+            <DraftField label="Academic term" value={draft.term}
+              options={terms.map((term) => ({ value: term._id, label: `${term.academicYear} - ${term.season}` }))}
               {...errorProps('term')}
+              disabled={submitting || lookupLoading || Boolean(lookupError) || !terms.length}
               // The current backend accepts an existing term identifier.
               onValue={(value) => updateField('term', value)}
-              helperText="Use the existing term's 24-character ID; its academic year and season come from that term." />
+              helperText={lookupLoading ? 'Loading academic terms...' : 'Choose an existing academic term.'} />
             <Box data-error-path={fieldErrors.isPublished ? 'isPublished' : undefined}><FormControlLabel control={<Switch checked={draft.isPublished}
               disabled={submitting} slotProps={{ input: { 'aria-invalid': Boolean(fieldErrors.isPublished), 'aria-describedby': fieldErrors.isPublished ? 'publication-error' : undefined } }}
               // Submit publication as an explicit boolean.

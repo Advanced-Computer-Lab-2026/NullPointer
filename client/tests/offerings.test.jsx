@@ -5,15 +5,25 @@ import OfferingsPage from '../src/pages/OfferingsPage';
 import ProtectedRoute from '../src/routes/ProtectedRoute';
 import navItems from '../src/layouts/navItems';
 import { createOffering } from '../src/api/offerings';
+import { getAllCourses } from '../src/api/courses';
+import { getTerms } from '../src/api/terms';
 import { buildOfferingPayload, createOfferingDraft, createSlot, getOfferingFieldErrors, getOfferingServerFieldErrors, validateOfferingDraft } from '../src/utils/offerings';
 
 // Isolate this external boundary while preserving actual component behavior.
 vi.mock('../src/api/offerings', () => ({ createOffering: vi.fn() }));
+// Keep the selector tests at the API boundary while exercising real option rendering.
+vi.mock('../src/api/courses', () => ({ getAllCourses: vi.fn() }));
+// Keep the selector tests at the API boundary while exercising real option rendering.
+vi.mock('../src/api/terms', () => ({ getTerms: vi.fn() }));
 // Isolate this external boundary while preserving actual component behavior.
 vi.mock('../src/hooks/useAuth', () => ({ default: vi.fn() }));
 import useAuth from '../src/hooks/useAuth';
 // Reset request and authentication state before each independent scenario.
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  getAllCourses.mockResolvedValue([{ _id: '64b000000000000000000002', code: 'CSEN 102', name: 'Introduction to Computer Science' }]);
+  getTerms.mockResolvedValue([{ _id: '64b000000000000000000001', academicYear: '2026/2027', season: 'Winter' }]);
+});
 // Create valid form values without adding automatic sample data to the product.
 function draft() {
   const data = createOfferingDraft();
@@ -30,10 +40,15 @@ function choose(label, value) {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: new RegExp(label) }));
   fireEvent.click(screen.getByRole('option', { name: value, exact: true }));
 }
+// Wait until both existing reference APIs have populated the dropdowns.
+async function waitForLookups() {
+  await waitFor(() => expect(screen.getByRole('combobox', { name: /Catalogue course/ }).getAttribute('tabindex')).toBe('0'));
+}
 // Fill the minimum valid user-visible form using real inputs.
-function fill() {
-  enter('Catalogue course ID', '64b000000000000000000002');
-  enter('Academic term ID', '64b000000000000000000001'); enter('Instructor 1 name', 'Instructor');
+async function fill() {
+  await waitForLookups();
+  choose('Catalogue course', 'CSEN 102 - Introduction to Computer Science');
+  choose('Academic term', '2026/2027 - Winter'); enter('Instructor 1 name', 'Instructor');
   choose('Eligible group 1 major', 'CS'); enter('Eligible group 1 semester', '7');
   enter('Group number (slot 1)', '1'); choose('Day \\(slot 1\\)', 'Saturday');
   enter('Room (slot 1)', 'C1'); enter('Start time (slot 1)', '08:00'); enter('End time (slot 1)', '10:00');
@@ -100,8 +115,8 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     frame.mockRestore();
   });
   // Verify the stated behavior with an independent input scenario.
-  it('adds/removes instructors, groups and all slot types while preserving row values', () => {
-    render(<OfferingsPage />); enter('Catalogue course ID', '64b000000000000000000002');
+  it('adds/removes instructors, groups and all slot types while preserving row values', async () => {
+    render(<OfferingsPage />); await waitForLookups(); choose('Catalogue course', 'CSEN 102 - Introduction to Computer Science');
     for (const name of ['Add instructor', 'Add eligible group', 'Add tutorial', 'Add lab', 'Add lecture']) fireEvent.click(screen.getByRole('button', { name, exact: true }));
     expect(screen.getByLabelText(/Instructor 2 name/)).toBeTruthy();
     enter('Instructor 1 name', 'First instructor');
@@ -114,7 +129,7 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove eligible group 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove slot 2' }));
     expect(screen.queryByLabelText(/Instructor 2 name/)).toBeNull();
-    expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('64b000000000000000000002');
+    expect(screen.getByRole('combobox', { name: /Catalogue course/ }).textContent).toContain('CSEN 102 - Introduction to Computer Science');
     expect(screen.getByRole('button', { name: 'Remove instructor 1' }).disabled).toBe(true);
     expect(screen.getByLabelText(/Room \(slot 2\)/).getAttribute('aria-invalid')).toBe('false');
   });
@@ -124,25 +139,25 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     const originalScroll = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scroll;
     render(<OfferingsPage />); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
-    expect(await screen.findByText('Enter a valid 24-character catalogue course ID.')).toBeTruthy();
+    expect(await screen.findByText('Choose a catalogue course.')).toBeTruthy();
     expect(createOffering).not.toHaveBeenCalled();
-    const course = screen.getByLabelText(/Catalogue course ID/);
-    expect(course.getAttribute('aria-invalid')).toBe('true');
+    const course = screen.getByRole('combobox', { name: /Catalogue course/ });
+    expect(course.closest('[data-error-path]')).not.toBeNull();
     expect(screen.getByLabelText(/Room \(slot 1\)/).getAttribute('aria-invalid')).toBe('true');
     // The first invalid control receives focus without scrolling the feedback banner.
     await waitFor(() => expect(document.activeElement).toBe(course));
     expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
     expect(scroll.mock.instances[0].getAttribute('data-error-path')).toBe('course');
-    enter('Catalogue course ID', '64b000000000000000000003');
-    expect(course.getAttribute('aria-invalid')).toBe('false');
-    enter('Academic term ID', '64b000000000000000000001');
+    choose('Catalogue course', 'CSEN 102 - Introduction to Computer Science');
+    expect(course.closest('[data-error-path]')).toBeNull();
+    choose('Academic term', '2026/2027 - Winter');
     enter('Instructor 1 name', 'Instructor');
     fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     const major = screen.getByRole('combobox', { name: /Eligible group 1 major/ });
     // Select fields receive their accessible control's focus in visible form order.
     await waitFor(() => expect(document.activeElement).toBe(major));
     expect(major.getAttribute('aria-invalid')).toBe('true');
-    fill();
+    await fill();
     enter('Room (slot 1)', '');
     fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     const room = screen.getByLabelText(/Room \(slot 1\)/);
@@ -166,7 +181,7 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     let finish;
     // Keep this callback scoped to the current test fixture.
     createOffering.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    render(<OfferingsPage />); fill(); fireEvent.click(screen.getByRole('switch'));
+    render(<OfferingsPage />); await fill(); fireEvent.click(screen.getByRole('switch'));
     const form = screen.getByRole('button', { name: 'Create offering' }).closest('form');
     fireEvent.submit(form); fireEvent.submit(form);
     expect(createOffering).toHaveBeenCalledTimes(1);
@@ -177,14 +192,14 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
       slots: [{ ...result.slots[0], _id: 'slot-id', assignedCount: 7, remainingCapacity: 23 }] }));
     expect(screen.getByText('Course offering created successfully.')).toBeTruthy();
     expect(screen.getByRole('cell', { name: '7' })).toBeTruthy(); expect(screen.getByRole('cell', { name: '23' })).toBeTruthy();
-    expect(screen.getByText('Published')).toBeTruthy(); expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('');
+    expect(screen.getByText('Published')).toBeTruthy(); expect(screen.getByRole('combobox', { name: /Catalogue course/ }).textContent).not.toContain('CSEN 102');
   });
   // Verify the stated behavior with an independent input scenario.
   it('retains input, exposes backend detail paths, and permits retry after failure', async () => {
     createOffering.mockRejectedValue({ isAxiosError: true, response: { data: { message: 'Term not found', details: [{ path: 'term', message: 'Unknown term' }] } } });
-    render(<OfferingsPage />); fill(); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    render(<OfferingsPage />); await fill(); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     expect(await screen.findByText('Term not found')).toBeTruthy(); expect(screen.getByText('term: Unknown term')).toBeTruthy();
-    const term = screen.getByLabelText(/Academic term ID/);
+    const term = screen.getByRole('combobox', { name: /Academic term/ });
     expect(term.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Unknown term')).toBeTruthy();
     // Request completion re-enables the precise invalid field before delayed focus.
@@ -192,7 +207,7 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     expect(getOfferingServerFieldErrors({ response: { data: { message: 'Catalogue course not found' } } }, draft())).toEqual({ course: 'Catalogue course not found' });
     expect(getOfferingServerFieldErrors({ response: { data: { message: 'Academic term not found' } } }, draft())).toEqual({ term: 'Academic term not found' });
     expect(Object.keys(getOfferingServerFieldErrors({ response: { data: { message: 'Duplicate value for: course, term' } } }, draft()))).toEqual(['course', 'term']);
-    expect(screen.getByLabelText(/Catalogue course ID/).value).toBe('64b000000000000000000002');
+    expect(screen.getByRole('combobox', { name: /Catalogue course/ }).textContent).toContain('CSEN 102 - Introduction to Computer Science');
     // Keep this callback scoped to the current test fixture.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create offering' }).disabled).toBe(false));
     fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
@@ -203,11 +218,11 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
   it('renders unpublished results and handles a later generic network error', async () => {
     const result = buildOfferingPayload(draft());
     createOffering.mockResolvedValueOnce({ ...result, _id: 'unpublished-id', slots: [{ ...result.slots[0], _id: 'slot', assignedCount: 0, remainingCapacity: 30 }] });
-    render(<OfferingsPage />); fill();
+    render(<OfferingsPage />); await fill();
     fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     expect(await screen.findByText('Unpublished')).toBeTruthy();
     createOffering.mockRejectedValueOnce(new Error('network'));
-    fill(); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
+    await fill(); fireEvent.submit(screen.getByRole('button', { name: 'Create offering' }).closest('form'));
     expect(await screen.findByText('Something went wrong')).toBeTruthy();
     expect(screen.getByText('Created offering')).toBeTruthy();
   });
