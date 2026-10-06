@@ -15,3 +15,12 @@ export const ROLE_LABELS = {
   coordinator: 'Coordinator',
   administrator: 'Administrator',
 };
+
+// Keep season choices aligned with server/src/config/constants.js.
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+
+// Course catalogue (REQ-18 to REQ-20). The server is the authority, these only drive the form controls.
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+export const MAJOR_CODES = ['CSEN', 'DMET'];
+export const SEASONS = ['Winter', 'Spring', 'Summer'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // "CSEN 102", "CHEMp 102"
