@@ -8,6 +8,7 @@ const navItems = [
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
+  { label: 'Assign Students', path: '/schedule-assignments', roles: [ROLES.COORDINATOR] },
 ];
 
 export default navItems;
