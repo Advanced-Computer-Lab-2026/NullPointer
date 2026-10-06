@@ -25,7 +25,20 @@ Other scripts: `npm test` (backend tests), `npm run build` (client production bu
 
 - [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md): every folder, what it is for, and how to add a feature.
 - [docs/schema.md](docs/schema.md): the database design. Read it before creating or changing a model.
+- [docs/REQ-22.md](docs/REQ-22.md): administrator course-offering creation (REQ-22 / USS-35), API contract and frontend/database test steps.
 - [CONTRIBUTING.md](CONTRIBUTING.md): branching and pull request rules. Read it before your first branch.
+
+## Course-offering creation (REQ-22 / USS-35)
+
+Administrators can open **Create course offering** (`/offerings`) to reference an existing
+catalogue Course and academic Term, enter instructors and eligible groups, select
+publication status and add lecture/tutorial/lab slots. IDs are entered from current records;
+none are hardcoded. Invalid fields show inline errors and scroll/focus the first affected
+control. New slots start with zero assignments and server-calculated remaining capacity.
+See [the feature guide](docs/REQ-22.md) for required fields, supported scope and test steps.
+
+Repeat automated verification with `npm --prefix server test`, `npm --prefix client test`,
+`npm --prefix client run lint -- src` and `npm run build`.
 
 ---
 

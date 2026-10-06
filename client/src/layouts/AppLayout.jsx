@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { AppBar, Box, Button, Drawer, IconButton, List, ListItemButton, ListItemText, Toolbar, Typography } from '@mui/material';
+import {
+  AppBar,
+  Box,
+  Button,
+  Drawer,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Toolbar,
+  Typography,
+} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationBell from '../components/NotificationBell';
 import useAuth from '../hooks/useAuth';
@@ -51,12 +62,20 @@ export default function AppLayout() {
 
   return (
     <Box sx={{ display: 'flex' }}>
-      <AppBar position="fixed" sx={{ zIndex:
-        // Keep the shared bar above both navigation drawer variants.
-        (theme) => theme.zIndex.drawer + 1,
-      }}>
+      <AppBar
+        position="fixed"
+        sx={{
+          // Keep the shared bar above both navigation drawer variants.
+          zIndex: (theme) => theme.zIndex.drawer + 1,
+        }}
+      >
         <Toolbar>
-          <IconButton color="inherit" aria-label="Open navigation" onClick={openNavigation} sx={{ display: { sm: 'none' }, mr: 1 }}>
+          <IconButton
+            color="inherit"
+            aria-label="Open navigation"
+            onClick={openNavigation}
+            sx={{ display: { sm: 'none' }, mr: 1 }}
+          >
             <MenuIcon />
           </IconButton>
           <Typography variant="h6" sx={{ flexGrow: 1, fontSize: { xs: '1rem', sm: '1.25rem' } }}>
@@ -73,13 +92,24 @@ export default function AppLayout() {
       </AppBar>
       <Drawer
         variant="permanent"
-        sx={{ display: { xs: 'none', sm: 'block' }, width: DRAWER_WIDTH, flexShrink: 0,
-          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' } }}
+        sx={{
+          display: { xs: 'none', sm: 'block' },
+          width: DRAWER_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' },
+        }}
       >
         {navigation}
       </Drawer>
-      <Drawer variant="temporary" open={mobileOpen} onClose={closeNavigation}
-        sx={{ display: { xs: 'block', sm: 'none' }, '& .MuiDrawer-paper': { width: DRAWER_WIDTH } }}>
+      <Drawer
+        variant="temporary"
+        open={mobileOpen}
+        onClose={closeNavigation}
+        sx={{
+          display: { xs: 'block', sm: 'none' },
+          '& .MuiDrawer-paper': { width: DRAWER_WIDTH },
+        }}
+      >
         {navigation}
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, sm: 3 } }}>
