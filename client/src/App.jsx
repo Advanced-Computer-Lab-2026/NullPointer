@@ -8,6 +8,7 @@ import CoursesPage from './pages/courses/CoursesPage';
 import PreferencesPage from './pages/preferences/PreferencesPage';
 import MySchedulePage from './pages/schedule/MySchedulePage';
 import StudentSchedulePage from './pages/schedule/StudentSchedulePage';
+import CreateDraftPage from './pages/advisingSchedules/CreateDraftPage';
 
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
@@ -53,6 +54,10 @@ export default function App() {
             }
           >
             <Route path="/student-schedules" element={<StudentSchedulePage />} />
+          </Route>
+          {/* REQ-062: advisors and coordinators build advising schedules */}
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISOR, ROLES.COORDINATOR]} />}>
+            <Route path="/advising-schedules" element={<CreateDraftPage />} />
           </Route>
         </Route>
       </Route>

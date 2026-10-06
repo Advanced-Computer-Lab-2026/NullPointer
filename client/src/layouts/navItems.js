@@ -19,6 +19,12 @@ const navItems = [
     path: '/student-schedules',
     roles: [ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR],
   },
+  // REQ-062
+  {
+    label: 'Advising schedules',
+    path: '/advising-schedules',
+    roles: [ROLES.ADVISOR, ROLES.COORDINATOR],
+  },
   { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR] },
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
