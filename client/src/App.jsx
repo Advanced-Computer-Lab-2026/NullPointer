@@ -12,6 +12,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import OfferingsPage from './pages/OfferingsPage';
 import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
 import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
 import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
@@ -35,6 +36,9 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
