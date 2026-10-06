@@ -14,9 +14,16 @@ export const toPublicUser = (user) => ({
 
 // REQ-001: there is no sign-up, the account must already exist and be active.
 export async function login(email, password) {
-  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+passwordHash');
+  const normalizedEmail = email.toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
+  
+  console.log('--- LOGIN DEBUG ---');
+  console.log('Queried Email:', normalizedEmail);
+  console.log('Found User:', user ? { email: user.email, isActive: user.isActive, role: user.role } : 'NOT FOUND');
+
   const passwordOk = user ? await user.comparePassword(password) : false;
   if (!passwordOk) throw ApiError.unauthorized('Invalid email or password'); // same message for unknown email and wrong password
+  
   if (!user.isActive) throw ApiError.forbidden('This account is inactive');
   return { token: signToken(user), user };
 }

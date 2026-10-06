@@ -1,4 +1,7 @@
 import Student from '../models/Student.js';
+import { Advisor } from '../models/Advisor.js';
+import * as advisorService from '../services/advisor.service.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const getAssignedAdvisor = async (req, res) => {
   try {
@@ -24,3 +27,32 @@ export const getAssignedAdvisor = async (req, res) => {
     return res.status(500).json({ error: error.message });
   }
 };
+
+export const getActiveAdvisors = asyncHandler(async (req, res) => {
+  const advisors = await Advisor.find({ status: 'active' }).populate({
+    path: 'user',
+    select: 'fullName email name'
+  });
+  return res.status(200).json({
+    success: true,
+    data: advisors,
+  });
+});
+
+export const addAdvisor = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+  const result = await advisorService.addAdvisorByEmail(email);
+  return res.status(201).json({
+    success: true,
+    data: result,
+  });
+});
+
+export const removeAdvisor = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+  const result = await advisorService.removeAdvisorByEmail(email);
+  return res.status(200).json({
+    success: true,
+    data: result,
+  });
+});
