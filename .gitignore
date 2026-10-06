@@ -13,5 +13,7 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+.claude/
+docs/*.xlsx
 /codex-agent-notes/
 AGENTS.md

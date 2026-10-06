@@ -84,6 +84,35 @@ repeated requests (login, OTP). Dev only: `nodemon` auto-restart, `vitest` + `su
 calls, `@mui/material` + `@mui/icons-material` + `@emotion/*` ready-made UI components and icons (all pages should use
 these so the UI stays consistent), `dayjs` date and time handling, `oxlint` linting (`npm run lint`).
 
+## Schedule templates (REQ-028, REQ-029)
+The Coordinator builds the standard weekly schedule of one normal-student group and can edit it until a student is assigned.
+Model: `ScheduleTemplate` (see `docs/schema.md`, design decision 11). Every endpoint below is Coordinator only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/schedule-templates/terms` | Terms to build templates for. |
+| `GET /api/schedule-templates/options?term&major&semester` | The published offerings of that cohort, the sessions each course needs and every slot that can be picked. |
+| `GET /api/schedule-templates?term` | Templates of a term, with `inUse` (assigned to a student). |
+| `POST /api/schedule-templates` | Creates a draft or published template (`publish`). REQ-028. |
+| `GET /api/schedule-templates/:id` | One template with its picks and `inUse`. REQ-029. |
+| `PATCH /api/schedule-templates/:id` | Changes the picks and the draft/published status; 409 once a student is assigned. REQ-029. |
+
+| Path | What it is |
+|---|---|
+| `server/src/models/ScheduleTemplate.js` | The template model. |
+| `server/src/routes/schedule-templates.routes.js` | The URLs above, with role checks and Joi validation. |
+| `server/src/controllers/scheduleTemplate.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/scheduleTemplate.service.js` | Create, read and update, the duplicate check and the edit lock. |
+| `server/src/services/scheduleTemplateRules.js` | The pure rules: sessions needed from the hours, clashes, group match, completeness. No database. |
+| `server/src/services/templateUsage.js` | Which templates a student schedule already uses (reads `schedules.template`). |
+| `server/seeds/02-schedule-template-demo.seed.js` | Demo terms, courses and offerings for trying templates. Invented times and rooms. |
+| `server/tests/schedule-templates*.test.js`, `schedule-template-*.test.js` | Tests for the rules, the endpoints, the model and the seed. |
+| `client/src/api/scheduleTemplates.js` | The API calls. |
+| `client/src/pages/scheduleTemplates/` | The list, create and edit pages (`/schedule-templates`, `/schedule-templates/new`, `/schedule-templates/:id/edit`). |
+| `client/src/components/ScheduleTemplateEditor.jsx` | The editor shared by the create and edit pages. |
+| `client/src/components/WeeklySchedule.jsx` | Weekly timetable (Saturday to Thursday) that other schedule views can reuse. |
+| `client/src/utils/scheduleTemplate.js` | Live checks in the editor (limits, clashes, partner suggestions); the server repeats every rule. |
+
 ## docs/
 
 | File                   | What it is                                                                                                         |
