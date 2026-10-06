@@ -6,8 +6,6 @@ import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import * as controller from '../controllers/auth.controller.js';
 
-console.log('>>> AUTH ROUTES FILE LOADED SUCCESSFULLY');
-
 // Mounted automatically at /api/auth
 const router = Router();
 
@@ -58,11 +56,7 @@ const resetPasswordSchema = Joi.object({
   }),
 });
 
-router.post('/login', loginLimiter, validate(loginSchema), (req, res, next) => {
-  console.log('>>> /api/auth/login ROUTE HIT BY REQUEST');
-  return controller.login(req, res, next);
-});
-
+router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.get('/me', authenticate, controller.me);
 router.post('/forgot-password', validate(forgotPasswordSchema), controller.requestPasswordReset);
 router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);

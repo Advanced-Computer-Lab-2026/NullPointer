@@ -1,13 +1,17 @@
-import express from 'express';
+import { Router } from 'express';
+import { authenticate } from '../middleware/authenticate.js';
+import { authorize } from '../middleware/authorize.js';
+import { ROLES } from '../config/constants.js';
 import * as advisingStudentsController from '../controllers/advisingStudents.controller.js';
 
-const router = express.Router();
+// Mounted automatically at /api/advising-students
+const router = Router();
 
-router.get('/', advisingStudentsController.getAllAdvisingStudents);
-
-router.patch(
-  '/:studentId/assign-advisor',
-  advisingStudentsController.assignOrReassignAdvisor
-);
+router.get(
+  '/',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  advisingStudentsController.getAllAdvisingStudents,
+); // REQ-050
 
 export default router;

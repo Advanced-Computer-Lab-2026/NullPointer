@@ -5,16 +5,16 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import CoursesPage from './pages/courses/CoursesPage';
+
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
+import OfferingsPage from './pages/OfferingsPage';
 import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
-import AddAdvisor from './components/AddAdvisor';
-import RemoveAdvisor from './components/RemoveAdvisor';
-import AdvisorAssignmentPanel from './components/AdvisorAssignmentPanel';
 import { ROLES } from './utils/constants';
 
+// Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
   return (
     <Routes>
@@ -24,20 +24,14 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/offerings" element={<OfferingsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/terms" element={<TermsPage />} />
           </Route>
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
-          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
-            <Route path="/terms" element={<TermsPage />} />
-          </Route>
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
-          </Route>
-          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR, ROLES.ADMINISTRATOR]} />}>
-            <Route path="/add-advisor" element={<AddAdvisor />} />
-            <Route path="/remove-advisor" element={<RemoveAdvisor />} />
-            <Route path="/assign-advisor" element={<AdvisorAssignmentPanel />} />
           </Route>
         </Route>
       </Route>
