@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import dayjs from 'dayjs';
 import {
   Alert,
@@ -15,6 +16,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
 import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined';
+import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
 import PageHeader from '../../components/PageHeader';
 import { getDraftSetup, createDraft } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
@@ -273,7 +275,7 @@ export default function CreateDraftPage() {
             </Typography>
             {created && (
               <Alert severity="success" sx={{ mb: 2 }}>
-                Draft created. Add courses and slots to it next.
+                Draft created. Continue editing it to add courses and slots.
               </Alert>
             )}
             {createError && (
@@ -288,6 +290,16 @@ export default function CreateDraftPage() {
                   {schedule.entryCount} assigned {schedule.entryCount === 1 ? 'slot' : 'slots'} ·
                   created {dayjs(schedule.createdAt).format(DATE_TIME)}
                 </Typography>
+                {/* REQ-074: continue editing the saved draft */}
+                <Button
+                  component={RouterLink}
+                  to={`/advising-schedules/${setup.student.studentId}/draft`}
+                  variant="contained"
+                  startIcon={<EditCalendarOutlinedIcon />}
+                  sx={{ ml: { sm: 'auto' } }}
+                >
+                  {schedule.status === 'draft' ? 'Continue editing' : 'Open schedule'}
+                </Button>
               </Stack>
             ) : (
               <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>

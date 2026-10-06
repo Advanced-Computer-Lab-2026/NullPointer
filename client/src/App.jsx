@@ -9,6 +9,7 @@ import PreferencesPage from './pages/preferences/PreferencesPage';
 import MySchedulePage from './pages/schedule/MySchedulePage';
 import StudentSchedulePage from './pages/schedule/StudentSchedulePage';
 import CreateDraftPage from './pages/advisingSchedules/CreateDraftPage';
+import DraftEditorPage from './pages/advisingSchedules/DraftEditorPage';
 
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
@@ -55,9 +56,11 @@ export default function App() {
           >
             <Route path="/student-schedules" element={<StudentSchedulePage />} />
           </Route>
-          {/* REQ-062: advisors and coordinators build advising schedules */}
+          {/* REQ-062, REQ-074: advisors and coordinators build advising schedules */}
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR, ROLES.COORDINATOR]} />}>
             <Route path="/advising-schedules" element={<CreateDraftPage />} />
+            {/* REQ-074: continue editing a saved draft */}
+            <Route path="/advising-schedules/:studentId/draft" element={<DraftEditorPage />} />
           </Route>
         </Route>
       </Route>

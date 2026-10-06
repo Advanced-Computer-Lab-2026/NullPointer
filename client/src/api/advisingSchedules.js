@@ -9,3 +9,11 @@ export const getDraftSetup = (studentId) =>
 // REQ-062: POST -> creates the open draft for the term being advised; same shape as above
 export const createDraft = (studentId) =>
   http.post(studentPath(studentId), {}).then((res) => res.data.data);
+
+// REQ-074: GET -> the saved draft { schedule: { entries, version, isEditable }, days, registered, offerings }
+export const getDraft = (studentId) =>
+  http.get(`${studentPath(studentId)}/draft`).then((res) => res.data.data);
+
+// REQ-074: PUT with { entries, version } -> saves the draft as it is now (it may be incomplete)
+export const saveDraft = (studentId, body) =>
+  http.put(`${studentPath(studentId)}/draft`, body).then((res) => res.data.data);
