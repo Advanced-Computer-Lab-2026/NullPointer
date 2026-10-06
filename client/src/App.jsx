@@ -5,6 +5,7 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import CoursesPage from './pages/courses/CoursesPage';
+
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -13,11 +14,9 @@ import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage'
 import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
 import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
-import AddAdvisor from './components/AddAdvisor';
-import RemoveAdvisor from './components/RemoveAdvisor';
-import AdvisorAssignmentPanel from './components/AdvisorAssignmentPanel';
 import { ROLES } from './utils/constants';
 
+// Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
   return (
     <Routes>
@@ -28,7 +27,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
             <Route path="/courses" element={<CoursesPage />} />
-          </Route>
+                        </Route>
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
@@ -41,11 +40,6 @@ export default function App() {
             <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
             <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
             <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
-          </Route>
-          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR, ROLES.ADMINISTRATOR]} />}>
-            <Route path="/add-advisor" element={<AddAdvisor />} />
-            <Route path="/remove-advisor" element={<RemoveAdvisor />} />
-            <Route path="/assign-advisor" element={<AdvisorAssignmentPanel />} />
           </Route>
         </Route>
       </Route>
