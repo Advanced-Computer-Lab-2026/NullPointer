@@ -15,15 +15,11 @@ const studentSchema = new mongoose.Schema(
     academicStanding: { type: String, enum: ACADEMIC_STANDINGS, default: 'Good Academic Standing' },
     advisingReasons: [{ type: String, enum: ADVISING_REASONS }],
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // current advisor (a User with role advisor)
-    advisorHistory: [{
-      advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-      assignedAt: { type: Date, default: Date.now },
-      unassignedAt: { type: Date }
-    }],
     groupNumber: { type: Number }, // normal students: standard schedule group
     workflowStatus: { type: String }, // current step of the student's scheduling workflow; set by services only
   },
   { timestamps: true },
+  
 );
 
 studentSchema.index({ advisor: 1 });
