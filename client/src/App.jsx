@@ -9,6 +9,7 @@ import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
 import { ROLES } from './utils/constants';
+import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 
 export default function App() {
   return (
@@ -22,6 +23,8 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+            <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
+
           </Route>
         </Route>
       </Route>
