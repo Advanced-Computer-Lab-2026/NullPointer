@@ -13,7 +13,7 @@ The planned field lists are a starting point, not a contract: change them when a
 - Every schema uses `{ timestamps: true }` (gives `createdAt` and `updatedAt`).
 - **Deactivate, never delete** accounts, advisors and history (`isActive`, status fields). The workbook asks for history to be kept.
 - Enum values (roles, majors, seasons, slot types...) live in `server/src/config/constants.js`, never typed inline in several places.
-- Times are `"HH:mm"` strings, days are `Saturday` to `Thursday`.
+- Timetable times are `"HH:mm"` strings, days are `Saturday` to `Thursday`. Academic-term dates and deadlines are full MongoDB `Date` instants, serialized as UTC ISO timestamps; they are not timetable time-of-day strings.
 - Seed data for your collections goes in `server/seeds/NN-name.seed.js`.
 
 ## Collections
@@ -25,23 +25,45 @@ The planned field lists are a starting point, not a contract: change them when a
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive` | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
-| `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 10 | 028, 029, 030 |
+| `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
+| `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
+| `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
+| `Course` | Catalogue entry (electives included). | `code` (unique, exactly as in the curriculum sheet, e.g. `CSEN 102`), `name`, `creditHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemester`, `offeringSeasons[]`, `prerequisites[]` (course codes), `lectureHours`, `tutorialHours`, `labHours` | 018-021, 128 |
+| `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
 
 ### Planned (Sprint 1)
+
+The original planning rows remain below for team reference. `Term` is now **built** for REQ-016/017; its current contract is detailed after the table.
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
 | `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
 | `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
-| `Term` | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
-| `Course` | Catalogue entry (electives included). | `code` (unique, exactly as in the curriculum sheet, e.g. `CSEN 102`), `name`, `creditHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemester`, `offeringSeasons[]`, `prerequisites[]` (course codes), `lectureHours`, `tutorialHours`, `labHours` | 018-021, 128 |
 | `Offering` | A course offered in a term, with its slots. | `course`, `term`, `instructors[]`, `eligibleGroups[]` (major + semester), `isPublished`, `slots[]` (embedded: `type`, `groupNumber`, `day`, `startTime`, `endTime`, `room`, `maxCapacity`, `assignedCount`); unique on course + term | 022, 023, 025-027 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
 | `AcademicRecord` | One row per course attempt: history, transcript, failed courses. | `student`, `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `status` (passed/failed/current/unattended), `grade`, `gradePoint` | 054-056, 061 |
 | `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
-| `Notification` | In-app notifications. | `user`, `type`, `title`, `message`, `ref` (kind + id), `isRead`, `readAt` | 005 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 | `Wallet` + `WalletTransaction` | Balance and its history. The balance changes only together with a transaction row. | Wallet: `student` (unique), `balance`. Transaction: `student`, `type` (credit/debit), `amount`, `balanceAfter`, `description`, `related` | 089 |
+
+### Implemented Term contract (REQ-016/017)
+
+`server/src/models/Term.js` defines the `Term` model (MongoDB collection `terms`). Creation requires exactly the eight business fields listed below; Mongoose also supplies `_id`, `createdAt` and `updatedAt`.
+
+| Field | Stored type / rule |
+| --- | --- |
+| `academicYear` | Required trimmed string, consecutive four-digit years in `YYYY/YYYY` format, for example `2026/2027`. |
+| `season` | Required string from `TERM_SEASONS`: `Winter`, `Spring`, `Summer`. |
+| `termStart`, `termEnd` | Required `Date` instants for the academic term start/end. |
+| `teachingStart`, `teachingEnd` | Required `Date` instants for teaching start/end. |
+| `advisingDeadline` | Required `Date` instant for the advising deadline. |
+| `swapDeadline` | Required `Date` instant for normal-student whole-schedule swaps. |
+
+The compound unique index `{ academicYear: 1, season: 1 }` prevents duplicate identities, including when either identity field is updated. The index must exist in the target database before serving writes. Input validation requires valid ISO calendar timestamps with a time and explicit `Z` or `+/-HH:mm` timezone; impossible calendar dates are rejected. Dates are stored as instants and returned in UTC, retaining millisecond precision rather than the submitted textual offset.
+
+There are exactly six date/deadline fields. No chronological ordering, containment, term-overlap or future-only constraint is imposed. An administrator may update any of the eight fields, including an expired deadline. Atomic partial updates preserve omitted fields and `_id`, run model validators and maintain `updatedAt`. Changing a deadline does not retroactively change past actions or workflow/request statuses.
+
+Dependent advising and swap services must read the current stored term and call `assertDeadlineOpen()` from `server/src/utils/deadline.js` immediately before the affected mutation. The exact deadline instant is allowed; strictly later actions receive `403`. Missing or invalid stored deadline dates fail closed with `TypeError`. The guard does not restrict term administration or read-only actions. Advising/swap action endpoints and their authorization/atomicity are the responsibility of those separate requirement owners; supplying the term and guard does not claim those workflows are implemented.
 
 ### Planned (Sprint 2, sketch only)
 `SwapRequest`, `SlotChangeRequest`, `MandatoryRemovalRequest`, `ExtraHoursRequest`, `FinancialRecord`, `GraduationPlan`,
@@ -87,7 +109,9 @@ These are read by several features. Adding a field is fine; renaming, removing o
 6. **`Student.workflowStatus` is set by services** when workflow actions happen. Nobody edits it by hand; list screens and filters read it.
 7. **Passwords**: only `passwordHash` (bcrypt) is stored and it is hidden from queries by default (`select: false`). Never log or return it.
 8. **Logout (REQ-003)** revokes a single token: every token carries a unique id (`jti`), `POST /api/auth/logout` stores that id in `RevokedToken`, and `authenticate` rejects stored ids. Tokens are not kept in the database otherwise. Tokens issued before this existed have no id and just expire.
-10. **Schedule templates (REQ-028, REQ-029)** store only references (`offering` + `slotId`), never times or rooms: day, time and room are read from `Offering.slots`. Rules:
+9. Notifications (REQ-005) are created by other features with `createNotification()` from `server/src/services/notification.service.js`. They are never deleted; reading one only sets `isRead` and `readAt`.
+10. **Course rules.** The code can never be changed after creation (other courses list it as a prerequisite). Every course has at least one major, one offering season and one `recommendedSemesters` entry. Each `recommendedSemesters.major` must also be in `majors`, with at most one entry per major, so a course can sit in a different semester for each major (e.g. `DMET 502`). A prerequisite must be an existing course code and cannot be the course itself. Codes are stored exactly as typed (surrounding spaces are trimmed).
+11. **Schedule templates (REQ-028, REQ-029)** store only references (`offering` + `slotId`), never times or rooms: day, time and room are read from `Offering.slots`. Rules:
    - The sessions a course needs come from its `lectureHours`, `tutorialHours` and `labHours` (2 hours = 1 session). An odd hour is one every-other-week session (`week` `A` or `B`, `null` = weekly); the Coordinator chooses which offered slot it is.
    - A template for group N uses only slots whose own `groupNumber` is N.
    - Two sessions may not overlap, except two every-other-week sessions of the same type (lecture with lecture, tutorial with tutorial, lab with lab) in different weeks.
@@ -96,5 +120,6 @@ These are read by several features. Adding a field is fine; renaming, removing o
 
 ## Open questions (decide once, then update constants and this file)
 - Student ID format: the workbook says `XX-XXXX` but its example is `64-12345`. The code accepts 4 or 5 digits after the dash (`STUDENT_ID_REGEX`).
+- Course majors: `Course.majors` and `recommendedSemesters[].major` use `MAJORSCODE` (`CSEN`, `DMET`), while `Student.major` uses `MAJORS` (`CS`, `DMET`). Decide whether to merge them into one constant.
 - Week days: `Saturday` to `Thursday` is assumed. Confirm against the university timetable.
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.

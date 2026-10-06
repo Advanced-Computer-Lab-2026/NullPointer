@@ -18,6 +18,40 @@ export const demoTerm = {
   swapDeadline: new Date('2026-10-15'),
 };
 
+// The catalogue Course model (REQ-018) also requires credit hours, a type, majors, a recommended
+// semester and offering seasons. The curriculum sheet has none of these, so they are INVENTED demo
+// values: credit hours = contact hours, type core, majors and semesters from the offering's groups
+// (the catalogue calls the CS major CSEN).
+const catalogueMajor = (major) => (major === 'CS' ? 'CSEN' : major);
+
+// Builds a catalogue-valid Course document for the demo from its code, name, hours and offering groups.
+export function catalogueCourse(
+  [code, name, lectureHours, tutorialHours, labHours],
+  eligibleGroups,
+  seasons = ['Winter'],
+) {
+  return {
+    code,
+    name,
+    creditHours: lectureHours + tutorialHours + labHours,
+    lectureHours,
+    tutorialHours,
+    labHours,
+    type: 'core',
+    majors: [...new Set(eligibleGroups.map((group) => catalogueMajor(group.major)))],
+    recommendedSemesters: eligibleGroups.map((group) => ({
+      major: catalogueMajor(group.major),
+      semester: group.semester,
+    })),
+    offeringSeasons: seasons,
+  };
+}
+
+const semesterOneGroups = [
+  { major: 'CS', semester: 1 },
+  { major: 'DMET', semester: 1 },
+];
+
 // [code, name, lectureHours, tutorialHours, labHours] from the curriculum sheet (1st semester).
 // CHEMp 102 (lab only) is left out: the current Offering model requires at least one lecture slot.
 export const demoCourses = [
@@ -26,13 +60,7 @@ export const demoCourses = [
   ['CHEMt 102', 'Chemistry', 2, 2, 0],
   ['PHYS 101', 'Physics', 3, 2, 0],
   ['EDPT 201', 'Production Technology', 1, 2, 0],
-].map(([code, name, lectureHours, tutorialHours, labHours]) => ({
-  code,
-  name,
-  lectureHours,
-  tutorialHours,
-  labHours,
-}));
+].map((row) => catalogueCourse(row, semesterOneGroups));
 
 const CAPACITY = { lecture: 120, tutorial: 25, lab: 20 };
 const END = { '08:30': '10:30', '10:45': '12:45', '13:00': '15:00', '15:15': '17:15' };
@@ -283,20 +311,17 @@ export default async function seed() {
   const terms = { Winter: term, Spring: await ensureTerm(springTerm) };
 
   let created = 0;
-  const semesterOne = [
-    { major: 'CS', semester: 1 },
-    { major: 'DMET', semester: 1 },
-  ];
   for (const courseData of demoCourses) {
-    if (await ensureOffering(term, courseData, semesterOne, demoSlots[courseData.code]))
+    if (await ensureOffering(term, courseData, semesterOneGroups, demoSlots[courseData.code]))
       created += 1;
   }
 
   for (const cohort of extraCohorts) {
     const perGroup = cohort.groups.map((group) => buildCohortSlots(cohort, group));
-    for (const [code, name, lectureHours, tutorialHours, labHours] of cohort.courses) {
+    for (const row of cohort.courses) {
+      const code = row[0];
       const slots = perGroup.flatMap((groupSlots) => groupSlots[code]);
-      const courseData = { code, name, lectureHours, tutorialHours, labHours };
+      const courseData = catalogueCourse(row, cohort.eligibleGroups, [cohort.season ?? 'Winter']);
       const cohortTerm = terms[cohort.season ?? 'Winter'];
       if (await ensureOffering(cohortTerm, courseData, cohort.eligibleGroups, slots)) created += 1;
     }
