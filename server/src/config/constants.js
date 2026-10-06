@@ -77,3 +77,11 @@ export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUS);
 
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
 export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
+
+// REQ-028: standard schedule templates for normal students.
+export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
+export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
+// Workbook curriculum note: 2 hours = 1 lecture, tutorial or lab.
+export const HOURS_PER_SESSION = 2;
+// An odd hour is covered by a session held every other week, in week A or week B.
+export const ALTERNATING_WEEKS = ['A', 'B'];

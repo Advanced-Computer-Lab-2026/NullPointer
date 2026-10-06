@@ -3,16 +3,15 @@ import Student from '../models/Student.js';
 import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
+import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import '../models/User.js'; // registers the User model used by populate('user')
 
 // ALL database reads for REQ-031/032/033/049 live in this file.
-// Term (REQ-016/017), Course (REQ-018) and Offering (REQ-022) are read through their models.
-// The ScheduleTemplate (REQ-028) and Schedule (REQ-030) models are not on dev yet, so their collections are read
-// directly, using their owners' field names:
-//   schedules:         { student, term, kind, status, groupNumber, template, entries: [{ offering, courseCode, slotType, slotId, week }] }
-//                      standard schedules keep `entries` empty and point to their group's `template`
-//   scheduletemplates: { term, major, semester, groupNumber, courses: [{ offering, slots: [{ slotId, week }], slotIds }] }
-// TODO: when those two models are merged into dev, read them through the models too. Nothing outside this file changes.
+// Term (REQ-016/017), Course (REQ-018), Offering (REQ-022) and ScheduleTemplate (REQ-028) are read through their models.
+// The Schedule model (REQ-030) is not on dev yet, so its collection is read directly, using its owner's field names:
+//   schedules: { student, term, kind, status, groupNumber, template, entries: [{ offering, courseCode, slotType, slotId, week }] }
+//              standard schedules keep `entries` empty and point to their group's `template`
+// TODO: when the Schedule model is merged into dev, read it through the model too. Nothing outside this file changes.
 
 const col = (name) => mongoose.connection.collection(name);
 const byId = (docs) => new Map(docs.map((d) => [String(d._id), d]));
@@ -41,9 +40,7 @@ export async function findSchedules(studentProfileId, statuses, termId) {
 
   const [terms, templates] = await Promise.all([
     Term.find({ _id: { $in: ids(schedules.map((s) => s.term)) } }).lean(),
-    col('scheduletemplates')
-      .find({ _id: { $in: ids(schedules.map((s) => s.template)) } })
-      .toArray(),
+    ScheduleTemplate.find({ _id: { $in: ids(schedules.map((s) => s.template)) } }).lean(),
   ]);
   const offeringIds = [
     ...schedules.flatMap((s) => (s.entries ?? []).map((e) => e.offering)),
