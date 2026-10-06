@@ -1,17 +1,35 @@
 import mongoose from 'mongoose';
+import { COURSE_TYPES, SEASONS, MAJORSCODE, COURSE_CODE_REGEX } from '../config/constants.js';
 
-// #TODO REQ-018: replace this dependency stub with the complete catalogue schema.
-// Add creditHours, type, majors, recommendedSemester, offeringSeasons, prerequisites
-// and lecture/tutorial/lab hours from the verified MET/DMET curriculum sheet.
-// Preserve exact code spelling/spacing and the Course identity used by Offering.
+const semesterSchema = new mongoose.Schema(
+  {
+    major: { type: String, enum: MAJORSCODE, required: true },
+    semester: { type: Number, min: 1, max: 10, required: true },
+  },
+  { _id: false },
+);
+
 const courseSchema = new mongoose.Schema(
   {
-    code: { type: String, required: true, unique: true },
+    code: { type: String, required: true, unique: true, trim: true, match: COURSE_CODE_REGEX },
     name: { type: String, required: true, trim: true },
-    // Weekly contact hours per session type, from the curriculum sheet. Read by REQ-028 template checks.
-    lectureHours: { type: Number, min: 0 },
-    tutorialHours: { type: Number, min: 0 },
-    labHours: { type: Number, min: 0 },
+    creditHours: { type: Number, required: true, min: 0 },
+    lectureHours: { type: Number, default: 0, min: 0 },
+    tutorialHours: { type: Number, default: 0, min: 0 },
+    labHours: { type: Number, default: 0, min: 0 },
+    type: { type: String, enum: COURSE_TYPES, required: true },
+    majors: [{ type: String, enum: MAJORSCODE }], // majors the course belongs to
+    // For example, DMET 502 may recommend DMET semester 5 and CSEN semester 7.
+    recommendedSemesters: {
+      type: [semesterSchema],
+      validate: {
+        // Keep the catalogue invariant for writers that bypass Joi.
+        validator: (semesters) => semesters.length > 0,
+        message: 'A course needs at least one recommended semester',
+      },
+    },
+    offeringSeasons: [{ type: String, enum: SEASONS }],
+    prerequisites: { type: [String], default: [] }, // course codes, checked in the service
   },
   { timestamps: true },
 );

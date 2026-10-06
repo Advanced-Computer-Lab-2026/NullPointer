@@ -4,13 +4,18 @@ import ProtectedRoute from './routes/ProtectedRoute';
 import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
+import CoursesPage from './pages/courses/CoursesPage';
+
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
+import OfferingsPage from './pages/OfferingsPage';
+import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
 import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
 import { ROLES } from './utils/constants';
 
+// Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
   return (
     <Routes>
@@ -19,6 +24,11 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+          </Route>
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>

@@ -1,4 +1,4 @@
-// Shared enums and rules. Add new shared constants here (not inside individual files) so everyone uses the same values.
+// Shared enums and rules. Add new shared constants here instead of inside individual files.
 
 export const ROLES = Object.freeze({
   NORMAL_STUDENT: 'normal_student',
@@ -11,6 +11,11 @@ export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
 export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const SEASONS = TERM_SEASONS;
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+// Catalogue major codes follow the curriculum sheet; student majors retain their existing values.
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // Catalogue codes include CHEMp 102.
 export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
 
 export const SLOT_TYPES = Object.freeze({
@@ -32,7 +37,7 @@ export const SLOT_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
 export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 
-// The workbook says XX-XXXX but its own example is 64-12345, so 4 or 5 digits are accepted. Tighten once decided.
+// The workbook says XX-XXXX but gives 64-12345, so 4 or 5 digits are accepted. Tighten once decided.
 export const STUDENT_ID_REGEX = /^\d{2}-\d{4,5}$/;
 
 export const MAJORS = ['CS', 'DMET'];
