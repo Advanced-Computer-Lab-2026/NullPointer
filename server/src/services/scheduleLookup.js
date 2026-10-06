@@ -4,16 +4,15 @@ import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
+import Schedule from '../models/Schedule.js';
 import '../models/User.js'; // registers the User model used by populate('user')
 
-// ALL database reads for REQ-031/032/033/049 live in this file.
-// Term (REQ-016/017), Course (REQ-018), Offering (REQ-022) and ScheduleTemplate (REQ-028) are read through their models.
-// The Schedule model (REQ-030) is not on dev yet, so its collection is read directly, using its owner's field names:
-//   schedules: { student, term, kind, status, groupNumber, template, entries: [{ offering, courseCode, slotType, slotId, week }] }
-//              standard schedules keep `entries` empty and point to their group's `template`
-// TODO: when the Schedule model is merged into dev, read it through the model too. Nothing outside this file changes.
+// ALL database reads for REQ-031/032/033/049 live in this file, all through the teammates' models:
+// Term (REQ-016/017), Course (REQ-018), Offering (REQ-022), ScheduleTemplate (REQ-028) and Schedule (REQ-030).
+// A standard schedule points to its group's `template`, which holds the picked slots.
+// Advising schedules get their own model in Sprint 2 (REQ-062/074); until then, `entries` stored on a
+// schedule are still returned by .lean() and used instead of the template.
 
-const col = (name) => mongoose.connection.collection(name);
 const byId = (docs) => new Map(docs.map((d) => [String(d._id), d]));
 const ids = (values) =>
   [...new Set(values.filter(Boolean).map(String))].map((v) => new mongoose.Types.ObjectId(v));
@@ -36,7 +35,7 @@ export async function findSchedules(studentProfileId, statuses, termId) {
     status: { $in: statuses },
   };
   if (termId) filter.term = new mongoose.Types.ObjectId(String(termId));
-  const schedules = await col('schedules').find(filter).toArray();
+  const schedules = await Schedule.find(filter).lean();
 
   const [terms, templates] = await Promise.all([
     Term.find({ _id: { $in: ids(schedules.map((s) => s.term)) } }).lean(),

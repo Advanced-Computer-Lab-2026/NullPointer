@@ -161,8 +161,8 @@ Term administration supplies persisted deadlines and the reusable guard only. Ow
 
 Students only ever see their own processed schedule. A standard (normal student) schedule takes its classes from the
 group's `ScheduleTemplate`; an advising schedule lists them in `entries`. Classes held every other week are marked
-Week A or Week B. Terms, courses, offerings and schedule templates are read through their models. The Schedule model
-(REQ-030) is not on `dev` yet, so `scheduleLookup.js` reads that collection directly; it is the only file to change.
+Week A or Week B. Terms, courses, offerings, schedule templates and schedules are all read through their models,
+only in `scheduleLookup.js`. Advising schedules get their own model in Sprint 2 (REQ-062/074).
 
 ## Course offerings: current implementation (REQ-022 / USS-35)
 
