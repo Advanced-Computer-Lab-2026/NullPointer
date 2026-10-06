@@ -15,7 +15,7 @@ import { ROLES } from '../src/config/constants.js';
 import { getScheduleSessions } from '../src/services/scheduleSessions.service.js';
 
 // REQ-030: assign or reassign normal students to a standard schedule group.
-// A standard schedule stores only its template (entries stay empty); seats follow the template picks.
+// A standard schedule stores only its group and template; seats follow the template picks.
 // The models are mocked so these tests need no database. The mocks keep a small in-memory world
 // (terms, offerings with seat counts, templates, students, schedules) and apply the filters and
 // updates the service sends, so seat counts and saved documents can be checked after each request.
@@ -215,21 +215,19 @@ const seats = () =>
 const NO_SEATS = { L1: 0, L2: 0, T1: 0, T2: 0, LM: 0, TA: 0 };
 
 // Puts an existing schedule in the world and takes its template's seats, as an earlier assignment
-// would. Standard schedules keep no entries.
-function giveSchedule(student, templateId, { term = TERM, kind = 'standard' } = {}) {
-  const template = templateId ? templateOf(templateId) : null;
+// would.
+function giveSchedule(student, templateId, { term = TERM } = {}) {
+  const template = templateOf(templateId);
   const schedule = {
     _id: id(0x700 + world.schedules.length + 1),
     student: student._id,
     term,
-    kind,
     status: 'processed',
-    groupNumber: template?.groupNumber,
-    template: template?._id,
-    entries: [],
+    groupNumber: template.groupNumber,
+    template: template._id,
   };
   world.schedules.push(schedule);
-  (template?.courses ?? []).forEach((course) =>
+  template.courses.forEach((course) =>
     course.slots.forEach((pick) => {
       slotOf(pick.slotId).assignedCount += 1;
     }),
@@ -247,10 +245,7 @@ const addStudent = (n, studentId, fullName, extra) => {
 const pick = (obj, select) =>
   Object.fromEntries(['_id', ...select.split(' ')].map((field) => [field, obj[field]]));
 const matches = (obj, match = {}) => Object.entries(match).every(([k, v]) => obj[k] === v);
-const leanSchedule = (schedule) => ({
-  ...schedule,
-  entries: schedule.entries.map((e) => ({ ...e })),
-});
+const leanSchedule = (schedule) => ({ ...schedule });
 
 function installModelFakes() {
   RevokedToken.exists.mockResolvedValue(null);
@@ -959,11 +954,9 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     expect(Schedule.create).toHaveBeenCalledWith({
       student: world.s.adam._id,
       term: TERM,
-      kind: 'standard',
       status: 'processed',
       groupNumber: 2,
       template: G2,
-      entries: [],
     });
     expect(created.template).toBeInstanceOf(mongoose.Types.ObjectId);
     expect(created.term).toBeInstanceOf(mongoose.Types.ObjectId);
@@ -975,9 +968,11 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     expect(world.s.adam).toMatchObject({ groupNumber: 2, workflowStatus: 'Schedule Assigned' });
   });
 
-  it('stores no entries for a standard schedule: only the template reference', async () => {
+  it('stores only the group and template reference, no kind and no entries', async () => {
     await putStudent(world.s.adam, assignBody(1));
-    expect(world.schedules[0]).toMatchObject({ template: G1, groupNumber: 1, entries: [] });
+    expect(world.schedules[0]).toMatchObject({ template: G1, groupNumber: 1 });
+    expect(world.schedules[0]).not.toHaveProperty('kind');
+    expect(world.schedules[0]).not.toHaveProperty('entries');
     // Seats still follow every pick of the template.
     expect(seats()).toEqual({ ...NO_SEATS, L1: 1, T1: 1, LM: 1 });
     // A new assignment has no current group to look up.
@@ -1075,7 +1070,6 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
       { _id: existing._id, template: G1 },
       {
         $set: {
-          kind: 'standard',
           status: 'processed',
           groupNumber: 2,
           template: G2,
@@ -1097,17 +1091,6 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     const res = await putStudent(world.s.adam, assignBody(2));
     expect(res.status).toBe(200);
     expect(slotOf(LM).assignedCount).toBe(1);
-  });
-
-  it('releases the old seats from the old template, never from stored schedule entries', async () => {
-    const existing = giveSchedule(world.s.adam, G1);
-    // Stale entries (e.g. written by an older version) must not drive seat counts.
-    existing.entries = [
-      { offering: O1, courseCode: 'CSEN 101', slotType: 'tutorial', slotId: T2, week: null },
-    ];
-    const res = await putStudent(world.s.adam, assignBody(2));
-    expect(res.status).toBe(200);
-    expect(seats()).toEqual({ L1: 0, L2: 1, T1: 0, T2: 1, LM: 1, TA: 1 });
   });
 
   it('answers 409 and changes nothing when the current group template no longer exists', async () => {
@@ -1161,14 +1144,6 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     expect(res.body.message).toBe(
       'The template for group 1 uses a course or slot that no longer exists',
     );
-    expectNoWrites();
-  });
-
-  it('answers 409 and changes nothing when the student has an advising schedule in this term', async () => {
-    giveSchedule(world.s.adam, null, { kind: 'advising' });
-    const res = await putStudent(world.s.adam, assignBody(1));
-    expect(res.status).toBe(409);
-    expect(res.body.message).toBe('This student already has an advising schedule in this term');
     expectNoWrites();
   });
 
@@ -1226,14 +1201,14 @@ it('passes the Course model to the offering populate', async () => {
   expect(chain.populate).toHaveBeenCalledWith({ path: 'course', model: Course, select: 'code' });
 });
 
-describe('getScheduleSessions (one call for standard and advising schedules)', () => {
+describe('getScheduleSessions (sessions of a standard schedule from its template)', () => {
   const session = (offering, courseCode, slotType, slotId, week = null) => {
     const { day, startTime, endTime, room } = slotOf(slotId);
     return { offering, courseCode, slotType, slotId, week, day, startTime, endTime, room };
   };
 
   it('reads a standard schedule from its template picks, with day, time, room and week', async () => {
-    const sessions = await getScheduleSessions({ kind: 'standard', template: G2, entries: [] });
+    const sessions = await getScheduleSessions({ template: G2 });
     expect(sessions).toEqual([
       session(O1, 'CSEN 101', 'lecture', L2),
       session(O1, 'CSEN 101', 'tutorial', T2),
@@ -1245,44 +1220,25 @@ describe('getScheduleSessions (one call for standard and advising schedules)', (
   });
 
   it('uses ONE Offering query for all offerings, each id once', async () => {
-    await getScheduleSessions({ kind: 'standard', template: G2, entries: [] });
+    await getScheduleSessions({ template: G2 });
     expect(Offering.find).toHaveBeenCalledTimes(1);
     expect(Offering.find.mock.calls[0][0]._id.$in.map(String)).toEqual([String(O1), String(O2)]);
     const chain = Offering.find.mock.results[0].value;
     expect(chain.populate).toHaveBeenCalledWith({ path: 'course', model: Course, select: 'code' });
   });
 
-  it('reads an advising schedule from its entries without loading a template', async () => {
-    const sessions = await getScheduleSessions({
-      kind: 'advising',
-      entries: [
-        { offering: O2, courseCode: 'MATH 101', slotType: 'tutorial', slotId: TA, week: 'B' },
-        { offering: O1, courseCode: 'CSEN 101', slotType: 'lecture', slotId: L1 },
-      ],
-    });
-    expect(sessions).toEqual([
-      session(O2, 'MATH 101', 'tutorial', TA, 'B'),
-      session(O1, 'CSEN 101', 'lecture', L1),
-    ]);
-    expect(ScheduleTemplate.findById).not.toHaveBeenCalled();
-    expect(Offering.find).toHaveBeenCalledTimes(1);
-  });
-
   it('leaves out a pick whose slot or offering no longer exists', async () => {
     templateOf(G1).courses[0].slots.push({ slotId: id(0x3ff) });
     world.offerings.splice(1, 1); // MATH 101 offering deleted
-    const sessions = await getScheduleSessions({ kind: 'standard', template: G1, entries: [] });
+    const sessions = await getScheduleSessions({ template: G1 });
     expect(sessions).toEqual([
       session(O1, 'CSEN 101', 'lecture', L1),
       session(O1, 'CSEN 101', 'tutorial', T1),
     ]);
   });
 
-  it('returns no sessions, without an Offering query, for a missing template or no entries', async () => {
-    expect(
-      await getScheduleSessions({ kind: 'standard', template: id(0x4ff), entries: [] }),
-    ).toEqual([]);
-    expect(await getScheduleSessions({ kind: 'advising', entries: [] })).toEqual([]);
+  it('returns no sessions, without an Offering query, for a missing template', async () => {
+    expect(await getScheduleSessions({ template: id(0x4ff) })).toEqual([]);
     expect(Offering.find).not.toHaveBeenCalled();
   });
 });

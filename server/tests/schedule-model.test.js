@@ -5,36 +5,27 @@ import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import {
   NORMAL_WORKFLOW_STATUSES,
-  SCHEDULE_KINDS,
-  SCHEDULE_KIND_VALUES,
   SCHEDULE_STATUSES,
   SCHEDULE_STATUS_VALUES,
 } from '../src/config/constants.js';
+import * as constants from '../src/config/constants.js';
 import { demoNormalStudents } from '../seeds/03-normal-students-demo.seed.js';
 import { studentAccounts, staffAccounts } from '../seeds/01-users.seed.js';
 
-// REQ-030: the shared Schedule model and the demo normal students, checked against the real
-// schemas (no database needed).
+// REQ-030: the Schedule model (a normal student's standard schedule) and the demo normal students,
+// checked against the real schemas (no database needed).
 
 const oid = () => new mongoose.Types.ObjectId();
 
-// A standard schedule stores only its template; entries stay empty (they are for advising schedules).
+// A standard schedule stores only its group and template; its sessions come from the template.
 const validSchedule = (overrides = {}) => ({
   student: oid(),
   term: oid(),
-  kind: 'standard',
   status: 'processed',
   groupNumber: 1,
   template: oid(),
   ...overrides,
 });
-
-// An advising schedule with one entry, for the entry rules.
-const advisingSchedule = () =>
-  validSchedule({
-    kind: 'advising',
-    entries: [{ offering: oid(), courseCode: 'CSEN 101', slotType: 'lecture', slotId: oid() }],
-  });
 
 // Resolves to the validation error (or null when the document is valid).
 const validationError = (doc) =>
@@ -44,13 +35,16 @@ const validationError = (doc) =>
   );
 
 describe('REQ-030 constants', () => {
-  it('defines the schedule kinds, statuses and the normal-student workflow statuses', () => {
-    expect(SCHEDULE_KINDS).toEqual({ STANDARD: 'standard', ADVISING: 'advising' });
-    expect(SCHEDULE_KIND_VALUES).toEqual(['standard', 'advising']);
+  it('defines the schedule statuses and the normal-student workflow statuses', () => {
     expect(SCHEDULE_STATUSES).toEqual({ PROCESSED: 'processed' });
     expect(SCHEDULE_STATUS_VALUES).toEqual(['processed']);
     expect(NORMAL_WORKFLOW_STATUSES.SCHEDULE_ASSIGNED).toBe('Schedule Assigned');
     expect(Object.isFrozen(NORMAL_WORKFLOW_STATUSES)).toBe(true);
+  });
+
+  it('has no schedule kinds (advising schedules are not part of this model)', () => {
+    expect(constants).not.toHaveProperty('SCHEDULE_KINDS');
+    expect(constants).not.toHaveProperty('SCHEDULE_KIND_VALUES');
   });
 });
 
@@ -64,25 +58,23 @@ describe('Schedule model', () => {
     expect(indexes).toContainEqual([{ template: 1 }, expect.anything()]);
   });
 
-  it('accepts a standard schedule with only its template and no entries', async () => {
+  it('keeps the model name Schedule and the schedules collection', () => {
+    expect(Schedule.modelName).toBe('Schedule');
+    expect(Schedule.collection.collectionName).toBe('schedules');
+  });
+
+  it('accepts a standard schedule with its group and template', async () => {
     const doc = new Schedule(validSchedule());
     await expect(doc.validate()).resolves.toBeUndefined();
-    expect(doc.entries).toEqual([]);
     expect(doc.template).toBeInstanceOf(mongoose.Types.ObjectId);
   });
 
-  it('accepts an advising schedule entry and defaults its week to null', async () => {
-    const doc = new Schedule(advisingSchedule());
-    await expect(doc.validate()).resolves.toBeUndefined();
-    expect(doc.entries[0].week).toBeNull();
-    expect(doc.entries[0]._id).toBeUndefined();
-  });
-
-  it.each(['A', 'B', null])('keeps entry week %s', async (week) => {
-    const base = advisingSchedule();
-    const doc = new Schedule({ ...base, entries: [{ ...base.entries[0], week }] });
-    await expect(doc.validate()).resolves.toBeUndefined();
-    expect(doc.entries[0].week).toBe(week);
+  it('has no kind or entries path', () => {
+    expect(Schedule.schema.path('kind')).toBeUndefined();
+    expect(Schedule.schema.path('entries')).toBeUndefined();
+    const doc = new Schedule(validSchedule({ kind: 'advising', entries: [{ courseCode: 'X' }] }));
+    expect(doc.toObject()).not.toHaveProperty('kind');
+    expect(doc.toObject()).not.toHaveProperty('entries');
   });
 
   it('casts a template id given as a string to an ObjectId', () => {
@@ -92,12 +84,7 @@ describe('Schedule model', () => {
     expect(String(doc.template)).toBe(templateId);
   });
 
-  it('defaults entries to an empty list', () => {
-    expect(new Schedule(validSchedule()).entries).toEqual([]);
-  });
-
   it.each([
-    ['kind', { kind: 'other' }],
     ['status', { status: 'draft' }],
     ['groupNumber', { groupNumber: 0 }],
   ])('rejects a bad %s', async (path, overrides) => {
@@ -105,38 +92,11 @@ describe('Schedule model', () => {
     expect(Object.keys(error.errors)).toEqual([path]);
   });
 
-  it.each(['student', 'term', 'kind', 'status'])('requires %s', async (path) => {
+  it.each(['student', 'term', 'status', 'groupNumber', 'template'])('requires %s', async (path) => {
     const doc = validSchedule();
     delete doc[path];
     const error = await validationError(doc);
     expect(Object.keys(error.errors)).toEqual([path]);
-  });
-
-  it.each([
-    ['slotType', { slotType: 'seminar' }],
-    ['week', { week: 'C' }],
-  ])('rejects a bad entry %s', async (path, override) => {
-    const base = advisingSchedule();
-    const error = await validationError({
-      ...base,
-      entries: [{ ...base.entries[0], ...override }],
-    });
-    expect(Object.keys(error.errors)).toEqual([`entries.0.${path}`]);
-  });
-
-  it.each(['offering', 'courseCode', 'slotType', 'slotId'])('requires entry %s', async (path) => {
-    const base = advisingSchedule();
-    const badEntry = { ...base.entries[0] };
-    delete badEntry[path];
-    const error = await validationError({ ...base, entries: [badEntry] });
-    expect(Object.keys(error.errors)).toEqual([`entries.0.${path}`]);
-  });
-
-  it('accepts an advising schedule without a group or template', async () => {
-    const doc = advisingSchedule();
-    delete doc.groupNumber;
-    delete doc.template;
-    expect(await validationError(doc)).toBeNull();
   });
 });
 

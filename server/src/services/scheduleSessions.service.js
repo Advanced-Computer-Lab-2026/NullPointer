@@ -1,11 +1,10 @@
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
-import { SCHEDULE_KINDS } from '../config/constants.js';
 
 // One call for every reader of a schedule (REQ-031/032/033/049): a standard schedule's sessions come
-// from its group's template picks, an advising schedule's from its own entries. Day, time and room
-// always come from Offering.slots, so they are never stale.
+// from its group's template picks. Day, time and room always come from Offering.slots, so they are
+// never stale.
 
 // Loads offerings with their course code in one query, keyed by offering id.
 export async function loadOfferings(offeringIds) {
@@ -31,15 +30,8 @@ export function templatePicks(template) {
   );
 }
 
-// The { offering, slotId, week } items a schedule is made of, by kind.
+// The { offering, slotId, week } items a schedule is made of: its template's picks.
 async function schedulePicks(schedule) {
-  if (schedule.kind !== SCHEDULE_KINDS.STANDARD) {
-    return (schedule.entries ?? []).map(({ offering, slotId, week }) => ({
-      offering,
-      slotId,
-      week: week ?? null,
-    }));
-  }
   const template = schedule.template
     ? await ScheduleTemplate.findById(schedule.template).lean()
     : null;

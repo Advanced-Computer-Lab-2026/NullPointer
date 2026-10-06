@@ -39,8 +39,6 @@ export const MAJORS = ['CS', 'DMET'];
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
 
 // REQ-030: a student's schedule for one term (Schedule model).
-export const SCHEDULE_KINDS = Object.freeze({ STANDARD: 'standard', ADVISING: 'advising' });
-export const SCHEDULE_KIND_VALUES = Object.values(SCHEDULE_KINDS);
 // Workbook REQ-030: a schedule created from the group's published template is a "processed" schedule.
 export const SCHEDULE_STATUSES = Object.freeze({ PROCESSED: 'processed' });
 export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUSES);

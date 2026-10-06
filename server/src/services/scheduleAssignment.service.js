@@ -9,7 +9,6 @@ import { ApiError } from '../utils/ApiError.js';
 import {
   NORMAL_WORKFLOW_STATUSES,
   ROLES,
-  SCHEDULE_KINDS,
   SCHEDULE_STATUSES,
   TEMPLATE_STATUSES,
 } from '../config/constants.js';
@@ -17,8 +16,8 @@ import { findSlot, loadOfferings, templatePicks } from './scheduleSessions.servi
 
 // REQ-030: assign or reassign normal students to a standard schedule group.
 // A student's processed schedule is created from the assigned group's published template.
-// A standard schedule stores only the template reference (entries stay empty); its sessions and its
-// seats always come from the template's picks (see scheduleSessions.service.js).
+// A standard schedule stores only the template reference; its sessions and its seats always come
+// from the template's picks (see scheduleSessions.service.js).
 
 const CONCURRENT_ASSIGNMENT_MESSAGE =
   'This student was assigned by someone else meanwhile. Reload and try again';
@@ -170,11 +169,10 @@ async function takeSeats(seats, offeringsById) {
 }
 
 // Saves the student's standard schedule for the template: points the existing one at the new
-// template (checked to be unchanged since it was read) or creates a new one with no entries.
+// template (checked to be unchanged since it was read) or creates a new one.
 // Returns the saved schedule id.
 async function saveSchedule(student, template, existingSchedule) {
   const fields = {
-    kind: SCHEDULE_KINDS.STANDARD,
     status: SCHEDULE_STATUSES.PROCESSED,
     groupNumber: template.groupNumber,
     template: template._id,
@@ -193,7 +191,6 @@ async function saveSchedule(student, template, existingSchedule) {
       student: student._id,
       term: template.term,
       ...fields,
-      entries: [],
     });
     return created._id;
   } catch (error) {
@@ -215,9 +212,6 @@ async function assignOne({ student, template, offeringsById, existingSchedule = 
     scheduleId,
   });
 
-  if (existingSchedule && existingSchedule.kind !== SCHEDULE_KINDS.STANDARD) {
-    throw ApiError.conflict('This student already has an advising schedule in this term');
-  }
   if (existingSchedule?.template?.equals(template._id)) return result(existingSchedule._id);
 
   const newSeats = seatsForTemplate(template, offeringsById);
