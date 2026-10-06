@@ -1,10 +1,13 @@
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
+import Course from '../models/Course.js';
+import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ROLES, ADVISING_SCHEDULE_STATUS } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
+import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -39,27 +42,32 @@ async function termFor(termId) {
 
 const termLabel = (term) => `${term.season} ${term.academicYear}`;
 
+const studentView = (student) => ({
+  studentId: student.studentId,
+  fullName: student.user?.fullName ?? '',
+  email: student.user?.email ?? '',
+  major: student.major ?? null,
+  currentSemester: student.currentSemester,
+  advisingReasons: student.advisingReasons ?? [],
+  advisor: student.advisor?.fullName
+    ? { fullName: student.advisor.fullName, email: student.advisor.email }
+    : null,
+});
+
+const termView = (term) =>
+  term
+    ? {
+        id: idOf(term),
+        academicYear: term.academicYear,
+        season: term.season,
+        advisingDeadline: term.advisingDeadline,
+      }
+    : null;
+
 function present(student, term, preference, schedule) {
   return {
-    student: {
-      studentId: student.studentId,
-      fullName: student.user?.fullName ?? '',
-      email: student.user?.email ?? '',
-      major: student.major ?? null,
-      currentSemester: student.currentSemester,
-      advisingReasons: student.advisingReasons ?? [],
-      advisor: student.advisor?.fullName
-        ? { fullName: student.advisor.fullName, email: student.advisor.email }
-        : null,
-    },
-    term: term
-      ? {
-          id: idOf(term),
-          academicYear: term.academicYear,
-          season: term.season,
-          advisingDeadline: term.advisingDeadline,
-        }
-      : null,
+    student: studentView(student),
+    term: termView(term),
     isOpen: isAdvisingOpen(term),
     // REQ-062: the submitted preferences are shown while the draft is created (null if none)
     preferences: preference
@@ -129,4 +137,165 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
     throw err;
   }
   return present(student, term, preference, schedule.toObject?.() ?? schedule);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-074: save an incomplete draft and continue editing it later
+// ---------------------------------------------------------------------------
+// Saving keeps whatever has been picked so far, even if courses or slots are still missing.
+// Seats are not taken here: capacity, clashes and completeness are checked when slots are assigned
+// (REQ-076/077/078) and before processing (REQ-079). Only drafts can be edited.
+
+const byId = (docs) => new Map(docs.map((d) => [idOf(d), d]));
+
+// The draft of this student for the term, with the term; throws if there is none yet.
+async function draftFor(viewer, studentId, termId) {
+  const student = await advisingStudentFor(viewer, studentId);
+  const term = await termFor(termId);
+  if (!term) throw ApiError.notFound('No academic term is open for advising');
+  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id }).lean();
+  if (!schedule) {
+    throw ApiError.notFound(
+      `${studentId} has no schedule for ${termLabel(term)}. Create a draft first`,
+    );
+  }
+  return { student, term, schedule };
+}
+
+// The term's published offerings (what can be picked) plus any offering the draft already uses.
+async function offeringsFor(term, entries = []) {
+  const usedIds = entries.map((e) => e.offering);
+  const offerings = await Offering.find({
+    $or: [{ term: term._id, isPublished: true }, { _id: { $in: usedIds } }],
+  }).lean();
+  const courses = await Course.find({ _id: { $in: offerings.map((o) => o.course) } }).lean();
+  return { offeringsById: byId(offerings), coursesById: byId(courses) };
+}
+
+const slotView = (slot) => ({
+  id: idOf(slot),
+  type: slot.type,
+  groupNumber: slot.groupNumber,
+  day: slot.day,
+  startTime: slot.startTime,
+  endTime: slot.endTime,
+  room: slot.room,
+  maxCapacity: slot.maxCapacity,
+  remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
+});
+
+function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
+  const sessions = toSessions(schedule, offeringsById, coursesById);
+  const catalogue = [...offeringsById.values()]
+    .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
+    .map((o) => {
+      const course = coursesById.get(idOf(o.course)) ?? {};
+      return {
+        id: idOf(o),
+        code: course.code ?? '',
+        name: course.name ?? '',
+        creditHours: course.creditHours ?? 0,
+        instructors: o.instructors ?? [],
+        slots: (o.slots ?? []).map(slotView),
+      };
+    })
+    .sort((a, b) => a.code.localeCompare(b.code));
+
+  return {
+    student: studentView(student),
+    term: termView(term),
+    isOpen: isAdvisingOpen(term),
+    schedule: {
+      id: idOf(schedule),
+      status: schedule.status,
+      isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
+      entries: (schedule.entries ?? []).map((e) => ({
+        offeringId: idOf(e.offering),
+        slotId: idOf(e.slotId),
+        week: e.week ?? null,
+      })),
+      // send this back when saving, so two people cannot overwrite each other's work
+      version: schedule.updatedAt ? new Date(schedule.updatedAt).toISOString() : null,
+      updatedAt: schedule.updatedAt ?? null,
+    },
+    ...buildWeeklyCalendar(sessions),
+    registered: summarizeCourses(sessions),
+    offerings: catalogue,
+  };
+}
+
+// GET: the draft as saved so far, with the term's offerings to pick from.
+export async function getDraft(viewer, studentId, { termId } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  return presentDraft(student, term, schedule, await offeringsFor(term, schedule.entries));
+}
+
+// Checks the picked slots against the term's published offerings and builds the entries to store.
+// courseCode and slotType are taken from the database, never from the request.
+function toEntries(picks, term, { offeringsById, coursesById }) {
+  const problems = [];
+  const seen = new Set();
+  const entries = [];
+  picks.forEach((pick, i) => {
+    const path = `entries.${i}`;
+    const offering = offeringsById.get(String(pick.offeringId));
+    if (!offering || idOf(offering.term) !== idOf(term) || !offering.isPublished) {
+      problems.push({ path, message: 'This course is not a published offering in this term' });
+      return;
+    }
+    const slot = (offering.slots ?? []).find((s) => idOf(s) === String(pick.slotId));
+    const code = coursesById.get(idOf(offering.course))?.code ?? '';
+    if (!slot) {
+      problems.push({ path, message: `This slot is not one of ${code}'s slots` });
+      return;
+    }
+    if (seen.has(idOf(slot))) {
+      problems.push({ path, message: `${code} ${slot.type} ${slot.groupNumber} is listed twice` });
+      return;
+    }
+    seen.add(idOf(slot));
+    entries.push({
+      offering: offering._id,
+      courseCode: code,
+      slotType: slot.type,
+      slotId: slot._id,
+      week: pick.week ?? null,
+    });
+  });
+  if (problems.length) throw ApiError.badRequest(problems[0].message, problems);
+  return entries;
+}
+
+// PUT: save the draft as it is now (it may still be incomplete) and keep editing later.
+export async function saveDraft(viewer, studentId, { termId, entries: picks = [], version } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
+    throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
+  }
+  if (!isAdvisingOpen(term)) {
+    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
+  }
+
+  const catalogue = await offeringsFor(term, schedule.entries);
+  const missing = picks.filter((p) => !catalogue.offeringsById.has(String(p.offeringId)));
+  if (missing.length) {
+    const extra = await Offering.find({ _id: { $in: missing.map((p) => p.offeringId) } }).lean();
+    extra.forEach((o) => catalogue.offeringsById.set(idOf(o), o));
+  }
+  const entries = toEntries(picks, term, catalogue);
+
+  // Atomic: only a draft that nobody else saved since this editor loaded it is overwritten.
+  const filter = { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT };
+  if (version) filter.updatedAt = new Date(version);
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    filter,
+    { $set: { entries, updatedBy: viewer._id } },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict(
+      'This draft was changed by someone else since you opened it. Reload it and try again',
+    );
+  }
+  return presentDraft(student, term, saved, catalogue);
 }

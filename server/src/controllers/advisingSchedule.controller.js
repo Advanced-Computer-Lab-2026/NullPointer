@@ -17,3 +17,17 @@ export const createDraft = asyncHandler(async (req, res) => {
   });
   res.status(201).json({ success: true, data });
 });
+
+// GET /api/advising-schedules/students/:studentId/draft (REQ-074): the saved draft to keep editing
+export const getDraft = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.getDraft(req.user, req.params.studentId, {
+    termId: req.query.termId,
+  });
+  res.json({ success: true, data });
+});
+
+// PUT /api/advising-schedules/students/:studentId/draft (REQ-074): save the draft as it is now
+export const saveDraft = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.saveDraft(req.user, req.params.studentId, req.body);
+  res.json({ success: true, data });
+});

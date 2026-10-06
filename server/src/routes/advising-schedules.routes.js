@@ -4,15 +4,20 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/advisingSchedule.controller.js';
-import { ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
+import { ROLES, STUDENT_ID_REGEX, ALTERNATING_WEEKS } from '../config/constants.js';
 
 // Mounted automatically at /api/advising-schedules
 const router = Router();
 
-const termId = Joi.string().hex().length(24).messages({
-  'string.hex': 'termId must be a valid id',
-  'string.length': 'termId must be a valid id',
-});
+const objectId = (name) =>
+  Joi.string()
+    .hex()
+    .length(24)
+    .messages({
+      'string.hex': `${name} must be a valid id`,
+      'string.length': `${name} must be a valid id`,
+    });
+const termId = objectId('termId');
 const studentParams = Joi.object({
   studentId: Joi.string()
     .pattern(STUDENT_ID_REGEX)
@@ -21,6 +26,24 @@ const studentParams = Joi.object({
 });
 const termQuery = Joi.object({ termId });
 const createBody = Joi.object({ termId });
+// REQ-074: the picked slots so far (may be incomplete) and the version the editor loaded
+const saveBody = Joi.object({
+  termId,
+  entries: Joi.array()
+    .items(
+      Joi.object({
+        offeringId: objectId('offeringId').required(),
+        slotId: objectId('slotId').required(),
+        week: Joi.string()
+          .valid(...ALTERNATING_WEEKS)
+          .allow(null)
+          .default(null),
+      }),
+    )
+    .max(60)
+    .required(),
+  version: Joi.date().iso(),
+});
 
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);
@@ -42,6 +65,24 @@ router.post(
   validate(studentParams, 'params'),
   validate(createBody),
   controller.createDraft,
+);
+// REQ-074: open the saved draft to continue editing it
+router.get(
+  '/students/:studentId/draft',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(termQuery, 'query'),
+  controller.getDraft,
+);
+// REQ-074: save the draft as it is now, even if it is still incomplete
+router.put(
+  '/students/:studentId/draft',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(saveBody),
+  controller.saveDraft,
 );
 
 export default router;

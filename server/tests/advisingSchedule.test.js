@@ -5,6 +5,8 @@ import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Preference from '../src/models/Preference.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
+import Offering from '../src/models/Offering.js';
+import Course from '../src/models/Course.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
 import { signToken } from '../src/utils/jwt.js';
 
@@ -14,8 +16,10 @@ vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Preference.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/AdvisingSchedule.js', () => ({
-  default: { findOne: vi.fn(), create: vi.fn() },
+  default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
+vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -237,5 +241,202 @@ describe('REQ-062 who may build a schedule', () => {
   it('requires a login (401)', async () => {
     const res = await request(app).get(URL);
     expect(res.status).toBe(401);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-074: save an incomplete draft and continue editing it later
+// ---------------------------------------------------------------------------
+const DRAFT_URL = `${URL}/draft`;
+const SCHEDULE_ID = '64b0000000000000000000c1';
+const OFFERING_ID = '64b0000000000000000000d1';
+const OTHER_TERM_OFFERING_ID = '64b0000000000000000000d2';
+const LECTURE = '64b0000000000000000000e1';
+const LAB = '64b0000000000000000000e2';
+const UPDATED_AT = new Date('2026-10-06T22:00:00.000Z');
+const slotOf = (_id, type, day, startTime, endTime) => ({
+  _id,
+  type,
+  groupNumber: 1,
+  day,
+  startTime,
+  endTime,
+  room: 'H13',
+  maxCapacity: 30,
+  assignedCount: 4,
+});
+const csen301 = {
+  _id: OFFERING_ID,
+  course: 'c1',
+  term: TERM_ID,
+  isPublished: true,
+  instructors: ['Dr. Mervat'],
+  slots: [
+    slotOf(LECTURE, 'lecture', 'Saturday', '08:15', '09:45'),
+    slotOf(LAB, 'lab', 'Monday', '10:00', '11:30'),
+  ],
+};
+const otherTerm = { ...csen301, _id: OTHER_TERM_OFFERING_ID, term: '64b0000000000000000000a9' };
+const draft = (entries = [], status = 'draft') => ({
+  _id: SCHEDULE_ID,
+  student: STUDENT_PROFILE_ID,
+  term: TERM_ID,
+  status,
+  entries,
+  updatedAt: UPDATED_AT,
+});
+const pick = (slotId, week = null) => ({ offeringId: OFFERING_ID, slotId, week });
+
+describe('REQ-074 continue editing a draft', () => {
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean(draft(update.$set.entries)),
+    );
+  });
+
+  it('opens the saved draft with the courses that can be picked', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([{ offering: OFFERING_ID, slotId: LECTURE, courseCode: 'CSEN 301' }])),
+    );
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data.schedule).toMatchObject({
+      status: 'draft',
+      isEditable: true,
+      version: UPDATED_AT.toISOString(),
+      entries: [{ offeringId: OFFERING_ID, slotId: LECTURE, week: null }],
+    });
+    expect(res.body.data.offerings[0]).toMatchObject({ code: 'CSEN 301', creditHours: 6 });
+    expect(res.body.data.offerings[0].slots[0]).toMatchObject({
+      type: 'lecture',
+      remainingCapacity: 26,
+    });
+    expect(res.body.data.registered.totalCreditHours).toBe(6);
+    expect(res.body.data.summary.totalSessions).toBe(1);
+  });
+
+  it('asks to create a draft first when there is none (404)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(null));
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.status).toBe(404);
+    expect(res.body.message).toMatch(/Create a draft first/);
+  });
+
+  it('saves an incomplete draft, taking course code and slot type from the database', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick(LAB, 'A')], version: UPDATED_AT.toISOString() });
+    expect(res.status).toBe(200);
+    const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: UPDATED_AT });
+    expect(update.$set.updatedBy).toBe(ADVISOR_ID);
+    expect(update.$set.entries).toEqual([
+      { offering: OFFERING_ID, courseCode: 'CSEN 301', slotType: 'lab', slotId: LAB, week: 'A' },
+    ]);
+    expect(res.body.data.schedule.entries).toHaveLength(1);
+  });
+
+  it('saves an empty draft', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [] });
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses when someone else saved the draft in the meantime (409)', async () => {
+    AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick(LECTURE)], version: '2026-10-01T00:00:00.000Z' });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/changed by someone else/);
+  });
+
+  it('refuses a slot that does not belong to the course (400)', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick('64b0000000000000000000ff')] });
+    expect(res.status).toBe(400);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses the same slot twice (400)', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick(LECTURE), pick(LECTURE)] });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/listed twice/);
+  });
+
+  it('refuses an offering from another term (400)', async () => {
+    Offering.find.mockReturnValueOnce(lean([csen301])).mockReturnValueOnce(lean([otherTerm]));
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [{ offeringId: OTHER_TERM_OFFERING_ID, slotId: LECTURE }] });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/not a published offering in this term/);
+  });
+
+  it('refuses an unpublished offering (400)', async () => {
+    Offering.find.mockReturnValue(lean([{ ...csen301, isPublished: false }]));
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick(LECTURE)] });
+    expect(res.status).toBe(400);
+  });
+
+  it('only edits drafts (409)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([], 'ready_for_review')));
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [] });
+    expect(res.status).toBe(409);
+  });
+
+  it('refuses after the advising deadline (403)', async () => {
+    findTermById.mockResolvedValue(closedTerm);
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ termId: TERM_ID, entries: [] });
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects a malformed body (400)', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [{ offeringId: 'x', slotId: LAB, week: 'C' }] });
+    expect(res.status).toBe(400);
+  });
+
+  it("an advisor cannot edit another advisor's student (403)", async () => {
+    Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [] });
+    expect(res.status).toBe(403);
+  });
+
+  it('administrators cannot edit drafts (403)', async () => {
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))
+      .send({ entries: [] });
+    expect(res.status).toBe(403);
   });
 });
