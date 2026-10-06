@@ -9,7 +9,7 @@ import {
   SCHEDULE_STATUS_VALUES,
 } from '../src/config/constants.js';
 import * as constants from '../src/config/constants.js';
-import { demoNormalStudents } from '../seeds/03-normal-students-demo.seed.js';
+import { demoNormalStudents } from '../seeds/05-normal-students-demo.seed.js';
 import { studentAccounts, staffAccounts } from '../seeds/01-users.seed.js';
 
 // REQ-030: the Schedule model (a normal student's standard schedule) and the demo normal students,

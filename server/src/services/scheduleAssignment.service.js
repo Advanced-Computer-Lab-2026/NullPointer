@@ -65,9 +65,10 @@ function templateOfferingIds(templates) {
   return templates.flatMap((template) => template.courses.map((course) => course.offering));
 }
 
-// The seats a student of this template needs, one per pick. Rejects picks that no longer exist or
-// point to an offering that is not published (REQ-027: only published offerings are used in
-// schedule creation).
+// The seats a student of this template needs, one per pick. Rejects picks that no longer exist,
+// point to an offering of another term, or point to an offering that is not published (REQ-027:
+// only published offerings are used in schedule creation). The publication check here only gives an
+// early message; takeSeat enforces it atomically.
 function seatsForTemplate(template, offeringsById) {
   return templatePicks(template).map((pick) => {
     const offering = offeringsById.get(String(pick.offering));
@@ -76,6 +77,9 @@ function seatsForTemplate(template, offeringsById) {
       throw ApiError.conflict(
         `The template for group ${template.groupNumber} uses a course or slot that no longer exists`,
       );
+    }
+    if (!offering.term?.equals(template.term)) {
+      throw ApiError.conflict(`${offering.course.code} is not offered in this template's term`);
     }
     if (!offering.isPublished) {
       throw ApiError.conflict(`${offering.course.code} is no longer published`);
@@ -105,12 +109,14 @@ async function seatsOfCurrentGroup(existingSchedule) {
   return templatePicks(template).map(({ offering, slotId }) => ({ offering, slotId }));
 }
 
-// Takes one seat atomically: the filter checks assignedCount < maxCapacity on the stored slot and the
-// increment happens in the same single-document update (schema.md decision 2). False means full.
+// Takes one seat atomically: the filter checks that the offering is still published and that
+// assignedCount < maxCapacity on the stored slot, and the increment happens in the same
+// single-document update (schema.md decision 2). False means full or no longer published.
 async function takeSeat({ offering, slotId }) {
   const result = await Offering.updateOne(
     {
       _id: offering,
+      isPublished: true,
       $expr: {
         $anyElementTrue: [
           {
@@ -155,14 +161,23 @@ async function releaseSeats(seats) {
   await Promise.all(seats.map(releaseSeat));
 }
 
-// Takes every seat in the list, all or nothing: on the first full slot the seats already taken in
-// this attempt are released and a 409 names the full slot.
+// The 409 for a seat that could not be taken: one fresh read tells a full slot from an offering
+// that was unpublished after the offerings were loaded.
+async function seatNotTakenError(seat, offeringsById) {
+  const fresh = await Offering.findById(seat.offering, 'isPublished').lean();
+  if (fresh?.isPublished) return ApiError.conflict(`${describeSlot(seat, offeringsById)} is full`);
+  const courseCode = offeringsById.get(String(seat.offering)).course.code;
+  return ApiError.conflict(`${courseCode} is no longer published`);
+}
+
+// Takes every seat in the list, all or nothing: on the first seat that cannot be taken the seats
+// already taken in this attempt are released and a 409 names the full slot or the unpublished course.
 async function takeSeats(seats, offeringsById) {
   const taken = [];
   for (const seat of seats) {
     if (!(await takeSeat(seat))) {
       await releaseSeats(taken);
-      throw ApiError.conflict(`${describeSlot(seat, offeringsById)} is full`);
+      throw await seatNotTakenError(seat, offeringsById);
     }
     taken.push(seat);
   }

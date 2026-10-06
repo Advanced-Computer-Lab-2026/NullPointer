@@ -38,7 +38,9 @@ vi.mock('../src/models/Schedule.js', () => ({
     create: vi.fn(),
   },
 }));
-vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn(), updateOne: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({
+  default: { find: vi.fn(), findById: vi.fn(), updateOne: vi.fn() },
+}));
 vi.mock('../src/models/Course.js', () => ({ default: { modelName: 'Course' } }));
 
 const BASE = '/api/schedule-assignments';
@@ -124,6 +126,7 @@ function buildWorld() {
       {
         _id: O1,
         course: { _id: id(0x801), code: 'CSEN 101' },
+        term: TERM,
         isPublished: true,
         slots: [
           slot(L1, 'lecture', 'Sunday', '08:30', '10:00'),
@@ -135,6 +138,7 @@ function buildWorld() {
       {
         _id: O2,
         course: { _id: id(0x802), code: 'MATH 101' },
+        term: TERM,
         isPublished: true,
         slots: [
           slot(LM, 'lecture', 'Thursday', '08:30', '10:00'),
@@ -352,14 +356,23 @@ function installModelFakes() {
     );
     return chain;
   });
-  // Applies the two update shapes the service sends: take a seat ($expr capacity check +
-  // arrayFilters) and give a seat back ($elemMatch assignedCount > 0). Their exact shape is
+  Offering.findById.mockImplementation((offeringId, select) => ({
+    lean: vi.fn(async () => {
+      const found = offeringOf(offeringId);
+      return found ? pick(found, select) : null;
+    }),
+  }));
+  // Applies the two update shapes the service sends: take a seat (isPublished + $expr capacity
+  // check + arrayFilters) and give a seat back ($elemMatch assignedCount > 0). Their exact shape is
   // asserted separately in "atomic seat updates".
   Offering.updateOne.mockImplementation(async (filter, update, options) => {
     const offering = offeringOf(filter._id);
     const none = { matchedCount: 0, modifiedCount: 0 };
     if (!offering) return none;
     if (filter.$expr) {
+      if (filter.isPublished !== undefined && offering.isPublished !== filter.isPublished) {
+        return none;
+      }
       const target = slotOf(options.arrayFilters[0]['seat._id']);
       if (!target || !offering.slots.includes(target)) return none;
       if (target.assignedCount >= target.maxCapacity) return none;
@@ -989,6 +1002,7 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     expect(calls[0]).toEqual([
       {
         _id: O1,
+        isPublished: true,
         $expr: {
           $anyElementTrue: [
             {
@@ -1035,6 +1049,33 @@ describe('PUT /api/schedule-assignments/students/:studentId', () => {
     expect(world.schedules).toEqual([]);
     expect(Schedule.create).not.toHaveBeenCalled();
     expect(Student.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when an offering is unpublished after it was loaded and gives back the seats', async () => {
+    // Unpublish MATH 101 between the early read check and its first seat update.
+    const applyUpdate = Offering.updateOne.getMockImplementation();
+    Offering.updateOne.mockImplementationOnce(async (filter, update, options) => {
+      const result = await applyUpdate(filter, update, options);
+      offeringOf(O2).isPublished = false;
+      return result;
+    });
+    const res = await putStudent(world.s.adam, assignBody(2));
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('MATH 101 is no longer published');
+    expect(Offering.findById).toHaveBeenCalledWith(O2, 'isPublished');
+    expect(seats()).toEqual(NO_SEATS);
+    expect(world.schedules).toEqual([]);
+    expect(Schedule.create).not.toHaveBeenCalled();
+    expect(Student.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 and writes nothing when a picked offering belongs to another term', async () => {
+    offeringOf(O2).term = OTHER_TERM;
+    const res = await putStudent(world.s.adam, assignBody(2));
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe("MATH 101 is not offered in this template's term");
+    expect(seats()).toEqual(NO_SEATS);
+    expectNoWrites();
   });
 
   it('is a 200 no-op when the student is already in that group', async () => {
