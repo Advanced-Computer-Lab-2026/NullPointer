@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -24,17 +25,19 @@ import {
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 
-// Dropdown options. Keep MAJORS and ADVISING_REASONS in sync with server/src/config/constants.js.
-const MAJORS = ['CS', 'DMET'];
-const ADVISING_REASONS = [
+const toOptions = (values) => values.map((v) => ({ value: v, label: v }));
+
+// Keep MAJORS and ADVISING_REASONS in sync with server/src/config/constants.js.
+const MAJOR_OPTIONS = toOptions(['CS', 'DMET']);
+const REASON_OPTIONS = toOptions([
   'Probation',
   'More than two failed courses in a season',
   'Unattended courses',
   'Undeclared major',
   'Transfer',
-];
+]);
 // Workflow statuses as named in the requirements workbook (REQ-006).
-const SCHEDULE_STATUSES = [
+const STATUS_OPTIONS = toOptions([
   'Not Started',
   'Draft',
   'Ready for Student Review',
@@ -45,47 +48,113 @@ const SCHEDULE_STATUSES = [
   'Ready to Process',
   'Processed',
   'Reopened',
-];
+]);
 
-const EMPTY_FILTERS = { advisor: '', major: '', advisingReason: '', scheduleStatus: '' };
+const FILTER_KEYS = ['advisor', 'major', 'advisingReason', 'scheduleStatus'];
 
-// Keeps only the filters that have a value
-const activeOnly = (filters) => Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+// One dropdown filter with an "All" choice
+function FilterSelect({ label, value, onChange, options, minWidth = 160 }) {
+  return (
+    <TextField select label={label} size="small" value={value} onChange={onChange} sx={{ minWidth }}>
+      <MenuItem value="">
+        <em>All</em>
+      </MenuItem>
+      {options.map((o) => (
+        <MenuItem key={o.value} value={o.value}>
+          {o.label}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
 
 // REQ-050: advisors see every advising student, including those assigned to other advisors.
 // REQ-051: search by student ID, full name or GUC email.
 // REQ-052: filter by advisor, major, advising reason and schedule status (combinable, clearable).
+// REQ-053: click a row to open the student's details.
 export default function AdvisingStudentsPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const myId = user?.id ?? user?._id;
 
+  // Search text and filters live in the URL (?search=...&major=...), so the Back button
+  // from a student's details page returns to exactly the same results.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get('search') ?? '';
+  const advisor = searchParams.get('advisor') ?? '';
+  const major = searchParams.get('major') ?? '';
+  const advisingReason = searchParams.get('advisingReason') ?? '';
+  const scheduleStatus = searchParams.get('scheduleStatus') ?? '';
+  const filtersActive = Boolean(advisor || major || advisingReason || scheduleStatus);
+
   const [students, setStudents] = useState([]);
-  const [advisors, setAdvisors] = useState([]);
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [advisorsInList, setAdvisorsInList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Advisor options: the distinct advisors in the full list, plus yourself
+  // Sets one value in the URL, or removes it when empty. "replace" avoids one history entry per keystroke.
+  const updateParam = (name, value) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const clearFilters = () =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        FILTER_KEYS.forEach((key) => next.delete(key));
+        return next;
+      },
+      { replace: true },
+    );
+
+  // The distinct advisors found in the full list (used for the Advisor dropdown)
   useEffect(() => {
+    let ignore = false;
     getAdvisingStudents()
       .then((all) => {
+        if (ignore) return;
         const byId = new Map();
-        if (myId) byId.set(myId, { _id: myId, fullName: `${user?.fullName} (me)` });
         all.forEach((s) => {
-          if (s.advisor && !byId.has(s.advisor._id)) byId.set(s.advisor._id, s.advisor);
+          if (s.advisor) byId.set(s.advisor._id, s.advisor);
         });
-        setAdvisors([...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)));
+        setAdvisorsInList([...byId.values()]);
       })
-      .catch((e) => setError(getErrorMessage(e)));
-  }, [myId, user?.fullName]);
+      .catch((e) => {
+        if (!ignore) setError(getErrorMessage(e));
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
-  // Loads the table on first render and whenever the search text or a filter changes.
+  // Advisor options: yourself first-class, the advisors from the list, and the advisor currently in the URL
+  const advisorOptions = useMemo(() => {
+    const byId = new Map();
+    if (myId) byId.set(myId, `${user?.fullName ?? 'Me'} (me)`);
+    advisorsInList.forEach((a) => {
+      if (!byId.has(a._id)) byId.set(a._id, a.fullName);
+    });
+    if (advisor && !byId.has(advisor)) byId.set(advisor, 'Selected advisor');
+    return [...byId]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [advisorsInList, myId, user?.fullName, advisor]);
+
+  // Loads the table whenever the search text or a filter changes. The 300ms timer waits until typing stops.
   useEffect(() => {
     let ignore = false; // protects against an older request finishing after a newer one
     const timer = setTimeout(() => {
       const term = search.trim();
-      const active = activeOnly(filters);
+      const active = Object.fromEntries(
+        Object.entries({ advisor, major, advisingReason, scheduleStatus }).filter(([, v]) => v),
+      );
       const hasFilters = Object.keys(active).length > 0;
 
       let request;
@@ -123,10 +192,7 @@ export default function AdvisingStudentsPage() {
       ignore = true;
       clearTimeout(timer);
     };
-  }, [search, filters]);
-
-  const handleFilter = (name) => (e) => setFilters((prev) => ({ ...prev, [name]: e.target.value }));
-  const filtersActive = Object.keys(activeOnly(filters)).length > 0;
+  }, [search, advisor, major, advisingReason, scheduleStatus]);
 
   return (
     <>
@@ -139,66 +205,34 @@ export default function AdvisingStudentsPage() {
         size="small"
         fullWidth
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => updateParam('search', e.target.value)}
         sx={{ mb: 2, maxWidth: 480 }}
       />
 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2, alignItems: 'flex-start' }}>
-        <TextField select label="Advisor" size="small" value={filters.advisor} onChange={handleFilter('advisor')} sx={{ minWidth: 180 }}>
-          <MenuItem value="">
-            <em>All</em>
-          </MenuItem>
-          {advisors.map((a) => (
-            <MenuItem key={a._id} value={a._id}>
-              {a.fullName}
-            </MenuItem>
-          ))}
-        </TextField>
+        <FilterSelect label="Advisor" value={advisor} onChange={(e) => updateParam('advisor', e.target.value)} options={advisorOptions} minWidth={190} />
+        <FilterSelect label="Major" value={major} onChange={(e) => updateParam('major', e.target.value)} options={MAJOR_OPTIONS} minWidth={120} />
+        <FilterSelect label="Advising reason" value={advisingReason} onChange={(e) => updateParam('advisingReason', e.target.value)} options={REASON_OPTIONS} minWidth={230} />
+        <FilterSelect label="Schedule status" value={scheduleStatus} onChange={(e) => updateParam('scheduleStatus', e.target.value)} options={STATUS_OPTIONS} minWidth={210} />
 
-        <TextField select label="Major" size="small" value={filters.major} onChange={handleFilter('major')} sx={{ minWidth: 120 }}>
-          <MenuItem value="">
-            <em>All</em>
-          </MenuItem>
-          {MAJORS.map((m) => (
-            <MenuItem key={m} value={m}>
-              {m}
-            </MenuItem>
-          ))}
-        </TextField>
-
-        <TextField select label="Advising reason" size="small" value={filters.advisingReason} onChange={handleFilter('advisingReason')} sx={{ minWidth: 220 }}>
-          <MenuItem value="">
-            <em>All</em>
-          </MenuItem>
-          {ADVISING_REASONS.map((r) => (
-            <MenuItem key={r} value={r}>
-              {r}
-            </MenuItem>
-          ))}
-        </TextField>
-
-        <TextField select label="Schedule status" size="small" value={filters.scheduleStatus} onChange={handleFilter('scheduleStatus')} sx={{ minWidth: 200 }}>
-          <MenuItem value="">
-            <em>All</em>
-          </MenuItem>
-          {SCHEDULE_STATUSES.map((s) => (
-            <MenuItem key={s} value={s}>
-              {s}
-            </MenuItem>
-          ))}
-        </TextField>
-
-        {/* No data for this filter until Sprint 2 (slot-change and removal requests don't exist yet) */}
-        <TextField select disabled label="Pending request type" size="small" value="" helperText="Available in a later sprint" sx={{ minWidth: 200 }}>
+        {/* Pending requests (slot change, course removal, extra hours) are Sprint 2, so there is nothing to choose yet */}
+        <TextField
+          select
+          label="Pending request type"
+          size="small"
+          value=""
+          helperText="No pending requests yet (Sprint 2)"
+          sx={{ minWidth: 230 }}
+        >
           <MenuItem value="" disabled>
-            None available yet
+            No pending requests yet
           </MenuItem>
         </TextField>
 
-        <Button variant="outlined" onClick={() => setFilters((prev) => ({ ...prev, advisor: myId ?? '' }))} disabled={!myId}>
-          My assigned students
+        <Button variant="outlined" onClick={() => updateParam('advisor', myId ?? '')} disabled={!myId}>
+          Show my assigned students
         </Button>
-        <Button onClick={() => setFilters(EMPTY_FILTERS)} disabled={!filtersActive}>
+        <Button onClick={clearFilters} disabled={!filtersActive}>
           Clear filters
         </Button>
       </Box>
@@ -224,6 +258,7 @@ export default function AdvisingStudentsPage() {
                 <TableCell>Major</TableCell>
                 <TableCell>Semester</TableCell>
                 <TableCell>Advisor</TableCell>
+                <TableCell>Advising reasons</TableCell>
                 <TableCell>Workflow status</TableCell>
                 <TableCell>Blocking step</TableCell>
                 <TableCell>Last update</TableCell>
@@ -231,13 +266,19 @@ export default function AdvisingStudentsPage() {
             </TableHead>
             <TableBody>
               {students.map((s) => (
-                <TableRow key={s._id}>
+                <TableRow
+                  key={s._id}
+                  hover
+                  onClick={() => navigate(`/advising-students/${s._id}`)}
+                  sx={{ cursor: 'pointer' }}
+                >
                   <TableCell>{s.studentId}</TableCell>
                   <TableCell>{s.user?.fullName}</TableCell>
                   <TableCell>{s.user?.email}</TableCell>
                   <TableCell>{s.major ?? '—'}</TableCell>
                   <TableCell>{s.currentSemester}</TableCell>
                   <TableCell>{s.advisor?.fullName ?? 'Unassigned'}</TableCell>
+                  <TableCell>{s.advisingReasons?.length ? s.advisingReasons.join(', ') : '—'}</TableCell>
                   <TableCell>{s.workflowStatus}</TableCell>
                   <TableCell>{s.blockingStep ?? '—'}</TableCell>
                   <TableCell>{dayjs(s.lastUpdated).format('YYYY-MM-DD HH:mm')}</TableCell>
