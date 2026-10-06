@@ -10,6 +10,7 @@ const navItems = [
   { label: 'Notifications', path: '/notifications' },
   { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
+  { label: 'Schedule Templates', path: '/schedule-templates', roles: [ROLES.COORDINATOR] },
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Swap Destinations', path: '/swap-destinations', roles: [ROLES.NORMAL_STUDENT] },
 ];
