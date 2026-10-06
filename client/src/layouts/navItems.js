@@ -25,7 +25,8 @@ const navItems = [
   { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
   { label: 'Schedule Templates', path: '/schedule-templates', roles: [ROLES.COORDINATOR] },
-  { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },
+  { label: 'Assign Students', path: '/schedule-assignments', roles: [ROLES.COORDINATOR] },
+  { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },,
 ];
 
 export default navItems;

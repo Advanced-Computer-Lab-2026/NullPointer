@@ -256,6 +256,29 @@ merge. Live checks were not rerun after that merge. Documentation-only changes d
 alter those recorded results. Run `npm --prefix server test`, `npm --prefix client test`,
 `npm --prefix client run lint -- src` and `npm run build` to repeat the automated checks.
 
+## Schedule assignments: current implementation (REQ-030)
+The Coordinator assigns or reassigns normal students to a standard schedule group of a term. Model: `Schedule`
+(see `docs/schema.md`, "Implemented Schedule contract"). Every endpoint below is Coordinator only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/schedule-assignments/terms` | Terms to assign students in. |
+| `GET /api/schedule-assignments/cohort?term&major&semester` | The published groups (student count, seats left) and the eligible normal students with their current group. |
+| `POST /api/schedule-assignments/auto` | Places every eligible student without a schedule in the least-full group; reports who could not be placed and why. |
+| `PUT /api/schedule-assignments/students/:studentId` | Assigns or reassigns one student to a group (`{ term, groupNumber }`); 409 when a slot is full. |
+
+| Path | What it is |
+|---|---|
+| `server/src/models/Schedule.js` | A normal student's schedule for one term. |
+| `server/src/routes/schedule-assignments.routes.js` | The URLs above, with role checks and Joi validation. |
+| `server/src/controllers/scheduleAssignment.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/scheduleAssignment.service.js` | Eligibility, atomic seat taking and releasing, assign, reassign and auto-assign. |
+| `server/src/services/scheduleSessions.service.js` | `getScheduleSessions(schedule)`: a schedule's sessions with day, time and room, for every schedule view. |
+| `server/seeds/05-normal-students-demo.seed.js` | 21 invented active normal students (66-30001 to 66-30021) so cohorts have people to assign. |
+| `server/tests/schedule-assignments.test.js`, `schedule-model.test.js` | Tests for the endpoints, the seat rules and the model. |
+| `client/src/api/scheduleAssignments.js` | The API calls. |
+| `client/src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx` | The Assign Students page (`/schedule-assignments`): groups, auto-assign and per-student assign or reassign. |
+
 ## Logging in while developing
 
 Run `npm run seed` once (see the README). It creates one administrator (`admin@guc.edu.eg`), one coordinator
