@@ -5,6 +5,9 @@ node_modules/
 dist/
 build/
 coverage/
+/.tmp/
+/.tmp-req22/
+/client/.tmp/
 *.log
 .DS_Store
 .idea/

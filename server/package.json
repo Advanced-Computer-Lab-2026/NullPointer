@@ -12,7 +12,8 @@
     "start": "node src/server.js",
     "seed": "node seeds/index.js",
     "seed:reset": "node seeds/index.js --reset",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:offerings:live": "node tests/offering-atlas.live.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
