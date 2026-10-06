@@ -34,10 +34,12 @@ export function timesOverlap(a, b) {
   return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
 }
 
-// Two every-other-week sessions in different weeks never meet, so they may share a time.
+// Overlapping picks clash, unless both are every-other-week sessions of the same type
+// (lecture with lecture, tutorial with tutorial, lab with lab) held in different weeks.
 export function picksClash(a, b) {
   if (!timesOverlap(a.slot, b.slot)) return false;
-  return !(a.week && b.week && a.week !== b.week);
+  const alternatingPartners = a.week && b.week && a.week !== b.week && a.slot.type === b.slot.type;
+  return !alternatingPartners;
 }
 
 export function describeSlot(courseCode, slot) {

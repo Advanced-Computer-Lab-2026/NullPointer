@@ -22,8 +22,12 @@ export const slotLabel = (courseCode, slot) =>
 
 const overlap = (a, b) => a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
 
-// Two every-other-week sessions in different weeks never meet, so they may share a time.
-const picksClash = (a, b) => overlap(a.slot, b.slot) && !(a.week && b.week && a.week !== b.week);
+// Two every-other-week sessions of the SAME type (lecture with lecture, tutorial with tutorial,
+// lab with lab) in different weeks never meet, so they may share a time. Any other overlap,
+// including alternating sessions of different types, is a clash. Mirrors the server rule.
+const picksClash = (a, b) =>
+  overlap(a.slot, b.slot) &&
+  !(a.week && b.week && a.week !== b.week && a.slot.type === b.slot.type);
 
 export function placedSessions(options, picks) {
   const placed = [];
@@ -186,7 +190,8 @@ export function slotUsability(course, slot, picks, placed, offeredModes) {
 }
 
 // Suggestions for pairing this course's every-other-week session with another course's, in
-// opposite weeks at the same time. Each suggestion is
+// opposite weeks at the same time. Partners are always the same session type (lecture with
+// lecture, tutorial with tutorial, lab with lab), matching the clash rule. Each suggestion is
 // { key, partner, anchor, sets: [{ courseCode, slot, week }] }: `sets` are the ONLY picks to
 // apply (always unplaced slots); `anchor` is the already placed session it shares a time with
 // ({ courseCode, slot, week }) or null when both are new.
@@ -217,7 +222,7 @@ export function partnerSuggestions(course, options, picks) {
     // 1. Both open: mine Week A, theirs Week B.
     for (const mine of unpicked(course, myTypes)) {
       for (const theirs of unpicked(partner, partnerTypes)) {
-        if (!overlap(mine, theirs)) continue;
+        if (mine.type !== theirs.type || !overlap(mine, theirs)) continue;
         if (findClash(mine, 'A', placed) || findClash(theirs, 'B', placed)) continue;
         add(partner, null, [
           { courseCode: course.courseCode, slot: mine, week: 'A' },
@@ -230,7 +235,7 @@ export function partnerSuggestions(course, options, picks) {
     for (const sp of placedAlt(partner)) {
       for (const mine of unpicked(course, myTypes)) {
         const week = opposite(picks[sp._id]);
-        if (overlap(mine, sp) && fits(mine, week, sp)) {
+        if (mine.type === sp.type && overlap(mine, sp) && fits(mine, week, sp)) {
           add(partner, { courseCode: partner.courseCode, slot: sp, week: picks[sp._id] }, [
             { courseCode: course.courseCode, slot: mine, week },
           ]);
@@ -242,7 +247,7 @@ export function partnerSuggestions(course, options, picks) {
     for (const sc of placedAlt(course)) {
       for (const theirs of unpicked(partner, partnerTypes)) {
         const week = opposite(picks[sc._id]);
-        if (overlap(theirs, sc) && fits(theirs, week, sc)) {
+        if (theirs.type === sc.type && overlap(theirs, sc) && fits(theirs, week, sc)) {
           add(partner, { courseCode: course.courseCode, slot: sc, week: picks[sc._id] }, [
             { courseCode: partner.courseCode, slot: theirs, week },
           ]);
