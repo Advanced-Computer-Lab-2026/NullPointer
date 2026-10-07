@@ -326,7 +326,12 @@ export default function AdvisingStudentsPage() {
                   <TableCell>{s.blockingStep ?? '—'}</TableCell>
                   <TableCell>{dayjs(s.lastUpdated).format('YYYY-MM-DD HH:mm')}</TableCell>
                   <TableCell>
-                    <Button size="small" component={RouterLink} to={`/academic-history/${s._id}`}>
+                    <Button
+                      size="small"
+                      component={RouterLink}
+                      to={`/academic-history/${s._id}`}
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       View
                     </Button>
                   </TableCell>
