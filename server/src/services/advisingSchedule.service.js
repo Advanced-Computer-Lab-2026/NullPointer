@@ -221,6 +221,8 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
     ...buildWeeklyCalendar(sessions),
     registered: summarizeCourses(sessions),
     offerings: catalogue,
+    // REQ-080: what still blocks marking the draft ready for the student's review
+    readiness: readinessOf(schedule, term, { offeringsById, coursesById }),
   };
 }
 
@@ -296,6 +298,111 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     throw ApiError.conflict(
       'This draft was changed by someone else since you opened it. Reload it and try again',
     );
+  }
+  return presentDraft(student, term, saved, catalogue);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-080: mark a complete and valid draft as Ready for Student Review
+// ---------------------------------------------------------------------------
+// The draft must have at least one course, every lecture/tutorial/lab type that each picked course
+// offers, only published offerings of the term, and no timetable clash. Seats (REQ-076), mandatory courses
+// and credit-hour limits (REQ-063/073) and the full validation list (REQ-079) are checked by those REQs.
+
+const TYPE_LABELS = { lecture: 'lecture', tutorial: 'tutorial', lab: 'lab' };
+
+/** The blocking issues of a draft: [{ code, message }]. An empty list means it can be marked ready. */
+export function validateDraft(schedule, term, { offeringsById, coursesById }) {
+  const issues = [];
+  const entries = schedule.entries ?? [];
+  if (!entries.length) {
+    return [
+      { code: 'EMPTY', message: 'Add at least one course before marking the schedule ready' },
+    ];
+  }
+
+  const byOffering = new Map();
+  for (const e of entries) {
+    const key = idOf(e.offering);
+    if (!byOffering.has(key)) byOffering.set(key, []);
+    byOffering.get(key).push(e);
+  }
+  for (const [offeringId, picks] of byOffering) {
+    const offering = offeringsById.get(offeringId);
+    const code = coursesById.get(idOf(offering?.course))?.code ?? picks[0].courseCode;
+    if (!offering || idOf(offering.term) !== idOf(term) || !offering.isPublished) {
+      issues.push({
+        code: 'UNPUBLISHED',
+        message: `${code} is not a published offering in this term`,
+      });
+      continue;
+    }
+    const picked = new Set(
+      picks
+        .map((e) => offering.slots?.find((s) => idOf(s) === idOf(e.slotId))?.type)
+        .filter(Boolean),
+    );
+    const required = [...new Set((offering.slots ?? []).map((s) => s.type))];
+    for (const type of required.filter((t) => !picked.has(t))) {
+      issues.push({
+        code: 'MISSING_SLOT',
+        message: `${code} has no ${TYPE_LABELS[type] ?? type} assigned`,
+      });
+    }
+  }
+
+  const { days } = buildWeeklyCalendar(toSessions(schedule, offeringsById, coursesById));
+  for (const day of days) {
+    const clashing = day.sessions.filter((s) => s.hasClash);
+    if (clashing.length) {
+      const names = clashing.map((s) => `${s.courseCode} ${s.type} ${s.startTime}`).join(', ');
+      issues.push({ code: 'CLASH', message: `Clash on ${day.day}: ${names}` });
+    }
+  }
+  return issues;
+}
+
+function readinessOf(schedule, term, catalogue) {
+  const issues = validateDraft(schedule, term, catalogue);
+  const canMark =
+    schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term) && !issues.length;
+  return { canMarkReady: canMark, issues };
+}
+
+// POST: mark the saved draft Ready for Student Review. The student can then see it (read-only).
+export async function markReadyForReview(viewer, studentId, { termId, version } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
+    throw ApiError.conflict('Only a draft can be marked ready for review');
+  }
+  if (!isAdvisingOpen(term)) {
+    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
+  }
+  const catalogue = await offeringsFor(term, schedule.entries);
+  const issues = validateDraft(schedule, term, catalogue);
+  if (issues.length) {
+    throw ApiError.badRequest(
+      'The schedule is not complete yet',
+      issues.map((i) => ({ path: i.code, message: i.message })),
+    );
+  }
+
+  // Atomic: only the draft exactly as validated here (and as the editor loaded it) changes status.
+  const filter = {
+    _id: schedule._id,
+    status: ADVISING_SCHEDULE_STATUS.DRAFT,
+    updatedAt: schedule.updatedAt,
+  };
+  if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
+    throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
+  }
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    filter,
+    { $set: { status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW, updatedBy: viewer._id } },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
   return presentDraft(student, term, saved, catalogue);
 }

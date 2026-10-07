@@ -44,6 +44,8 @@ const saveBody = Joi.object({
     .required(),
   version: Joi.date().iso(),
 });
+// REQ-080: the version the editor loaded, so a draft changed meanwhile is not marked ready by mistake
+const readyBody = Joi.object({ termId, version: Joi.date().iso() });
 
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);
@@ -83,6 +85,15 @@ router.put(
   validate(studentParams, 'params'),
   validate(saveBody),
   controller.saveDraft,
+);
+// REQ-080: mark a complete and valid draft Ready for Student Review
+router.post(
+  '/students/:studentId/draft/ready',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(readyBody),
+  controller.markReady,
 );
 
 export default router;

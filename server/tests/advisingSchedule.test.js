@@ -440,3 +440,152 @@ describe('REQ-074 continue editing a draft', () => {
     expect(res.status).toBe(403);
   });
 });
+
+// ---------------------------------------------------------------------------
+// REQ-080: mark a complete and valid draft as Ready for Student Review
+// ---------------------------------------------------------------------------
+describe('REQ-080 mark ready for review', () => {
+  const READY_URL = `${DRAFT_URL}/ready`;
+  const entry = (slotId, slotType, week = null) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week,
+  });
+  const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete())));
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean({ ...draft(complete()), status: update.$set.status }),
+    );
+  });
+
+  it('marks a complete draft ready, atomically and only if it was not changed meanwhile', async () => {
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: UPDATED_AT.toISOString() });
+    expect(res.status).toBe(200);
+    const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: UPDATED_AT });
+    expect(update.$set).toEqual({ status: 'ready_for_review', updatedBy: ADVISOR_ID });
+    expect(res.body.data.schedule).toMatchObject({ status: 'ready_for_review', isEditable: false });
+  });
+
+  it('shows on the draft whether it can be marked ready, and why not', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([entry(LECTURE, 'lecture')])));
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.body.data.readiness.canMarkReady).toBe(false);
+    expect(res.body.data.readiness.issues).toEqual([
+      { code: 'MISSING_SLOT', message: 'CSEN 301 has no lab assigned' },
+    ]);
+  });
+
+  it('refuses an empty draft (400)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([])));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('EMPTY');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a course with a missing lecture, tutorial or lab (400)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([entry(LAB, 'lab')])));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([
+      { path: 'MISSING_SLOT', message: 'CSEN 301 has no lecture assigned' },
+    ]);
+  });
+
+  it('refuses clashing slots (400)', async () => {
+    const clashing = {
+      ...csen301,
+      slots: [
+        slotOf(LECTURE, 'lecture', 'Saturday', '08:15', '09:45'),
+        slotOf(LAB, 'lab', 'Saturday', '08:15', '09:45'),
+      ],
+    };
+    Offering.find.mockReturnValue(lean([clashing]));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toEqual(['CLASH']);
+  });
+
+  it('does not count week A against week B as a clash', async () => {
+    const alternating = {
+      ...csen301,
+      slots: [
+        slotOf(LECTURE, 'lecture', 'Saturday', '08:15', '09:45'),
+        slotOf(LAB, 'lab', 'Saturday', '08:15', '09:45'),
+      ],
+    };
+    Offering.find.mockReturnValue(lean([alternating]));
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([entry(LECTURE, 'lecture', 'A'), entry(LAB, 'lab', 'B')])),
+    );
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses an unpublished offering (400)', async () => {
+    Offering.find.mockReturnValue(lean([{ ...csen301, isPublished: false }]));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('UNPUBLISHED');
+  });
+
+  it('refuses when the draft changed since the editor loaded it (409)', async () => {
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: '2026-10-01T00:00:00.000Z' });
+    expect(res.status).toBe(409);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses when someone saved it at the same moment (409)', async () => {
+    AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(409);
+  });
+
+  it('refuses a schedule that is not a draft (409)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'ready_for_review')));
+    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(409);
+  });
+
+  it('refuses after the advising deadline (403)', async () => {
+    findTermById.mockResolvedValue(closedTerm);
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ termId: TERM_ID });
+    expect(res.status).toBe(403);
+  });
+
+  it('only the assigned advisor or a coordinator may do it (403)', async () => {
+    Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
+    expect(
+      (await request(app).post(READY_URL).set('Authorization', advisor()).send({})).status,
+    ).toBe(403);
+    expect(
+      (await request(app).post(READY_URL).set('Authorization', coordinator()).send({})).status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .post(READY_URL)
+          .set('Authorization', tokenFor(staff(ADVISOR_ID, 'advising_student')))
+          .send({})
+      ).status,
+    ).toBe(403);
+  });
+});

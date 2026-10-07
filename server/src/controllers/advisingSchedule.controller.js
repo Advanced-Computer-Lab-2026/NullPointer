@@ -31,3 +31,13 @@ export const saveDraft = asyncHandler(async (req, res) => {
   const data = await advisingScheduleService.saveDraft(req.user, req.params.studentId, req.body);
   res.json({ success: true, data });
 });
+
+// POST /api/advising-schedules/students/:studentId/draft/ready (REQ-080): mark it ready for review
+export const markReady = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.markReadyForReview(
+    req.user,
+    req.params.studentId,
+    req.body,
+  );
+  res.json({ success: true, data });
+});

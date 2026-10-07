@@ -25,7 +25,9 @@ vi.mock('../src/services/scheduleLookup.js', () => ({
   findSchedules: vi.fn(),
 }));
 
-const ALL = ['processed'];
+// Standard (REQ-030) and advising (REQ-062 on) statuses
+const ALL = ['processed', 'draft', 'ready_for_review'];
+const STUDENT = ['processed', 'ready_for_review'];
 const O1 = '64b0000000000000000000a1';
 const O2 = '64b0000000000000000000a2';
 const slot = (_id, type, groupNumber, day, startTime, endTime, room) => ({
@@ -125,9 +127,10 @@ const standardSchedule = {
 };
 
 describe('REQ-031 visibility rules', () => {
-  it('normal and advising students: only their own processed schedule', () => {
-    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(['processed']);
-    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(['processed']);
+  it('normal and advising students: only their own schedule, once ready for review or processed', () => {
+    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(STUDENT);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(STUDENT);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).not.toContain('draft');
     expect(visibleStatuses('normal_student', 'normal_student', false)).toBeNull();
     expect(visibleStatuses('advising_student', 'advising_student', false)).toBeNull();
   });
