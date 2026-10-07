@@ -53,7 +53,6 @@ const semesterOneGroups = [
 ];
 
 // [code, name, lectureHours, tutorialHours, labHours] from the curriculum sheet (1st semester).
-// CHEMp 102 (lab only) is left out: the current Offering model requires at least one lecture slot.
 export const demoCourses = [
   ['CSEN 102', 'Introduction to Computer Science', 2, 2, 2],
   ['MATH 103', 'Maths', 4, 4, 0],
@@ -61,6 +60,12 @@ export const demoCourses = [
   ['PHYS 101', 'Physics', 3, 2, 0],
   ['EDPT 201', 'Production Technology', 1, 2, 0],
 ].map((row) => catalogueCourse(row, semesterOneGroups));
+
+// CHEMp 102 is a lab-only curriculum course, kept unpublished so offering views show both states.
+const unpublishedLabCourse = catalogueCourse(
+  ['CHEMp 102', 'Chemistry', 0, 0, 2],
+  semesterOneGroups,
+);
 
 const CAPACITY = { lecture: 120, tutorial: 25, lab: 20 };
 const END = { '08:30': '10:30', '10:45': '12:45', '13:00': '15:00', '15:15': '17:15' };
@@ -97,6 +102,7 @@ export const demoSlots = {
     slot('lecture', 1, 'Monday', '10:45', 'H3'),
     slot('tutorial', 1, 'Tuesday', '10:45', 'C3.205'),
   ],
+  'CHEMp 102': [slot('lab', 1, 'Wednesday', '10:45', 'C6.103')],
   'PHYS 101': [
     slot('lecture', 1, 'Saturday', '13:00', 'H3'),
     slot('lecture', 1, 'Thursday', '08:30', 'H3'),
@@ -282,8 +288,8 @@ export function buildCohortSlots(cohort, groupNumber) {
   return slots;
 }
 
-// Creates a course unless it exists, and its published offering unless that exists.
-async function ensureOffering(term, courseData, eligibleGroups, slots) {
+// Creates a course unless it exists, and its offering with the requested publication state unless that exists.
+async function ensureOffering(term, courseData, eligibleGroups, slots, isPublished = true) {
   const course =
     (await Course.findOne({ code: courseData.code })) ?? (await Course.create(courseData));
   if (await Offering.exists({ course: course._id, term: term._id })) return false;
@@ -292,7 +298,7 @@ async function ensureOffering(term, courseData, eligibleGroups, slots) {
     term: term._id,
     instructors: ['Demo Instructor'],
     eligibleGroups,
-    isPublished: true,
+    isPublished,
     slots,
   });
   return true;
@@ -314,6 +320,17 @@ export default async function seed() {
   for (const courseData of demoCourses) {
     if (await ensureOffering(term, courseData, semesterOneGroups, demoSlots[courseData.code]))
       created += 1;
+  }
+  if (
+    await ensureOffering(
+      term,
+      unpublishedLabCourse,
+      semesterOneGroups,
+      demoSlots[unpublishedLabCourse.code],
+      false,
+    )
+  ) {
+    created += 1;
   }
 
   for (const cohort of extraCohorts) {

@@ -37,10 +37,22 @@ export function slotPayload(type = 'lecture', overrides = {}) {
   };
 }
 
-// Supplies explicit catalogue-stub metadata and eligible groups.
+export const courseId = '64b000000000000000000018';
+
+// Supplies complete synthetic catalogue metadata without inventing curriculum rules.
+export function coursePayload() {
+  return {
+    code: 'CHEMp 102', name: 'QA fixture course', creditHours: 3,
+    lectureHours: 2, tutorialHours: 2, labHours: 2, type: 'core',
+    majors: ['CSEN', 'DMET'], recommendedSemesters: [{ major: 'CSEN', semester: 3 }],
+    offeringSeasons: ['Winter'], prerequisites: [],
+  };
+}
+
+// Supplies an existing catalogue reference and eligible groups.
 export function offeringPayload(overrides = {}) {
   return {
-    course: { code: 'CHEMp 102', name: 'QA fixture course' },
+    course: courseId,
     term: termId,
     instructors: ['QA instructor'],
     eligibleGroups: [{ major: 'CS', semester: 3 }],
@@ -69,7 +81,7 @@ export function populatedOffering(Offering, Course, Term, overrides = {}) {
     _id: offeringId,
     ...overrides,
   });
-  document.course = new Course({ _id: document.course, ...offeringPayload().course });
+  document.course = new Course({ _id: document.course, ...coursePayload() });
   document.term = new Term({ _id: termId, ...termPayload() });
   return document;
 }

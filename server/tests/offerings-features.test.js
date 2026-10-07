@@ -2,23 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
 import Term from '../src/models/Term.js';
 import Course from '../src/models/Course.js';
 import Offering from '../src/models/Offering.js';
 import { signToken } from '../src/utils/jwt.js';
 import { createOffering, getPublishedOfferingForTerm } from '../src/services/offering.service.js';
-import { resolveCatalogueCourseStub } from '../src/services/course-catalogue.stub.js';
 import {
-  admin, termId, offeringId, termPayload, slotPayload, offeringPayload,
+  admin, termId, offeringId, courseId, coursePayload, termPayload, slotPayload, offeringPayload,
   validatedDocument, populatedOffering,
 } from './feature-fixtures.js';
 
 // Keeps real document validation and serialization while isolating database operations.
 beforeEach(() => {
+  vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'findById').mockResolvedValue(new Term({ _id: termId, ...termPayload() }));
   vi.spyOn(Term, 'exists').mockResolvedValue({ _id: termId });
-  vi.spyOn(Course, 'findOneAndUpdate').mockResolvedValue(new Course(offeringPayload().course));
+  vi.spyOn(Course, 'findById').mockResolvedValue(new Course({ _id: courseId, ...coursePayload() }));
   vi.spyOn(Offering, 'create').mockImplementation(async (data) => {
     return validatedDocument(Offering, data);
   });
@@ -50,7 +51,7 @@ function readQuery(value) {
 describe('REQ-022 offering creation', () => {
   // Each approved lecture/tutorial/lab configuration is valid without optional types.
   it.each([
-    ['lecture'], ['lecture', 'tutorial'], ['lecture', 'lab'], ['lecture', 'tutorial', 'lab'],
+    ['lab'], ['tutorial'], ['lecture'], ['lecture', 'tutorial'], ['lecture', 'lab'], ['lecture', 'tutorial', 'lab'],
   ])('creates configuration %j with server counts and calculated capacity', async (...types) => {
     const response = await authenticated('post', '/api/offerings').send(offeringPayload({
       slots: types.map((type) => slotPayload(type)),
@@ -83,7 +84,6 @@ describe('REQ-022 offering creation', () => {
 
   // Invalid business inputs cannot reach catalogue or offering writes.
   it.each([
-    ['no lecture', { slots: [slotPayload('tutorial')] }],
     ['empty slots', { slots: [] }], ['missing instructor', { instructors: [] }],
     ['invalid major', { eligibleGroups: [{ major: 'UNKNOWN', semester: 3 }] }],
     ['invalid semester', { eligibleGroups: [{ major: 'CS', semester: 13 }] }],
@@ -101,7 +101,7 @@ describe('REQ-022 offering creation', () => {
     const response = await authenticated('post', '/api/offerings').send(offeringPayload(changes));
     expect(response.status).toBe(400);
     expect(response.body.details.length).toBeGreaterThan(0);
-    expect(Course.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(Course.findById).not.toHaveBeenCalled();
     expect(Offering.create).not.toHaveBeenCalled();
   });
 
@@ -110,7 +110,7 @@ describe('REQ-022 offering creation', () => {
     Term.findById.mockResolvedValue(null);
     const response = await authenticated('post', '/api/offerings').send(offeringPayload());
     expect(response.status).toBe(404);
-    expect(Course.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(Course.findById).not.toHaveBeenCalled();
   });
 
   // The HTTP error handler exposes course/term identity conflict coherently.
@@ -135,45 +135,29 @@ describe('REQ-022 offering creation', () => {
   // Model validation must defend capacity independently of HTTP validation.
   it.each([-1, 81, 1.5])('rejects persisted assignment count %s', async (assignedCount) => {
     const document = new Offering({
-      ...offeringPayload(), course: new Course(offeringPayload().course)._id,
+      ...offeringPayload(), course: courseId,
       slots: [slotPayload('lecture', { assignedCount })],
     });
     await expect(document.validate()).rejects.toMatchObject({ name: 'ValidationError' });
   });
 });
 
-describe('REQ-022 catalogue stub and publication coupling', () => {
-  // Existing curriculum spelling and spacing cannot silently change.
-  it('retains exact course code and rejects conflicting names with 409', async () => {
-    const response = await authenticated('post', '/api/offerings').send(offeringPayload({
-      course: { code: 'CHEMp 102', name: 'Different course name' },
-    }));
-    expect(response.status).toBe(409);
-    expect(Course.findOneAndUpdate.mock.calls[0][0].code).toBe('CHEMp 102');
+describe('REQ-022 catalogue reference and publication coupling', () => {
+  // References must resolve to an existing complete catalogue record.
+  it('rejects a missing catalogue reference', async () => {
+    Course.findById.mockResolvedValue(null);
+    const response = await authenticated('post', '/api/offerings').send(offeringPayload());
+    expect(response.status).toBe(404);
     expect(Offering.create).not.toHaveBeenCalled();
   });
 
-  // A concurrent course upsert winner is reused rather than duplicated.
-  it('recovers duplicate-code race using the winning record', async () => {
-    const winner = new Course(offeringPayload().course);
-    Course.findOneAndUpdate.mockRejectedValue({ code: 11000 });
-    vi.spyOn(Course, 'findOne').mockResolvedValue(winner);
-    await expect(resolveCatalogueCourseStub(offeringPayload().course)).resolves.toBe(winner);
-  });
-
-  // Unrelated database failures must not be masked as catalogue races.
-  it('propagates nonduplicate catalogue failure', async () => {
-    const error = new Error('QA database failure');
-    Course.findOneAndUpdate.mockRejectedValue(error);
-    await expect(resolveCatalogueCourseStub(offeringPayload().course)).rejects.toBe(error);
-  });
-
-  // A missing race winner retains the original error instead of inventing data.
-  it('propagates duplicate error when no winner exists', async () => {
-    const error = { code: 11000 };
-    Course.findOneAndUpdate.mockRejectedValue(error);
-    vi.spyOn(Course, 'findOne').mockResolvedValue(null);
-    await expect(resolveCatalogueCourseStub(offeringPayload().course)).rejects.toBe(error);
+  // Object-based stub creation is no longer part of the offering contract.
+  it('rejects legacy code/name objects before persistence', async () => {
+    const response = await authenticated('post', '/api/offerings').send(offeringPayload({
+      course: { code: 'CHEMp 102', name: 'Legacy input' },
+    }));
+    expect(response.status).toBe(400);
+    expect(Course.findById).not.toHaveBeenCalled();
   });
 
   // Scheduling must validate both the selected term and current publication state.

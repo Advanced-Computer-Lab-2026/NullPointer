@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
 import Term from '../src/models/Term.js';
 import { signToken } from '../src/utils/jwt.js';
 import { assertDeadlineOpen } from '../src/utils/deadline.js';
@@ -9,6 +10,7 @@ import { admin, termId, termPayload, validatedDocument } from './feature-fixture
 
 // Isolates persistence while executing real auth, route, service, and model validation.
 beforeEach(() => {
+  vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'create').mockImplementation(async (data) => {
     return validatedDocument(Term, data);
