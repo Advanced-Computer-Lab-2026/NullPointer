@@ -24,6 +24,8 @@ import {
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
+import { Link as RouterLink } from 'react-router-dom'; // new import
+// add Button to the existing '@mui/material' import list
 
 const toOptions = (values) => values.map((v) => ({ value: v, label: v }));
 
@@ -56,7 +58,14 @@ const SEARCH_DEBOUNCE_MS = 500;
 // One dropdown filter with an "All" choice
 function FilterSelect({ label, value, onChange, options, minWidth = 160 }) {
   return (
-    <TextField select label={label} size="small" value={value} onChange={onChange} sx={{ minWidth }}>
+    <TextField
+      select
+      label={label}
+      size="small"
+      value={value}
+      onChange={onChange}
+      sx={{ minWidth }}
+    >
       <MenuItem value="">
         <em>All</em>
       </MenuItem>
@@ -213,10 +222,34 @@ export default function AdvisingStudentsPage() {
       />
 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2, alignItems: 'flex-start' }}>
-        <FilterSelect label="Advisor" value={advisor} onChange={(e) => updateParam('advisor', e.target.value)} options={advisorOptions} minWidth={190} />
-        <FilterSelect label="Major" value={major} onChange={(e) => updateParam('major', e.target.value)} options={MAJOR_OPTIONS} minWidth={120} />
-        <FilterSelect label="Advising reason" value={advisingReason} onChange={(e) => updateParam('advisingReason', e.target.value)} options={REASON_OPTIONS} minWidth={230} />
-        <FilterSelect label="Schedule status" value={scheduleStatus} onChange={(e) => updateParam('scheduleStatus', e.target.value)} options={STATUS_OPTIONS} minWidth={210} />
+        <FilterSelect
+          label="Advisor"
+          value={advisor}
+          onChange={(e) => updateParam('advisor', e.target.value)}
+          options={advisorOptions}
+          minWidth={190}
+        />
+        <FilterSelect
+          label="Major"
+          value={major}
+          onChange={(e) => updateParam('major', e.target.value)}
+          options={MAJOR_OPTIONS}
+          minWidth={120}
+        />
+        <FilterSelect
+          label="Advising reason"
+          value={advisingReason}
+          onChange={(e) => updateParam('advisingReason', e.target.value)}
+          options={REASON_OPTIONS}
+          minWidth={230}
+        />
+        <FilterSelect
+          label="Schedule status"
+          value={scheduleStatus}
+          onChange={(e) => updateParam('scheduleStatus', e.target.value)}
+          options={STATUS_OPTIONS}
+          minWidth={210}
+        />
 
         {/* Pending requests (slot change, course removal, extra hours) are Sprint 2, so there is nothing to choose yet */}
         <TextField
@@ -232,7 +265,11 @@ export default function AdvisingStudentsPage() {
           </MenuItem>
         </TextField>
 
-        <Button variant="outlined" onClick={() => updateParam('advisor', myId ?? '')} disabled={!myId}>
+        <Button
+          variant="outlined"
+          onClick={() => updateParam('advisor', myId ?? '')}
+          disabled={!myId}
+        >
           Show my assigned students
         </Button>
         <Button onClick={clearFilters} disabled={!filtersActive}>
@@ -265,6 +302,7 @@ export default function AdvisingStudentsPage() {
                 <TableCell>Workflow status</TableCell>
                 <TableCell>Blocking step</TableCell>
                 <TableCell>Last update</TableCell>
+                <TableCell>Academic history</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -281,10 +319,17 @@ export default function AdvisingStudentsPage() {
                   <TableCell>{s.major ?? '—'}</TableCell>
                   <TableCell>{s.currentSemester}</TableCell>
                   <TableCell>{s.advisor?.fullName ?? 'Unassigned'}</TableCell>
-                  <TableCell>{s.advisingReasons?.length ? s.advisingReasons.join(', ') : '—'}</TableCell>
+                  <TableCell>
+                    {s.advisingReasons?.length ? s.advisingReasons.join(', ') : '—'}
+                  </TableCell>
                   <TableCell>{s.workflowStatus}</TableCell>
                   <TableCell>{s.blockingStep ?? '—'}</TableCell>
                   <TableCell>{dayjs(s.lastUpdated).format('YYYY-MM-DD HH:mm')}</TableCell>
+                  <TableCell>
+                    <Button size="small" component={RouterLink} to={`/academic-history/${s._id}`}>
+                      View
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
