@@ -4,7 +4,7 @@ import {
   WEEK_DAYS,
   SLOT_TYPES,
   SLOT_TYPE_VALUES,
-  SCHEDULE_STATUS,
+  SCHEDULE_STATUSES,
   SCHEDULE_STATUS_VALUES,
 } from '../config/constants.js';
 import { findStudentByUserId, findStudentByStudentId, findSchedules } from './scheduleLookup.js';
@@ -24,7 +24,7 @@ export function visibleStatuses(viewerRole, targetRole, isOwnSchedule) {
   switch (viewerRole) {
     case ROLES.NORMAL_STUDENT:
     case ROLES.ADVISING_STUDENT:
-      return isOwnSchedule ? [SCHEDULE_STATUS.PROCESSED] : null;
+      return isOwnSchedule ? [SCHEDULE_STATUSES.PROCESSED] : null;
     case ROLES.ADVISOR:
       return targetRole === ROLES.ADVISING_STUDENT ? [...SCHEDULE_STATUS_VALUES] : null;
     case ROLES.COORDINATOR:
@@ -237,7 +237,7 @@ export async function loadVisibleSchedule(
   const statuses = visibleStatuses(viewerRole, profile.user?.role, isOwn);
   if (!statuses) throw ApiError.forbidden("You are not allowed to view this student's schedule");
   const allowed = onlyProcessed
-    ? statuses.filter((s) => s === SCHEDULE_STATUS.PROCESSED)
+    ? statuses.filter((s) => s === SCHEDULE_STATUSES.PROCESSED)
     : statuses;
 
   const { schedules, termsById, templatesById, offeringsById, coursesById } = await findSchedules(
@@ -266,7 +266,7 @@ export async function loadVisibleSchedule(
       kind: schedule.kind ?? null,
       groupNumber: schedule.groupNumber ?? null,
       status: schedule.status,
-      isFinal: schedule.status === SCHEDULE_STATUS.PROCESSED,
+      isFinal: schedule.status === SCHEDULE_STATUSES.PROCESSED,
       updatedAt: schedule.updatedAt ?? null,
     },
     sessions: toSessions(schedule, offeringsById, coursesById, templatesById),

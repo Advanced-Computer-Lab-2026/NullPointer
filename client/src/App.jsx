@@ -17,7 +17,12 @@ import NotFoundPage from './pages/NotFoundPage';
 import OfferingsPage from './pages/OfferingsPage';
 import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
+import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
+import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
+import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
 import { ROLES } from './utils/constants';
+import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 
 // Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
@@ -37,6 +42,8 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+            <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
+
           </Route>
           {/* REQ-031, REQ-032, REQ-033: students only */}
           <Route
@@ -61,6 +68,15 @@ export default function App() {
             <Route path="/advising-schedules" element={<CreateDraftPage />} />
             {/* REQ-074: continue editing a saved draft */}
             <Route path="/advising-schedules/:studentId/draft" element={<DraftEditorPage />} />
+          </Route>
+          {/* REQ-028, REQ-029: coordinators manage schedule templates */}
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
+            <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
+            <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
           </Route>
         </Route>
       </Route>

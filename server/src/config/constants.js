@@ -42,6 +42,19 @@ export const STUDENT_ID_REGEX = /^\d{2}-\d{4,5}$/;
 
 export const MAJORS = ['CS', 'DMET'];
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+
+// REQ-030: a student's schedule for one term (Schedule model).
+// Workbook REQ-030: a schedule created from the group's published template is a "processed" schedule.
+export const SCHEDULE_STATUSES = Object.freeze({ PROCESSED: 'processed' });
+export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUSES);
+// REQ-006: normal-student workflow statuses (Student.workflowStatus), set by services only.
+export const NORMAL_WORKFLOW_STATUSES = Object.freeze({
+  SCHEDULE_ASSIGNED: 'Schedule Assigned',
+  SWAP_REQUEST_OPEN: 'Swap Request Open',
+  SWAP_COMPLETED: 'Swap Completed',
+  SWAP_WITHDRAWN: 'Swap Withdrawn',
+  SWAP_EXPIRED: 'Swap Expired',
+});
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
@@ -66,14 +79,6 @@ export const PREFERENCE_TYPES = Object.freeze({
 export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
 export const MAX_PREFERENCES = 20;
 export const PREFERENCE_NOTE_MAX = 500;
-
-// Student schedules (REQ-030-034, 049), as defined by the Schedule model (REQ-030).
-// Only processed schedules are stored for now; add statuses here if the Schedule model gets more.
-export const SCHEDULE_KINDS = ['standard', 'advising'];
-export const SCHEDULE_STATUS = Object.freeze({
-  PROCESSED: 'processed',
-});
-export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUS);
 
 // REQ-062/074/080/081/082: advising schedules (AdvisingSchedule model). An Advisor or Coordinator creates and
 // saves a draft (062/074), marks it ready for the student's review (080) and processes it (081).
