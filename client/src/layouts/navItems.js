@@ -14,7 +14,8 @@ const navItems = [
   { label: 'Schedule Templates', path: '/schedule-templates', roles: [ROLES.COORDINATOR] },
   { label: 'Assign Students', path: '/schedule-assignments', roles: [ROLES.COORDINATOR] },
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },
-  { label: 'User Accounts', path: '/users', roles: [ROLES.ADMINISTRATOR] }
+  { label: 'User Accounts', path: '/users', roles: [ROLES.ADMINISTRATOR] },
+  { label: 'My Wallet', path: '/wallet', roles: [ROLES.ADVISING_STUDENT] },
 ];
 
 export default navItems;
