@@ -252,7 +252,9 @@ timetable. A group is listed when it is a published template of the same term wh
 same as the student's own group (no extra, no missing course). The student's own group is not listed; groups of another
 major or semester with the identical course set are listed. Both of these points are provisional until the PO confirms
 them and live in one function, `isEligibleDestination` in `swapDestination.service.js`. View only: requesting a swap is
-REQ-035. Every endpoint below is for normal students only.
+REQ-035, and nothing is written to the database (it reads `Schedule`, `ScheduleTemplate`, `Offering` and `Term`).
+No other student's name, id or group size is returned: groups are compared, not students. Every endpoint below is for
+normal students only.
 
 | Endpoint | What it does |
 |---|---|
@@ -264,9 +266,10 @@ REQ-035. Every endpoint below is for normal students only.
 | `server/src/routes/swap-destinations.routes.js` | The URLs above, with the role check and Joi validation. |
 | `server/src/middleware/swapDestination.validation.js` | The Joi schema for the `term` query. |
 | `server/src/controllers/swapDestination.controller.js` | Calls the service and sends `{ success: true, data }`. |
-| `server/src/services/swapDestination.service.js` | Finds the student's group, compares course-code sets and builds each group's sessions (one query per collection). |
+| `server/src/services/swapDestination.service.js` | Finds the student's group, compares course-code sets and builds each group's sessions (one query per collection), reusing `loadOfferings`, `findSlot` and `templatePicks` from `scheduleSessions.service.js`. |
 | `client/src/api/swapDestinations.js` | The API calls. |
 | `client/src/pages/swapDestinations/SwapDestinationsPage.jsx` | The Swap Destinations page (`/swap-destinations`): term choice, the student's group and the eligible groups. |
+| `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
 
 ## How to add a feature (checklist)
 
