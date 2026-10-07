@@ -18,8 +18,10 @@ import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPa
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
 import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
 import UserAccountsPage from './pages/users/UserAccountsPage';
+import SwapDestinationsPage from './pages/swapDestinations/SwapDestinationsPage';
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
+import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
 import WalletPage from './pages/wallet/WalletPage';
 
 // Combine authenticated feature pages while retaining their separate role guards.
@@ -56,6 +58,17 @@ export default function App() {
             <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
             <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
             <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.NORMAL_STUDENT]} />}>
+            <Route path="/swap-destinations" element={<SwapDestinationsPage />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute roles={[ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR]} />
+            }
+          >
+            <Route path="/academic-history" element={<AcademicHistoryPage />} />
+            <Route path="/academic-history/:ref" element={<AcademicHistoryPage />} />
           </Route>
         </Route>
       </Route>

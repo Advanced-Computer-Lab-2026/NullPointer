@@ -85,33 +85,34 @@ calls, `@mui/material` + `@mui/icons-material` + `@emotion/*` ready-made UI comp
 these so the UI stays consistent), `dayjs` date and time handling, `oxlint` linting (`npm run lint`).
 
 ## Schedule templates (REQ-028, REQ-029)
+
 The Coordinator builds the standard weekly schedule of one normal-student group and can edit it until a student is assigned.
 Model: `ScheduleTemplate` (see `docs/schema.md`, design decision 11). Every endpoint below is Coordinator only.
 
-| Endpoint | What it does |
-|---|---|
-| `GET /api/schedule-templates/terms` | Terms to build templates for. |
+| Endpoint                                                  | What it does                                                                                              |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /api/schedule-templates/terms`                       | Terms to build templates for.                                                                             |
 | `GET /api/schedule-templates/options?term&major&semester` | The published offerings of that cohort, the sessions each course needs and every slot that can be picked. |
-| `GET /api/schedule-templates?term` | Templates of a term, with `inUse` (assigned to a student). |
-| `POST /api/schedule-templates` | Creates a draft or published template (`publish`). REQ-028. |
-| `GET /api/schedule-templates/:id` | One template with its picks and `inUse`. REQ-029. |
-| `PATCH /api/schedule-templates/:id` | Changes the picks and the draft/published status; 409 once a student is assigned. REQ-029. |
+| `GET /api/schedule-templates?term`                        | Templates of a term, with `inUse` (assigned to a student).                                                |
+| `POST /api/schedule-templates`                            | Creates a draft or published template (`publish`). REQ-028.                                               |
+| `GET /api/schedule-templates/:id`                         | One template with its picks and `inUse`. REQ-029.                                                         |
+| `PATCH /api/schedule-templates/:id`                       | Changes the picks and the draft/published status; 409 once a student is assigned. REQ-029.                |
 
-| Path | What it is |
-|---|---|
-| `server/src/models/ScheduleTemplate.js` | The template model. |
-| `server/src/routes/schedule-templates.routes.js` | The URLs above, with role checks and Joi validation. |
-| `server/src/controllers/scheduleTemplate.controller.js` | Calls the service and sends `{ success: true, data }`. |
-| `server/src/services/scheduleTemplate.service.js` | Create, read and update, the duplicate check and the edit lock. |
-| `server/src/services/scheduleTemplateRules.js` | The pure rules: sessions needed from the hours, clashes, group match, completeness. No database. |
-| `server/src/services/templateUsage.js` | Which templates a student schedule already uses (reads `schedules.template`). |
-| `server/seeds/02-schedule-template-demo.seed.js` | Demo terms, courses and offerings for trying templates. Invented times and rooms. |
-| `server/tests/schedule-templates*.test.js`, `schedule-template-*.test.js` | Tests for the rules, the endpoints, the model and the seed. |
-| `client/src/api/scheduleTemplates.js` | The API calls. |
-| `client/src/pages/scheduleTemplates/` | The list, create and edit pages (`/schedule-templates`, `/schedule-templates/new`, `/schedule-templates/:id/edit`). |
-| `client/src/components/ScheduleTemplateEditor.jsx` | The editor shared by the create and edit pages. |
-| `client/src/components/WeeklySchedule.jsx` | Weekly timetable (Saturday to Thursday) that other schedule views can reuse. |
-| `client/src/utils/scheduleTemplate.js` | Live checks in the editor (limits, clashes, partner suggestions); the server repeats every rule. |
+| Path                                                                      | What it is                                                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `server/src/models/ScheduleTemplate.js`                                   | The template model.                                                                                                 |
+| `server/src/routes/schedule-templates.routes.js`                          | The URLs above, with role checks and Joi validation.                                                                |
+| `server/src/controllers/scheduleTemplate.controller.js`                   | Calls the service and sends `{ success: true, data }`.                                                              |
+| `server/src/services/scheduleTemplate.service.js`                         | Create, read and update, the duplicate check and the edit lock.                                                     |
+| `server/src/services/scheduleTemplateRules.js`                            | The pure rules: sessions needed from the hours, clashes, group match, completeness. No database.                    |
+| `server/src/services/templateUsage.js`                                    | Which templates a student schedule already uses (reads `schedules.template`).                                       |
+| `server/seeds/02-schedule-template-demo.seed.js`                          | Demo terms, courses and offerings for trying templates. Invented times and rooms.                                   |
+| `server/tests/schedule-templates*.test.js`, `schedule-template-*.test.js` | Tests for the rules, the endpoints, the model and the seed.                                                         |
+| `client/src/api/scheduleTemplates.js`                                     | The API calls.                                                                                                      |
+| `client/src/pages/scheduleTemplates/`                                     | The list, create and edit pages (`/schedule-templates`, `/schedule-templates/new`, `/schedule-templates/:id/edit`). |
+| `client/src/components/ScheduleTemplateEditor.jsx`                        | The editor shared by the create and edit pages.                                                                     |
+| `client/src/components/WeeklySchedule.jsx`                                | Weekly timetable (Saturday to Thursday) that other schedule views can reuse.                                        |
+| `client/src/utils/scheduleTemplate.js`                                    | Live checks in the editor (limits, clashes, partner suggestions); the server repeats every rule.                    |
 
 ## docs/
 
@@ -120,40 +121,40 @@ Model: `ScheduleTemplate` (see `docs/schema.md`, design decision 11). Every endp
 | `PROJECT_STRUCTURE.md` | This file. Update it when you add a new top-level folder.                                                          |
 | `schema.md`            | The database design: every collection, key fields and relationships. Update it in the same PR as any model change. |
 | `ATLAS_SETUP.md`       | How to create and connect the MongoDB Atlas database.                                                              |
-| `REQ-22.md`            | Course-offering API contract, current scope and portable manual test steps. |
+| `REQ-22.md`            | Course-offering API contract, current scope and portable manual test steps.                                        |
 
 ## Academic terms: current implementation (REQ-016/017)
 
 The existing folder descriptions above remain applicable. These files extend them for academic-term administration:
 
-| File | Responsibility |
-| --- | --- |
-| `server/src/models/Term.js` | Required academic year, season and six dates; timestamps and unique year/season index. See `schema.md` for the stored-field contract. |
-| `server/src/config/constants.js` | Shared `TERM_SEASONS` and `ACADEMIC_YEAR_REGEX`. |
-| `server/src/middleware/term.validation.js` | Joi schemas for creation, partial update, 24-character hexadecimal ID and bounded list pagination; validates timezone-qualified timestamps and real calendar dates. |
-| `server/src/routes/terms.routes.js` | Wires GET/POST/PATCH with authentication, administrator authorization and request validation. Automatically mounted at `/api/terms`. |
-| `server/src/controllers/term.controller.js` | Handles HTTP statuses and success envelopes. |
-| `server/src/services/term.service.js` | Lists, creates and atomically updates persisted terms without `req`/`res`. |
-| `server/src/utils/deadline.js` | Shared `assertDeadlineOpen()` for owners of future advising/swap actions. Allows the exact instant and blocks strictly afterward. |
-| `client/src/api/terms.js` | Uses the shared authenticated HTTP client for creation, partial updates and fetching every list page. |
-| `client/src/utils/terms.js` | Eight-field form definition, validation and browser-local picker/UTC conversion, preserving original loaded instants and milliseconds. |
-| `client/src/pages/terms/TermsPage.jsx` | Administrator create/update screen with six native date/time pickers, stored-term dropdown, prefill, selectable update fields, read-only/copyable ID and saved-server-response display. |
-| `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/terms` route and Academic terms navigation link. Backend role checks remain mandatory. |
-| `server/tests/terms.test.js`, `client/tests/terms.test.jsx` | Existing automated term regressions; backend HTTP/model/deadline checks and frontend form/API/role/timezone checks. |
-| `server/tests/terms-live.qa.js`, `server/tests/terms-browser-live.qa.js` | Opt-in live Atlas/API and browser-backed persistence verification. Retain database test records under current agent instructions. |
-| `server/tests/terms-ui-fixture.js` | In-memory browser fixture; its results do not establish real database persistence. |
-| `codex-agent-notes/features/` | Feature decisions, per-file change records and independent review handoffs. |
-| `codex-agent-notes/test-logs/` | Standardized QA reports and manual test instructions. |
+| File                                                                     | Responsibility                                                                                                                                                                          |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/src/models/Term.js`                                              | Required academic year, season and six dates; timestamps and unique year/season index. See `schema.md` for the stored-field contract.                                                   |
+| `server/src/config/constants.js`                                         | Shared `TERM_SEASONS` and `ACADEMIC_YEAR_REGEX`.                                                                                                                                        |
+| `server/src/middleware/term.validation.js`                               | Joi schemas for creation, partial update, 24-character hexadecimal ID and bounded list pagination; validates timezone-qualified timestamps and real calendar dates.                     |
+| `server/src/routes/terms.routes.js`                                      | Wires GET/POST/PATCH with authentication, administrator authorization and request validation. Automatically mounted at `/api/terms`.                                                    |
+| `server/src/controllers/term.controller.js`                              | Handles HTTP statuses and success envelopes.                                                                                                                                            |
+| `server/src/services/term.service.js`                                    | Lists, creates and atomically updates persisted terms without `req`/`res`.                                                                                                              |
+| `server/src/utils/deadline.js`                                           | Shared `assertDeadlineOpen()` for owners of future advising/swap actions. Allows the exact instant and blocks strictly afterward.                                                       |
+| `client/src/api/terms.js`                                                | Uses the shared authenticated HTTP client for creation, partial updates and fetching every list page.                                                                                   |
+| `client/src/utils/terms.js`                                              | Eight-field form definition, validation and browser-local picker/UTC conversion, preserving original loaded instants and milliseconds.                                                  |
+| `client/src/pages/terms/TermsPage.jsx`                                   | Administrator create/update screen with six native date/time pickers, stored-term dropdown, prefill, selectable update fields, read-only/copyable ID and saved-server-response display. |
+| `client/src/App.jsx`, `client/src/layouts/navItems.js`                   | Administrator-only `/terms` route and Academic terms navigation link. Backend role checks remain mandatory.                                                                             |
+| `server/tests/terms.test.js`, `client/tests/terms.test.jsx`              | Existing automated term regressions; backend HTTP/model/deadline checks and frontend form/API/role/timezone checks.                                                                     |
+| `server/tests/terms-live.qa.js`, `server/tests/terms-browser-live.qa.js` | Opt-in live Atlas/API and browser-backed persistence verification. Retain database test records under current agent instructions.                                                       |
+| `server/tests/terms-ui-fixture.js`                                       | In-memory browser fixture; its results do not establish real database persistence.                                                                                                      |
+| `codex-agent-notes/features/`                                            | Feature decisions, per-file change records and independent review handoffs.                                                                                                             |
+| `codex-agent-notes/test-logs/`                                           | Standardized QA reports and manual test instructions.                                                                                                                                   |
 
 ### API contract
 
 All three endpoints require a valid administrator bearer token. They use the existing route -> middleware -> controller -> service -> model flow.
 
-| Method / endpoint | Request | Successful response |
-| --- | --- | --- |
-| `POST /api/terms` | Body with all eight fields: `academicYear`, `season`, `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`. | `201`, `{ "success": true, "data": { "term": ... } }`. |
-| `GET /api/terms?page=1&limit=20` | Optional positive integer `page` and `limit`; defaults `1`/`20`, maximum limit `100`, maximum page `floor(Number.MAX_SAFE_INTEGER / 100)`. | `200`, `{ "success": true, "data": [...], "meta": { "page": 1, "limit": 20, "total": 0, "pages": 0 } }`; metadata reflects the actual query/count. |
-| `PATCH /api/terms/:termId` | A 24-character hexadecimal ID and at least one recognized field from the creation body. | `200`, `{ "success": true, "data": { "term": ... } }`, containing the updated record. |
+| Method / endpoint                | Request                                                                                                                                           | Successful response                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/terms`                | Body with all eight fields: `academicYear`, `season`, `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`. | `201`, `{ "success": true, "data": { "term": ... } }`.                                                                                             |
+| `GET /api/terms?page=1&limit=20` | Optional positive integer `page` and `limit`; defaults `1`/`20`, maximum limit `100`, maximum page `floor(Number.MAX_SAFE_INTEGER / 100)`.        | `200`, `{ "success": true, "data": [...], "meta": { "page": 1, "limit": 20, "total": 0, "pages": 0 } }`; metadata reflects the actual query/count. |
+| `PATCH /api/terms/:termId`       | A 24-character hexadecimal ID and at least one recognized field from the creation body.                                                           | `200`, `{ "success": true, "data": { "term": ... } }`, containing the updated record.                                                              |
 
 GET includes every stored term without filtering expired deadlines and sorts by `createdAt` descending, then `_id` descending for deterministic pagination. Empty results have `data: []`; `pages` is `ceil(total / limit)`. There is no separate term-detail or deletion endpoint. Listing is supporting functionality for the requested update selector, not an implementation of another functional requirement.
 
@@ -253,27 +254,42 @@ alter those recorded results. Run `npm --prefix server test`, `npm --prefix clie
 `npm --prefix client run lint -- src` and `npm run build` to repeat the automated checks.
 
 ## Schedule assignments: current implementation (REQ-030)
+
 The Coordinator assigns or reassigns normal students to a standard schedule group of a term. Model: `Schedule`
 (see `docs/schema.md`, "Implemented Schedule contract"). Every endpoint below is Coordinator only.
 
-| Endpoint | What it does |
-|---|---|
-| `GET /api/schedule-assignments/terms` | Terms to assign students in. |
-| `GET /api/schedule-assignments/cohort?term&major&semester` | The published groups (student count, seats left) and the eligible normal students with their current group. |
-| `POST /api/schedule-assignments/auto` | Places every eligible student without a schedule in the least-full group; reports who could not be placed and why. |
-| `PUT /api/schedule-assignments/students/:studentId` | Assigns or reassigns one student to a group (`{ term, groupNumber }`); 409 when a slot is full. |
+| Endpoint                                                   | What it does                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/schedule-assignments/terms`                      | Terms to assign students in.                                                                                       |
+| `GET /api/schedule-assignments/cohort?term&major&semester` | The published groups (student count, seats left) and the eligible normal students with their current group.        |
+| `POST /api/schedule-assignments/auto`                      | Places every eligible student without a schedule in the least-full group; reports who could not be placed and why. |
+| `PUT /api/schedule-assignments/students/:studentId`        | Assigns or reassigns one student to a group (`{ term, groupNumber }`); 409 when a slot is full.                    |
 
-| Path | What it is |
-|---|---|
-| `server/src/models/Schedule.js` | A normal student's schedule for one term. |
-| `server/src/routes/schedule-assignments.routes.js` | The URLs above, with role checks and Joi validation. |
-| `server/src/controllers/scheduleAssignment.controller.js` | Calls the service and sends `{ success: true, data }`. |
-| `server/src/services/scheduleAssignment.service.js` | Eligibility, atomic seat taking and releasing, assign, reassign and auto-assign. |
-| `server/src/services/scheduleSessions.service.js` | `getScheduleSessions(schedule)`: a schedule's sessions with day, time and room, for every schedule view. |
-| `server/seeds/05-normal-students-demo.seed.js` | 21 invented active normal students (66-30001 to 66-30021) so cohorts have people to assign. |
-| `server/tests/schedule-assignments.test.js`, `schedule-model.test.js` | Tests for the endpoints, the seat rules and the model. |
-| `client/src/api/scheduleAssignments.js` | The API calls. |
-| `client/src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx` | The Assign Students page (`/schedule-assignments`): groups, auto-assign and per-student assign or reassign. |
+| Path                                                                  | What it is                                                                                                  |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `server/src/models/Schedule.js`                                       | A normal student's schedule for one term.                                                                   |
+| `server/src/routes/schedule-assignments.routes.js`                    | The URLs above, with role checks and Joi validation.                                                        |
+| `server/src/controllers/scheduleAssignment.controller.js`             | Calls the service and sends `{ success: true, data }`.                                                      |
+| `server/src/services/scheduleAssignment.service.js`                   | Eligibility, atomic seat taking and releasing, assign, reassign and auto-assign.                            |
+| `server/src/services/scheduleSessions.service.js`                     | `getScheduleSessions(schedule)`: a schedule's sessions with day, time and room, for every schedule view.    |
+| `server/seeds/05-normal-students-demo.seed.js`                        | 21 invented active normal students (66-30001 to 66-30021) so cohorts have people to assign.                 |
+| `server/tests/schedule-assignments.test.js`, `schedule-model.test.js` | Tests for the endpoints, the seat rules and the model.                                                      |
+| `client/src/api/scheduleAssignments.js`                               | The API calls.                                                                                              |
+| `client/src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx`    | The Assign Students page (`/schedule-assignments`): groups, auto-assign and per-student assign or reassign. |
+
+## Academic history and transcripts (REQ-054, REQ-055, REQ-056)
+
+Advising students see their own history, advisors and coordinators any advising student's. `ref` is `me`, a Student `_id` or a student ID like `64-10001`.
+
+| Endpoint                                                           | What it does                                                                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/academic-history/:ref`                                   | Completed (with grades), current and remaining courses, plus advisor, major, GPA, completed hours, current semester and attended years. REQ-054. |
+| `GET /api/academic-history/:ref/transcript?academicYear=2025/2026` | Results of one year grouped by season, including first and second makeups. REQ-055.                                                              |
+| `GET /api/academic-history/:ref/transcript/pdf?academicYear=...`   | The same transcript as a PDF. REQ-056.                                                                                                           |
+
+Files: `models/AcademicRecord.js`, `services/academicHistory.service.js` (rules and access), `services/transcriptPdf.service.js`, `controllers/academicHistory.controller.js`, `routes/academic-history.routes.js`, `seeds/05-academic-records.seed.js`, `client/src/pages/academicHistory/`, `client/src/api/academicHistory.js`.
+Rules: remaining courses = core and huma courses of the student's major that are not passed or in progress (electives are chosen by the student, so they are not listed). A course failed and then passed in a makeup counts as completed.
+How to test: `npm run seed`, log in as `ahmed.hassan@student.guc.edu.eg` -> Academic History -> pick a year -> Download PDF. Then log in as `advisor1@guc.edu.eg` -> Advising Students -> View.
 
 ## Wallet: current implementation (REQ-089)
 An advising student views their own wallet balance and transaction history (refund credits and payment debits).
@@ -301,6 +317,31 @@ Run `npm run seed` once (see the README). It creates one administrator (`admin@g
 (`coordinator@guc.edu.eg`), five advisors (`advisor1@guc.edu.eg` to `advisor5@guc.edu.eg`), ten advising students and
 two normal students (emails like `ahmed.hassan@student.guc.edu.eg`). All use the password set in `SEED_PASSWORD`
 (default `Password123!`). Sign in as the role you are building for.
+
+## Swap destinations: current implementation (REQ-034)
+A normal student sees the other groups of a term they could swap their whole schedule with, and each group's weekly
+timetable. A group is listed when it is a published template of the same term whose set of course codes is exactly the
+same as the student's own group (no extra, no missing course). The student's own group is not listed; groups of another
+major or semester with the identical course set are listed. Both of these points are provisional until the PO confirms
+them and live in one function, `isEligibleDestination` in `swapDestination.service.js`. View only: requesting a swap is
+REQ-035, and nothing is written to the database (it reads `Schedule`, `ScheduleTemplate`, `Offering` and `Term`).
+No other student's name, id or group size is returned: groups are compared, not students. Every endpoint below is for
+normal students only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/swap-destinations/terms` | The terms in which the student has a standard schedule, with their group number. |
+| `GET /api/swap-destinations?term` | The student's own group and every eligible destination group, each with its course codes and full weekly sessions. |
+
+| Path | What it is |
+|---|---|
+| `server/src/routes/swap-destinations.routes.js` | The URLs above, with the role check and Joi validation. |
+| `server/src/middleware/swapDestination.validation.js` | The Joi schema for the `term` query. |
+| `server/src/controllers/swapDestination.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/swapDestination.service.js` | Finds the student's group, compares course-code sets and builds each group's sessions (one query per collection), reusing `loadOfferings`, `findSlot` and `templatePicks` from `scheduleSessions.service.js`. |
+| `client/src/api/swapDestinations.js` | The API calls. |
+| `client/src/pages/swapDestinations/SwapDestinationsPage.jsx` | The Swap Destinations page (`/swap-destinations`): term choice, the student's group and the eligible groups. |
+| `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
 
 ## How to add a feature (checklist)
 
