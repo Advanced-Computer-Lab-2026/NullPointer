@@ -30,6 +30,7 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
 | `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35); future consumers 023, 025-027 |
 | `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
+| `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
 
 ### Planned (Sprint 1)
 
@@ -39,7 +40,6 @@ The remaining planning rows are team reference only. `Term` and `Offering` are b
 |---|---|---|---|
 | `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
 | `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
-| `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
 | `AcademicRecord` | One row per course attempt: history, transcript, failed courses. | `student`, `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `status` (passed/failed/current/unattended), `grade`, `gradePoint` | 054-056, 061 |
 | `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
@@ -106,6 +106,25 @@ REQ-022's current implementation. Future owners must call the guard immediately 
 their mutation and handle concurrency if publication can change. See [REQ-22.md](REQ-22.md)
 for the API contract and manual verification.
 
+### Implemented Schedule contract (REQ-030)
+
+`server/src/models/Schedule.js` defines collection `schedules`: one standard schedule per normal student per term.
+Advising-student schedules are not stored here; they get their own model with a different name.
+
+| Field | Stored type / rule |
+| --- | --- |
+| `student` | Required ObjectId reference to `Student`. |
+| `term` | Required ObjectId reference to `Term`. |
+| `status` | Required; `processed` for every standard schedule (workbook: "a student's processed schedule is created from the assigned group's published template"). |
+| `groupNumber` | Required positive integer: the assigned group. |
+| `template` | Required ObjectId of the group's published `ScheduleTemplate`. REQ-029 (schedule template updates) locks a template against edits once any schedule references it here. |
+
+- The schedule does not copy sessions. `getScheduleSessions(schedule)` in `server/src/services/scheduleSessions.service.js` returns `[{ offering, courseCode, slotType, slotId, week, day, startTime, endTime, room }]` from the template picks and `Offering.slots` (`week` `A`/`B`, `null` = weekly). Readers (REQ-031/032/033/049) call it instead of reading templates themselves.
+- Only active normal students whose `major` and `currentSemester` match the template can be assigned, and only to a published template.
+- Seats follow design decision 2: every slot of the template is taken atomically, all or nothing, and a full slot blocks that student (409). Reassigning takes the new seats first, then releases the old template's seats; a slot both templates use keeps its seat. Each seat is taken only while its offering is published: publication is part of the atomic seat update, so an offering unpublished meanwhile gives 409 and nothing is assigned. Every picked offering must also belong to the template's term.
+- On success the service sets `Student.groupNumber` and `Student.workflowStatus` = `Schedule Assigned` (design decision 6).
+- Auto-assign places only students without a schedule in that term, each in the least-full published group; it never moves an assigned student. Moving a student is a manual reassign.
+
 ### Planned (Sprint 2, sketch only)
 `SwapRequest`, `SlotChangeRequest`, `MandatoryRemovalRequest`, `ExtraHoursRequest`, `FinancialRecord`, `GraduationPlan`,
 `ExitExamRequest`, `ScheduleActivity` (audit log of processing/reopening), `CalendarConnection`. Design them when Sprint 2 starts.
@@ -124,7 +143,7 @@ erDiagram
   Offering ||--o{ ScheduleTemplate : "used by"
   Student ||--o{ Schedule : "has"
   Term ||--o{ Schedule : "for"
-  Offering ||--o{ Schedule : "entries point to its slots"
+  ScheduleTemplate ||--o{ Schedule : "assigned group"
   Student ||--o{ AcademicRecord : "attempts"
   Student ||--o{ Preference : "submits"
   Student ||--|| Wallet : "owns"
