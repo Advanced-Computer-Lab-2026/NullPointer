@@ -193,7 +193,7 @@ group's `ScheduleTemplate`; an advising schedule lists them in `entries`. Classe
 Week A or Week B. Terms, courses, offerings, schedule templates and schedules are all read through their models,
 only in `scheduleLookup.js`. Advising schedules built by staff live in `AdvisingSchedule` (see below).
 
-## Advising schedules (REQ-062/074/080)
+## Advising schedules (REQ-062/074/080/081)
 
 | Method and URL | Who | What it does |
 | --- | --- | --- |
@@ -202,6 +202,7 @@ only in `scheduleLookup.js`. Advising schedules built by staff live in `Advising
 | `GET /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Open the saved draft, with the term's published offerings and their slots to pick from (REQ-074). |
 | `PUT /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Save the picked slots, even if the draft is still incomplete; send back the `version` you loaded (REQ-074). |
 | `POST /api/advising-schedules/students/:studentId/draft/ready` | Advisor, coordinator | Mark the saved draft Ready for Student Review once it is complete and valid; the student can then see it, read-only (REQ-080). |
+| `POST /api/advising-schedules/students/:studentId/draft/process` | Advisor, coordinator | Process a schedule that is Ready for Student Review; it becomes final and the student can download it as a PDF (REQ-081). |
 
 Advisors work only on the advising students assigned to them; coordinators on any advising student; administrators and
 students are refused. There is one advising schedule per student per term (unique index), so two drafts can never be
@@ -217,6 +218,12 @@ editor lists what still blocks it. The change is atomic and refused if the draft
 From then on the student sees the schedule on **My schedule** (REQ-031/032/033), never while it is a draft;
 advisors and coordinators also see drafts on **Student schedules**. `scheduleLookup.js` reads both `Schedule`
 (standard) and `AdvisingSchedule` (advising) documents.
+
+REQ-081 processes a `ready_for_review` schedule: it checks the same rules again, then sets `status: processed`,
+`processedBy` and `processedAt` in one atomic update (refused with `409` if the schedule was changed since it was
+opened, or is not ready for review). `readiness` also has `canProcess`. `processingBlockers()` in the service is the
+place to add later checks: a pending slot-change request (REQ-040) or unpaid extra credit hours (REQ-083-092). Once
+processed, the student can download or print the schedule (REQ-049).
 
 ## Course offerings: current implementation (REQ-022 / USS-35)
 

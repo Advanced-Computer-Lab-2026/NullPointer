@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import DraftEditorPage from '../src/pages/advisingSchedules/DraftEditorPage';
-import { getDraft, saveDraft, markReady } from '../src/api/advisingSchedules';
+import { getDraft, saveDraft, markReady, processSchedule } from '../src/api/advisingSchedules';
 
 // REQ-074: the draft editor loads the saved draft, tracks unsaved changes and saves with the version.
 vi.mock('../src/api/advisingSchedules', () => ({
   getDraft: vi.fn(),
   saveDraft: vi.fn(),
   markReady: vi.fn(),
+  processSchedule: vi.fn(),
 }));
 vi.mock('../src/api/http', () => ({
   default: {},
@@ -101,7 +102,7 @@ describe('REQ-074 draft editor page', () => {
   it('is read-only when the schedule is no longer a draft', async () => {
     getDraft.mockResolvedValue(draft([], { status: 'processed', isEditable: false }));
     renderPage();
-    expect(await screen.findByText(/Only a draft can be edited/)).toBeTruthy();
+    expect(await screen.findByText(/This schedule is processed \(final\)/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save draft' }).disabled).toBe(true);
   });
 
@@ -149,5 +150,41 @@ describe('REQ-080 mark ready for review', () => {
     fireEvent.click(await screen.findByText('Lecture 1 · Sat 08:15–09:45 · H13'));
     expect(screen.getByText(/Save your changes first/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Mark ready for review' }).disabled).toBe(true);
+  });
+});
+
+describe('REQ-081 process the schedule', () => {
+  const picked = [{ offeringId: 'o1', slotId: 's1', week: null }];
+  const reviewed = () => ({
+    ...draft(picked, { status: 'ready_for_review', isEditable: false }),
+    readiness: { canMarkReady: false, canProcess: true, issues: [] },
+  });
+
+  it('asks for confirmation, then processes the reviewed schedule with its version', async () => {
+    getDraft.mockResolvedValue(reviewed());
+    processSchedule.mockResolvedValue({
+      ...draft(picked, {
+        status: 'processed',
+        isEditable: false,
+        processedAt: '2026-10-07T12:00:00.000Z',
+      }),
+      readiness: { canMarkReady: false, canProcess: false, issues: [] },
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Process schedule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Process' }));
+    await waitFor(() =>
+      expect(processSchedule).toHaveBeenCalledWith('64-10001', { version: VERSION }),
+    );
+    expect(await screen.findByText(/Schedule processed/)).toBeTruthy();
+    expect(screen.getByText(/This schedule is processed \(final\)/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Process schedule' })).toBeNull();
+  });
+
+  it('does not show the process button on a draft', async () => {
+    getDraft.mockResolvedValue({ ...draft(picked), readiness: { canMarkReady: true, issues: [] } });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Mark ready for review' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Process schedule' })).toBeNull();
   });
 });

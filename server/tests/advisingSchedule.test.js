@@ -589,3 +589,106 @@ describe('REQ-080 mark ready for review', () => {
     ).toBe(403);
   });
 });
+
+// ---------------------------------------------------------------------------
+// REQ-081: process a schedule that is ready for the student's review
+// ---------------------------------------------------------------------------
+describe('REQ-081 process the schedule', () => {
+  const PROCESS_URL = `${DRAFT_URL}/process`;
+  const entry = (slotId, slotType) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week: null,
+  });
+  const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'ready_for_review')));
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean({ ...draft(complete()), ...update.$set }),
+    );
+  });
+
+  it('makes a reviewed schedule final, recording who processed it and when', async () => {
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: UPDATED_AT.toISOString() });
+    expect(res.status).toBe(200);
+    const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'ready_for_review', updatedAt: UPDATED_AT });
+    expect(update.$set).toMatchObject({
+      status: 'processed',
+      processedBy: COORDINATOR_ID,
+      updatedBy: COORDINATOR_ID,
+    });
+    expect(update.$set.processedAt).toBeInstanceOf(Date);
+    expect(res.body.data.schedule).toMatchObject({ status: 'processed', isEditable: false });
+    expect(res.body.data.schedule.processedAt).toBeTruthy();
+  });
+
+  it('shows on the schedule whether it can be processed', async () => {
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.body.data.readiness).toEqual({ canMarkReady: false, canProcess: true, issues: [] });
+  });
+
+  it('refuses a draft that was not marked ready yet (409)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'draft')));
+    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/ready for student review/);
+  });
+
+  it('refuses a schedule that is already processed (409)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'processed')));
+    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/already processed/);
+  });
+
+  it('checks the schedule again before processing (400)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([entry(LECTURE, 'lecture')], 'ready_for_review')),
+    );
+    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('MISSING_SLOT');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the schedule changed since it was opened (409)', async () => {
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: '2026-10-01T00:00:00.000Z' });
+    expect(res.status).toBe(409);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('only one of two people processing at the same moment succeeds (409)', async () => {
+    AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
+    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(409);
+  });
+
+  it('only the assigned advisor or a coordinator may process (403)', async () => {
+    Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
+    expect(
+      (await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({})).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .post(PROCESS_URL)
+          .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))
+          .send({})
+      ).status,
+    ).toBe(403);
+  });
+});

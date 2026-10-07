@@ -44,7 +44,7 @@ const saveBody = Joi.object({
     .required(),
   version: Joi.date().iso(),
 });
-// REQ-080: the version the editor loaded, so a draft changed meanwhile is not marked ready by mistake
+// REQ-080/081: the version the editor loaded, so a schedule changed meanwhile is not moved on by mistake
 const readyBody = Joi.object({ termId, version: Joi.date().iso() });
 
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
@@ -94,6 +94,15 @@ router.post(
   validate(studentParams, 'params'),
   validate(readyBody),
   controller.markReady,
+);
+// REQ-081: process (finalize) a schedule that is ready for the student's review
+router.post(
+  '/students/:studentId/draft/process',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(readyBody),
+  controller.processSchedule,
 );
 
 export default router;

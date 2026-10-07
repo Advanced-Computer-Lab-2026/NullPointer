@@ -26,9 +26,10 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import PageHeader from '../../components/PageHeader';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
-import { getDraft, saveDraft, markReady } from '../../api/advisingSchedules';
+import { getDraft, saveDraft, markReady, processSchedule } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
 import { SLOT_TYPE_LABELS, SLOT_TYPE_ORDER } from '../../utils/scheduleConstants';
 import {
@@ -150,9 +151,53 @@ function ReadinessCard({ readiness, dirty, editable, busy, onMarkReady }) {
   );
 }
 
+// REQ-081: process (finalize) a schedule the student has been able to review.
+function ProcessCard({ readiness, busy, onProcess }) {
+  const { canProcess, issues } = readiness;
+  return (
+    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2.5 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+      >
+        <Box>
+          <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+            Process schedule
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            {issues.length
+              ? 'Fix these before the schedule can be processed.'
+              : 'Processing makes the schedule final. The student can then download and print it.'}
+          </Typography>
+        </Box>
+        <Button
+          variant="contained"
+          onClick={onProcess}
+          disabled={!canProcess || busy}
+          startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <TaskAltIcon />}
+          sx={{ flexShrink: 0 }}
+        >
+          Process schedule
+        </Button>
+      </Stack>
+      {issues.length > 0 && (
+        <Stack component="ul" spacing={0.5} sx={{ mt: 1.5, mb: 0, pl: 2.5 }}>
+          {issues.map((issue) => (
+            <Typography component="li" variant="body2" key={issue.message}>
+              {issue.message}
+            </Typography>
+          ))}
+        </Stack>
+      )}
+    </Paper>
+  );
+}
+
 // REQ-074: an Advisor or Coordinator opens a saved draft, keeps editing it and saves it again,
 // even while it is still incomplete. Seats are not taken yet (REQ-076).
 // REQ-080: when the saved draft is complete and valid, it can be marked ready for the student's review.
+// REQ-081: after the review, the schedule is processed and becomes final.
 export default function DraftEditorPage() {
   const { studentId } = useParams();
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
@@ -160,7 +205,7 @@ export default function DraftEditorPage() {
   const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null); // { severity, text }
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(null); // 'ready' | 'process' | null
   const [marking, setMarking] = useState(false);
 
   useEffect(() => {
@@ -236,18 +281,37 @@ export default function DraftEditorPage() {
     }
   }
 
-  async function handleMarkReady() {
-    setConfirmOpen(false);
+  // REQ-080 (mark ready) and REQ-081 (process): both move the saved schedule one status forward.
+  const STEPS = {
+    ready: {
+      call: markReady,
+      done: 'Marked ready for review. The student can now see this schedule.',
+      title: 'Mark ready for student review?',
+      text: `${student.fullName} will be able to see this schedule (read-only), and it can no longer be edited here.`,
+      button: 'Mark ready',
+      color: 'success',
+    },
+    process: {
+      call: processSchedule,
+      done: 'Schedule processed. It is final, and the student can download and print it.',
+      title: 'Process this schedule?',
+      text: `The schedule becomes final for ${student.fullName}. It can only be changed again by reopening it.`,
+      button: 'Process',
+      color: 'primary',
+    },
+  };
+  const step = confirmOpen ? STEPS[confirmOpen] : null;
+
+  async function handleConfirm() {
+    const { call, done } = STEPS[confirmOpen];
+    setConfirmOpen(null);
     setMarking(true);
     setMessage(null);
     try {
-      const saved = await markReady(studentId, { version: schedule.version });
+      const saved = await call(studentId, { version: schedule.version });
       setLoad({ loading: false, data: saved, error: '' });
       setPicks(saved.schedule.entries);
-      setMessage({
-        severity: 'success',
-        text: 'Marked ready for review. The student can now see this schedule.',
-      });
+      setMessage({ severity: 'success', text: done });
     } catch (err) {
       setMessage({ severity: 'error', text: getErrorMessage(err) });
     } finally {
@@ -300,7 +364,9 @@ export default function DraftEditorPage() {
             ? 'The advising deadline has passed, so this draft can no longer be edited.'
             : schedule.status === 'ready_for_review'
               ? "This schedule is ready for the student's review, so it can no longer be edited here."
-              : 'Only a draft can be edited. Reopen the schedule first.'}
+              : schedule.status === 'processed'
+                ? `This schedule is processed (final)${schedule.processedAt ? ` since ${dayjs(schedule.processedAt).format(DATE_TIME)}` : ''}.`
+                : 'Only a draft can be edited. Reopen the schedule first.'}
         </Alert>
       )}
       {message && (
@@ -314,23 +380,31 @@ export default function DraftEditorPage() {
           dirty={dirty}
           editable={editable}
           busy={marking}
-          onMarkReady={() => setConfirmOpen(true)}
+          onMarkReady={() => setConfirmOpen('ready')}
         />
       )}
-      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-        <DialogTitle>Mark ready for student review?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {student.fullName} will be able to see this schedule (read-only), and it can no longer
-            be edited here.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
-          <Button variant="contained" color="success" onClick={handleMarkReady}>
-            Mark ready
-          </Button>
-        </DialogActions>
+      {schedule.status === 'ready_for_review' && (
+        <ProcessCard
+          readiness={data.readiness ?? { canProcess: false, issues: [] }}
+          busy={marking}
+          onProcess={() => setConfirmOpen('process')}
+        />
+      )}
+      <Dialog open={Boolean(step)} onClose={() => setConfirmOpen(null)}>
+        {step && (
+          <>
+            <DialogTitle>{step.title}</DialogTitle>
+            <DialogContent>
+              <DialogContentText>{step.text}</DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setConfirmOpen(null)}>Cancel</Button>
+              <Button variant="contained" color={step.color} onClick={handleConfirm}>
+                {step.button}
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
       {clashes && (
         <Alert severity="warning" variant="outlined">

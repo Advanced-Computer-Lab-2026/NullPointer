@@ -41,3 +41,13 @@ export const markReady = asyncHandler(async (req, res) => {
   );
   res.json({ success: true, data });
 });
+
+// POST /api/advising-schedules/students/:studentId/draft/process (REQ-081): make the schedule final
+export const processSchedule = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.processSchedule(
+    req.user,
+    req.params.studentId,
+    req.body,
+  );
+  res.json({ success: true, data });
+});

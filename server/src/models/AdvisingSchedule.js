@@ -41,6 +41,9 @@ const advisingScheduleSchema = new mongoose.Schema(
     // the Advisor or Coordinator who created the draft
     createdBy: { type: ObjectId, ref: 'User', required: true },
     updatedBy: { type: ObjectId, ref: 'User' }, // the last staff member who changed it
+    // REQ-081: who processed the schedule (made it final) and when
+    processedBy: { type: ObjectId, ref: 'User' },
+    processedAt: { type: Date },
   },
   { timestamps: true },
 );

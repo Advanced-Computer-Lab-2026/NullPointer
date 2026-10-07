@@ -21,3 +21,7 @@ export const saveDraft = (studentId, body) =>
 // REQ-080: POST with { version } -> marks the saved draft Ready for Student Review; same shape as getDraft
 export const markReady = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/ready`, body).then((res) => res.data.data);
+
+// REQ-081: POST with { version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
+export const processSchedule = (studentId, body) =>
+  http.post(`${studentPath(studentId)}/draft/process`, body).then((res) => res.data.data);

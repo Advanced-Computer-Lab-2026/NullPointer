@@ -217,11 +217,12 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
       // send this back when saving, so two people cannot overwrite each other's work
       version: schedule.updatedAt ? new Date(schedule.updatedAt).toISOString() : null,
       updatedAt: schedule.updatedAt ?? null,
+      processedAt: schedule.processedAt ?? null, // REQ-081
     },
     ...buildWeeklyCalendar(sessions),
     registered: summarizeCourses(sessions),
     offerings: catalogue,
-    // REQ-080: what still blocks marking the draft ready for the student's review
+    // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
     readiness: readinessOf(schedule, term, { offeringsById, coursesById }),
   };
 }
@@ -302,6 +303,13 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   return presentDraft(student, term, saved, catalogue);
 }
 
+// REQ-081: things outside the schedule itself that must be settled before it can be processed.
+// Pending slot-change requests (REQ-040) and unresolved extra-hours approvals or payment choices
+// (REQ-083 to REQ-092) are not built yet; their owners add their checks here, as { code, message }.
+function processingBlockers() {
+  return [];
+}
+
 // ---------------------------------------------------------------------------
 // REQ-080: mark a complete and valid draft as Ready for Student Review
 // ---------------------------------------------------------------------------
@@ -363,10 +371,12 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
 }
 
 function readinessOf(schedule, term, catalogue) {
-  const issues = validateDraft(schedule, term, catalogue);
+  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
   const canMark =
     schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term) && !issues.length;
-  return { canMarkReady: canMark, issues };
+  const canProcess =
+    schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && !issues.length;
+  return { canMarkReady: canMark, canProcess, issues };
 }
 
 // POST: mark the saved draft Ready for Student Review. The student can then see it (read-only).
@@ -403,6 +413,61 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   ).lean();
   if (!saved) {
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
+  }
+  return presentDraft(student, term, saved, catalogue);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-081: process a valid advising schedule (make it final)
+// ---------------------------------------------------------------------------
+// Only a schedule that is Ready for Student Review can be processed. It is checked again, then becomes
+// `processed`: final, read-only, and the student can download and print it (REQ-049).
+
+export async function processSchedule(viewer, studentId, { termId, version } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  if (schedule.status !== ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW) {
+    throw ApiError.conflict(
+      schedule.status === ADVISING_SCHEDULE_STATUS.PROCESSED
+        ? 'This schedule is already processed'
+        : 'Mark the schedule ready for student review before processing it',
+    );
+  }
+  const catalogue = await offeringsFor(term, schedule.entries);
+  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  if (issues.length) {
+    throw ApiError.badRequest(
+      'The schedule cannot be processed yet',
+      issues.map((i) => ({ path: i.code, message: i.message })),
+    );
+  }
+  if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
+    throw ApiError.conflict(
+      'This schedule was changed since you opened it. Reload it and try again',
+    );
+  }
+
+  // Atomic: only the reviewed schedule exactly as checked here becomes final, and only once.
+  const now = new Date();
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    {
+      _id: schedule._id,
+      status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW,
+      updatedAt: schedule.updatedAt,
+    },
+    {
+      $set: {
+        status: ADVISING_SCHEDULE_STATUS.PROCESSED,
+        processedBy: viewer._id,
+        processedAt: now,
+        updatedBy: viewer._id,
+      },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict(
+      'This schedule was changed since you opened it. Reload it and try again',
+    );
   }
   return presentDraft(student, term, saved, catalogue);
 }
