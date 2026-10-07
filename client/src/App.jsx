@@ -10,12 +10,14 @@ import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OfferingsPage from './pages/OfferingsPage';
+import ViewOfferingsPage from './pages/ViewOfferingsPage';
 import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
 import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
 import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
 import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
+import UserAccountsPage from './pages/users/UserAccountsPage';
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 
@@ -30,6 +32,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
             <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/offerings/view" element={<ViewOfferingsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/terms" element={<TermsPage />} />
           </Route>
@@ -38,7 +41,9 @@ export default function App() {
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
             <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
-
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/users" element={<UserAccountsPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
