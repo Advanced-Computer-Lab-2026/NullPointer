@@ -24,14 +24,7 @@ export const SLOT_TYPES = Object.freeze({
   LAB: 'lab',
 });
 export const SLOT_TYPE_VALUES = Object.values(SLOT_TYPES);
-export const SLOT_DAYS = [
-  'Saturday',
-  'Sunday',
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-];
+export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const SLOT_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
@@ -73,3 +66,8 @@ export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
 export const HOURS_PER_SESSION = 2;
 // An odd hour is covered by a session held every other week, in week A or week B.
 export const ALTERNATING_WEEKS = ['A', 'B'];
+// REQ-054/055/056: academic records
+export const RECORD_STATUSES = ['passed', 'failed', 'current', 'unattended'];
+export const SITTINGS = ['regular', 'first_makeup', 'second_makeup'];
+// Student.major uses CS; the course catalogue uses CSEN.
+export const MAJOR_TO_CATALOGUE = Object.freeze({ CS: 'CSEN', DMET: 'DMET' });

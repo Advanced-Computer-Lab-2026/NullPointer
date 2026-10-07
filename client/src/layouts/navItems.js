@@ -15,6 +15,7 @@ const navItems = [
   { label: 'Assign Students', path: '/schedule-assignments', roles: [ROLES.COORDINATOR] },
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Swap Destinations', path: '/swap-destinations', roles: [ROLES.NORMAL_STUDENT] },
+  { label: 'Academic History', path: '/academic-history', roles: [ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR] },
   { label: 'User Accounts', path: '/users', roles: [ROLES.ADMINISTRATOR] },
 ];
 
