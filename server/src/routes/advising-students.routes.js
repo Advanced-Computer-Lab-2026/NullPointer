@@ -14,4 +14,22 @@ router.get(
   advisingStudentsController.getAllAdvisingStudents,
 ); // REQ-050
 
+router.get('/search',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  advisingStudentsController.searchAdvisingStudent
+); // REQ-051
+
+router.get('/filter',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  advisingStudentsController.filterAdvisingStudents
+); // REQ-052
+
+router.get('/:id',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  advisingStudentsController.getAdvisingStudentDetailsById
+); // REQ-053
+
 export default router;
