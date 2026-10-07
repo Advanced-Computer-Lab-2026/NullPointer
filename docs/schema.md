@@ -22,7 +22,7 @@ The planned field lists are a starting point, not a contract: change them when a
 
 | Model | Purpose | Key fields | Used by (REQ) |
 |---|---|---|---|
-| `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive` | 001-005, 010, everything that needs "who is logged in" |
+| `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive`, `statusChangedAt`, `statusChangedBy` (-> User, who last activated/deactivated the account), `resetToken`, `resetTokenExpires` (one-time password-reset code and its expiry, REQ-002) | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
 | `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
@@ -30,7 +30,7 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
 | `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35); future consumers 023, 025-027 |
 | `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
-| `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
+| `Schedule` | A student's schedule for one term. | `student`, `term`, `status`, `groupNumber`, `template` (-> ScheduleTemplate); the sessions are derived from the template, not stored as `entries[]`; unique on student + term | 030-034, 049 |
 
 ### Planned (Sprint 1)
 
@@ -64,7 +64,7 @@ There are exactly six date/deadline fields. No chronological ordering, containme
 
 Dependent advising and swap services must read the current stored term and call `assertDeadlineOpen()` from `server/src/utils/deadline.js` immediately before the affected mutation. The exact deadline instant is allowed; strictly later actions receive `403`. Missing or invalid stored deadline dates fail closed with `TypeError`. The guard does not restrict term administration or read-only actions. Advising/swap action endpoints and their authorization/atomicity are the responsibility of those separate requirement owners; supplying the term and guard does not claim those workflows are implemented.
 
-### Implemented Offering contract (REQ-022 / USS-35)
+### Implemented Offering contract (REQ-022 / REQ-023 / USS-35)
 
 `server/src/models/Offering.js` defines MongoDB collection `offerings`. The administrator
 creates an offering through `POST /api/offerings`. The service resolves existing Course
@@ -98,13 +98,20 @@ document. It does not infer eligibility, required slot types or capacities from 
 hours or recommended semesters. Catalogue major codes (`CSEN`, `DMET`) and recommended
 semesters (1-10) remain distinct from offering eligibility (`CS`, `DMET`, semesters 1-12).
 
+REQ-023 adds administrator-only reads. `GET /api/offerings` requires a valid selected
+term and returns its published and unpublished offerings with populated Course and Term
+records plus pagination metadata. `GET /api/offerings/:offeringId` returns one populated
+offering. Hydrated slot serialization includes `remainingCapacity`, calculated from the
+stored maximum and assigned count. The client selects a stored term by academic year and
+season, then selects an offering from that term's list; it never accepts a manually typed
+identifier for this flow.
+
 `getPublishedOfferingForTerm(offeringId, termId)` loads an offering in the selected term,
-returns 404 for missing/wrong-term offerings and 403 for unpublished ones. This is a
-service guard for future scheduling callers, not a scheduling endpoint. Editing or
-listing offerings, assigning students, and downstream scheduling mutations are outside
-REQ-022's current implementation. Future owners must call the guard immediately before
-their mutation and handle concurrency if publication can change. See [REQ-22.md](REQ-22.md)
-for the API contract and manual verification.
+returns 404 for missing/wrong-term offerings and 403 for unpublished ones. Schedule
+template selection filters to published offerings, and the assignment service also checks
+publication in its atomic seat update. Editing or deleting offerings remains outside the
+current scope. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for API contracts and
+verification.
 
 ### Implemented Schedule contract (REQ-030)
 
