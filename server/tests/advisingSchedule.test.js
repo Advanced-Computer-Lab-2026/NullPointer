@@ -33,7 +33,11 @@ const STUDENT_PROFILE_ID = '64b0000000000000000000b1';
 const TERM_ID = '64b0000000000000000000a1';
 const URL = '/api/advising-schedules/students/64-10001';
 
-const lean = (value) => ({ lean: vi.fn().mockResolvedValue(value) });
+// Model.findOne(...).lean(), or .findOne(...).sort(...).lean()
+const lean = (value) => {
+  const chain = { sort: vi.fn(() => chain), lean: vi.fn().mockResolvedValue(value) };
+  return chain;
+};
 // Student.findOne(...).populate(...).populate(...).lean()
 const populated = (value) => {
   const chain = { populate: vi.fn(() => chain), lean: vi.fn().mockResolvedValue(value) };
@@ -127,6 +131,26 @@ describe('REQ-062 draft setup (GET)', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.term).toBeNull();
     expect(res.body.data.isOpen).toBe(false);
+  });
+
+  it("after the deadline, shows the student's latest schedule and its term", async () => {
+    findOpenAdvisingTerm.mockResolvedValue(null);
+    findTermById.mockResolvedValue(closedTerm);
+    const latest = lean({
+      _id: '64b0000000000000000000c1',
+      term: TERM_ID,
+      status: 'ready_for_review',
+      entries: [],
+    });
+    AdvisingSchedule.findOne.mockReturnValue(latest);
+    const res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data.term).toMatchObject({ id: TERM_ID, season: 'Winter' });
+    expect(res.body.data.isOpen).toBe(false);
+    expect(res.body.data.schedule).toMatchObject({ status: 'ready_for_review' });
+    expect(AdvisingSchedule.findOne).toHaveBeenCalledWith({ student: STUDENT_PROFILE_ID });
+    expect(latest.sort).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(findTermById).toHaveBeenCalledWith(TERM_ID);
   });
 });
 
@@ -254,6 +278,7 @@ const OTHER_TERM_OFFERING_ID = '64b0000000000000000000d2';
 const LECTURE = '64b0000000000000000000e1';
 const LAB = '64b0000000000000000000e2';
 const UPDATED_AT = new Date('2026-10-06T22:00:00.000Z');
+const VERSION = UPDATED_AT.toISOString();
 const slotOf = (_id, type, day, startTime, endTime) => ({
   _id,
   type,
@@ -327,11 +352,38 @@ describe('REQ-074 continue editing a draft', () => {
     expect(res.body.message).toMatch(/Create a draft first/);
   });
 
+  it('says when the student has no advising schedule at all (404)', async () => {
+    findOpenAdvisingTerm.mockResolvedValue(null);
+    AdvisingSchedule.findOne.mockReturnValue(lean(null));
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('64-10001 has no advising schedule yet. Create a draft first');
+  });
+
+  it('says when the student has no schedule for the requested term (404)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(null));
+    const res = await request(app)
+      .get(`${DRAFT_URL}?termId=${TERM_ID}`)
+      .set('Authorization', advisor());
+    expect(res.status).toBe(404);
+    expect(res.body.message).toMatch(/has no schedule for Winter 2026\/2027/);
+  });
+
+  it.each([
+    ['put', DRAFT_URL, { entries: [] }],
+    ['post', `${DRAFT_URL}/ready`, {}],
+    ['post', `${DRAFT_URL}/process`, {}],
+  ])('requires the version the editor loaded: %s %s (400)', async (method, url, body) => {
+    const res = await request(app)[method](url).set('Authorization', advisor()).send(body);
+    expect(res.status).toBe(400);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('saves an incomplete draft, taking course code and slot type from the database', async () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [pick(LAB, 'A')], version: UPDATED_AT.toISOString() });
+      .send({ entries: [pick(LAB, 'A')], version: VERSION });
     expect(res.status).toBe(200);
     const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: UPDATED_AT });
@@ -346,7 +398,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [] });
+      .send({ entries: [], version: VERSION });
     expect(res.status).toBe(200);
   });
 
@@ -364,7 +416,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [pick('64b0000000000000000000ff')] });
+      .send({ entries: [pick('64b0000000000000000000ff')], version: VERSION });
     expect(res.status).toBe(400);
     expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
@@ -373,7 +425,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [pick(LECTURE), pick(LECTURE)] });
+      .send({ entries: [pick(LECTURE), pick(LECTURE)], version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/listed twice/);
   });
@@ -383,7 +435,10 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [{ offeringId: OTHER_TERM_OFFERING_ID, slotId: LECTURE }] });
+      .send({
+        entries: [{ offeringId: OTHER_TERM_OFFERING_ID, slotId: LECTURE }],
+        version: VERSION,
+      });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/not a published offering in this term/);
   });
@@ -393,7 +448,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [pick(LECTURE)] });
+      .send({ entries: [pick(LECTURE)], version: VERSION });
     expect(res.status).toBe(400);
   });
 
@@ -402,7 +457,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [] });
+      .send({ entries: [], version: VERSION });
     expect(res.status).toBe(409);
   });
 
@@ -411,7 +466,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ termId: TERM_ID, entries: [] });
+      .send({ termId: TERM_ID, entries: [], version: VERSION });
     expect(res.status).toBe(403);
   });
 
@@ -419,7 +474,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [{ offeringId: 'x', slotId: LAB, week: 'C' }] });
+      .send({ entries: [{ offeringId: 'x', slotId: LAB, week: 'C' }], version: VERSION });
     expect(res.status).toBe(400);
   });
 
@@ -428,7 +483,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', advisor())
-      .send({ entries: [] });
+      .send({ entries: [], version: VERSION });
     expect(res.status).toBe(403);
   });
 
@@ -436,7 +491,7 @@ describe('REQ-074 continue editing a draft', () => {
     const res = await request(app)
       .put(DRAFT_URL)
       .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))
-      .send({ entries: [] });
+      .send({ entries: [], version: VERSION });
     expect(res.status).toBe(403);
   });
 });
@@ -470,7 +525,7 @@ describe('REQ-080 mark ready for review', () => {
     const res = await request(app)
       .post(READY_URL)
       .set('Authorization', advisor())
-      .send({ version: UPDATED_AT.toISOString() });
+      .send({ version: VERSION });
     expect(res.status).toBe(200);
     const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: UPDATED_AT });
@@ -489,7 +544,10 @@ describe('REQ-080 mark ready for review', () => {
 
   it('refuses an empty draft (400)', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft([])));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('EMPTY');
     expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
@@ -497,11 +555,51 @@ describe('REQ-080 mark ready for review', () => {
 
   it('refuses a course with a missing lecture, tutorial or lab (400)', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft([entry(LAB, 'lab')])));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.details).toEqual([
       { path: 'MISSING_SLOT', message: 'CSEN 301 has no lecture assigned' },
     ]);
+  });
+
+  // 2 hours = 1 weekly session; a leftover odd hour = 1 session every other week (week A or B)
+  const courseWithHours = (lectureHours, tutorialHours, labHours) =>
+    lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 6, lectureHours, tutorialHours, labHours }]);
+
+  it('checks how many weekly and every-other-week sessions each course needs', async () => {
+    Course.find.mockReturnValue(courseWithHours(2, 0, 1));
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.body.data.readiness.canMarkReady).toBe(false);
+    expect(res.body.data.readiness.issues).toEqual([
+      { code: 'TOO_MANY_SLOTS', message: 'CSEN 301: 1 weekly lab assigned but 0 needed' },
+      { code: 'MISSING_SLOT', message: 'CSEN 301: 1 every-other-week lab still needed' },
+    ]);
+  });
+
+  it('accepts a lab held every other week when the course has one odd lab hour', async () => {
+    Course.find.mockReturnValue(courseWithHours(2, 0, 1));
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([entry(LECTURE, 'lecture'), entry(LAB, 'lab', 'A')])),
+    );
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.body.data.readiness).toMatchObject({ canMarkReady: true, issues: [] });
+  });
+
+  it('refuses a course that still needs another lecture (400)', async () => {
+    Course.find.mockReturnValue(courseWithHours(4, 0, 0));
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([entry(LECTURE, 'lecture')])));
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([
+      { path: 'MISSING_SLOT', message: 'CSEN 301: 1 weekly lecture still needed' },
+    ]);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('refuses clashing slots (400)', async () => {
@@ -513,7 +611,10 @@ describe('REQ-080 mark ready for review', () => {
       ],
     };
     Offering.find.mockReturnValue(lean([clashing]));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.details.map((d) => d.path)).toEqual(['CLASH']);
   });
@@ -530,13 +631,19 @@ describe('REQ-080 mark ready for review', () => {
     AdvisingSchedule.findOne.mockReturnValue(
       lean(draft([entry(LECTURE, 'lecture', 'A'), entry(LAB, 'lab', 'B')])),
     );
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(200);
   });
 
   it('refuses an unpublished offering (400)', async () => {
     Offering.find.mockReturnValue(lean([{ ...csen301, isPublished: false }]));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('UNPUBLISHED');
   });
@@ -552,13 +659,19 @@ describe('REQ-080 mark ready for review', () => {
 
   it('refuses when someone saved it at the same moment (409)', async () => {
     AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(409);
   });
 
   it('refuses a schedule that is not a draft (409)', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'ready_for_review')));
-    const res = await request(app).post(READY_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(READY_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(409);
   });
 
@@ -567,24 +680,34 @@ describe('REQ-080 mark ready for review', () => {
     const res = await request(app)
       .post(READY_URL)
       .set('Authorization', advisor())
-      .send({ termId: TERM_ID });
+      .send({ termId: TERM_ID, version: VERSION });
     expect(res.status).toBe(403);
   });
 
   it('only the assigned advisor or a coordinator may do it (403)', async () => {
     Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
     expect(
-      (await request(app).post(READY_URL).set('Authorization', advisor()).send({})).status,
+      (
+        await request(app)
+          .post(READY_URL)
+          .set('Authorization', advisor())
+          .send({ version: VERSION })
+      ).status,
     ).toBe(403);
     expect(
-      (await request(app).post(READY_URL).set('Authorization', coordinator()).send({})).status,
+      (
+        await request(app)
+          .post(READY_URL)
+          .set('Authorization', coordinator())
+          .send({ version: VERSION })
+      ).status,
     ).toBe(200);
     expect(
       (
         await request(app)
           .post(READY_URL)
           .set('Authorization', tokenFor(staff(ADVISOR_ID, 'advising_student')))
-          .send({})
+          .send({ version: VERSION })
       ).status,
     ).toBe(403);
   });
@@ -619,7 +742,7 @@ describe('REQ-081 process the schedule', () => {
     const res = await request(app)
       .post(PROCESS_URL)
       .set('Authorization', coordinator())
-      .send({ version: UPDATED_AT.toISOString() });
+      .send({ version: VERSION });
     expect(res.status).toBe(200);
     const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'ready_for_review', updatedAt: UPDATED_AT });
@@ -633,6 +756,23 @@ describe('REQ-081 process the schedule', () => {
     expect(res.body.data.schedule.processedAt).toBeTruthy();
   });
 
+  it('after the advising deadline, opens the latest schedule and still lets it be processed', async () => {
+    findOpenAdvisingTerm.mockResolvedValue(null);
+    findTermById.mockResolvedValue(closedTerm);
+    const opened = await request(app).get(DRAFT_URL).set('Authorization', coordinator());
+    expect(opened.status).toBe(200);
+    expect(opened.body.data.isOpen).toBe(false);
+    expect(opened.body.data.schedule.status).toBe('ready_for_review');
+    expect(opened.body.data.readiness).toMatchObject({ canProcess: true, issues: [] });
+
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(200);
+    expect(res.body.data.schedule.status).toBe('processed');
+  });
+
   it('shows on the schedule whether it can be processed', async () => {
     const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
     expect(res.body.data.readiness).toEqual({ canMarkReady: false, canProcess: true, issues: [] });
@@ -640,14 +780,20 @@ describe('REQ-081 process the schedule', () => {
 
   it('refuses a draft that was not marked ready yet (409)', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'draft')));
-    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(409);
     expect(res.body.message).toMatch(/ready for student review/);
   });
 
   it('refuses a schedule that is already processed (409)', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'processed')));
-    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(409);
     expect(res.body.message).toMatch(/already processed/);
   });
@@ -656,7 +802,10 @@ describe('REQ-081 process the schedule', () => {
     AdvisingSchedule.findOne.mockReturnValue(
       lean(draft([entry(LECTURE, 'lecture')], 'ready_for_review')),
     );
-    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('MISSING_SLOT');
     expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
@@ -673,21 +822,29 @@ describe('REQ-081 process the schedule', () => {
 
   it('only one of two people processing at the same moment succeeds (409)', async () => {
     AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
-    const res = await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({});
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
     expect(res.status).toBe(409);
   });
 
   it('only the assigned advisor or a coordinator may process (403)', async () => {
     Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
     expect(
-      (await request(app).post(PROCESS_URL).set('Authorization', advisor()).send({})).status,
+      (
+        await request(app)
+          .post(PROCESS_URL)
+          .set('Authorization', advisor())
+          .send({ version: VERSION })
+      ).status,
     ).toBe(403);
     expect(
       (
         await request(app)
           .post(PROCESS_URL)
           .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))
-          .send({})
+          .send({ version: VERSION })
       ).status,
     ).toBe(403);
   });

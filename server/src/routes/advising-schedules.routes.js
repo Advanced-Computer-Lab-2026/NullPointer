@@ -42,10 +42,10 @@ const saveBody = Joi.object({
     )
     .max(60)
     .required(),
-  version: Joi.date().iso(),
+  version: Joi.date().iso().required(),
 });
 // REQ-080/081: the version the editor loaded, so a schedule changed meanwhile is not moved on by mistake
-const readyBody = Joi.object({ termId, version: Joi.date().iso() });
+const readyBody = Joi.object({ termId, version: Joi.date().iso().required() });
 
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);

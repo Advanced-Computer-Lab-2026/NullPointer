@@ -270,7 +270,11 @@ export default function DraftEditorPage() {
     setSaving(true);
     setMessage(null);
     try {
-      const saved = await saveDraft(studentId, { entries: picks, version: schedule.version });
+      const saved = await saveDraft(studentId, {
+        termId: term.id,
+        entries: picks,
+        version: schedule.version,
+      });
       setLoad({ loading: false, data: saved, error: '' });
       setPicks(saved.schedule.entries);
       setMessage({ severity: 'success', text: 'Draft saved. You can continue editing it later.' });
@@ -308,7 +312,7 @@ export default function DraftEditorPage() {
     setMarking(true);
     setMessage(null);
     try {
-      const saved = await call(studentId, { version: schedule.version });
+      const saved = await call(studentId, { termId: term.id, version: schedule.version });
       setLoad({ loading: false, data: saved, error: '' });
       setPicks(saved.schedule.entries);
       setMessage({ severity: 'success', text: done });

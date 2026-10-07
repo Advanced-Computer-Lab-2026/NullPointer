@@ -4,10 +4,11 @@ import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
-import { ROLES, ADVISING_SCHEDULE_STATUS } from '../config/constants.js';
+import { ROLES, ADVISING_SCHEDULE_STATUS, SLOT_TYPE_VALUES } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
+import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -98,10 +99,31 @@ async function preferenceAndSchedule(student, term) {
   return Promise.all([Preference.findOne(filter).lean(), AdvisingSchedule.findOne(filter).lean()]);
 }
 
+// The student's most recent advising schedule (any term) and its term; both null if there is none.
+async function latestScheduleOf(student) {
+  const schedule = await AdvisingSchedule.findOne({ student: student._id })
+    .sort({ createdAt: -1 })
+    .lean();
+  if (!schedule) return { schedule: null, term: null };
+  return { schedule, term: await findTermById(schedule.term) };
+}
+
 // GET: what the Advisor or Coordinator sees before creating the draft.
+// After the advising deadline (no term open), it shows the student's latest schedule and its term,
+// so a reviewed schedule can still be opened and processed.
 export async function getDraftSetup(viewer, studentId, { termId } = {}) {
   const student = await advisingStudentFor(viewer, studentId);
   const term = await termFor(termId);
+  if (!term && !termId) {
+    const latest = await latestScheduleOf(student);
+    if (latest.term) {
+      const preference = await Preference.findOne({
+        student: student._id,
+        term: latest.term._id,
+      }).lean();
+      return present(student, latest.term, preference, latest.schedule);
+    }
+  }
   const [preference, schedule] = await preferenceAndSchedule(student, term);
   return present(student, term, preference, schedule);
 }
@@ -148,18 +170,40 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
 
 const byId = (docs) => new Map(docs.map((d) => [idOf(d), d]));
 
-// The draft of this student for the term, with the term; throws if there is none yet.
+// The student's schedule with its term; throws if there is none yet. Which one:
+// the requested term's; otherwise the open advising term's, if the student has one;
+// otherwise (e.g. after the advising deadline) the student's latest schedule.
 async function draftFor(viewer, studentId, termId) {
   const student = await advisingStudentFor(viewer, studentId);
-  const term = await termFor(termId);
-  if (!term) throw ApiError.notFound('No academic term is open for advising');
-  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id }).lean();
-  if (!schedule) {
-    throw ApiError.notFound(
-      `${studentId} has no schedule for ${termLabel(term)}. Create a draft first`,
-    );
+  if (termId) {
+    const term = await termFor(termId);
+    const schedule = await AdvisingSchedule.findOne({
+      student: student._id,
+      term: term._id,
+    }).lean();
+    if (!schedule) {
+      throw ApiError.notFound(
+        `${studentId} has no schedule for ${termLabel(term)}. Create a draft first`,
+      );
+    }
+    return { student, term, schedule };
   }
-  return { student, term, schedule };
+
+  const open = await findOpenAdvisingTerm();
+  if (open) {
+    const schedule = await AdvisingSchedule.findOne({
+      student: student._id,
+      term: open._id,
+    }).lean();
+    if (schedule) return { student, term: open, schedule };
+  }
+
+  const latest = await latestScheduleOf(student);
+  if (!latest.schedule) {
+    throw ApiError.notFound(`${studentId} has no advising schedule yet. Create a draft first`);
+  }
+  if (!latest.term) throw ApiError.notFound('Academic term not found');
+  return { student, term: latest.term, schedule: latest.schedule };
 }
 
 // The term's published offerings (what can be picked) plus any offering the draft already uses.
@@ -313,11 +357,64 @@ function processingBlockers() {
 // ---------------------------------------------------------------------------
 // REQ-080: mark a complete and valid draft as Ready for Student Review
 // ---------------------------------------------------------------------------
-// The draft must have at least one course, every lecture/tutorial/lab type that each picked course
-// offers, only published offerings of the term, and no timetable clash. Seats (REQ-076), mandatory courses
-// and credit-hour limits (REQ-063/073) and the full validation list (REQ-079) are checked by those REQs.
+// The draft must have at least one course, exactly the lecture, tutorial and lab sessions each picked
+// course needs (sessionPlan() of REQ-028: 2 hours = 1 weekly session, a leftover odd hour = 1 session
+// every other week, in week A or B), only published offerings of the term, and no timetable clash.
+// Seats (REQ-076), mandatory courses and credit-hour limits (REQ-063/073) and the full validation list
+// (REQ-079) are checked by those REQs.
 
 const TYPE_LABELS = { lecture: 'lecture', tutorial: 'tutorial', lab: 'lab' };
+const KIND_LABELS = { weekly: 'weekly', alternating: 'every-other-week' };
+const sessionsLabel = (n, kind, type) =>
+  `${n} ${KIND_LABELS[kind]} ${TYPE_LABELS[type] ?? type}${n === 1 ? '' : 's'}`;
+
+/**
+ * The picks of one course compared with the sessions the course needs: [{ code, message }].
+ * A pick in week A or B counts as an every-other-week session, any other pick as a weekly one.
+ * A course without hour fields falls back to "at least one of each type its offering has".
+ */
+export function slotCountIssues(code, course, offering, picks) {
+  const slotsById = new Map((offering.slots ?? []).map((s) => [idOf(s), s]));
+  const typeOf = (pick) => slotsById.get(idOf(pick.slotId))?.type;
+  const plan = sessionPlan(getCourseHours(course));
+  const issues = [];
+
+  if (!plan) {
+    const picked = new Set(picks.map(typeOf).filter(Boolean));
+    const required = [...new Set((offering.slots ?? []).map((s) => s.type))];
+    for (const type of required.filter((t) => !picked.has(t))) {
+      issues.push({
+        code: 'MISSING_SLOT',
+        message: `${code} has no ${TYPE_LABELS[type] ?? type} assigned`,
+      });
+    }
+    return issues;
+  }
+
+  for (const type of SLOT_TYPE_VALUES) {
+    const ofType = picks.filter((p) => typeOf(p) === type);
+    const assigned = {
+      weekly: ofType.filter((p) => !p.week).length,
+      alternating: ofType.filter((p) => p.week).length,
+    };
+    for (const kind of ['weekly', 'alternating']) {
+      const need = plan[type][kind];
+      const n = assigned[kind];
+      if (n > need) {
+        issues.push({
+          code: 'TOO_MANY_SLOTS',
+          message: `${code}: ${sessionsLabel(n, kind, type)} assigned but ${need} needed`,
+        });
+      } else if (n < need) {
+        issues.push({
+          code: 'MISSING_SLOT',
+          message: `${code}: ${sessionsLabel(need - n, kind, type)} still needed`,
+        });
+      }
+    }
+  }
+  return issues;
+}
 
 /** The blocking issues of a draft: [{ code, message }]. An empty list means it can be marked ready. */
 export function validateDraft(schedule, term, { offeringsById, coursesById }) {
@@ -345,18 +442,7 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
       });
       continue;
     }
-    const picked = new Set(
-      picks
-        .map((e) => offering.slots?.find((s) => idOf(s) === idOf(e.slotId))?.type)
-        .filter(Boolean),
-    );
-    const required = [...new Set((offering.slots ?? []).map((s) => s.type))];
-    for (const type of required.filter((t) => !picked.has(t))) {
-      issues.push({
-        code: 'MISSING_SLOT',
-        message: `${code} has no ${TYPE_LABELS[type] ?? type} assigned`,
-      });
-    }
+    issues.push(...slotCountIssues(code, coursesById.get(idOf(offering.course)), offering, picks));
   }
 
   const { days } = buildWeeklyCalendar(toSessions(schedule, offeringsById, coursesById));

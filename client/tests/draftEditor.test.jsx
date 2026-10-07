@@ -17,9 +17,10 @@ vi.mock('../src/api/http', () => ({
 }));
 
 const VERSION = '2026-10-06T22:00:00.000Z';
+const TERM_ID = '64b0000000000000000000a1';
 const draft = (entries = [], overrides = {}) => ({
   student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
-  term: { season: 'Winter', academicYear: '2026/2027' },
+  term: { id: TERM_ID, season: 'Winter', academicYear: '2026/2027' },
   isOpen: true,
   schedule: {
     status: 'draft',
@@ -80,6 +81,7 @@ describe('REQ-074 draft editor page', () => {
 
     await waitFor(() =>
       expect(saveDraft).toHaveBeenCalledWith('64-10001', {
+        termId: TERM_ID,
         entries: [{ offeringId: 'o1', slotId: 's1', week: null }],
         version: VERSION,
       }),
@@ -139,7 +141,9 @@ describe('REQ-080 mark ready for review', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Mark ready for review' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mark ready' }));
-    await waitFor(() => expect(markReady).toHaveBeenCalledWith('64-10001', { version: VERSION }));
+    await waitFor(() =>
+      expect(markReady).toHaveBeenCalledWith('64-10001', { termId: TERM_ID, version: VERSION }),
+    );
     expect(await screen.findByText(/The student can now see this schedule/)).toBeTruthy();
     expect(screen.getByText(/so it can no longer be edited here/)).toBeTruthy();
   });
@@ -174,7 +178,10 @@ describe('REQ-081 process the schedule', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Process schedule' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Process' }));
     await waitFor(() =>
-      expect(processSchedule).toHaveBeenCalledWith('64-10001', { version: VERSION }),
+      expect(processSchedule).toHaveBeenCalledWith('64-10001', {
+        termId: TERM_ID,
+        version: VERSION,
+      }),
     );
     expect(await screen.findByText(/Schedule processed/)).toBeTruthy();
     expect(screen.getByText(/This schedule is processed \(final\)/)).toBeTruthy();

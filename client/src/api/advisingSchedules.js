@@ -14,14 +14,14 @@ export const createDraft = (studentId) =>
 export const getDraft = (studentId) =>
   http.get(`${studentPath(studentId)}/draft`).then((res) => res.data.data);
 
-// REQ-074: PUT with { entries, version } -> saves the draft as it is now (it may be incomplete)
+// REQ-074: PUT with { termId, entries, version } -> saves the draft as it is now (it may be incomplete)
 export const saveDraft = (studentId, body) =>
   http.put(`${studentPath(studentId)}/draft`, body).then((res) => res.data.data);
 
-// REQ-080: POST with { version } -> marks the saved draft Ready for Student Review; same shape as getDraft
+// REQ-080: POST with { termId, version } -> marks the saved draft Ready for Student Review; same shape as getDraft
 export const markReady = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/ready`, body).then((res) => res.data.data);
 
-// REQ-081: POST with { version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
+// REQ-081: POST with { termId, version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
 export const processSchedule = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/process`, body).then((res) => res.data.data);
