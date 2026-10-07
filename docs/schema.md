@@ -31,10 +31,12 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35); future consumers 023, 025-027 |
 | `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `status`, `groupNumber`, `template` (-> ScheduleTemplate); the sessions are derived from the template, not stored as `entries[]`; unique on student + term | 030-034, 049 |
+| `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
+| `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
 
 ### Planned (Sprint 1)
 
-The remaining planning rows are team reference only. `Term` and `Offering` are built; their current contracts are detailed below.
+The remaining planning rows are team reference only. `Term`, `Offering`, `Wallet` and `WalletTransaction` are built; their current contracts are detailed below.
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
@@ -43,7 +45,6 @@ The remaining planning rows are team reference only. `Term` and `Offering` are b
 | `AcademicRecord` | One row per course attempt: history, transcript, failed courses. | `student`, `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `status` (passed/failed/current/unattended), `grade`, `gradePoint` | 054-056, 061 |
 | `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
-| `Wallet` + `WalletTransaction` | Balance and its history. The balance changes only together with a transaction row. | Wallet: `student` (unique), `balance`. Transaction: `student`, `type` (credit/debit), `amount`, `balanceAfter`, `description`, `related` | 089 |
 
 ### Implemented Term contract (REQ-016/017)
 
@@ -132,6 +133,25 @@ Advising-student schedules are not stored here; they get their own model with a 
 - On success the service sets `Student.groupNumber` and `Student.workflowStatus` = `Schedule Assigned` (design decision 6).
 - Auto-assign places only students without a schedule in that term, each in the least-full published group; it never moves an assigned student. Moving a student is a manual reassign.
 
+### Implemented Wallet contract (REQ-089)
+
+`server/src/models/Wallet.js` and `server/src/models/WalletTransaction.js` define collections `wallets` and `wallettransactions`.
+
+| Field | Stored type / rule |
+| --- | --- |
+| `Wallet.student` | Required ObjectId reference to `Student`; unique, so a student has at most one wallet. |
+| `Wallet.balance` | Required number, default 0, never below 0. |
+| `WalletTransaction.student` | Required ObjectId reference to `Student`. |
+| `WalletTransaction.type` | Required `credit` (refund) or `debit` (payment) from `WALLET_TRANSACTION_TYPE_VALUES`. |
+| `WalletTransaction.amount` | Required number, at least 1. Always positive; `type` gives the direction. |
+| `WalletTransaction.balanceAfter` | Required number, never below 0: the wallet balance right after this transaction. |
+| `WalletTransaction.description` | Required trimmed string, at most 200 characters. |
+| `WalletTransaction.related` | Optional `{ kind, id }` pointing at the request or payment that caused the transaction, for example `{ kind: 'ExtraHoursRequest', id }`. Empty in Sprint 1. |
+
+- REQ-089 is read-only: `GET /api/wallets` (advising students only) returns the logged-in student's `balance` and `transactions`, newest first. A student without a wallet gets balance 0 and an empty list; reading never creates a wallet.
+- Features that move money (Sprint 2: wallet payment and refunds) must update `Wallet.balance` and insert the `WalletTransaction` together, with `balanceAfter` equal to the new balance, and should fill `related` with the request or payment that caused it.
+- Amounts are in EGP (the workbook prices extra hours in EGP). Demo data: `server/seeds/06-wallets.seed.js` (3 advising students).
+
 ### Planned (Sprint 2, sketch only)
 `SwapRequest`, `SlotChangeRequest`, `MandatoryRemovalRequest`, `ExtraHoursRequest`, `FinancialRecord`, `GraduationPlan`,
 `ExitExamRequest`, `ScheduleActivity` (audit log of processing/reopening), `CalendarConnection`. Design them when Sprint 2 starts.
@@ -153,7 +173,7 @@ erDiagram
   ScheduleTemplate ||--o{ Schedule : "assigned group"
   Student ||--o{ AcademicRecord : "attempts"
   Student ||--o{ Preference : "submits"
-  Student ||--|| Wallet : "owns"
+  Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
   User ||--o{ RevokedToken : "logged-out tokens"
@@ -164,6 +184,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **User, Student**: everyone.
 - **Term, Course, Offering**: templates, schedules, swaps, advising. The owners of REQ-016/017, 018-021 and 022-027 should merge their models into `dev` early (first 1-2 days), because schedule work depends on them.
 - **Schedule**: REQ-030-034 and 049 now, the whole advising workflow in Sprint 2.
+- **Wallet, WalletTransaction**: REQ-089 now; wallet payment and refunds in Sprint 2.
 
 ## Design decisions
 1. **One `User` collection with five roles** (`normal_student`, `advising_student`, `advisor`, `coordinator`, `administrator`): matches the five stakeholders in the workbook, so authorisation is a single check. A student moving from normal to advising is a change of `role`.
@@ -184,6 +205,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
    - Two sessions may not overlap, except two every-other-week sessions of the same type (lecture with lecture, tutorial with tutorial, lab with lab) in different weeks.
    - A draft may be partial but never wrong; publishing needs every course fully covered.
    - Only the picks and the draft/published status can change (term, major, semester and group are fixed), and only until a `Schedule` references the template through `Schedule.template`. After that `PATCH` answers 409, so REQ-030 must store `Schedule.template` as the template's ObjectId.
+12. **Wallet (REQ-089).** The balance is stored on `Wallet` and every change to it is recorded as one `WalletTransaction` with the resulting `balanceAfter`, so the history always explains the balance. Transactions are never edited or deleted; a mistake is corrected with a new transaction. A student without a wallet is shown balance 0 rather than creating an empty wallet on read.
 
 ## Open questions (decide once, then update constants and this file)
 - Student ID format: the workbook says `XX-XXXX` but its example is `64-12345`. The code accepts 4 or 5 digits after the dash (`STUDENT_ID_REGEX`).
