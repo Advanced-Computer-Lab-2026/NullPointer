@@ -2,23 +2,49 @@ import { Route, Routes } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
 import ProtectedRoute from './routes/ProtectedRoute';
 import LoginPage from './pages/auth/LoginPage';
+import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
-import NotFoundPage from './pages/NotFoundPage';
+import CoursesPage from './pages/courses/CoursesPage';
 
-// Add your feature's pages inside the <AppLayout> route below, for example:
-//   <Route path="/courses" element={<CoursesPage />} />
-// Pages only some roles may open go inside their own guard:
-//   <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
-//     <Route path="/students" element={<StudentsPage />} />
-//   </Route>
-// Also add a sidebar link in layouts/navItems.js.
+import ProfilePage from './pages/profile/ProfilePage';
+import NotificationsPage from './pages/notifications/NotificationsPage';
+import NotFoundPage from './pages/NotFoundPage';
+import OfferingsPage from './pages/OfferingsPage';
+import TermsPage from './pages/terms/TermsPage';
+import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
+import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
+import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
+import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
+import { ROLES } from './utils/constants';
+
+// Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+          </Route>
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
+            <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
+            <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
+            <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />

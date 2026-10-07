@@ -3,7 +3,6 @@ import {
   MAJORS,
   SLOT_DAYS,
   SLOT_TIME_REGEX,
-  SLOT_TYPES,
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 
@@ -32,28 +31,14 @@ const eligibleGroupSchema = Joi.object({
   semester: Joi.number().integer().min(1).max(12).required(),
 });
 
-// Requires a lecture in all four allowed course configurations.
-function validateLectureSlots(slots, helpers) {
-  // Check whether the submitted slots include at least one lecture.
-  if (!slots.some((slot) => slot.type === SLOT_TYPES.LECTURE)) {
-    return helpers.message('At least one lecture slot is required');
-  }
-  return slots;
-}
-
 export const createOfferingSchema = Joi.object({
-  // #TODO REQ-018: replace code/name stub input with an existing catalogue Course ObjectId.
-  // Do not normalize curriculum codes; they must retain their exact case and spacing.
-  course: Joi.object({
-    code: Joi.string().pattern(/\S/).required(),
-    name: Joi.string().trim().required(),
-  }).required(),
+  course: Joi.string().hex().length(24).required(),
   term: Joi.string().hex().length(24).required(),
   // #TODO: change name validation when the instructor reference contract is defined.
   instructors: Joi.array().items(Joi.string().trim().required()).min(1).required(),
   eligibleGroups: Joi.array().items(eligibleGroupSchema).min(1).required(),
   isPublished: Joi.boolean().strict().required(),
-  slots: Joi.array().items(slotSchema).min(1).custom(validateLectureSlots).required(),
+  slots: Joi.array().items(slotSchema).min(1).required(),
 }).required();
 
 export const listOfferingsQuerySchema = Joi.object({

@@ -11,6 +11,11 @@ export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
 export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const SEASONS = TERM_SEASONS;
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+// Catalogue major codes follow the curriculum sheet; student majors retain their existing values.
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // Catalogue codes include CHEMp 102.
 export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
 
 export const SLOT_TYPES = Object.freeze({
@@ -37,6 +42,19 @@ export const STUDENT_ID_REGEX = /^\d{2}-\d{4,5}$/;
 
 export const MAJORS = ['CS', 'DMET'];
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+
+// REQ-030: a student's schedule for one term (Schedule model).
+// Workbook REQ-030: a schedule created from the group's published template is a "processed" schedule.
+export const SCHEDULE_STATUSES = Object.freeze({ PROCESSED: 'processed' });
+export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUSES);
+// REQ-006: normal-student workflow statuses (Student.workflowStatus), set by services only.
+export const NORMAL_WORKFLOW_STATUSES = Object.freeze({
+  SCHEDULE_ASSIGNED: 'Schedule Assigned',
+  SWAP_REQUEST_OPEN: 'Swap Request Open',
+  SWAP_COMPLETED: 'Swap Completed',
+  SWAP_WITHDRAWN: 'Swap Withdrawn',
+  SWAP_EXPIRED: 'Swap Expired',
+});
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
@@ -44,3 +62,14 @@ export const ADVISING_REASONS = [
   'Undeclared major',
   'Transfer',
 ];
+
+// REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
+export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
+
+// REQ-028: standard schedule templates for normal students.
+export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
+export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
+// Workbook curriculum note: 2 hours = 1 lecture, tutorial or lab.
+export const HOURS_PER_SESSION = 2;
+// An odd hour is covered by a session held every other week, in week A or week B.
+export const ALTERNATING_WEEKS = ['A', 'B'];
