@@ -9,6 +9,9 @@ const userSchema = new mongoose.Schema(
     fullName: { type: String, required: true, trim: true },
     role: { type: String, enum: ROLE_VALUES, required: true },
     isActive: { type: Boolean, default: true },
+    // REQ-010: who last activated or deactivated the account, and when. Accounts are never deleted.
+    statusChangedAt: { type: Date },
+    statusChangedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     resetToken: { type: String },
     resetTokenExpires: { type: Date },
   },

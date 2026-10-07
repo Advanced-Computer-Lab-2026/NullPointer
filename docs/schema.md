@@ -65,7 +65,7 @@ There are exactly six date/deadline fields. No chronological ordering, containme
 
 Dependent advising and swap services must read the current stored term and call `assertDeadlineOpen()` from `server/src/utils/deadline.js` immediately before the affected mutation. The exact deadline instant is allowed; strictly later actions receive `403`. Missing or invalid stored deadline dates fail closed with `TypeError`. The guard does not restrict term administration or read-only actions. Advising/swap action endpoints and their authorization/atomicity are the responsibility of those separate requirement owners; supplying the term and guard does not claim those workflows are implemented.
 
-### Implemented Offering contract (REQ-022 / USS-35)
+### Implemented Offering contract (REQ-022 / REQ-023 / USS-35)
 
 `server/src/models/Offering.js` defines MongoDB collection `offerings`. The administrator
 creates an offering through `POST /api/offerings`. The service resolves existing Course
@@ -99,13 +99,20 @@ document. It does not infer eligibility, required slot types or capacities from 
 hours or recommended semesters. Catalogue major codes (`CSEN`, `DMET`) and recommended
 semesters (1-10) remain distinct from offering eligibility (`CS`, `DMET`, semesters 1-12).
 
+REQ-023 adds administrator-only reads. `GET /api/offerings` requires a valid selected
+term and returns its published and unpublished offerings with populated Course and Term
+records plus pagination metadata. `GET /api/offerings/:offeringId` returns one populated
+offering. Hydrated slot serialization includes `remainingCapacity`, calculated from the
+stored maximum and assigned count. The client selects a stored term by academic year and
+season, then selects an offering from that term's list; it never accepts a manually typed
+identifier for this flow.
+
 `getPublishedOfferingForTerm(offeringId, termId)` loads an offering in the selected term,
-returns 404 for missing/wrong-term offerings and 403 for unpublished ones. This is a
-service guard for future scheduling callers, not a scheduling endpoint. Editing or
-listing offerings, assigning students, and downstream scheduling mutations are outside
-REQ-022's current implementation. Future owners must call the guard immediately before
-their mutation and handle concurrency if publication can change. See [REQ-22.md](REQ-22.md)
-for the API contract and manual verification.
+returns 404 for missing/wrong-term offerings and 403 for unpublished ones. Schedule
+template selection filters to published offerings, and the assignment service also checks
+publication in its atomic seat update. Editing or deleting offerings remains outside the
+current scope. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for API contracts and
+verification.
 
 ### Implemented Schedule contract (REQ-030)
 

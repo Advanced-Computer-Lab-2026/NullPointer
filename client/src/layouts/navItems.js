@@ -6,6 +6,7 @@ import { ROLES } from '../utils/constants';
 // This only hides the link: also guard the route in App.jsx and the endpoint on the server.
 const navItems = [
   { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR] },
+  { label: 'View course offerings', path: '/offerings/view', roles: [ROLES.ADMINISTRATOR] },
   { label: 'My Profile', path: '/profile' },
   { label: 'Notifications', path: '/notifications' },
   { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
@@ -18,6 +19,7 @@ const navItems = [
     path: '/academic-history',
     roles: [ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR],
   },
+  { label: 'User Accounts', path: '/users', roles: [ROLES.ADMINISTRATOR] }
 ];
 
 export default navItems;
