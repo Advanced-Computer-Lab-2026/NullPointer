@@ -443,5 +443,11 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(res.status).toBe(400);
       expect(Course.findById).not.toHaveBeenCalled();
     });
+    it('51. rejects a name change on a course that already has no offering season', async () => {
+  doc = makeDoc({ offeringSeasons: [] });
+  Course.findById.mockResolvedValue(doc);
+  const res = await patch({ name: 'New Name' }, admin);
+  expectRejected(res, 'offering season');
+});
   });
 });

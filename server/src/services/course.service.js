@@ -77,7 +77,12 @@ export async function updateCourse(id, data) {
   }
 
   course.set(changes);
-
+ if (!course.majors.length) {
+  throw ApiError.badRequest('A course needs at least one major');
+}
+if (!course.offeringSeasons.length) {
+  throw ApiError.badRequest('A course needs at least one offering season');
+}
   // The rules that depend on several fields are checked on the final result, not only on what was sent.
   if (!course.recommendedSemesters.length) {
     throw ApiError.badRequest('A course needs at least one recommended semester');
@@ -107,4 +112,27 @@ export async function updateCourse(id, data) {
     await session.endSession();
   }
   return course;
+}
+
+export async function deleteCourse(id) {
+  const course = await Course.findById(id);
+  if (!course) throw ApiError.notFound('Course not found');
+
+
+  let removed = 0;
+  const session = await Course.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await Course.deleteOne({ _id: course._id }, { session });
+      const result = await Course.updateMany(
+        { prerequisites: course.code },
+        { $pull: { prerequisites: course.code } },
+        { session },
+      );
+      removed = result.modifiedCount ?? 0;
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { _id: course._id, code: course.code, name: course.name, removedFromPrerequisites: removed };
 }

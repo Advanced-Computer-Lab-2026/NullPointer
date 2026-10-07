@@ -297,7 +297,7 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
                   errors.code ||
                   (isEdit
                     ? 'Changing the code also updates every course that lists it as a prerequisite.'
-                    : 'Format: CSEN 102 (letters, one space, 2-4 digits)')
+                    : 'Format: CSEN 102 (letters, one space, 3-4 digits)')
                 }
               />
               <TextField
