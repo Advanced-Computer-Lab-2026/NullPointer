@@ -282,6 +282,31 @@ Run `npm run seed` once (see the README). It creates one administrator (`admin@g
 two normal students (emails like `ahmed.hassan@student.guc.edu.eg`). All use the password set in `SEED_PASSWORD`
 (default `Password123!`). Sign in as the role you are building for.
 
+## Swap destinations: current implementation (REQ-034)
+A normal student sees the other groups of a term they could swap their whole schedule with, and each group's weekly
+timetable. A group is listed when it is a published template of the same term whose set of course codes is exactly the
+same as the student's own group (no extra, no missing course). The student's own group is not listed; groups of another
+major or semester with the identical course set are listed. Both of these points are provisional until the PO confirms
+them and live in one function, `isEligibleDestination` in `swapDestination.service.js`. View only: requesting a swap is
+REQ-035, and nothing is written to the database (it reads `Schedule`, `ScheduleTemplate`, `Offering` and `Term`).
+No other student's name, id or group size is returned: groups are compared, not students. Every endpoint below is for
+normal students only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/swap-destinations/terms` | The terms in which the student has a standard schedule, with their group number. |
+| `GET /api/swap-destinations?term` | The student's own group and every eligible destination group, each with its course codes and full weekly sessions. |
+
+| Path | What it is |
+|---|---|
+| `server/src/routes/swap-destinations.routes.js` | The URLs above, with the role check and Joi validation. |
+| `server/src/middleware/swapDestination.validation.js` | The Joi schema for the `term` query. |
+| `server/src/controllers/swapDestination.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/swapDestination.service.js` | Finds the student's group, compares course-code sets and builds each group's sessions (one query per collection), reusing `loadOfferings`, `findSlot` and `templatePicks` from `scheduleSessions.service.js`. |
+| `client/src/api/swapDestinations.js` | The API calls. |
+| `client/src/pages/swapDestinations/SwapDestinationsPage.jsx` | The Swap Destinations page (`/swap-destinations`): term choice, the student's group and the eligible groups. |
+| `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
+
 ## How to add a feature (checklist)
 
 **Backend** (for example "course catalogue")
