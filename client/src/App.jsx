@@ -17,6 +17,7 @@ import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignm
 import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
 import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
 import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
+import UserAccountsPage from './pages/users/UserAccountsPage';
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 
@@ -40,7 +41,9 @@ export default function App() {
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
             <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
-
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/users" element={<UserAccountsPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
