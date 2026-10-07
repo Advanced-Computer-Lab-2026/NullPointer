@@ -39,9 +39,19 @@ export function slotTone(theme, type) {
   };
 }
 
-// Schedule statuses as stored by the Schedule model (REQ-030), with what each audience is told.
-// Only processed schedules exist for now; add a status here if the model gets more.
+// Schedule statuses (standard schedules REQ-030, advising schedules REQ-062 on), with what each audience is told.
+// Students never see a draft; advisors and coordinators do.
 export const SCHEDULE_STATUSES = {
+  draft: {
+    label: 'Draft',
+    student: '',
+    staff: 'This draft is still being prepared and is not visible to the student.',
+  },
+  ready_for_review: {
+    label: 'Ready for Student Review',
+    student: 'Your advisor has finished your schedule. Review it; it is not final yet.',
+    staff: 'The student can now review this schedule. It is not final yet.',
+  },
   processed: {
     label: 'Processed',
     student: 'This is your final schedule for the term.',

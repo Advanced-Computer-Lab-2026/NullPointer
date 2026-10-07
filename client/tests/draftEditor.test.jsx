@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import DraftEditorPage from '../src/pages/advisingSchedules/DraftEditorPage';
-import { getDraft, saveDraft } from '../src/api/advisingSchedules';
+import { getDraft, saveDraft, markReady } from '../src/api/advisingSchedules';
 
 // REQ-074: the draft editor loads the saved draft, tracks unsaved changes and saves with the version.
-vi.mock('../src/api/advisingSchedules', () => ({ getDraft: vi.fn(), saveDraft: vi.fn() }));
+vi.mock('../src/api/advisingSchedules', () => ({
+  getDraft: vi.fn(),
+  saveDraft: vi.fn(),
+  markReady: vi.fn(),
+}));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -105,5 +109,45 @@ describe('REQ-074 draft editor page', () => {
     getDraft.mockRejectedValue({ response: { data: { message: 'Create a draft first' } } });
     renderPage();
     expect(await screen.findByText('Create a draft first')).toBeTruthy();
+  });
+});
+
+describe('REQ-080 mark ready for review', () => {
+  const picked = [{ offeringId: 'o1', slotId: 's1', week: null }];
+  const ready = { canMarkReady: true, issues: [] };
+
+  it('lists what still blocks the draft and keeps the button disabled', async () => {
+    getDraft.mockResolvedValue({
+      ...draft(picked),
+      readiness: {
+        canMarkReady: false,
+        issues: [{ code: 'MISSING_SLOT', message: 'CSEN 301 has no lab assigned' }],
+      },
+    });
+    renderPage();
+    expect(await screen.findByText('CSEN 301 has no lab assigned')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mark ready for review' }).disabled).toBe(true);
+  });
+
+  it('asks for confirmation, then marks the saved draft ready with its version', async () => {
+    getDraft.mockResolvedValue({ ...draft(picked), readiness: ready });
+    markReady.mockResolvedValue({
+      ...draft(picked, { status: 'ready_for_review', isEditable: false }),
+      readiness: { canMarkReady: false, issues: [] },
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark ready for review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark ready' }));
+    await waitFor(() => expect(markReady).toHaveBeenCalledWith('64-10001', { version: VERSION }));
+    expect(await screen.findByText(/The student can now see this schedule/)).toBeTruthy();
+    expect(screen.getByText(/so it can no longer be edited here/)).toBeTruthy();
+  });
+
+  it('needs unsaved changes to be saved first', async () => {
+    getDraft.mockResolvedValue({ ...draft(), readiness: ready });
+    renderPage();
+    fireEvent.click(await screen.findByText('Lecture 1 · Sat 08:15–09:45 · H13'));
+    expect(screen.getByText(/Save your changes first/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mark ready for review' }).disabled).toBe(true);
   });
 });

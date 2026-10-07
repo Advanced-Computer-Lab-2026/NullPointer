@@ -7,6 +7,11 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   IconButton,
   InputAdornment,
   MenuItem,
@@ -20,9 +25,10 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import PageHeader from '../../components/PageHeader';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
-import { getDraft, saveDraft } from '../../api/advisingSchedules';
+import { getDraft, saveDraft, markReady } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
 import { SLOT_TYPE_LABELS, SLOT_TYPE_ORDER } from '../../utils/scheduleConstants';
 import {
@@ -96,8 +102,57 @@ function OfferingCard({ offering, picks, disabled, onToggle }) {
   );
 }
 
+// REQ-080: what still blocks the saved draft, and the button that marks it ready for the student's review.
+function ReadinessCard({ readiness, dirty, editable, busy, onMarkReady }) {
+  const { canMarkReady, issues } = readiness;
+  return (
+    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2.5 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={2}
+        sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+      >
+        <Box>
+          <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+            Ready for student review
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            {dirty
+              ? 'Save your changes first. The checks below are for the saved draft.'
+              : issues.length
+                ? 'Fix these before the student can see the schedule.'
+                : 'The saved draft is complete. Marking it ready lets the student see it (read-only).'}
+          </Typography>
+        </Box>
+        <Button
+          variant="contained"
+          color="success"
+          onClick={onMarkReady}
+          disabled={!editable || dirty || !canMarkReady || busy}
+          startIcon={
+            busy ? <CircularProgress size={18} color="inherit" /> : <FactCheckOutlinedIcon />
+          }
+          sx={{ flexShrink: 0 }}
+        >
+          Mark ready for review
+        </Button>
+      </Stack>
+      {issues.length > 0 && (
+        <Stack component="ul" spacing={0.5} sx={{ mt: 1.5, mb: 0, pl: 2.5 }}>
+          {issues.map((issue) => (
+            <Typography component="li" variant="body2" key={issue.message}>
+              {issue.message}
+            </Typography>
+          ))}
+        </Stack>
+      )}
+    </Paper>
+  );
+}
+
 // REQ-074: an Advisor or Coordinator opens a saved draft, keeps editing it and saves it again,
 // even while it is still incomplete. Seats are not taken yet (REQ-076).
+// REQ-080: when the saved draft is complete and valid, it can be marked ready for the student's review.
 export default function DraftEditorPage() {
   const { studentId } = useParams();
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
@@ -105,6 +160,8 @@ export default function DraftEditorPage() {
   const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null); // { severity, text }
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [marking, setMarking] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -179,6 +236,25 @@ export default function DraftEditorPage() {
     }
   }
 
+  async function handleMarkReady() {
+    setConfirmOpen(false);
+    setMarking(true);
+    setMessage(null);
+    try {
+      const saved = await markReady(studentId, { version: schedule.version });
+      setLoad({ loading: false, data: saved, error: '' });
+      setPicks(saved.schedule.entries);
+      setMessage({
+        severity: 'success',
+        text: 'Marked ready for review. The student can now see this schedule.',
+      });
+    } catch (err) {
+      setMessage({ severity: 'error', text: getErrorMessage(err) });
+    } finally {
+      setMarking(false);
+    }
+  }
+
   return (
     <Stack spacing={3}>
       <PageHeader
@@ -222,7 +298,9 @@ export default function DraftEditorPage() {
         <Alert severity="info" variant="outlined">
           {schedule.status === 'draft'
             ? 'The advising deadline has passed, so this draft can no longer be edited.'
-            : 'Only a draft can be edited. Reopen the schedule first.'}
+            : schedule.status === 'ready_for_review'
+              ? "This schedule is ready for the student's review, so it can no longer be edited here."
+              : 'Only a draft can be edited. Reopen the schedule first.'}
         </Alert>
       )}
       {message && (
@@ -230,6 +308,30 @@ export default function DraftEditorPage() {
           {message.text}
         </Alert>
       )}
+      {schedule.status === 'draft' && (
+        <ReadinessCard
+          readiness={data.readiness ?? { canMarkReady: false, issues: [] }}
+          dirty={dirty}
+          editable={editable}
+          busy={marking}
+          onMarkReady={() => setConfirmOpen(true)}
+        />
+      )}
+      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
+        <DialogTitle>Mark ready for student review?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {student.fullName} will be able to see this schedule (read-only), and it can no longer
+            be edited here.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
+          <Button variant="contained" color="success" onClick={handleMarkReady}>
+            Mark ready
+          </Button>
+        </DialogActions>
+      </Dialog>
       {clashes && (
         <Alert severity="warning" variant="outlined">
           Some picked slots clash. You can still save the draft, but it cannot be processed like

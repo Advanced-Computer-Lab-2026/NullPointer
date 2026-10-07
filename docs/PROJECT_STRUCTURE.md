@@ -193,7 +193,7 @@ group's `ScheduleTemplate`; an advising schedule lists them in `entries`. Classe
 Week A or Week B. Terms, courses, offerings, schedule templates and schedules are all read through their models,
 only in `scheduleLookup.js`. Advising schedules built by staff live in `AdvisingSchedule` (see below).
 
-## Advising schedules (REQ-062/074)
+## Advising schedules (REQ-062/074/080)
 
 | Method and URL | Who | What it does |
 | --- | --- | --- |
@@ -201,6 +201,7 @@ only in `scheduleLookup.js`. Advising schedules built by staff live in `Advising
 | `POST /api/advising-schedules/students/:studentId` | Advisor, coordinator | Create an open, empty draft for the term being advised, before its advising deadline (REQ-062). |
 | `GET /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Open the saved draft, with the term's published offerings and their slots to pick from (REQ-074). |
 | `PUT /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Save the picked slots, even if the draft is still incomplete; send back the `version` you loaded (REQ-074). |
+| `POST /api/advising-schedules/students/:studentId/draft/ready` | Advisor, coordinator | Mark the saved draft Ready for Student Review once it is complete and valid; the student can then see it, read-only (REQ-080). |
 
 Advisors work only on the advising students assigned to them; coordinators on any advising student; administrators and
 students are refused. There is one advising schedule per student per term (unique index), so two drafts can never be
@@ -208,6 +209,14 @@ created. Saving checks that every slot belongs to a published offering of the te
 course code and slot type from the database. It is atomic and only succeeds if nobody saved the draft since it was
 opened (`409` otherwise). Saving does not take seats yet: capacity, clashes and completeness are checked when slots are
 assigned (REQ-076/077/078) and before processing (REQ-079). Only a `draft` can be edited.
+
+REQ-080 marks a draft `ready_for_review` only when it has at least one course, every lecture, tutorial and lab type
+that each picked course offers, only published offerings of the term, and no timetable clash (week A and week B
+sessions never clash). The draft returned by `GET .../draft` includes `readiness: { canMarkReady, issues }`, so the
+editor lists what still blocks it. The change is atomic and refused if the draft was saved since it was opened.
+From then on the student sees the schedule on **My schedule** (REQ-031/032/033), never while it is a draft;
+advisors and coordinators also see drafts on **Student schedules**. `scheduleLookup.js` reads both `Schedule`
+(standard) and `AdvisingSchedule` (advising) documents.
 
 ## Course offerings: current implementation (REQ-022 / USS-35)
 

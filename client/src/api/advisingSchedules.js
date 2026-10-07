@@ -17,3 +17,7 @@ export const getDraft = (studentId) =>
 // REQ-074: PUT with { entries, version } -> saves the draft as it is now (it may be incomplete)
 export const saveDraft = (studentId, body) =>
   http.put(`${studentPath(studentId)}/draft`, body).then((res) => res.data.data);
+
+// REQ-080: POST with { version } -> marks the saved draft Ready for Student Review; same shape as getDraft
+export const markReady = (studentId, body) =>
+  http.post(`${studentPath(studentId)}/draft/ready`, body).then((res) => res.data.data);
