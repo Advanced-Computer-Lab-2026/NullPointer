@@ -61,7 +61,6 @@ export default function App() {
           >
             <Route path="/student-schedules" element={<StudentSchedulePage />} />
           </Route>
-          {/* REQ-028, REQ-029: coordinators manage schedule templates */}
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
           </Route>

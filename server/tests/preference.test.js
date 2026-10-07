@@ -231,6 +231,21 @@ describe('REQ-057 /api/preferences/me', () => {
     expect(res.body.message).toBe('Sunday cannot be both a preferred day and an avoided day');
   });
 
+  it('compares an avoided time range without a day with preferred ranges on every day', async () => {
+    const res = await request(app)
+      .put('/api/preferences/me')
+      .set('Authorization', tokenFor(user('advising_student')))
+      .send({
+        items: [
+          { type: 'preferredTimeRange', day: 'Sunday', startTime: '10:00', endTime: '13:00' },
+          { type: 'avoidedTimeRange', startTime: '12:00', endTime: '14:00' },
+        ],
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/overlaps preferred time range 10:00-13:00 on Sunday/);
+    expect(Preference.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('blocks changes after the advising deadline', async () => {
     findOpenAdvisingTerm.mockResolvedValue(null);
     findLatestTerm.mockResolvedValue({ ...openTerm, advisingDeadline: new Date('2020-01-01') });
@@ -242,12 +257,36 @@ describe('REQ-057 /api/preferences/me', () => {
     expect(res.body.message).toMatch(/advising deadline has passed/);
   });
 
-  it('requires a preference or a note', async () => {
+  it('requires a preference or a note the first time', async () => {
+    Preference.findOneAndUpdate.mockReturnValue(lean(null));
     const res = await request(app)
       .put('/api/preferences/me')
       .set('Authorization', tokenFor(user('advising_student')))
       .send({ items: [], note: '' });
     expect(res.status).toBe(400);
     expect(res.body.message).toBe('Add at least one preference or a note');
+    const [, , options] = Preference.findOneAndUpdate.mock.calls[0];
+    expect(options).toMatchObject({ upsert: false });
+  });
+
+  it('lets the student withdraw all submitted preferences', async () => {
+    Preference.findOneAndUpdate.mockReturnValue(
+      lean({
+        items: [],
+        note: '',
+        revision: 3,
+        submittedAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+    const res = await request(app)
+      .put('/api/preferences/me')
+      .set('Authorization', tokenFor(user('advising_student')))
+      .send({ items: [], note: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.preferences).toMatchObject({ items: [], note: '', revision: 3 });
+    const [, update, options] = Preference.findOneAndUpdate.mock.calls[0];
+    expect(update.$set).toEqual({ items: [], note: '' });
+    expect(options).toMatchObject({ upsert: false });
   });
 });

@@ -91,7 +91,8 @@ export function rankPreferences(items = []) {
     if (p.type !== T.AVOIDED_TIME_RANGE) return;
     const clash = preferredRanges.find(
       (q) =>
-        (q.day ?? null) === (p.day ?? null) && p.startTime < q.endTime && q.startTime < p.endTime,
+        // a range without a day applies to every day
+        (!q.day || !p.day || q.day === p.day) && p.startTime < q.endTime && q.startTime < p.endTime,
     );
     if (clash) add(i, `${describePreference(p)} overlaps ${describePreference(clash)}`);
   });
@@ -177,7 +178,8 @@ export async function saveMyPreferences(user, { termId, items = [], note = '' })
   }
 
   const ranked = rankPreferences(items);
-  if (!ranked.length && !note) throw ApiError.badRequest('Add at least one preference or a note');
+  // An empty list with no note withdraws submitted preferences; it cannot be a first submission.
+  const withdraw = !ranked.length && !note;
 
   const save = () =>
     Preference.findOneAndUpdate(
@@ -187,7 +189,7 @@ export async function saveMyPreferences(user, { termId, items = [], note = '' })
         $inc: { revision: 1 },
         $setOnInsert: { submittedAt: new Date() },
       },
-      { upsert: true, returnDocument: 'after', runValidators: true },
+      { upsert: !withdraw, returnDocument: 'after', runValidators: true },
     ).lean();
 
   let doc;
@@ -197,5 +199,6 @@ export async function saveMyPreferences(user, { termId, items = [], note = '' })
     if (err?.code !== 11000) throw err;
     doc = await save(); // two first submissions at the same moment: the second one becomes an update
   }
+  if (!doc) throw ApiError.badRequest('Add at least one preference or a note');
   return present(term, doc);
 }

@@ -17,16 +17,18 @@ import { findStudentByUserId, findStudentByStudentId, findSchedules } from './sc
  * Which schedule statuses a viewer may see for a student, or null if they may not see it at all.
  * The Schedule model (REQ-030) only stores processed schedules for now, so students see their own processed one.
  * - Normal and advising students: only their own processed schedule.
- * - Advisor: advising students' schedules only.
+ * - Advisor: only the advising students assigned to them (the student's `advisor`).
  * - Coordinator: any student's schedule. Administrator: any student's schedule, read-only.
  */
-export function visibleStatuses(viewerRole, targetRole, isOwnSchedule) {
+export function visibleStatuses(viewerRole, targetRole, isOwnSchedule, isAssignedAdvisor = false) {
   switch (viewerRole) {
     case ROLES.NORMAL_STUDENT:
     case ROLES.ADVISING_STUDENT:
       return isOwnSchedule ? [SCHEDULE_STATUSES.PROCESSED] : null;
     case ROLES.ADVISOR:
-      return targetRole === ROLES.ADVISING_STUDENT ? [...SCHEDULE_STATUS_VALUES] : null;
+      return targetRole === ROLES.ADVISING_STUDENT && isAssignedAdvisor
+        ? [...SCHEDULE_STATUS_VALUES]
+        : null;
     case ROLES.COORDINATOR:
     case ROLES.ADMINISTRATOR:
       return [...SCHEDULE_STATUS_VALUES];
@@ -232,10 +234,17 @@ const termSummary = (term) =>
 export async function loadVisibleSchedule(
   viewerRole,
   profile,
-  { isOwn, termId, onlyProcessed = false } = {},
+  { isOwn, termId, onlyProcessed = false, isAssignedAdvisor = false } = {},
 ) {
-  const statuses = visibleStatuses(viewerRole, profile.user?.role, isOwn);
-  if (!statuses) throw ApiError.forbidden("You are not allowed to view this student's schedule");
+  const targetRole = profile.user?.role;
+  const statuses = visibleStatuses(viewerRole, targetRole, isOwn, isAssignedAdvisor);
+  if (!statuses) {
+    throw ApiError.forbidden(
+      viewerRole === ROLES.ADVISOR && targetRole === ROLES.ADVISING_STUDENT
+        ? 'You can only view the schedules of advising students assigned to you'
+        : "You are not allowed to view this student's schedule",
+    );
+  }
   const allowed = onlyProcessed
     ? statuses.filter((s) => s === SCHEDULE_STATUSES.PROCESSED)
     : statuses;
@@ -299,6 +308,7 @@ export async function getStudentWeeklySchedule(viewer, studentId, { termId } = {
   const { header, sessions } = await loadVisibleSchedule(viewer.role, profile, {
     isOwn: false,
     termId,
+    isAssignedAdvisor: String(profile.advisor?._id ?? profile.advisor ?? '') === String(viewer._id),
   });
   return { ...header, weekDays: WEEK_DAYS, ...buildWeeklyCalendar(sessions) };
 }

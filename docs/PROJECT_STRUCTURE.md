@@ -181,12 +181,12 @@ Term administration supplies persisted deadlines and the reusable guard only. Ow
 | Method and URL | Who | What it does |
 | --- | --- | --- |
 | `GET /api/preferences/me` | Advising student | The open advising term, its deadline and my saved preferences (REQ-057). |
-| `PUT /api/preferences/me` | Advising student | Submit or update my ranked preferences before the advising deadline (REQ-057). |
+| `PUT /api/preferences/me` | Advising student | Submit or update my ranked preferences before the advising deadline; an empty list with no note withdraws them (REQ-057). |
 | `GET /api/schedules/me` | Students | My current weekly schedule, Saturday to Thursday, with days off (REQ-031). |
 | `GET /api/schedules/me/courses` | Students | My registered courses, their credit hours and the total (REQ-032). |
 | `GET /api/schedules/me/courses/:offeringId` | Students | One registered course's lecture, tutorial and lab details (REQ-033). |
 | `GET /api/schedules/me/pdf` | Students | My processed schedule as a PDF; `?disposition=inline` opens it for printing (REQ-049). |
-| `GET /api/schedules/students/:studentId` | Advisor, coordinator, administrator | A student's weekly schedule. Advisors see advising students only; administrators are read-only (REQ-031). |
+| `GET /api/schedules/students/:studentId` | Advisor, coordinator, administrator | A student's weekly schedule. Advisors see only the advising students assigned to them; administrators are read-only (REQ-031). |
 
 Students only ever see their own processed schedule. A standard (normal student) schedule takes its classes from the
 group's `ScheduleTemplate`; an advising schedule lists them in `entries`. Classes held every other week are marked
