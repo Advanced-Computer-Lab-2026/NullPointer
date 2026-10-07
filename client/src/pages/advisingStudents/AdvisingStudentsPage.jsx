@@ -51,6 +51,7 @@ const STATUS_OPTIONS = toOptions([
 ]);
 
 const FILTER_KEYS = ['advisor', 'major', 'advisingReason', 'scheduleStatus'];
+const SEARCH_DEBOUNCE_MS = 500;
 
 // One dropdown filter with an "All" choice
 function FilterSelect({ label, value, onChange, options, minWidth = 160 }) {
@@ -147,18 +148,20 @@ export default function AdvisingStudentsPage() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [advisorsInList, myId, user?.fullName, advisor]);
 
-  // Loads the table whenever the search text or a filter changes. The 300ms timer waits until typing stops.
+  // Loads the table whenever the search text or a filter changes. The timer avoids
+  // issuing a request for every keystroke while still allowing one-character terms.
   useEffect(() => {
     let ignore = false; // protects against an older request finishing after a newer one
     const timer = setTimeout(() => {
       const term = search.trim();
+      const hasSearch = term.length > 0;
       const active = Object.fromEntries(
         Object.entries({ advisor, major, advisingReason, scheduleStatus }).filter(([, v]) => v),
       );
       const hasFilters = Object.keys(active).length > 0;
 
       let request;
-      if (term && hasFilters) {
+      if (hasSearch && hasFilters) {
         // Both used: keep the students that match the search AND the filters
         request = Promise.all([searchAdvisingStudents(term), filterAdvisingStudents(active)]).then(
           ([found, filtered]) => {
@@ -168,7 +171,7 @@ export default function AdvisingStudentsPage() {
         );
       } else if (hasFilters) {
         request = filterAdvisingStudents(active);
-      } else if (term) {
+      } else if (hasSearch) {
         request = searchAdvisingStudents(term);
       } else {
         request = getAdvisingStudents();
@@ -186,7 +189,7 @@ export default function AdvisingStudentsPage() {
         .finally(() => {
           if (!ignore) setLoading(false);
         });
-    }, 300);
+    }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       ignore = true;
