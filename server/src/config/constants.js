@@ -66,6 +66,12 @@ export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
 export const HOURS_PER_SESSION = 2;
 // An odd hour is covered by a session held every other week, in week A or week B.
 export const ALTERNATING_WEEKS = ['A', 'B'];
+
+export const WALLET_TRANSACTION_TYPES = Object.freeze({
+  CREDIT: 'credit',
+  DEBIT: 'debit',
+});
+export const WALLET_TRANSACTION_TYPE_VALUES = Object.values(WALLET_TRANSACTION_TYPES);
 // REQ-054/055/056: academic records
 export const RECORD_STATUSES = ['passed', 'failed', 'current', 'unattended'];
 export const SITTINGS = ['regular', 'first_makeup', 'second_makeup'];
