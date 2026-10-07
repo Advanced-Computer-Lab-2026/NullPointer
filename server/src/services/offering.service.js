@@ -2,6 +2,7 @@ import Offering from '../models/Offering.js';
 import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import { ApiError } from '../utils/ApiError.js';
+import ScheduleTemplate from '../models/ScheduleTemplate.js';
 
 // Creates an offering and all embedded slots in one write, with no initial student assignments.
 export async function createOffering(offeringData) {
@@ -68,4 +69,61 @@ export async function getPublishedOfferingForTerm(offeringId, termId) {
     throw ApiError.forbidden('A course must have a published offering in the selected term');
   }
   return offering;
+}
+
+
+
+
+// REQ-026: deletes an offering with all its slots, unless students are assigned.
+export async function deleteOffering(offeringId) {
+  const offering = await Offering.findById(offeringId);
+  if (!offering) throw ApiError.notFound('Course offering not found');
+
+  if (offering.slots.some((slot) => slot.assignedCount > 0)) {
+    throw ApiError.conflict(
+      'This offering has assigned students. Move or remove them before deleting it',
+    );
+  }
+
+  // The filter repeats the "no assigned students" rule, so a student assigned meanwhile still blocks the delete.
+  const { deletedCount } = await Offering.deleteOne({
+    _id: offering._id,
+    'slots.assignedCount': { $not: { $gt: 0 } },
+  });
+  if (deletedCount === 0) {
+    throw ApiError.conflict('Students were assigned to this offering meanwhile. Reload and try again');
+  }
+  return { offeringId: offering._id };
+}
+
+// REQ-026: deletes one slot of an offering, unless students are assigned or it is the offering's
+// last slot. Returns the updated offering.
+export async function deleteSlot(offeringId, slotId) {
+  const offering = await Offering.findById(offeringId);
+  if (!offering) throw ApiError.notFound('Course offering not found');
+  const slot = offering.slots.id(slotId);
+  if (!slot) throw ApiError.notFound('Slot not found in this offering');
+
+  if (slot.assignedCount > 0) {
+    throw ApiError.conflict(
+      `This slot has ${slot.assignedCount} assigned student(s). Move or remove them before deleting it`,
+    );
+  }
+  if (offering.slots.length === 1) {
+    throw ApiError.badRequest('An offering needs at least one slot. Delete the whole offering instead');
+  }
+
+  // Removes the slot only if it still has no students and is still not the last slot.
+  const { modifiedCount } = await Offering.updateOne(
+    {
+      _id: offering._id,
+      slots: { $elemMatch: { _id: slot._id, assignedCount: 0 } },
+      'slots.1': { $exists: true },
+    },
+    { $pull: { slots: { _id: slot._id } } },
+  );
+  if (modifiedCount === 0) {
+    throw ApiError.conflict('This offering changed meanwhile. Reload and try again');
+  }
+  return getOffering(offering._id);
 }
