@@ -1,9 +1,5 @@
 import { ROLES } from '../utils/constants';
 
-// Sidebar links. Add one object per page you build, for example:
-//   { label: 'Students', path: '/students', roles: [ROLES.COORDINATOR, ROLES.ADVISOR] }
-// `roles` = who sees the link (leave it out to show it to everyone). Import ROLES from '../utils/constants'.
-// This only hides the link: also guard the route in App.jsx and the endpoint on the server.
 const navItems = [
   { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR] },
   { label: 'View course offerings', path: '/offerings/view', roles: [ROLES.ADMINISTRATOR] },
@@ -12,7 +8,7 @@ const navItems = [
   { label: 'Academic terms', path: '/terms', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Advising Students', path: '/advising-students', roles: [ROLES.ADVISOR] },
   { label: 'Schedule Templates', path: '/schedule-templates', roles: [ROLES.COORDINATOR] },
-  { label: 'Assign Students', path: '/schedule-assignments', roles: [ROLES.COORDINATOR] },
+  { label: 'Advisor Management', path: '/advisor-management', roles: [ROLES.COORDINATOR] },
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR] },
   { label: 'Swap Destinations', path: '/swap-destinations', roles: [ROLES.NORMAL_STUDENT] },
   { label: 'Academic History', path: '/academic-history', roles: [ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR] },
