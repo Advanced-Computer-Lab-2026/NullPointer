@@ -43,6 +43,10 @@ const createCourseSchema = Joi.object({
   if (recommendedSemesters.some((s) => !majors.includes(s.major))) {
     return helpers.message('Each recommended semester must use one of the selected majors');
   }
+  // One recommended semester per selected major: a major without an entry is not allowed.
+  if (majors.some((m) => !recommendedSemesters.some((s) => s.major === m))) {
+    return helpers.message('Every selected major needs a recommended semester');
+  }
   if (prerequisites.includes(value.code)) {
     return helpers.message('A course cannot be its own prerequisite');
   }
@@ -51,7 +55,7 @@ const createCourseSchema = Joi.object({
 
 // REQ-20: every field is optional, but at least one must be sent. No defaults here: a default would overwrite saved values.
 const updateCourseSchema = Joi.object({
-  code: Joi.forbidden().messages({ 'any.unknown': 'Course code cannot be changed' }),
+  code, // same format rule as on create; the service checks that no other course has it
   name: Joi.string().trim(),
   creditHours: Joi.number().min(0),
   lectureHours: Joi.number().min(0),

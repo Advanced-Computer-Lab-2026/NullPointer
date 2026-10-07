@@ -25,6 +25,7 @@ The planned field lists are a starting point, not a contract: change them when a
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive` | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
+| `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
 
 ### Planned (Sprint 1)
 
@@ -33,7 +34,6 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
 | `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
 | `Term` | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
-| `Course` | Catalogue entry (electives included). | `code` (unique, exactly as in the curriculum sheet, e.g. `CSEN 102`), `name`, `creditHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester }`; every course needs at least one, one per major), `offeringSeasons[]`, `prerequisites[]` (course codes), `lectureHours`, `tutorialHours`, `labHours` | 018-021, 128 |
 | `Offering` | A course offered in a term, with its slots. | `course`, `term`, `instructors[]`, `eligibleGroups[]` (major + semester), `isPublished`, `slots[]` (embedded: `type`, `groupNumber`, `day`, `startTime`, `endTime`, `room`, `maxCapacity`, `assignedCount`); unique on course + term | 022, 023, 025-027 |
 | `ScheduleTemplate` | Standard schedule for a major + semester + group (normal students). | `term`, `major`, `semester`, `groupNumber`, `courses[]` (`offering` + `slotIds[]`) | 028, 029 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term | 030-034, 049 |
@@ -87,8 +87,10 @@ These are read by several features. Adding a field is fine; renaming, removing o
 6. **`Student.workflowStatus` is set by services** when workflow actions happen. Nobody edits it by hand; list screens and filters read it.
 7. **Passwords**: only `passwordHash` (bcrypt) is stored and it is hidden from queries by default (`select: false`). Never log or return it.
 8. **Logout (REQ-003)** revokes a single token: every token carries a unique id (`jti`), `POST /api/auth/logout` stores that id in `RevokedToken`, and `authenticate` rejects stored ids. Tokens are not kept in the database otherwise. Tokens issued before this existed have no id and just expire.
+9. **Course rules.** The code can be changed by the administrator. A new code must be valid and not used by another course (409). A rename also replaces the old code in every other course's prerequisites, in one transaction. Owners of collections that store a course code as text must add their update to `updateCourseCodeReferences` in `course.service.js`. Every course has at least one major and one offering season, and every selected major has exactly one `recommendedSemesters` entry.
 
 ## Open questions (decide once, then update constants and this file)
 - Student ID format: the workbook says `XX-XXXX` but its example is `64-12345`. The code accepts 4 or 5 digits after the dash (`STUDENT_ID_REGEX`).
+- Course majors: `Course.majors` and `recommendedSemesters[].major` use `MAJORSCODE` (`CSEN`, `DMET`), while `Student.major` uses `MAJORS` (`CS`, `DMET`). Decide whether to merge them into one constant.
 - Week days: `Saturday` to `Thursday` is assumed. Confirm against the university timetable.
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.

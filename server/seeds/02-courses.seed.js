@@ -1,28 +1,31 @@
 // A small course catalogue (core, elective and humanities) so the catalogue screens have data to show.
-// Codes follow the curriculum sheet format ("CSEN 102"). Safe to run twice: only missing courses are created.
+// Codes follow the curriculum sheet format ("CSEN 102"). Every course has ONE recommended semester per selected major.
+// Safe to run twice: courses are upserted by code, so nothing is duplicated (it also resets a seeded course to these values).
 import Course from '../src/models/Course.js';
+import { COURSE_TYPES, MAJORSCODE, SEASONS } from '../src/config/constants.js';
 
-const ALL_SEASONS = ['Winter', 'Spring', 'Summer'];
-const WS = ['Winter', 'Spring'];
+const [A, B] = MAJORSCODE; // the two course majors
+const ALL_SEASONS = [...SEASONS];
+const WS = [SEASONS[0], SEASONS[1]];
 
-// [code, name, creditHours, lecture, tutorial, lab, type, majors, recommendedSemesters, offeringSeasons, prerequisites]
+// [code, name, creditHours, lecture, tutorial, lab, type, majors, recommendedSemesters (major -> semester), offeringSeasons, prerequisites]
 const rows = [
-  ['CSEN 102', 'Introduction to Computer Science', 6, 2, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, WS, []],
-  ['CSEN 202', 'Introduction to Programming', 6, 2, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, WS, ['CSEN 102']],
-  ['CSEN 301', 'Data Structures and Algorithms', 7, 3, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 3, DMET: 3 }, WS, ['CSEN 202']],
-  ['CSEN 401', 'Computer Programming Lab', 4, 1, 0, 3, 'core', ['CSEN'], { CSEN: 4 }, WS, ['CSEN 301']],
-  ['CSEN 501', 'Operating Systems', 6, 3, 1, 1, 'core', ['CSEN'], { CSEN: 5 }, WS, ['CSEN 301']],
-  ['CSEN 601', 'Database Systems', 6, 3, 1, 1, 'core', ['CSEN', 'DMET'], { CSEN: 6, DMET: 6 }, ALL_SEASONS, ['CSEN 301']],
-  ['CSEN 701', 'Software Engineering', 6, 3, 1, 1, 'core', ['CSEN'], { CSEN: 7 }, WS, ['CSEN 601']],
-  ['DMET 101', 'Introduction to Digital Media', 5, 2, 1, 2, 'core', ['DMET'], { DMET: 1 }, WS, []],
-  ['DMET 301', 'Computer Graphics', 6, 3, 1, 1, 'core', ['DMET'], { DMET: 3 }, WS, ['CSEN 202']],
-  ['DMET 502', 'Multimedia Systems', 6, 3, 1, 1, 'core', ['DMET', 'CSEN'], { DMET: 5, CSEN: 7 }, WS, ['DMET 301']],
-  ['MATH 101', 'Mathematics I', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
-  ['MATH 201', 'Mathematics II', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, ['MATH 101']],
-  ['CSEN 801', 'Machine Learning', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], {}, ['Winter'], ['CSEN 301']],
-  ['CSEN 802', 'Computer Vision', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], {}, ['Spring'], ['CSEN 301']],
-  ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], {}, ALL_SEASONS, []],
-  ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], {}, ALL_SEASONS, []],
+  ['CSEN 102', 'Introduction to Computer Science', 6, 2, 1, 2, 'core', [A, B], { [A]: 1, [B]: 1 }, WS, []],
+  ['CSEN 202', 'Introduction to Programming', 6, 2, 1, 2, 'core', [A, B], { [A]: 2, [B]: 2 }, WS, ['CSEN 102']],
+  ['CSEN 301', 'Data Structures and Algorithms', 7, 3, 1, 2, 'core', [A, B], { [A]: 3, [B]: 3 }, WS, ['CSEN 202']],
+  ['CSEN 401', 'Computer Programming Lab', 4, 1, 0, 3, 'core', [A], { [A]: 4 }, WS, ['CSEN 301']],
+  ['CSEN 501', 'Operating Systems', 6, 3, 1, 1, 'core', [A], { [A]: 5 }, WS, ['CSEN 301']],
+  ['CSEN 601', 'Database Systems', 6, 3, 1, 1, 'core', [A, B], { [A]: 6, [B]: 6 }, ALL_SEASONS, ['CSEN 301']],
+  ['CSEN 701', 'Software Engineering', 6, 3, 1, 1, 'core', [A], { [A]: 7 }, WS, ['CSEN 601']],
+  ['DMET 101', 'Introduction to Digital Media', 5, 2, 1, 2, 'core', [B], { [B]: 1 }, WS, []],
+  ['DMET 301', 'Computer Graphics', 6, 3, 1, 1, 'core', [B], { [B]: 3 }, WS, ['CSEN 202']],
+  ['DMET 502', 'Multimedia Systems', 6, 3, 1, 1, 'core', [B, A], { [B]: 5, [A]: 7 }, WS, ['DMET 301']],
+  ['MATH 101', 'Mathematics I', 6, 3, 2, 0, 'core', [A, B], { [A]: 1, [B]: 1 }, ALL_SEASONS, []],
+  ['MATH 201', 'Mathematics II', 6, 3, 2, 0, 'core', [A, B], { [A]: 2, [B]: 2 }, ALL_SEASONS, ['MATH 101']],
+  ['CSEN 801', 'Machine Learning', 6, 3, 1, 1, 'elective', [A, B], { [A]: 8, [B]: 8 }, [SEASONS[0]], ['CSEN 301']],
+  ['CSEN 802', 'Computer Vision', 6, 3, 1, 1, 'elective', [A, B], { [A]: 8, [B]: 8 }, [SEASONS[1]], ['CSEN 301']],
+  ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', [A, B], { [A]: 2, [B]: 2 }, ALL_SEASONS, []],
+  ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', [A, B], { [A]: 4, [B]: 4 }, ALL_SEASONS, []],
 ];
 
 export const courses = rows.map(
@@ -35,18 +38,63 @@ export const courses = rows.map(
     labHours,
     type,
     majors,
-    recommendedSemesters: Object.entries(semesters).map(([major, semester]) => ({ major, semester })),
+    recommendedSemesters: majors.filter((major) => major in semesters).map((major) => ({ major, semester: semesters[major] })),
     offeringSeasons,
     prerequisites,
   }),
 );
 
+// Throws an error that names the course code, so a bad row is easy to find. The routes file is not used on purpose.
+export function validateSeedCourses(list) {
+  const codes = new Set();
+  for (const course of list) {
+    const fail = (reason) => {
+      throw new Error(`Seed course "${course.code}": ${reason}`);
+    };
+    if (codes.has(course.code)) fail('the code appears twice in the seed list');
+    codes.add(course.code);
+    if (!COURSE_TYPES.includes(course.type)) fail(`unknown type "${course.type}"`);
+    if (!course.majors.length) fail('majors is empty');
+    if (new Set(course.majors).size !== course.majors.length) fail('a major is repeated in majors');
+    if (course.majors.some((m) => !MAJORSCODE.includes(m))) fail('majors contains an unknown major');
+    if (!course.offeringSeasons.length) fail('offeringSeasons is empty');
+    if (course.offeringSeasons.some((s) => !SEASONS.includes(s))) fail('offeringSeasons contains an unknown season');
+    if (!course.recommendedSemesters.length) fail('recommendedSemesters is empty');
+    const entryMajors = course.recommendedSemesters.map((s) => s.major);
+    if (new Set(entryMajors).size !== entryMajors.length) fail('a major is repeated in recommendedSemesters');
+    if (entryMajors.some((m) => !course.majors.includes(m))) fail('a recommended semester uses a major that is not selected');
+    if (course.majors.some((m) => !entryMajors.includes(m))) fail('a selected major has no recommended semester');
+    if (course.recommendedSemesters.some((s) => !Number.isInteger(s.semester) || s.semester < 1 || s.semester > 10)) {
+      fail('a recommended semester is not a whole number from 1 to 10');
+    }
+    if (course.prerequisites.includes(course.code)) fail('the course lists itself as a prerequisite');
+  }
+}
+
+// A prerequisite must be in the seed list or already in the database.
+async function assertPrerequisitesKnown(list) {
+  const known = new Set(list.map((c) => c.code));
+  const outside = [...new Set(list.flatMap((c) => c.prerequisites))].filter((code) => !known.has(code));
+  if (!outside.length) return;
+  const found = new Set((await Course.find({ code: { $in: outside } }).select('code')).map((c) => c.code));
+  for (const course of list) {
+    const missing = course.prerequisites.filter((code) => !known.has(code) && !found.has(code));
+    if (missing.length) throw new Error(`Seed course "${course.code}": prerequisite(s) not found: ${missing.join(', ')}`);
+  }
+}
+
 export default async function seed() {
+  validateSeedCourses(courses);
+  await assertPrerequisitesKnown(courses);
+
   let created = 0;
   for (const course of courses) {
-    if (await Course.exists({ code: course.code })) continue;
-    await Course.create(course);
-    created += 1;
+    const result = await Course.updateOne(
+      { code: course.code },
+      { $set: course },
+      { upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+    if (result.upsertedCount) created += 1;
   }
-  console.log(`  courses: ${created} created, ${courses.length - created} already existed`);
+  console.log(`  courses: ${created} created, ${courses.length - created} already existed (updated to the seed values)`);
 }
