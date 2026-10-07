@@ -6,3 +6,15 @@ export const createOffering = asyncHandler(async (req, res) => {
   const offering = await offeringService.createOffering(req.body);
   res.status(201).json({ success: true, data: { offering } });
 });
+
+// Returns the selected term's offerings using the project's paginated list envelope.
+export const listOfferings = asyncHandler(async (req, res) => {
+  const { offerings, meta } = await offeringService.listOfferings(req.query);
+  res.json({ success: true, data: offerings, meta });
+});
+
+// Returns one selected offering with its course, academic term and every embedded slot.
+export const getOffering = asyncHandler(async (req, res) => {
+  const offering = await offeringService.getOffering(req.params.offeringId);
+  res.json({ success: true, data: { offering } });
+});

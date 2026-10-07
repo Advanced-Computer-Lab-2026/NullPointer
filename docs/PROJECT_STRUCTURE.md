@@ -176,25 +176,27 @@ Current manual reports: `codex-agent-notes/test-logs/feature_req_016_test_05_10_
 
 Term administration supplies persisted deadlines and the reusable guard only. Owners of dependent advising/swap requirements must load the current stored deadline and check it immediately before their mutation, with their own authorization and atomicity controls. Those action endpoints are outside REQ-016/017; the guard's tests do not establish enforcement in absent workflows.
 
-## Course offerings: current implementation (REQ-022 / USS-35)
+## Course offerings: current implementation (REQ-022 / REQ-023 / USS-35)
 
 | File | Responsibility |
 | --- | --- |
 | `server/src/models/Offering.js` | Course/Term references, instructor names, eligibility/publication, embedded teaching slots, unique course/term index and remaining-capacity virtual. See [schema.md](schema.md). |
 | `server/src/config/constants.js` | Shared offering majors, slot types, days and `HH:mm` pattern, alongside the merged catalogue and term constants. |
 | `server/src/middleware/offering.validation.js` | Required creation fields, existing-record ID format, eligibility and slot validation; rejects client-supplied assignment/remaining counts. |
-| `server/src/routes/offerings.routes.js` | Administrator-only authenticated POST, mounted at `/api/offerings`. |
-| `server/src/controllers/offering.controller.js` | Returns HTTP 201 with `{ success: true, data: { offering } }`. |
-| `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, and exports the selected-term publication guard for future scheduling services. |
+| `server/src/routes/offerings.routes.js` | Administrator-only authenticated GET list/detail and POST creation routes, mounted at `/api/offerings`. |
+| `server/src/controllers/offering.controller.js` | Returns the established creation, paginated-list and detail response envelopes. |
+| `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, lists a selected term's offerings, loads populated details and exports the publication guard used by scheduling services. |
 | `server/src/models/Course.js`, `server/src/models/Term.js` | Persisted dependencies owned by catalogue and term requirements; offering creation performs no dependency writes. |
-| `client/src/api/offerings.js` | Authenticated creation request using the shared HTTP client; extracts `data.offering`. |
+| `client/src/api/offerings.js` | Authenticated creation, selected-term list and detail requests using the shared HTTP client. |
 | `client/src/utils/offerings.js` | Blank Course/Term reference draft, dynamic rows, payload conversion, precise local validation and mapping of server paths/reference errors to fields. |
 | `client/src/pages/OfferingsPage.jsx` | Administrator form with API-backed Course/Term dropdowns, retryable lookup states, returned offering/slot table, inline field errors and smooth scrolling/focus to the first affected field. |
+| `client/src/pages/ViewOfferingsPage.jsx`, `client/src/components/OfferingDetails.jsx` | Administrator REQ-023 view: academic-term dropdown, paginated offering selection and complete persisted metadata/slot-capacity display. |
 | `client/src/api/courses.js`, `client/src/api/terms.js` | Existing paginated catalogue and academic-term APIs used to populate the offering reference dropdowns. |
 | `server/seeds/03-courses.seed.js`, `server/seeds/04-terms.seed.js` | Repeat-safe local catalogue and academic-term fixtures used by the offering workflow. |
-| `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/offerings` page and **Create course offering** navigation link. |
+| `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/offerings` creation and `/offerings/view` read pages with separate navigation links. |
 | `server/tests/offering.test.js`, `server/tests/req022-catalogue-dependency.test.js` | HTTP/service/model/dependency regressions, publication guard and supported teaching-group combinations. |
 | `client/tests/offerings.test.jsx`, `client/tests/offerings-api.test.js` | Form/API/role/error/focus/scroll regression checks. |
+| `client/tests/offerings-view.test.jsx`, `client/tests/offerings-view-api.test.js` | REQ-023 dropdown, pagination, detail, retry and stale-response interaction checks. |
 | `server/tests/offering-atlas.live.js`, `server/tests/offering-browser-server.live.js`, `server/tests/offering-browser-readback.live.js` | Opt-in live persistence/browser fixtures and independent readback; use only with a configured test database and retain created records. |
 
 ### Offering API and frontend contract
@@ -228,11 +230,22 @@ errors focus and center the first affected control after rendering. Unmapped req
 errors appear in the feedback area. Failed requests preserve entered values; successful
 creation resets the draft and displays the authoritative server record.
 
-There is currently no offering GET, PATCH, DELETE, student-assignment or scheduling
-endpoint. The publication service helper checks selected-term membership/publication,
-but absent downstream callers prevent an end-to-end scheduling enforcement claim.
+`GET /api/offerings?term=<Term ObjectId>&page=<positive integer>&limit=<1-100>` returns
+the selected term's published and unpublished offerings using
+`{ success: true, data: [...], meta: { page, limit, total, pages } }`. The term is
+required; it is validated before querying, and an existing term with no offerings returns
+an empty list. `GET /api/offerings/:offeringId` returns the selected populated Course and
+Term records plus every persisted slot in `{ success: true, data: { offering } }`. Both
+read routes require an administrator token. The view page gets terms through the existing
+term API and displays `academicYear — season` in a dropdown, so administrators never type
+identifiers to browse offerings.
 
-See [REQ-22.md](REQ-22.md) for manual frontend, API and database verification. The latest
+There is no offering PATCH or DELETE endpoint. Scheduling has its own routes/services:
+template options select only published offerings in the requested term, and seat assignment
+atomically requires the offering to remain published. An unpublished offering stays visible
+to an administrator but cannot be used for scheduling.
+
+See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for manual frontend, API and database verification. The latest
 post-merge automated run passed 345 backend and 55 client cases plus build/lint; earlier
 REQ-022 live database/browser checks establish creation persistence before the final
 merge. Live checks were not rerun after that merge. Documentation-only changes do not

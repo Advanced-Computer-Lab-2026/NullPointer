@@ -10,6 +10,7 @@ import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OfferingsPage from './pages/OfferingsPage';
+import ViewOfferingsPage from './pages/ViewOfferingsPage';
 import TermsPage from './pages/terms/TermsPage';
 import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
 import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
             <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/offerings/view" element={<ViewOfferingsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/terms" element={<TermsPage />} />
           </Route>
