@@ -18,13 +18,10 @@ import {
 // Mounted automatically at /api/preferences
 const router = Router();
 
-const objectId = Joi.string()
-  .hex()
-  .length(24)
-  .messages({
-    'string.hex': 'termId must be a valid id',
-    'string.length': 'termId must be a valid id',
-  });
+const objectId = Joi.string().hex().length(24).messages({
+  'string.hex': 'termId must be a valid id',
+  'string.length': 'termId must be a valid id',
+});
 const day = Joi.string()
   .valid(...WEEK_DAYS)
   .messages({ 'any.only': 'Day must be Saturday to Thursday' });

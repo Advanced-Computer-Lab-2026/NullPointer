@@ -63,9 +63,10 @@ export const ADVISING_REASONS = [
   'Transfer',
 ];
 
-// Teaching week (Friday is the weekend) and the "HH:mm" time format, as agreed in docs/schema.md.
-export const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-export const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Teaching week (Friday is the weekend) and the "HH:mm" time format: the same values as the offering
+// slots above (REQ-022), under the names the schedule and preference code uses.
+export const WEEK_DAYS = SLOT_DAYS;
+export const TIME_REGEX = SLOT_TIME_REGEX;
 
 // REQ-057: kinds of scheduling preference an advising student can rank.
 export const PREFERENCE_TYPES = Object.freeze({

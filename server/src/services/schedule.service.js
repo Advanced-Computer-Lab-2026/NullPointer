@@ -17,22 +17,24 @@ import { findStudentByUserId, findStudentByStudentId, findSchedules } from './sc
 
 // Every status a schedule can have: standard schedules (REQ-030) and advising schedules (REQ-062 on).
 const ALL_STATUSES = [...new Set([...SCHEDULE_STATUS_VALUES, ...ADVISING_SCHEDULE_STATUS_VALUES])];
-// A student sees their own schedule once it is ready for review (REQ-080) or processed, never a draft.
+// An advising student sees their own schedule once it is ready for review (REQ-080) or processed, never a draft.
 const STUDENT_STATUSES = [SCHEDULE_STATUSES.PROCESSED, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW];
 
 /**
  * Which schedule statuses a viewer may see for a student, or null if they may not see it at all.
- * - Normal and advising students: only their own schedule, once it is ready for review or processed.
- * - Advisor: advising students' schedules only, including drafts.
+ * - Normal student: only their own processed standard schedule (REQ-030).
+ * - Advising student: only their own schedule, once it is ready for review (REQ-080) or processed; never a draft.
+ * - Advisor: only the advising students assigned to them (the student's `advisor`), including drafts.
  * - Coordinator: any student's schedule. Administrator: any student's schedule, read-only.
  */
-export function visibleStatuses(viewerRole, targetRole, isOwnSchedule) {
+export function visibleStatuses(viewerRole, targetRole, isOwnSchedule, isAssignedAdvisor = false) {
   switch (viewerRole) {
     case ROLES.NORMAL_STUDENT:
+      return isOwnSchedule ? [SCHEDULE_STATUSES.PROCESSED] : null;
     case ROLES.ADVISING_STUDENT:
       return isOwnSchedule ? [...STUDENT_STATUSES] : null;
     case ROLES.ADVISOR:
-      return targetRole === ROLES.ADVISING_STUDENT ? [...ALL_STATUSES] : null;
+      return targetRole === ROLES.ADVISING_STUDENT && isAssignedAdvisor ? [...ALL_STATUSES] : null;
     case ROLES.COORDINATOR:
     case ROLES.ADMINISTRATOR:
       return [...ALL_STATUSES];
@@ -238,10 +240,17 @@ const termSummary = (term) =>
 export async function loadVisibleSchedule(
   viewerRole,
   profile,
-  { isOwn, termId, onlyProcessed = false } = {},
+  { isOwn, termId, onlyProcessed = false, isAssignedAdvisor = false } = {},
 ) {
-  const statuses = visibleStatuses(viewerRole, profile.user?.role, isOwn);
-  if (!statuses) throw ApiError.forbidden("You are not allowed to view this student's schedule");
+  const targetRole = profile.user?.role;
+  const statuses = visibleStatuses(viewerRole, targetRole, isOwn, isAssignedAdvisor);
+  if (!statuses) {
+    throw ApiError.forbidden(
+      viewerRole === ROLES.ADVISOR && targetRole === ROLES.ADVISING_STUDENT
+        ? 'You can only view the schedules of advising students assigned to you'
+        : "You are not allowed to view this student's schedule",
+    );
+  }
   const allowed = onlyProcessed
     ? statuses.filter((s) => s === SCHEDULE_STATUSES.PROCESSED)
     : statuses;
@@ -305,6 +314,7 @@ export async function getStudentWeeklySchedule(viewer, studentId, { termId } = {
   const { header, sessions } = await loadVisibleSchedule(viewer.role, profile, {
     isOwn: false,
     termId,
+    isAssignedAdvisor: String(profile.advisor?._id ?? profile.advisor ?? '') === String(viewer._id),
   });
   return { ...header, weekDays: WEEK_DAYS, ...buildWeeklyCalendar(sessions) };
 }

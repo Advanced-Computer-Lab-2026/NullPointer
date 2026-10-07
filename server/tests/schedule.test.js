@@ -127,16 +127,20 @@ const standardSchedule = {
 };
 
 describe('REQ-031 visibility rules', () => {
-  it('normal and advising students: only their own schedule, once ready for review or processed', () => {
-    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(STUDENT);
-    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(STUDENT);
+  it('students: only their own schedule; advising students also once ready for review', () => {
+    expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(['processed']);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual([
+      'processed',
+      'ready_for_review',
+    ]);
     expect(visibleStatuses('advising_student', 'advising_student', true)).not.toContain('draft');
     expect(visibleStatuses('normal_student', 'normal_student', false)).toBeNull();
     expect(visibleStatuses('advising_student', 'advising_student', false)).toBeNull();
   });
-  it('advisor: advising students only, not normal students', () => {
-    expect(visibleStatuses('advisor', 'advising_student', false)).toEqual(ALL);
-    expect(visibleStatuses('advisor', 'normal_student', false)).toBeNull();
+  it('advisor: only the advising students assigned to them, never normal students', () => {
+    expect(visibleStatuses('advisor', 'advising_student', false, true)).toEqual(ALL);
+    expect(visibleStatuses('advisor', 'advising_student', false, false)).toBeNull();
+    expect(visibleStatuses('advisor', 'normal_student', false, true)).toBeNull();
   });
   it('coordinator and administrator: any student', () => {
     expect(visibleStatuses('coordinator', 'normal_student', false)).toEqual(ALL);
@@ -288,6 +292,7 @@ const profile = (role) => ({
   studentId: '64-10001',
   major: 'CS',
   currentSemester: 3,
+  advisor: '64b000000000000000000021', // the logged-in test user
   user: { fullName: 'Ahmed Hassan', role },
 });
 const term = {
@@ -355,6 +360,29 @@ describe('REQ-031/032/033 endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('processed');
   });
+
+  it('blocks an advisor from an advising student assigned to another advisor', async () => {
+    findStudentByStudentId.mockResolvedValue({
+      ...profile('advising_student'),
+      advisor: '64b0000000000000000000ff',
+    });
+    lookupReturns([schedule('processed')]);
+    const res = await get('/api/schedules/students/64-10001', 'advisor');
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe(
+      'You can only view the schedules of advising students assigned to you',
+    );
+  });
+
+  it.each(['coordinator', 'administrator'])(
+    "lets a %s see any student's schedule",
+    async (role) => {
+      lookupReturns([schedule('processed')]);
+      const res = await get('/api/schedules/students/64-10001', role);
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('processed');
+    },
+  );
 
   it('blocks an advisor from a normal student', async () => {
     findStudentByStudentId.mockResolvedValue(profile('normal_student'));

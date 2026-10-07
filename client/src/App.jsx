@@ -69,7 +69,6 @@ export default function App() {
             {/* REQ-074: continue editing a saved draft */}
             <Route path="/advising-schedules/:studentId/draft" element={<DraftEditorPage />} />
           </Route>
-          {/* REQ-028, REQ-029: coordinators manage schedule templates */}
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
           </Route>
