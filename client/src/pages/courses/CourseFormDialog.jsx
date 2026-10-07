@@ -133,7 +133,11 @@ function getMissingErrors(form) {
   if (!form.type) errors.type = 'Type is required';
   if (!form.majors.length) errors.majors = 'Select at least one major';
   if (!form.offeringSeasons.length) errors.offeringSeasons = 'Select at least one season';
-  if (!toSemesterList(form).length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  const semesters = toSemesterList(form);
+  if (!semesters.length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  else if (form.majors.some((major) => !semesters.some((entry) => entry.major === major))) {
+    errors.recommendedSemesters = 'Every selected major needs a recommended semester';
+  }
   return errors;
 }
 

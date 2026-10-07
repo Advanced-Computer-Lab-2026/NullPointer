@@ -5,9 +5,25 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import CoursesPage from './pages/courses/CoursesPage';
-import { ROLES } from './utils/constants';
-import NotFoundPage from './pages/NotFoundPage';
 
+import ProfilePage from './pages/profile/ProfilePage';
+import NotificationsPage from './pages/notifications/NotificationsPage';
+import NotFoundPage from './pages/NotFoundPage';
+import OfferingsPage from './pages/OfferingsPage';
+import ViewOfferingsPage from './pages/ViewOfferingsPage';
+import TermsPage from './pages/terms/TermsPage';
+import AdvisingStudentsPage from './pages/advisingStudents/AdvisingStudentsPage';
+import ScheduleAssignmentsPage from './pages/scheduleAssignments/ScheduleAssignmentsPage';
+import ScheduleTemplatesPage from './pages/scheduleTemplates/ScheduleTemplatesPage';
+import CreateScheduleTemplatePage from './pages/scheduleTemplates/CreateScheduleTemplatePage';
+import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemplatePage';
+import UserAccountsPage from './pages/users/UserAccountsPage';
+import SwapDestinationsPage from './pages/swapDestinations/SwapDestinationsPage';
+import { ROLES } from './utils/constants';
+import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
+import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
+
+// Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
   return (
     <Routes>
@@ -17,7 +33,38 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/offerings" element={<OfferingsPage />} />
+            <Route path="/offerings/view" element={<ViewOfferingsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+          </Route>
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
+            <Route path="/advising-students" element={<AdvisingStudentsPage />} />
+            <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
+            <Route path="/users" element={<UserAccountsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
+            <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />
+            <Route path="/schedule-templates/new" element={<CreateScheduleTemplatePage />} />
+            <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.NORMAL_STUDENT]} />}>
+            <Route path="/swap-destinations" element={<SwapDestinationsPage />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute roles={[ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR]} />
+            }
+          >
+            <Route path="/academic-history" element={<AcademicHistoryPage />} />
+            <Route path="/academic-history/:ref" element={<AcademicHistoryPage />} />
           </Route>
         </Route>
       </Route>

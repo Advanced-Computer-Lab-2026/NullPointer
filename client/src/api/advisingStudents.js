@@ -1,0 +1,18 @@
+import http from './http';
+
+// GET /api/advising-students -> array of students (REQ-050)
+export const getAdvisingStudents = () =>
+  http.get('/advising-students').then((res) => res.data.data);
+
+// GET /api/advising-students/search?search=... -> array of matching students (REQ-051)
+export const searchAdvisingStudents = (search) =>
+  http.get('/advising-students/search', { params: { search } }).then((res) => res.data.data);
+
+
+// GET /api/advising-students/filter?advisor=...&major=... -> filtered students (REQ-052)
+export const filterAdvisingStudents = (filters) =>
+  http.get('/advising-students/filter', { params: filters }).then((res) => res.data.data);
+
+// GET /api/advising-students/:id -> one advising student's details (REQ-053)
+export const getAdvisingStudentDetails = (id) =>
+  http.get(`/advising-students/${id}`).then((res) => res.data.data);

@@ -1,4 +1,4 @@
-// Shared enums and rules. Add new shared constants here (not inside individual files) so everyone uses the same values.
+// Shared enums and rules. Add new shared constants here instead of inside individual files.
 
 export const ROLES = Object.freeze({
   NORMAL_STUDENT: 'normal_student',
@@ -10,14 +10,44 @@ export const ROLES = Object.freeze({
 export const ROLE_VALUES = Object.values(ROLES);
 export const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+export const SEASONS = TERM_SEASONS;
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+// Catalogue major codes follow the curriculum sheet; student majors retain their existing values.
+export const MAJORSCODE = ['CSEN', 'DMET'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{3,4}$/; // Catalogue codes include CHEMp 102.
+export const ACADEMIC_YEAR_REGEX = /^\d{4}\/\d{4}$/;
+
+export const SLOT_TYPES = Object.freeze({
+  LECTURE: 'lecture',
+  TUTORIAL: 'tutorial',
+  LAB: 'lab',
+});
+export const SLOT_TYPE_VALUES = Object.values(SLOT_TYPES);
+export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+export const SLOT_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export const STAFF_EMAIL_DOMAIN = '@guc.edu.eg';
 export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 
-// The workbook says XX-XXXX but its own example is 64-12345, so 4 or 5 digits are accepted. Tighten once decided.
+// The workbook says XX-XXXX but gives 64-12345, so 4 or 5 digits are accepted. Tighten once decided.
 export const STUDENT_ID_REGEX = /^\d{2}-\d{4,5}$/;
 
 export const MAJORS = ['CS', 'DMET'];
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+
+// REQ-030: a student's schedule for one term (Schedule model).
+// Workbook REQ-030: a schedule created from the group's published template is a "processed" schedule.
+export const SCHEDULE_STATUSES = Object.freeze({ PROCESSED: 'processed' });
+export const SCHEDULE_STATUS_VALUES = Object.values(SCHEDULE_STATUSES);
+// REQ-006: normal-student workflow statuses (Student.workflowStatus), set by services only.
+export const NORMAL_WORKFLOW_STATUSES = Object.freeze({
+  SCHEDULE_ASSIGNED: 'Schedule Assigned',
+  SWAP_REQUEST_OPEN: 'Swap Request Open',
+  SWAP_COMPLETED: 'Swap Completed',
+  SWAP_WITHDRAWN: 'Swap Withdrawn',
+  SWAP_EXPIRED: 'Swap Expired',
+});
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
@@ -26,7 +56,19 @@ export const ADVISING_REASONS = [
   'Transfer',
 ];
 
-export const COURSE_TYPES = ['core', 'elective', 'huma'];
-export const MAJORSCODE = ['CSEN', 'DMET'];
-export const SEASONS = ['Winter', 'Spring', 'Summer']; 
-export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{3,4}$/; // "CSEN 102", "CHEMp 102"
+// REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
+export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
+
+// REQ-028: standard schedule templates for normal students.
+export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
+export const TEMPLATE_STATUS_VALUES = Object.values(TEMPLATE_STATUSES);
+// Workbook curriculum note: 2 hours = 1 lecture, tutorial or lab.
+export const HOURS_PER_SESSION = 2;
+// An odd hour is covered by a session held every other week, in week A or week B.
+export const ALTERNATING_WEEKS = ['A', 'B'];
+// REQ-054/055/056: academic records
+export const RECORD_STATUSES = ['passed', 'failed', 'current', 'unattended'];
+export const SITTINGS = ['regular', 'first_makeup', 'second_makeup'];
+// Student.major uses CS; the course catalogue uses CSEN.
+export const MAJOR_TO_CATALOGUE = Object.freeze({ CS: 'CSEN', DMET: 'DMET' });
+
