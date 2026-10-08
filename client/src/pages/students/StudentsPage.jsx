@@ -23,6 +23,8 @@ import { getErrorMessage } from '../../api/http';
 import {
   ACADEMIC_STANDINGS,
   ACCOUNT_STATUSES,
+  BLOCKING_STEP_NONE,
+  BLOCKING_STEPS,
   MAJORS,
   ROLE_LABELS,
   ROLES,
@@ -45,10 +47,9 @@ const SEMESTERS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value);
 
 // REQ-006: coordinators and administrators see every student with their workflow status.
-// REQ-007: search by student ID, full name or GUC email. REQ-008: filter by the dropdowns and blocking step.
+// REQ-007: search by student ID, full name or GUC email. REQ-008: filter by the dropdowns (incl. blocking step).
 export default function StudentsPage() {
   const [searchInput, setSearchInput] = useState('');
-  const [blockingStepInput, setBlockingStepInput] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [items, setItems] = useState([]);
@@ -101,16 +102,11 @@ export default function StudentsPage() {
     event.preventDefault();
     setLoading(true);
     setPage(1);
-    setFilters((current) => ({
-      ...current,
-      q: searchInput.trim(),
-      blockingStep: blockingStepInput.trim(),
-    }));
+    setFilters((current) => ({ ...current, q: searchInput.trim() }));
   };
 
   const clearFilters = () => {
     setSearchInput('');
-    setBlockingStepInput('');
     setLoading(true);
     setPage(1);
     setFilters(EMPTY_FILTERS);
@@ -152,6 +148,14 @@ export default function StudentsPage() {
       options: WORKFLOW_STATUSES.map((value) => ({ value, label: value })),
     },
     {
+      name: 'blockingStep',
+      label: 'Blocking step',
+      options: [
+        { value: BLOCKING_STEP_NONE, label: 'None' },
+        ...BLOCKING_STEPS.map((value) => ({ value, label: value })),
+      ],
+    },
+    {
       name: 'accountStatus',
       label: 'Account status',
       options: [
@@ -183,13 +187,6 @@ export default function StudentsPage() {
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           sx={{ minWidth: 300 }}
-        />
-        <TextField
-          size="small"
-          label="Blocking step"
-          value={blockingStepInput}
-          onChange={(e) => setBlockingStepInput(e.target.value)}
-          sx={{ minWidth: 180 }}
         />
         <Button type="submit" variant="outlined">
           Search
@@ -239,6 +236,7 @@ export default function StudentsPage() {
                 <TableCell>Type</TableCell>
                 <TableCell>Major</TableCell>
                 <TableCell>Semester</TableCell>
+                <TableCell>Academic standing</TableCell>
                 <TableCell>Advisor</TableCell>
                 <TableCell>Workflow status</TableCell>
                 <TableCell>Blocking step</TableCell>
@@ -255,6 +253,7 @@ export default function StudentsPage() {
                   <TableCell>{show(ROLE_LABELS[s.studentType])}</TableCell>
                   <TableCell>{show(s.major)}</TableCell>
                   <TableCell>{show(s.currentSemester)}</TableCell>
+                  <TableCell>{show(s.academicStanding)}</TableCell>
                   <TableCell>{show(s.advisor?.fullName)}</TableCell>
                   <TableCell>{show(s.workflowStatus)}</TableCell>
                   <TableCell>{show(s.blockingStep)}</TableCell>

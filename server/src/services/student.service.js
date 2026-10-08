@@ -5,6 +5,7 @@ import {
   STUDENT_ROLES,
   ADVISING_WORKFLOW_STATUSES,
   ACCOUNT_STATUSES,
+  BLOCKING_STEP_NONE,
 } from '../config/constants.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -96,7 +97,9 @@ export const listStudents = async ({
   if (major) conditions.push({ major });
   if (currentSemester) conditions.push({ currentSemester });
   if (academicStanding) conditions.push({ academicStanding });
-  if (blockingStep) conditions.push({ blockingStep });
+  // REQ-008: `none` = no blocking step; `null` also matches a missing field.
+  if (blockingStep === BLOCKING_STEP_NONE) conditions.push({ blockingStep: null });
+  else if (blockingStep) conditions.push({ blockingStep });
 
   if (workflowStatus === ADVISING_WORKFLOW_STATUSES.NOT_STARTED) {
     // An advising student with no stored status is shown as Not Started, so match those too.
