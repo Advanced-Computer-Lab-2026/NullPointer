@@ -16,15 +16,11 @@ const userSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    required: function() {
-      return !this.passwordHash;
-    },
+    select: false,
   },
   passwordHash: {
     type: String,
-    required: function() {
-      return !this.password;
-    },
+    select: false,
   },
   role: {
     type: String,
@@ -63,17 +59,21 @@ userSchema.pre('validate', function() {
 });
 
 userSchema.pre('save', async function() {
-  const targetField = this.password ? 'password' : 'passwordHash';
-  if (!this.isModified(targetField)) return;
-  const val = this.password || this.passwordHash;
-  const salt = await bcrypt.genSalt(10);
-  const hashed = await bcrypt.hash(val, salt);
-  this.password = hashed;
-  this.passwordHash = hashed;
+  if (this.isModified('password')) {
+    this.passwordHash = await bcrypt.hash(this.password, 10);
+    this.password = undefined;
+    return;
+  }
+
+  // passwordHash is already expected to contain a bcrypt hash. Keep the
+  // legacy password field only long enough to migrate documents on save.
+  if (this.passwordHash && this.password !== undefined) {
+    this.password = undefined;
+  }
 });
 
 userSchema.methods.comparePassword = async function(candidatePassword) {
-  const pwd = this.password || this.passwordHash;
+  const pwd = this.passwordHash || this.password;
   if (!pwd) return false;
   try {
     // If test fixtures contain plain text or mismatched formats, safely fallback

@@ -41,7 +41,7 @@ export const login = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('Email and password are required');
   }
 
-  let query = User.findOne({ email: new RegExp(`^${email.trim()}$`, 'i') });
+  let query = User.findOne({ email: new RegExp(`^${email.trim()}$`, 'i') }).select('+passwordHash +password');
   let user = typeof query.select === 'function' ? await query.select() : await query;
   
   if (!user) {
