@@ -31,3 +31,12 @@ export async function deleteSlot(offeringId, slotId) {
   );
   return response.data.data.offering;
 }
+
+// publishes or unpublishes an offering and returns it with its new status.
+export async function setPublication(offeringId, isPublished) {
+  const response = await http.patch(
+    `/offerings/${encodeURIComponent(offeringId)}/publication`,
+    { isPublished },
+  );
+  return response.data.data.offering;
+}

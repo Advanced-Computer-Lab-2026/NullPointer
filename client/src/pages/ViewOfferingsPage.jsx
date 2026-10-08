@@ -3,7 +3,9 @@ import {
   Alert, Box, Button, Chip, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { getTerms } from '../api/terms';
-import { deleteOffering, deleteSlot, getOffering, listOfferings } from '../api/offerings';
+import {
+  deleteOffering, deleteSlot, getOffering, listOfferings, setPublication,
+} from '../api/offerings';
 import { getErrorMessage } from '../api/http';
 import OfferingDetails from '../components/OfferingDetails';
 
@@ -152,6 +154,14 @@ export default function ViewOfferingsPage() {
     setNotice(`${code} ${name} was deleted.`);
   }
 
+  // REQ-027: publishes or unpublishes the selected offering, then updates its details and its row in the list.
+  async function handleSetPublication(isPublished) {
+    const updated = await setPublication(offeringId, isPublished);
+    setOffering(updated);
+    setOfferings((list) => list.map((item) => (item._id === updated._id ? updated : item)));
+    setNotice(`${updated.course?.code} ${updated.course?.name} was ${isPublished ? 'published' : 'unpublished'}.`);
+  }
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -214,7 +224,8 @@ export default function ViewOfferingsPage() {
       {detailLoading && <Typography role="status">Loading offering details…</Typography>}
       {detailError && <Alert severity="error" action={<Button onClick={retryDetail}>Retry details</Button>}>{detailError}</Alert>}
       {offering && <OfferingDetails offering={offering}
-        onDeleteOffering={handleDeleteOffering} onDeleteSlot={handleDeleteSlot} />}
+        onDeleteOffering={handleDeleteOffering} onDeleteSlot={handleDeleteSlot}
+        onSetPublication={handleSetPublication} />}
     </Stack>
   );
 }

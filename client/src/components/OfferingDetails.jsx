@@ -19,13 +19,16 @@ function Detail({ label, children }) {
 
 // Render the server's complete offering metadata and every teaching group's capacity.
 // REQ-026: when onDeleteOffering / onDeleteSlot are given, shows delete buttons with a confirmation dialog.
-export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSlot }) {
+// REQ-027: when onSetPublication is given, shows a Publish / Unpublish button.
+export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSlot, onSetPublication }) {
   const { course, term, instructors = [], eligibleGroups = [], slots = [] } = offering;
 
   // REQ-026: what the admin is about to delete: null, { kind: 'offering' } or { kind: 'slot', slot }.
   const [pending, setPending] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [publishing, setPublishing] = useState(false); // REQ-027: true while the request runs
+  const [publicationError, setPublicationError] = useState(''); // REQ-027: the server's refusal
 
   // REQ-026: opens the confirmation dialog for the offering or one slot.
   function askToDelete(target) {
@@ -53,6 +56,19 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
     }
   }
 
+  // REQ-027: publishes or unpublishes through the page; on failure shows the server's reason.
+  async function togglePublication() {
+    setPublishing(true);
+    setPublicationError('');
+    try {
+      await onSetPublication(!offering.isPublished);
+    } catch (error) {
+      setPublicationError(getErrorMessage(error));
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   const describeSlot = (slot) => `${slot.type} group ${slot.groupNumber}, ${slot.day} ${slot.startTime}–${slot.endTime}, room ${slot.room}`;
 
   return (
@@ -66,11 +82,19 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
             <Chip label={offering.isPublished ? 'Published' : 'Unpublished'}
               color={offering.isPublished ? 'success' : 'default'} sx={{ mt: 1 }} />
           </Box>
-          {onDeleteOffering && <Button color="error" variant="outlined"
-            onClick={() => askToDelete({ kind: 'offering' })}>Delete offering</Button>}
+          <Stack direction="row" spacing={1}>
+            {onSetPublication && <Button variant="outlined" onClick={togglePublication} disabled={publishing}>
+              {publishing ? 'Saving…' : offering.isPublished ? 'Unpublish' : 'Publish'}
+            </Button>}
+            {onDeleteOffering && <Button color="error" variant="outlined"
+              onClick={() => askToDelete({ kind: 'offering' })}>Delete offering</Button>}
+          </Stack>
         </Stack>
         {!offering.isPublished && <Alert severity="info">
           This offering is unpublished and cannot be scheduled in this term.
+        </Alert>}
+        {publicationError && <Alert severity="error" onClose={() => setPublicationError('')}>
+          {publicationError}
         </Alert>}
         <Box component="dl" sx={{ m: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           <Detail label="Academic year and term">{term ? `${term.academicYear} — ${term.season}` : 'Not available'}</Detail>
