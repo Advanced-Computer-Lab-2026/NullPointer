@@ -75,9 +75,10 @@ const toSemesterList = (form) =>
 
 const sameSet = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
-// Only what the administrator changed, so PATCH never touches anything else. The code is never sent.
+// Only what the administrator changed, so PATCH never touches anything else. The code is sent only when it was edited.
 function getChanges(form, original) {
   const changes = {};
+  if (form.code.trim() !== original.code) changes.code = form.code.trim();
   if (form.name.trim() !== original.name) changes.name = form.name.trim();
   if (form.creditHours !== '' && Number(form.creditHours) !== original.creditHours) {
     changes.creditHours = Number(form.creditHours);
@@ -120,9 +121,9 @@ function getCreateBody(form) {
 const isNonNegative = (value) => Number.isFinite(Number(value)) && Number(value) >= 0;
 
 // Light checks for obviously missing values. The server stays the authority for every other rule.
-function getMissingErrors(form, isEdit) {
+function getMissingErrors(form) {
   const errors = {};
-  if (!isEdit && !form.code.trim()) errors.code = 'Code is required';
+  if (!form.code.trim()) errors.code = 'Code is required';
   if (!form.name.trim()) errors.name = 'Name is required';
   if (form.creditHours === '') errors.creditHours = 'Credit hours are required';
   else if (!isNonNegative(form.creditHours)) errors.creditHours = 'Credit hours must be 0 or more';
@@ -132,7 +133,11 @@ function getMissingErrors(form, isEdit) {
   if (!form.type) errors.type = 'Type is required';
   if (!form.majors.length) errors.majors = 'Select at least one major';
   if (!form.offeringSeasons.length) errors.offeringSeasons = 'Select at least one season';
-  if (!toSemesterList(form).length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  const semesters = toSemesterList(form);
+  if (!semesters.length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  else if (form.majors.some((major) => !semesters.some((entry) => entry.major === major))) {
+    errors.recommendedSemesters = 'Every selected major needs a recommended semester';
+  }
   return errors;
 }
 
@@ -144,7 +149,7 @@ const renderChips = (selected) => (
   </Box>
 );
 
-// REQ-18 (create, courseId = null) and REQ-20 (edit, courseId = the course). The course code cannot be changed.
+// REQ-18 (create, courseId = null) and REQ-20 (edit, courseId = the course). The course code can be changed.
 export default function CourseFormDialog({ courseId, onClose, onSaved }) {
   const isEdit = Boolean(courseId);
   const [form, setForm] = useState(emptyForm);
@@ -198,8 +203,11 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
 
   const ownCode = original?.code;
   const prerequisiteOptions = useMemo(
-    () => [...new Set([...codeOptions, ...form.prerequisites])].filter((code) => code !== ownCode),
-    [codeOptions, form.prerequisites, ownCode],
+    () =>
+      [...new Set([...codeOptions, ...form.prerequisites])].filter(
+        (code) => code !== ownCode && code !== form.code.trim(),
+      ),
+    [codeOptions, form.prerequisites, ownCode, form.code],
   );
 
   const changes = isEdit && original ? getChanges(form, original) : {};
@@ -241,7 +249,7 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFormError('');
-    const missing = getMissingErrors(form, isEdit);
+    const missing = getMissingErrors(form);
     setErrors(missing);
     if (Object.keys(missing).length) return;
 
@@ -288,13 +296,12 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
                 required
                 value={form.code}
                 onChange={setField('code')}
-                disabled={isEdit}
                 error={Boolean(errors.code)}
                 helperText={
                   errors.code ||
                   (isEdit
-                    ? 'The course code cannot be changed'
-                    : 'Format: CSEN 102 (letters, one space, 2-4 digits)')
+                    ? 'Changing the code also updates every course that lists it as a prerequisite.'
+                    : 'Format: CSEN 102 (letters, one space, 3-4 digits)')
                 }
               />
               <TextField
