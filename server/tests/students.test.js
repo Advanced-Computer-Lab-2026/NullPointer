@@ -536,3 +536,476 @@ describe('REQ-006 students list: extra query and error checks', () => {
     expect(res.body.success).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// REQ-007 (search) + REQ-008 (filters)
+// ---------------------------------------------------------------------------
+
+const VALID_ADVISOR = '64b0000000000000000002aa';
+// Ids returned by the mocked User.find(cond).distinct('_id'), chosen by the shape of `cond`.
+const TEXT_IDS = ['64a0000000000000000000f1', '64a0000000000000000000f2'];
+const ACTIVE_IDS = ['64a0000000000000000000a1'];
+const INACTIVE_IDS = ['64a0000000000000000000b1'];
+const ADVISING_IDS = ['64a0000000000000000000d1', '64a0000000000000000000d2'];
+const NORMAL_IDS = ['64a0000000000000000000e1'];
+
+const idsFor = (cond = {}) => {
+  if (cond.$or) return TEXT_IDS;
+  if ('isActive' in cond) return cond.isActive ? ACTIVE_IDS : INACTIVE_IDS;
+  if (cond.role === ROLES.ADVISING_STUDENT) return ADVISING_IDS;
+  if (cond.role === ROLES.NORMAL_STUDENT) return NORMAL_IDS;
+  return [];
+};
+
+const mockUserFind = () => {
+  User.find.mockImplementation((cond) => ({
+    distinct: vi.fn().mockResolvedValue(idsFor(cond)),
+  }));
+};
+
+// The filter passed to Student.find (first call).
+const studentFilter = () => Student.find.mock.calls[0][0];
+// The conditions inside { $and: [...] }.
+const conditions = () => studentFilter().$and;
+// All User.find conditions, in any order.
+const userConds = () => User.find.mock.calls.map((c) => c[0]);
+const textUserCond = () => userConds().find((c) => c && c.$or);
+// The { $or: [{ studentId }, { user }] } search condition.
+const searchCond = () =>
+  conditions().find((c) => Array.isArray(c.$or) && c.$or.some((o) => 'studentId' in o));
+const searchRegex = () => searchCond().$or.find((o) => 'studentId' in o).studentId;
+
+const expectSameFilterForFindAndCount = () => {
+  expect(Student.find).toHaveBeenCalledTimes(1);
+  expect(Student.countDocuments).toHaveBeenCalledTimes(1);
+  expect(Student.countDocuments.mock.calls[0][0]).toEqual(Student.find.mock.calls[0][0]);
+};
+
+const expect400 = (res) => {
+  expect(res.status).toBe(400);
+  expect(res.body.success).toBe(false);
+  expect(res.body.message).toBe('Validation failed');
+  expect(Array.isArray(res.body.details)).toBe(true);
+  expect(res.body.details.length).toBeGreaterThan(0);
+  expect(Student.find).not.toHaveBeenCalled();
+  expect(Student.countDocuments).not.toHaveBeenCalled();
+};
+
+describe('REQ-007 students search: matching', () => {
+  beforeEach(mockUserFind);
+
+  it('builds { $or: [studentId regex, user $in text ids] } for q', async () => {
+    const res = await call('/api/students?q=ahmed');
+    expect(res.status).toBe(200);
+    expect(conditions()).toHaveLength(1);
+    expect(searchCond()).toEqual({
+      $or: [{ studentId: expect.any(RegExp) }, { user: { $in: TEXT_IDS } }],
+    });
+    expectSameFilterForFindAndCount();
+  });
+
+  it('matches by student ID (regex on studentId)', async () => {
+    const res = await call('/api/students?q=64-10001');
+    expect(res.status).toBe(200);
+    const re = searchRegex();
+    expect(re.test('64-10001')).toBe(true);
+    expect(re.test('61-2345')).toBe(false);
+  });
+
+  it('matches by full name: the User text query uses $or on fullName and email', async () => {
+    const res = await call('/api/students?q=Ahmed');
+    expect(res.status).toBe(200);
+    const cond = textUserCond();
+    expect(cond).toBeDefined();
+    expect(cond.$or).toEqual([{ fullName: expect.any(RegExp) }, { email: expect.any(RegExp) }]);
+    expect(cond.$or[0].fullName.test('Ahmed Hassan')).toBe(true);
+    expect(cond.$or[0].fullName.test('Mona Ali')).toBe(false);
+    // only student users are searched
+    expect(cond.role).toEqual({ $in: constants.STUDENT_ROLES });
+    expect(searchCond().$or[1]).toEqual({ user: { $in: TEXT_IDS } });
+  });
+
+  it('matches by GUC email', async () => {
+    const res = await call('/api/students?q=mona.ali%40student');
+    expect(res.status).toBe(200);
+    const emailRe = textUserCond().$or[1].email;
+    expect(emailRe.test('mona.ali@student.guc.edu.eg')).toBe(true);
+    expect(emailRe.test('monaXali@student.guc.edu.eg')).toBe(false);
+  });
+
+  it('is case-insensitive (flag i) on studentId, fullName and email', async () => {
+    await call('/api/students?q=AHMED');
+    expect(searchRegex().flags).toContain('i');
+    const [{ fullName }, { email }] = textUserCond().$or;
+    expect(fullName.flags).toContain('i');
+    expect(email.flags).toContain('i');
+    expect(fullName.test('ahmed hassan')).toBe(true);
+  });
+
+  it('escapes regex special characters (q=a.b -> source a\\.b)', async () => {
+    const res = await call('/api/students?q=a.b');
+    expect(res.status).toBe(200);
+    expect(searchRegex().source).toBe('a\\.b');
+    expect(textUserCond().$or[0].fullName.source).toBe('a\\.b');
+    expect(searchRegex().test('axb')).toBe(false);
+    expect(searchRegex().test('a.b')).toBe(true);
+  });
+
+  it('q=( does not throw and returns 200', async () => {
+    const res = await call('/api/students?q=(');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(searchRegex().source).toBe('\\(');
+  });
+
+  it.each([['.*'], ['a+b'], ['[x]'], ['$^'], ['a|b'], ['\\']])(
+    'q=%s is matched literally',
+    async (q) => {
+      const res = await call(`/api/students?q=${encodeURIComponent(q)}`);
+      expect(res.status).toBe(200);
+      expect(searchRegex().test(q)).toBe(true);
+    },
+  );
+
+  it('trims q before searching', async () => {
+    const res = await call('/api/students?q=%20%20ahmed%20');
+    expect(res.status).toBe(200);
+    expect(searchRegex().source).toBe('ahmed');
+  });
+});
+
+describe('REQ-007 students search: empty, too long, pagination', () => {
+  beforeEach(mockUserFind);
+
+  it.each([['q='], ['q=%20%20']])(
+    '?%s means no search: plain list, empty filter, no User.find',
+    async (qs) => {
+      findReturns([normalNoStatus()]);
+      Student.countDocuments.mockResolvedValue(1);
+      const res = await call(`/api/students?${qs}`);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveLength(1);
+      expect(Student.find).toHaveBeenCalledWith({});
+      expect(Student.countDocuments).toHaveBeenCalledWith({});
+      expect(User.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('q longer than 100 chars returns 400', async () => {
+    const res = await call(`/api/students?q=${'a'.repeat(101)}`);
+    expect400(res);
+    expect(User.find).not.toHaveBeenCalled();
+  });
+
+  it('q of exactly 100 chars is accepted', async () => {
+    const res = await call(`/api/students?q=${'a'.repeat(100)}`);
+    expect(res.status).toBe(200);
+  });
+
+  it('search + pagination: meta.total is the filtered count and find/count share the filter', async () => {
+    const chain = findReturns([advisingWithAdvisor()]);
+    Student.countDocuments.mockResolvedValue(7);
+    const res = await call('/api/students?q=ahmed&page=2&limit=3');
+    expect(res.status).toBe(200);
+    expect(chain.skip).toHaveBeenCalledWith(3);
+    expect(chain.limit).toHaveBeenCalledWith(3);
+    expect(res.body.meta).toEqual({ page: 2, limit: 3, total: 7, pages: 3 });
+    expectSameFilterForFindAndCount();
+    expect(studentFilter()).toEqual({ $and: [searchCond()] });
+  });
+
+  it('keeps the REQ-006 sort and populate when searching', async () => {
+    const chain = findReturns([]);
+    await call('/api/students?q=ahmed');
+    expect(chain.sort).toHaveBeenCalledWith({ updatedAt: -1, _id: -1 });
+    expect(chain.populate).toHaveBeenCalledWith('user', 'fullName email role isActive');
+    expect(chain.populate).toHaveBeenCalledWith('advisor', 'fullName email');
+  });
+
+  it('plain list (no user-level params) makes no User.find call at all', async () => {
+    const res = await call('/api/students?page=1&limit=20');
+    expect(res.status).toBe(200);
+    expect(User.find).not.toHaveBeenCalled();
+    expect(Student.find).toHaveBeenCalledWith({});
+  });
+
+  it('student-field filters alone make no User.find call', async () => {
+    const res = await call(
+      `/api/students?major=CS&currentSemester=3&advisor=${VALID_ADVISOR}&academicStanding=Probation&workflowStatus=Draft&blockingStep=x`,
+    );
+    expect(res.status).toBe(200);
+    expect(User.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('REQ-008 students filter: single filters', () => {
+  beforeEach(mockUserFind);
+
+  it.each([
+    [ROLES.NORMAL_STUDENT, NORMAL_IDS],
+    [ROLES.ADVISING_STUDENT, ADVISING_IDS],
+  ])('studentType=%s queries Users by that role then filters by user $in', async (role, ids) => {
+    const res = await call(`/api/students?studentType=${role}`);
+    expect(res.status).toBe(200);
+    expect(User.find).toHaveBeenCalledTimes(1);
+    expect(User.find).toHaveBeenCalledWith({ role });
+    expect(conditions()).toEqual([{ user: { $in: ids } }]);
+    expectSameFilterForFindAndCount();
+  });
+
+  it('distinct is asked for _id', async () => {
+    let distinct;
+    User.find.mockImplementation((cond) => {
+      distinct = vi.fn().mockResolvedValue(idsFor(cond));
+      return { distinct };
+    });
+    await call(`/api/students?studentType=${ROLES.NORMAL_STUDENT}`);
+    expect(distinct).toHaveBeenCalledWith('_id');
+  });
+
+  it('advisor filters by the advisor id', async () => {
+    const res = await call(`/api/students?advisor=${VALID_ADVISOR}`);
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ advisor: VALID_ADVISOR }]);
+    expectSameFilterForFindAndCount();
+  });
+
+  it.each([['CS'], ['DMET']])('major=%s filters by major', async (major) => {
+    const res = await call(`/api/students?major=${major}`);
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ major }]);
+  });
+
+  it('currentSemester is passed as a number, not a string', async () => {
+    const res = await call('/api/students?currentSemester=5');
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ currentSemester: 5 }]);
+    expect(typeof conditions()[0].currentSemester).toBe('number');
+  });
+
+  it.each([['1'], ['12']])('currentSemester=%s (boundary) is accepted', async (s) => {
+    const res = await call(`/api/students?currentSemester=${s}`);
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ currentSemester: Number(s) }]);
+  });
+
+  it.each(constants.ACADEMIC_STANDINGS)('academicStanding=%s filters by standing', async (s) => {
+    const res = await call(`/api/students?academicStanding=${encodeURIComponent(s)}`);
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ academicStanding: s }]);
+  });
+
+  it.each([['Schedule Assigned'], ['Draft'], ['Processed'], ['Swap Expired']])(
+    'workflowStatus=%s filters by the stored status',
+    async (status) => {
+      const res = await call(`/api/students?workflowStatus=${encodeURIComponent(status)}`);
+      expect(res.status).toBe(200);
+      expect(conditions()).toEqual([{ workflowStatus: status }]);
+      expect(User.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('workflowStatus=Not Started also matches advising students with no stored status', async () => {
+    const res = await call('/api/students?workflowStatus=Not%20Started');
+    expect(res.status).toBe(200);
+    expect(User.find).toHaveBeenCalledTimes(1);
+    expect(User.find).toHaveBeenCalledWith({ role: ROLES.ADVISING_STUDENT });
+    expect(conditions()).toEqual([
+      {
+        $or: [
+          { workflowStatus: 'Not Started' },
+          { workflowStatus: null, user: { $in: ADVISING_IDS } },
+        ],
+      },
+    ]);
+    expectSameFilterForFindAndCount();
+  });
+
+  it('blockingStep is matched exactly after trimming', async () => {
+    const res = await call('/api/students?blockingStep=%20Waiting%20for%20advisor%20draft%20');
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ blockingStep: 'Waiting for advisor draft' }]);
+  });
+
+  it('accountStatus=active queries student-role Users with isActive true', async () => {
+    const res = await call('/api/students?accountStatus=active');
+    expect(res.status).toBe(200);
+    expect(User.find).toHaveBeenCalledTimes(1);
+    expect(User.find).toHaveBeenCalledWith({
+      role: { $in: constants.STUDENT_ROLES },
+      isActive: true,
+    });
+    expect(conditions()).toEqual([{ user: { $in: ACTIVE_IDS } }]);
+  });
+
+  it('accountStatus=inactive queries student-role Users with isActive false', async () => {
+    const res = await call('/api/students?accountStatus=inactive');
+    expect(res.status).toBe(200);
+    expect(User.find).toHaveBeenCalledWith({
+      role: { $in: [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT] },
+      isActive: false,
+    });
+    expect(conditions()).toEqual([{ user: { $in: INACTIVE_IDS } }]);
+  });
+});
+
+describe('REQ-008 students filter: combined filters and search', () => {
+  beforeEach(mockUserFind);
+
+  it('studentType + accountStatus become one User condition with role and isActive', async () => {
+    const res = await call(
+      `/api/students?studentType=${ROLES.ADVISING_STUDENT}&accountStatus=inactive`,
+    );
+    expect(res.status).toBe(200);
+    expect(User.find).toHaveBeenCalledTimes(1);
+    expect(User.find).toHaveBeenCalledWith({ role: ROLES.ADVISING_STUDENT, isActive: false });
+    expect(conditions()).toEqual([{ user: { $in: INACTIVE_IDS } }]);
+  });
+
+  it('several filters + q are ANDed in { $and: [...] } with every condition', async () => {
+    findReturns([advisingWithAdvisor()]);
+    Student.countDocuments.mockResolvedValue(1);
+    const res = await call(
+      `/api/students?q=ahmed&studentType=${ROLES.ADVISING_STUDENT}&accountStatus=active` +
+        `&advisor=${VALID_ADVISOR}&major=CS&currentSemester=5&academicStanding=Probation` +
+        `&workflowStatus=Draft&blockingStep=Waiting&page=1&limit=10`,
+    );
+    expect(res.status).toBe(200);
+    expect(Object.keys(studentFilter())).toEqual(['$and']);
+    const conds = conditions();
+    expect(conds).toHaveLength(8);
+    expect(conds).toEqual(
+      expect.arrayContaining([
+        { user: { $in: ACTIVE_IDS } },
+        { $or: [{ studentId: expect.any(RegExp) }, { user: { $in: TEXT_IDS } }] },
+        { advisor: VALID_ADVISOR },
+        { major: 'CS' },
+        { currentSemester: 5 },
+        { academicStanding: 'Probation' },
+        { workflowStatus: 'Draft' },
+        { blockingStep: 'Waiting' },
+      ]),
+    );
+    // the text search is restricted by the same user condition
+    expect(textUserCond()).toEqual({
+      role: ROLES.ADVISING_STUDENT,
+      isActive: true,
+      $or: [{ fullName: expect.any(RegExp) }, { email: expect.any(RegExp) }],
+    });
+    expect(res.body.meta).toEqual({ page: 1, limit: 10, total: 1, pages: 1 });
+    expectSameFilterForFindAndCount();
+  });
+
+  it('q + workflowStatus=Not Started combines the search $or and the Not Started $or', async () => {
+    const res = await call('/api/students?q=64-1&workflowStatus=Not%20Started');
+    expect(res.status).toBe(200);
+    expect(conditions()).toHaveLength(2);
+    expect(conditions()).toEqual(
+      expect.arrayContaining([
+        { $or: [{ studentId: expect.any(RegExp) }, { user: { $in: TEXT_IDS } }] },
+        {
+          $or: [
+            { workflowStatus: 'Not Started' },
+            { workflowStatus: null, user: { $in: ADVISING_IDS } },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('empty filtered result gives data [], total 0, pages 0', async () => {
+    findReturns([]);
+    Student.countDocuments.mockResolvedValue(0);
+    const res = await call('/api/students?major=DMET&currentSemester=12&q=nobody');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+    expect(res.body.meta).toEqual({ page: 1, limit: 20, total: 0, pages: 0 });
+  });
+
+  it('unknown params are still stripped alongside valid filters', async () => {
+    const res = await call('/api/students?major=CS&foo=bar');
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ major: 'CS' }]);
+  });
+});
+
+describe('REQ-008 students filter: validation', () => {
+  beforeEach(mockUserFind);
+
+  it.each([
+    ['studentType=advisor'],
+    ['studentType=coordinator'],
+    ['advisor=notanid'],
+    [`advisor=${'a'.repeat(23)}`],
+    [`advisor=${'g'.repeat(24)}`],
+    ['major=MATH'],
+    ['major=CSEN'],
+    ['currentSemester=0'],
+    ['currentSemester=13'],
+    ['currentSemester=abc'],
+    ['currentSemester=2.5'],
+    ['academicStanding=Excellent'],
+    ['workflowStatus=Done'],
+    ['accountStatus=deleted'],
+    [`blockingStep=${'b'.repeat(101)}`],
+  ])('?%s returns 400 with details and runs no query', async (qs) => {
+    const res = await call(`/api/students?${qs}`);
+    expect400(res);
+    expect(User.find).not.toHaveBeenCalled();
+    for (const d of res.body.details) {
+      expect(d).toHaveProperty('path');
+      expect(d).toHaveProperty('message');
+    }
+  });
+
+  it('a valid filter does not rescue an invalid one (400)', async () => {
+    const res = await call('/api/students?major=CS&currentSemester=13');
+    expect400(res);
+  });
+});
+
+describe('REQ-008 students filter: auth still applies', () => {
+  beforeEach(mockUserFind);
+
+  it('401 without a token even with filters', async () => {
+    const res = await request(app).get('/api/students?major=CS&q=ahmed');
+    expect(res.status).toBe(401);
+    expect(Student.find).not.toHaveBeenCalled();
+    expect(User.find).not.toHaveBeenCalled();
+  });
+
+  it.each([ROLES.ADVISOR, ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT])(
+    '%s gets 403 with filters and no Student/User query runs',
+    async (role) => {
+      const user = makeUser({ role });
+      User.findById.mockResolvedValue(user);
+      const res = await call(
+        `/api/students?studentType=${ROLES.ADVISING_STUDENT}&major=CS&q=ahmed`,
+        user,
+      );
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(Student.find).not.toHaveBeenCalled();
+      expect(Student.countDocuments).not.toHaveBeenCalled();
+      expect(User.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('administrator can use filters (200)', async () => {
+    const user = makeUser({ role: ROLES.ADMINISTRATOR });
+    User.findById.mockResolvedValue(user);
+    const res = await call('/api/students?accountStatus=active', user);
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('REQ-008 students filter: constants', () => {
+  it("ACCOUNT_STATUS_VALUES equals ['active', 'inactive']", () => {
+    expect(constants.ACCOUNT_STATUS_VALUES).toEqual(['active', 'inactive']);
+  });
+
+  it('ACCOUNT_STATUSES is a frozen object with ACTIVE and INACTIVE', () => {
+    expect(constants.ACCOUNT_STATUSES).toEqual({ ACTIVE: 'active', INACTIVE: 'inactive' });
+    expect(Object.isFrozen(constants.ACCOUNT_STATUSES)).toBe(true);
+  });
+});
