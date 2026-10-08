@@ -40,3 +40,18 @@ export async function setPublication(offeringId, isPublished) {
   );
   return response.data.data.offering;
 }
+
+// REQ-025: changes an offering's instructors and/or eligible groups; returns the updated offering.
+export async function updateOffering(offeringId, changes) {
+  const response = await http.patch(`/offerings/${encodeURIComponent(offeringId)}`, changes);
+  return response.data.data.offering;
+}
+
+// REQ-025: changes one slot of an offering; returns the whole updated offering.
+export async function updateSlot(offeringId, slotId, changes) {
+  const response = await http.patch(
+    `/offerings/${encodeURIComponent(offeringId)}/slots/${encodeURIComponent(slotId)}`,
+    changes,
+  );
+  return response.data.data.offering;
+}

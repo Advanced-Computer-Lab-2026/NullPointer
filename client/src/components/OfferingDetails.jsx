@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText,
   DialogTitle, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Typography,
+  TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { getErrorMessage } from '../api/http';
 
@@ -17,10 +17,163 @@ function Detail({ label, children }) {
     <Typography component="dd" sx={{ m: 0 }}>{children ?? 'Not available'}</Typography></Box>;
 }
 
+// REQ-025: choices for the edit dialogs. They mirror the server's constants (MAJORS, SLOT_TYPE_VALUES,
+// SLOT_DAYS); the server still validates every value, so a mismatch is refused with a 400, never saved.
+const MAJOR_OPTIONS = ['CS', 'DMET'];
+const SLOT_TYPE_OPTIONS = ['lecture', 'tutorial', 'lab'];
+const DAY_OPTIONS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+const SLOT_FIELDS = ['type', 'groupNumber', 'day', 'startTime', 'endTime', 'room', 'maxCapacity'];
+const nativeSelect = { select: { native: true }, inputLabel: { shrink: true } };
+
+// REQ-025: dialog to change an offering's instructors and eligible groups. It is only mounted while open,
+// so its fields always start from the offering's current values.
+function EditOfferingDialog({ offering, onSave, onClose }) {
+  const [instructors, setInstructors] = useState((offering.instructors ?? []).join(', '));
+  const [groups, setGroups] = useState((offering.eligibleGroups ?? []).map(
+    (group) => ({ major: group.major, semester: String(group.semester) }),
+  ));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  // Changes one field of one eligible group row.
+  function changeGroup(index, field, value) {
+    setGroups((list) => list.map((group, i) => (i === index ? { ...group, [field]: value } : group)));
+  }
+
+  // Sends both lists; on failure keeps the dialog open with the server's reason.
+  async function save() {
+    const names = instructors.split(',').map((name) => name.trim()).filter(Boolean);
+    if (names.length === 0) return setError('Enter at least one instructor.');
+    if (groups.length === 0) return setError('Add at least one eligible group.');
+    setSaving(true);
+    setError('');
+    try {
+      await onSave({
+        instructors: names,
+        eligibleGroups: groups.map((group) => ({ major: group.major, semester: Number(group.semester) })),
+      });
+      onClose();
+    } catch (saveError) {
+      setError(getErrorMessage(saveError));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onClose={saving ? undefined : onClose} aria-labelledby="edit-offering-title" fullWidth maxWidth="sm">
+      <DialogTitle id="edit-offering-title">Edit offering</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label="Instructors" value={instructors} onChange={(event) => setInstructors(event.target.value)}
+            helperText="Separate names with commas." fullWidth />
+          <Typography fontWeight={600}>Eligible major / semester groups</Typography>
+          {groups.map((group, index) => (
+            // Rows have no id of their own, so their position is their key.
+            <Stack key={index} direction="row" spacing={1} alignItems="center">
+              <TextField select label="Major" value={group.major} slotProps={nativeSelect}
+                onChange={(event) => changeGroup(index, 'major', event.target.value)} sx={{ minWidth: 120 }}>
+                {MAJOR_OPTIONS.map((major) => <option key={major} value={major}>{major}</option>)}
+              </TextField>
+              <TextField type="number" label="Semester" value={group.semester}
+                slotProps={{ htmlInput: { min: 1, max: 12 } }}
+                onChange={(event) => changeGroup(index, 'semester', event.target.value)} sx={{ width: 120 }} />
+              <Button color="error" aria-label={`Remove group ${index + 1}`}
+                onClick={() => setGroups((list) => list.filter((_, i) => i !== index))}>Remove</Button>
+            </Stack>
+          ))}
+          <Box>
+            <Button onClick={() => setGroups((list) => [...list, { major: MAJOR_OPTIONS[0], semester: '1' }])}>
+              Add group
+            </Button>
+          </Box>
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="contained" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// REQ-025: dialog to change one slot. Only the fields that actually changed are sent, matching the
+// partial update on the server.
+function EditSlotDialog({ slot, onSave, onClose }) {
+  const [values, setValues] = useState(() => Object.fromEntries(
+    SLOT_FIELDS.map((field) => [field, String(slot[field] ?? '')]),
+  ));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  // Returns an onChange handler that updates one field.
+  const update = (field) => (event) => setValues((current) => ({ ...current, [field]: event.target.value }));
+
+  async function save() {
+    const typed = {
+      ...values,
+      groupNumber: Number(values.groupNumber),
+      maxCapacity: Number(values.maxCapacity),
+      room: values.room.trim(),
+    };
+    const changes = Object.fromEntries(
+      SLOT_FIELDS.filter((field) => typed[field] !== slot[field]).map((field) => [field, typed[field]]),
+    );
+    if (Object.keys(changes).length === 0) return onClose();
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(changes);
+      onClose();
+    } catch (saveError) {
+      setError(getErrorMessage(saveError));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onClose={saving ? undefined : onClose} aria-labelledby="edit-slot-title" fullWidth maxWidth="sm">
+      <DialogTitle id="edit-slot-title">Edit slot</DialogTitle>
+      <DialogContent>
+        <Box sx={{ mt: 1, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+          <TextField select label="Type" value={values.type} onChange={update('type')} slotProps={nativeSelect}>
+            {SLOT_TYPE_OPTIONS.map((type) => <option key={type} value={type}>{type}</option>)}
+          </TextField>
+          <TextField type="number" label="Group number" value={values.groupNumber} onChange={update('groupNumber')}
+            slotProps={{ htmlInput: { min: 1 } }} />
+          <TextField select label="Day" value={values.day} onChange={update('day')} slotProps={nativeSelect}>
+            {DAY_OPTIONS.map((day) => <option key={day} value={day}>{day}</option>)}
+          </TextField>
+          <TextField label="Room" value={values.room} onChange={update('room')} />
+          <TextField type="time" label="Start" value={values.startTime} onChange={update('startTime')}
+            slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="time" label="End" value={values.endTime} onChange={update('endTime')}
+            slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="number" label="Maximum capacity" value={values.maxCapacity} onChange={update('maxCapacity')}
+            slotProps={{ htmlInput: { min: 1 } }}
+            helperText={`At least ${slot.assignedCount} (students already assigned).`} />
+        </Box>
+        <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
+          If a schedule template uses this slot, its type and group number can't change, and a new day, time or
+          room must not clash with the template's other sessions or with a room another template uses.
+        </Typography>
+        {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="contained" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 // Render the server's complete offering metadata and every teaching group's capacity.
 // REQ-026: when onDeleteOffering / onDeleteSlot are given, shows delete buttons with a confirmation dialog.
 // REQ-027: when onSetPublication is given, shows a Publish / Unpublish button.
-export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSlot, onSetPublication }) {
+// REQ-025: when onUpdateOffering / onUpdateSlot are given, shows Edit buttons that open edit dialogs.
+export default function OfferingDetails({
+  offering, onDeleteOffering, onDeleteSlot, onSetPublication, onUpdateOffering, onUpdateSlot,
+}) {
   const { course, term, instructors = [], eligibleGroups = [], slots = [] } = offering;
 
   // REQ-026: what the admin is about to delete: null, { kind: 'offering' } or { kind: 'slot', slot }.
@@ -29,6 +182,7 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
   const [deleteError, setDeleteError] = useState('');
   const [publishing, setPublishing] = useState(false); // REQ-027: true while the request runs
   const [publicationError, setPublicationError] = useState(''); // REQ-027: the server's refusal
+  const [editing, setEditing] = useState(null); // REQ-025: null, { kind: 'offering' } or { kind: 'slot', slot }
 
   // REQ-026: opens the confirmation dialog for the offering or one slot.
   function askToDelete(target) {
@@ -83,6 +237,8 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
               color={offering.isPublished ? 'success' : 'default'} sx={{ mt: 1 }} />
           </Box>
           <Stack direction="row" spacing={1}>
+            {onUpdateOffering && <Button variant="outlined"
+              onClick={() => setEditing({ kind: 'offering' })}>Edit offering</Button>}
             {onSetPublication && <Button variant="outlined" onClick={togglePublication} disabled={publishing}>
               {publishing ? 'Saving…' : offering.isPublished ? 'Unpublish' : 'Publish'}
             </Button>}
@@ -131,7 +287,7 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
                     // Label each slot field for table navigation.
                     (label) => <TableCell key={label}>{label}</TableCell>,
                   )}
-                  {onDeleteSlot && <TableCell>Actions</TableCell>}
+                  {(onUpdateSlot || onDeleteSlot) && <TableCell>Actions</TableCell>}
                 </TableRow></TableHead>
                 <TableBody>{slots.map(
                   // Show server-supplied remaining capacity without a client-side replacement.
@@ -141,9 +297,11 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
                     <TableCell>{slot.endTime}</TableCell><TableCell>{slot.room}</TableCell>
                     <TableCell>{slot.maxCapacity}</TableCell><TableCell>{slot.assignedCount}</TableCell>
                     <TableCell>{slot.remainingCapacity ?? 'Not available'}</TableCell>
-                    {onDeleteSlot && <TableCell>
-                      <Button size="small" color="error" aria-label={`Delete ${describeSlot(slot)}`}
-                        onClick={() => askToDelete({ kind: 'slot', slot })}>Delete</Button>
+                    {(onUpdateSlot || onDeleteSlot) && <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {onUpdateSlot && <Button size="small" aria-label={`Edit ${describeSlot(slot)}`}
+                        onClick={() => setEditing({ kind: 'slot', slot })}>Edit</Button>}
+                      {onDeleteSlot && <Button size="small" color="error" aria-label={`Delete ${describeSlot(slot)}`}
+                        onClick={() => askToDelete({ kind: 'slot', slot })}>Delete</Button>}
                     </TableCell>}
                   </TableRow>,
                 )}</TableBody>
@@ -173,6 +331,12 @@ export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSl
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* REQ-025: the edit dialogs, mounted only while open. */}
+      {editing?.kind === 'offering' && <EditOfferingDialog offering={offering}
+        onSave={onUpdateOffering} onClose={() => setEditing(null)} />}
+      {editing?.kind === 'slot' && <EditSlotDialog slot={editing.slot}
+        onSave={(changes) => onUpdateSlot(editing.slot._id, changes)} onClose={() => setEditing(null)} />}
     </Paper>
   );
 }
