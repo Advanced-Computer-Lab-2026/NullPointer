@@ -7,8 +7,15 @@ import {
   createOfferingSchema,
   listOfferingsQuerySchema,
   offeringIdParamsSchema,
+  slotParamsSchema,
 } from '../middleware/offering.validation.js';
-import { createOffering, getOffering, listOfferings } from '../controllers/offering.controller.js';
+import {
+  createOffering,
+  deleteOffering,
+  deleteSlot,
+  getOffering,
+  listOfferings,
+} from '../controllers/offering.controller.js';
 
 const router = Router();
 
@@ -34,6 +41,24 @@ router.post(
   authorize(ROLES.ADMINISTRATOR),
   validate(createOfferingSchema),
   createOffering,
+);
+
+// Delete a whole offering.
+router.delete(
+  '/:offeringId',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(offeringIdParamsSchema, 'params'),
+  deleteOffering,
+);
+
+// Delete one slot of an offering.
+router.delete(
+  '/:offeringId/slots/:slotId',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(slotParamsSchema, 'params'),
+  deleteSlot,
 );
 
 export default router;

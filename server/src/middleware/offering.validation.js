@@ -51,3 +51,8 @@ export const listOfferingsQuerySchema = Joi.object({
 export const offeringIdParamsSchema = Joi.object({
   offeringId: Joi.string().hex().length(24).required(),
 }).required();
+
+export const slotParamsSchema = Joi.object({
+  offeringId: Joi.string().hex().length(24).required(),
+  slotId: Joi.string().hex().length(24).required(),
+}).required();
