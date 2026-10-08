@@ -153,6 +153,29 @@ export function buildTranscript(student, academicYear, records) {
   };
 }
 
+// Pure: REQ-061. A course is a mandatory candidate when its LATEST attempt is failed or unattended.
+// Failed then passed in a makeup = completed; failed then retaken now (current) = in progress.
+export function buildMandatoryCandidates(student, records) {
+  const latestByCourse = new Map();
+  for (const record of [...records].sort(compareRecords)) {
+    latestByCourse.set(record.courseCode, record);
+  }
+  const courses = [...latestByCourse.values()]
+    .filter((r) => ['failed', 'unattended'].includes(r.status))
+    .sort((a, b) => compareRecords(a, b) || a.courseCode.localeCompare(b.courseCode))
+    .map((r) => ({
+      courseCode: r.courseCode,
+      courseName: r.courseName,
+      creditHours: r.creditHours,
+      reason: r.status,
+      academicYear: r.academicYear,
+      season: r.season,
+      sitting: r.sitting,
+      grade: r.grade ?? null,
+    }));
+  return { student: studentSummary(student), courses };
+}
+
 // REQ-054
 export async function getAcademicHistory(viewer, ref) {
   const student = await findViewableStudent(viewer, ref);
@@ -176,4 +199,11 @@ export async function getTranscript(viewer, ref, academicYear) {
     throw ApiError.notFound(`No results found for the academic year ${academicYear}`);
   }
   return buildTranscript(student, academicYear, records);
+}
+
+// REQ-061 (advisor and coordinator; the route blocks every other role)
+export async function getMandatoryCandidates(viewer, ref) {
+  const student = await findViewableStudent(viewer, ref);
+  const records = await AcademicRecord.find({ student: student._id }).lean();
+  return buildMandatoryCandidates(student, records);
 }

@@ -27,6 +27,14 @@ const yearQuery = Joi.object({
 });
 
 const viewers = [authenticate, authorize(ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR)];
+const staff = [authenticate, authorize(ROLES.ADVISOR, ROLES.COORDINATOR)];
+
+router.get(
+  '/:ref/mandatory-candidates',
+  ...staff,
+  validate(refParams, 'params'),
+  controller.getMandatoryCandidates,
+); // REQ-061
 
 router.get('/:ref', ...viewers, validate(refParams, 'params'), controller.getHistory); // REQ-054
 router.get(

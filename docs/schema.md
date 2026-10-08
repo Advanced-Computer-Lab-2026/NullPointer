@@ -24,7 +24,9 @@ The planned field lists are a starting point, not a contract: change them when a
 | Model | Purpose | Key fields | Used by (REQ) |
 |---|---|---|---|
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive`, `statusChangedAt`, `statusChangedBy` (-> User, who last activated/deactivated the account), `resetToken`, `resetTokenExpires` (one-time password-reset code and its expiry, REQ-002) | 001-005, 010, everything that needs "who is logged in" |
-| `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
+| `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`, `blockingStep` (what the workflow is waiting on; set by services only) | 004, 006-009, 014-015, 030, 050-053 |
+| `Preference` | An advising student's ranked scheduling preferences for one term. Submitting again updates it. | `student` (-> Student), `term`, `items[]` (embedded, sorted: `priority` 1 = most important, `type` from `PREFERENCE_TYPES`, then `day` / `startTime` + `endTime` / `groupNumber` + optional `courseCode`, `slotType` depending on the type), `note`, `submittedAt`, `revision`; unique on student + term | 057, 058 |
+| `AdvisingSchedule` | An advising student's schedule for one term, built by an Advisor or Coordinator. Normal students' standard schedules are in `Schedule` instead. | `student` (-> Student), `term`, `status` (`draft` -> `ready_for_review` -> `processed`, from `ADVISING_SCHEDULE_STATUS`; reopening returns it to `draft`), `entries[]` (embedded: `offering`, `courseCode`, `slotType`, `slotId`, `week` A/B/null), `createdBy`, `updatedBy`, `processedBy` (-> User), `processedAt`; unique on student + term | 062, 074, 080, 081; later 063-082, and read by 031-033, 049 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
 | `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
 | `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
@@ -44,7 +46,6 @@ The remaining planning rows are team reference only. `Term`, `Offering`, `Academ
 |---|---|---|---|
 | `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
 | `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
-| `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 
 ### Implemented Term contract (REQ-016/017)
@@ -192,6 +193,9 @@ erDiagram
   ScheduleTemplate ||--o{ Schedule : "assigned group"
   Student ||--o{ AcademicRecord : "attempts"
   Student ||--o{ Preference : "submits"
+  Student ||--o{ AdvisingSchedule : "advising schedule"
+  Term ||--o{ AdvisingSchedule : "for"
+  Offering ||--o{ AdvisingSchedule : "entries point to its slots"
   Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
@@ -205,6 +209,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **User, Student**: everyone.
 - **Term, Course, Offering**: templates, schedules, swaps, advising. The owners of REQ-016/017, 018-021 and 022-027 should merge their models into `dev` early (first 1-2 days), because schedule work depends on them.
 - **Schedule**: REQ-030-034 and 049 now, the whole advising workflow in Sprint 2.
+- **AdvisingSchedule**: REQ-062/074/080/081 now; the rest of the advising workflow (063-082) adds courses, slots, review and processing to it.
 - **Wallet, WalletTransaction**: REQ-089 now; wallet payment and refunds in Sprint 2.
 
 ## Design decisions

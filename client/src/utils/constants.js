@@ -17,6 +17,27 @@ export const ROLE_LABELS = {
 };
 
 export const MAJORS = ['CS', 'DMET'];
+
+// REQ-006 to REQ-008: students list filters (copied from server/src/config/constants.js).
+export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+export const WORKFLOW_STATUSES = [
+  'Schedule Assigned',
+  'Swap Request Open',
+  'Swap Completed',
+  'Swap Withdrawn',
+  'Swap Expired',
+  'Not Started',
+  'Draft',
+  'Ready for Student Review',
+  'Change Request Pending',
+  'Pending Approval',
+  'Awaiting Payment Choice',
+  'Deferred to Next Installment',
+  'Ready to Process',
+  'Processed',
+  'Reopened',
+];
+export const ACCOUNT_STATUSES = { ACTIVE: 'active', INACTIVE: 'inactive' };
 export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
 export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
@@ -30,7 +51,7 @@ export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
 export const MAJOR_CODES = ['CSEN', 'DMET'];
 export const SEASONS = ['Winter', 'Spring', 'Summer'];
-export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // "CSEN 102", "CHEMp 102"
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{3,4}$/; // "CSEN 102", "CHEMp 102"
 export const SITTING_LABELS = {
   regular: 'Regular',
   first_makeup: 'First makeup',

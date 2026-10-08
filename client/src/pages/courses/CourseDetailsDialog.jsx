@@ -40,8 +40,8 @@ function ChipList({ items }) {
   );
 }
 
-// REQ-19: every field of one course. onEdit(id) opens the edit form (REQ-20).
-export default function CourseDetailsDialog({ courseId, onClose, onEdit }) {
+// REQ-19: every field of one course. onEdit(id) opens the edit form (REQ-20), onDelete(course) the delete dialog (REQ-21).
+export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelete }) {
   const [course, setCourse] = useState(null);
   const [error, setError] = useState('');
 
@@ -118,6 +118,9 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit }) {
         )}
       </DialogContent>
       <DialogActions>
+        <Button color="error" disabled={!course} onClick={() => onDelete(course)} sx={{ mr: 'auto' }}>
+          Delete
+        </Button>
         <Button onClick={onClose}>Close</Button>
         <Button variant="contained" disabled={!course} onClick={() => onEdit(courseId)}>
           Edit
