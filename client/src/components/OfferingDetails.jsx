@@ -5,6 +5,7 @@ import {
   TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { getErrorMessage } from '../api/http';
+import { MAJORS, SLOT_DAYS, SLOT_TYPES } from '../utils/constants';
 
 // Show a term instant with its timezone, without treating it as a timetable time.
 function formatDate(value) {
@@ -17,11 +18,8 @@ function Detail({ label, children }) {
     <Typography component="dd" sx={{ m: 0 }}>{children ?? 'Not available'}</Typography></Box>;
 }
 
-// REQ-025: choices for the edit dialogs. They mirror the server's constants (MAJORS, SLOT_TYPE_VALUES,
-// SLOT_DAYS); the server still validates every value, so a mismatch is refused with a 400, never saved.
-const MAJOR_OPTIONS = ['CS', 'DMET'];
-const SLOT_TYPE_OPTIONS = ['lecture', 'tutorial', 'lab'];
-const DAY_OPTIONS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+// REQ-025: the edit dialogs take their choices from utils/constants.js (MAJORS, SLOT_TYPES, SLOT_DAYS), the
+// client mirror of the server's constants; the server still validates every value.
 const SLOT_FIELDS = ['type', 'groupNumber', 'day', 'startTime', 'endTime', 'room', 'maxCapacity'];
 const nativeSelect = { select: { native: true }, inputLabel: { shrink: true } };
 
@@ -72,7 +70,7 @@ function EditOfferingDialog({ offering, onSave, onClose }) {
             <Stack key={index} direction="row" spacing={1} alignItems="center">
               <TextField select label="Major" value={group.major} slotProps={nativeSelect}
                 onChange={(event) => changeGroup(index, 'major', event.target.value)} sx={{ minWidth: 120 }}>
-                {MAJOR_OPTIONS.map((major) => <option key={major} value={major}>{major}</option>)}
+                {MAJORS.map((major) => <option key={major} value={major}>{major}</option>)}
               </TextField>
               <TextField type="number" label="Semester" value={group.semester}
                 slotProps={{ htmlInput: { min: 1, max: 12 } }}
@@ -82,7 +80,7 @@ function EditOfferingDialog({ offering, onSave, onClose }) {
             </Stack>
           ))}
           <Box>
-            <Button onClick={() => setGroups((list) => [...list, { major: MAJOR_OPTIONS[0], semester: '1' }])}>
+            <Button onClick={() => setGroups((list) => [...list, { major: MAJORS[0], semester: '1' }])}>
               Add group
             </Button>
           </Box>
@@ -137,12 +135,12 @@ function EditSlotDialog({ slot, onSave, onClose }) {
       <DialogContent>
         <Box sx={{ mt: 1, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           <TextField select label="Type" value={values.type} onChange={update('type')} slotProps={nativeSelect}>
-            {SLOT_TYPE_OPTIONS.map((type) => <option key={type} value={type}>{type}</option>)}
+            {SLOT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
           </TextField>
           <TextField type="number" label="Group number" value={values.groupNumber} onChange={update('groupNumber')}
             slotProps={{ htmlInput: { min: 1 } }} />
           <TextField select label="Day" value={values.day} onChange={update('day')} slotProps={nativeSelect}>
-            {DAY_OPTIONS.map((day) => <option key={day} value={day}>{day}</option>)}
+            {SLOT_DAYS.map((day) => <option key={day} value={day}>{day}</option>)}
           </TextField>
           <TextField label="Room" value={values.room} onChange={update('room')} />
           <TextField type="time" label="Start" value={values.startTime} onChange={update('startTime')}

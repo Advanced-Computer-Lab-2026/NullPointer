@@ -92,4 +92,3 @@ export const updateSlotSchema = Joi.object({
 })
   .min(1)
   .required();
-  

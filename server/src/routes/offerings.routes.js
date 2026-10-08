@@ -9,8 +9,8 @@ import {
   offeringIdParamsSchema,
   slotParamsSchema,
   publicationSchema,
-  updateOfferingSchema,   
-  updateSlotSchema,       
+  updateOfferingSchema,
+  updateSlotSchema,
 } from '../middleware/offering.validation.js';
 import {
   createOffering,

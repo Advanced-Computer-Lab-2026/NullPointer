@@ -254,8 +254,6 @@ export async function updateSlot(offeringId, slotId, changes) {
   return getOffering(offeringId);
 }
 
-
-
 // REQ-025 step 6: a slot picked by templates is moving to `moved` (its new day, time and room).
 // C: in every template that picked it, it must not overlap another session of that template,
 //    except two every-other-week sessions of the same type in different weeks (schema.md decision 11).
