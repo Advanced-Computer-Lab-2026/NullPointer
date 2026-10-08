@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
 
 export default function ForgotPassword() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [step, setStep] = useState(1);
   const [otp, setOtp] = useState('');
@@ -28,8 +30,10 @@ export default function ForgotPassword() {
     setMessage('');
     try {
       const res = await axios.post('/api/auth/reset-password', { email, otp, newPassword });
-      setMessage(res.data.message);
-      // Handle post-reset navigation or login redirect here
+      navigate('/login', {
+        replace: true,
+        state: { message: res.data.message || 'Password reset successfully. You can now log in.' },
+      });
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to reset password');
     }

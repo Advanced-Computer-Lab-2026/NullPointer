@@ -1,21 +1,50 @@
-import React, { useState, useEffect } from 'react';
-import { getAdvisorDropdownData, lookupAdvisor, assignAdvisor, removeAdvisor, removeAdvisorSystem, addAdvisorSystem } from '../api/advisor';
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  Divider,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Stack,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import {
+  addAdvisorSystem,
+  assignAdvisor,
+  getAdvisorDropdownData,
+  lookupAdvisor,
+  removeAdvisor,
+  removeAdvisorSystem,
+} from '../api/advisor';
+
+const getApiMessage = (error, fallback) =>
+  error.response?.data?.message || error.message || fallback;
 
 export default function AdvisorManagementPanel() {
   const [students, setStudents] = useState([]);
   const [advisors, setAdvisors] = useState([]);
   const [selectedStudentEmail, setSelectedStudentEmail] = useState('');
   const [selectedAdvisorEmail, setSelectedAdvisorEmail] = useState('');
-  
-  // REQ-011 State
   const [addAdvisorEmailInput, setAddAdvisorEmailInput] = useState('');
-  const [advisorPreview, setAdvisorPreview] = useState(null);
-
-  // REQ-012 State
   const [removeAdvisorEmailInput, setRemoveAdvisorEmailInput] = useState('');
-
-  const [message, setMessage] = useState({ type: '', text: '' });
-  const [loading, setLoading] = useState(false);
+  const [advisorPreview, setAdvisorPreview] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState('');
 
   const fetchData = async () => {
     try {
@@ -23,8 +52,8 @@ export default function AdvisorManagementPanel() {
       const data = await getAdvisorDropdownData();
       setStudents(data.students || data.data?.students || []);
       setAdvisors(data.advisors || data.data?.advisors || []);
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Failed to load data' });
+    } catch (error) {
+      setFeedback({ severity: 'error', text: getApiMessage(error, 'Unable to load advisor data.') });
     } finally {
       setLoading(false);
     }
@@ -34,208 +63,266 @@ export default function AdvisorManagementPanel() {
     fetchData();
   }, []);
 
-  const handleSystemAdd = async (e) => {
-    e.preventDefault();
-    if (!addAdvisorEmailInput) {
-      setMessage({ type: 'error', text: 'Advisor GUC email is required.' });
+  const runAction = async (name, action, successText) => {
+    setFeedback(null);
+    setSubmitting(name);
+    try {
+      const result = await action();
+      setFeedback({ severity: 'success', text: result?.message || successText });
+      await fetchData();
+      return result;
+    } catch (error) {
+      setFeedback({ severity: 'error', text: getApiMessage(error, 'The request could not be completed.') });
+      return null;
+    } finally {
+      setSubmitting('');
+    }
+  };
+
+  const handleSystemAdd = async (event) => {
+    event.preventDefault();
+    if (!addAdvisorEmailInput.trim()) {
+      setFeedback({ severity: 'error', text: 'Enter an advisor GUC email address.' });
       return;
     }
-    try {
-      const res = await addAdvisorSystem(addAdvisorEmailInput);
-      setMessage({ type: 'success', text: res.message || 'Advisor added successfully.' });
+    const result = await runAction(
+      'add',
+      () => addAdvisorSystem(addAdvisorEmailInput.trim()),
+      'Advisor added to the advising system.',
+    );
+    if (result) {
       setAddAdvisorEmailInput('');
-      fetchData();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Error adding advisor' });
+      setAdvisorPreview(null);
     }
   };
 
   const handleAdvisorLookup = async () => {
     setAdvisorPreview(null);
     if (!addAdvisorEmailInput.trim()) return;
+    setSubmitting('lookup');
     try {
-      const advisor = await lookupAdvisor(addAdvisorEmailInput);
-      setAdvisorPreview(advisor);
-      setMessage({ type: '', text: '' });
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Unable to find an available advisor with that email.' });
+      setAdvisorPreview(await lookupAdvisor(addAdvisorEmailInput.trim()));
+      setFeedback(null);
+    } catch (error) {
+      setFeedback({ severity: 'error', text: getApiMessage(error, 'No available advisor was found for that email.') });
+    } finally {
+      setSubmitting('');
     }
   };
 
-  const handleAssign = async (e) => {
-    e.preventDefault();
+  const handleAssign = async (event) => {
+    event.preventDefault();
     if (!selectedStudentEmail || !selectedAdvisorEmail) {
-      setMessage({ type: 'error', text: 'Please select both a student and an active advisor.' });
+      setFeedback({ severity: 'error', text: 'Select both a student and an active advisor.' });
       return;
     }
-    try {
-      const res = await assignAdvisor(selectedStudentEmail, selectedAdvisorEmail);
-      setMessage({ type: 'success', text: res.message || 'Advisor assigned successfully.' });
-      fetchData();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Error assigning advisor' });
-    }
+    await runAction(
+      'assign',
+      () => assignAdvisor(selectedStudentEmail, selectedAdvisorEmail),
+      'Advisor assignment saved.',
+    );
   };
 
   const handleRemoveStudentAdvisor = async (studentEmail) => {
-    if (!studentEmail) {
-      setMessage({ type: 'error', text: 'Student email is required.' });
-      return;
-    }
-    try {
-      const res = await removeAdvisor(studentEmail);
-      setMessage({ type: 'success', text: res.message || 'Advisor removed successfully.' });
-      fetchData();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Error removing advisor' });
-    }
+    await runAction(
+      `unassign-${studentEmail}`,
+      () => removeAdvisor(studentEmail),
+      'Advisor assignment removed. Assignment history was preserved.',
+    );
   };
 
-  const handleSystemRemove = async (e) => {
-    e.preventDefault();
-    if (!removeAdvisorEmailInput) {
-      setMessage({ type: 'error', text: 'Advisor GUC email is required for removal.' });
+  const handleSystemRemove = async (event) => {
+    event.preventDefault();
+    if (!removeAdvisorEmailInput.trim()) {
+      setFeedback({ severity: 'error', text: 'Enter the advisor GUC email to remove.' });
       return;
     }
-    try {
-      const res = await removeAdvisorSystem(removeAdvisorEmailInput);
-      setMessage({ type: 'success', text: res.message || 'Advisor removed from system successfully.' });
-      setRemoveAdvisorEmailInput('');
-      fetchData();
-    } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Error removing advisor from system' });
-    }
+    const result = await runAction(
+      'remove',
+      () => removeAdvisorSystem(removeAdvisorEmailInput.trim()),
+      'Advisor removed from the advising system.',
+    );
+    if (result) setRemoveAdvisorEmailInput('');
   };
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
-      <h2>Advisor Management Panel</h2>
-      
-      {message.text && (
-        <div style={{ padding: '10px', marginBottom: '15px', background: message.type === 'error' ? '#ffe6e6' : '#e6ffe6', color: message.type === 'error' ? '#c00' : '#0c0' }}>
-          {message.text}
-        </div>
+    <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
+      <Stack spacing={1} sx={{ mb: 3 }}>
+        <Typography variant="h4" component="h1">Advisor management</Typography>
+        <Typography color="text.secondary">
+          Add advisors to the system, manage student assignments, and preserve assignment history.
+        </Typography>
+      </Stack>
+
+      {feedback && (
+        <Alert severity={feedback.severity} onClose={() => setFeedback(null)} sx={{ mb: 3 }}>
+          {feedback.text}
+        </Alert>
       )}
 
       {loading ? (
-        <p>Loading...</p>
+        <Stack alignItems="center" sx={{ py: 8 }}>
+          <CircularProgress />
+          <Typography color="text.secondary" sx={{ mt: 2 }}>Loading advisor data...</Typography>
+        </Stack>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-          
-          {/* REQ-011: Add Advisor via GUC Email */}
-          <form onSubmit={handleSystemAdd} style={{ background: '#f0f8ff', padding: '1.5rem', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <h3>REQ-011: Add Advisor via GUC Email</h3>
-            <div>
-              <label><strong>Advisor GUC Email:</strong></label>
-              <input 
-                type="email" 
-                placeholder="advisor@guc.edu.eg" 
-                value={addAdvisorEmailInput} 
-                onChange={(e) => {
-                  setAddAdvisorEmailInput(e.target.value);
-                  setAdvisorPreview(null);
-                }}
-                onBlur={handleAdvisorLookup}
-                style={{ width: '100%', padding: '8px', marginTop: '5px' }}
-              />
-              {advisorPreview && (
-                <div style={{ marginTop: '8px' }}>
-                  Advisor found: <strong>{advisorPreview.fullName}</strong> ({advisorPreview.email})
-                </div>
-              )}
-            </div>
-            <button type="submit" style={{ padding: '10px', background: '#0056b3', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
-              Add Advisor to System
-            </button>
-          </form>
+        <Stack spacing={3}>
+          <Stack direction={{ xs: 'column', lg: 'row' }} spacing={3} alignItems="stretch">
+            <Card component="form" onSubmit={handleSystemAdd} sx={{ flex: 1 }}>
+              <CardContent>
+                <Typography variant="h6">Add an advisor</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  Enter a valid GUC email. The advisor’s full name will be confirmed before adding.
+                </Typography>
+                <Stack spacing={2}>
+                  <TextField
+                    label="Advisor GUC email"
+                    type="email"
+                    placeholder="advisor@guc.edu.eg"
+                    value={addAdvisorEmailInput}
+                    onChange={(event) => {
+                      setAddAdvisorEmailInput(event.target.value);
+                      setAdvisorPreview(null);
+                    }}
+                    onBlur={handleAdvisorLookup}
+                    required
+                    fullWidth
+                  />
+                  {advisorPreview && (
+                    <Alert severity="info">
+                      Advisor found: <strong>{advisorPreview.fullName}</strong> ({advisorPreview.email})
+                    </Alert>
+                  )}
+                  <Button type="submit" variant="contained" disabled={Boolean(submitting)}>
+                    {submitting === 'add' ? 'Adding...' : 'Add advisor'}
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
 
-          {/* REQ-014: Assign or Reassign Advisor */}
-          <form onSubmit={handleAssign} style={{ background: '#f9f9f9', padding: '1.5rem', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <h3>REQ-014: Assign or Reassign Advisor to Advising Student</h3>
-            <div>
-              <label><strong>Select Student:</strong></label>
-              <select value={selectedStudentEmail} onChange={(e) => setSelectedStudentEmail(e.target.value)} style={{ width: '100%', padding: '8px', marginTop: '5px' }}>
-                <option value="">-- Choose Student --</option>
-                {students.map((s) => (
-                  <option key={s._id} value={s.email}>{s.fullName} ({s.email})</option>
-                ))}
-              </select>
-            </div>
+            <Card component="form" onSubmit={handleSystemRemove} sx={{ flex: 1 }}>
+              <CardContent>
+                <Typography variant="h6">Remove an advisor</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  The advisor will be removed from active service while previous assignment history remains available.
+                </Typography>
+                <Stack spacing={2}>
+                  <TextField
+                    label="Advisor GUC email"
+                    type="email"
+                    placeholder="advisor@guc.edu.eg"
+                    value={removeAdvisorEmailInput}
+                    onChange={(event) => setRemoveAdvisorEmailInput(event.target.value)}
+                    required
+                    fullWidth
+                  />
+                  <Button type="submit" color="error" variant="contained" disabled={Boolean(submitting)}>
+                    {submitting === 'remove' ? 'Removing...' : 'Remove advisor'}
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Stack>
 
-            <div>
-              <label><strong>Select Active Advisor:</strong></label>
-              <select 
-                value={selectedAdvisorEmail} 
-                onChange={(e) => setSelectedAdvisorEmail(e.target.value)} 
-                style={{ width: '100%', padding: '8px', marginTop: '5px' }}
-              >
-                <option value="">-- Choose Active Advisor --</option>
-                {advisors.map((a) => (
-                  <option key={a._id} value={a.email}>{a.fullName} ({a.email})</option>
-                ))}
-              </select>
-            </div>
+          <Card component="form" onSubmit={handleAssign}>
+            <CardContent>
+              <Typography variant="h6">Assign or reassign a student</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                Reassignment changes the current advisor only. The student’s schedule and previous assignment history are preserved.
+              </Typography>
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'flex-start' }}>
+                <FormControl fullWidth>
+                  <InputLabel id="advising-student-label">Advising student</InputLabel>
+                  <Select
+                    labelId="advising-student-label"
+                    label="Advising student"
+                    value={selectedStudentEmail}
+                    onChange={(event) => setSelectedStudentEmail(event.target.value)}
+                  >
+                    <MenuItem value="">Select a student</MenuItem>
+                  {students.map((student) => (
+                    <MenuItem key={student._id} value={student.email}>
+                      {student.fullName} ({student.email})
+                    </MenuItem>
+                  ))}
+                  </Select>
+                </FormControl>
+                <FormControl fullWidth>
+                  <InputLabel id="active-advisor-label">Active advisor</InputLabel>
+                  <Select
+                    labelId="active-advisor-label"
+                    label="Active advisor"
+                    value={selectedAdvisorEmail}
+                    onChange={(event) => setSelectedAdvisorEmail(event.target.value)}
+                  >
+                    <MenuItem value="">Select an advisor</MenuItem>
+                  {advisors.map((advisor) => (
+                    <MenuItem key={advisor._id} value={advisor.email}>
+                      {advisor.fullName} ({advisor.email})
+                    </MenuItem>
+                  ))}
+                  </Select>
+                </FormControl>
+                <Button type="submit" variant="contained" sx={{ minWidth: 180, height: 56 }} disabled={Boolean(submitting)}>
+                  {submitting === 'assign' ? 'Saving...' : 'Save assignment'}
+                </Button>
+              </Stack>
+            </CardContent>
+          </Card>
 
-            <button type="submit" style={{ padding: '10px', background: '#0056b3', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
-              Assign / Reassign Advisor
-            </button>
-          </form>
-
-          {/* REQ-012: Remove Advisor from System */}
-          <form onSubmit={handleSystemRemove} style={{ background: '#fff0f0', padding: '1.5rem', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <h3>REQ-012: Remove Advisor from System</h3>
-            <div>
-              <label><strong>Advisor GUC Email to Remove:</strong></label>
-              <input 
-                type="email" 
-                placeholder="advisor@guc.edu.eg" 
-                value={removeAdvisorEmailInput} 
-                onChange={(e) => setRemoveAdvisorEmailInput(e.target.value)} 
-                style={{ width: '100%', padding: '8px', marginTop: '5px' }}
-              />
-            </div>
-            <button type="submit" style={{ padding: '10px', background: '#c00', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
-              Remove Advisor from System (Preserve History)
-            </button>
-          </form>
-
-          <h3>Current Assignments & History</h3>
-          <div style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid #ddd' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f4f4f4', textAlign: 'left', position: 'sticky', top: 0, zIndex: 1 }}>
-                  <th style={{ padding: '8px', border: '1px solid #ddd' }}>Student Name</th>
-                  <th style={{ padding: '8px', border: '1px solid #ddd' }}>Student Email</th>
-                  <th style={{ padding: '8px', border: '1px solid #ddd' }}>Assigned Advisor</th>
-                  <th style={{ padding: '8px', border: '1px solid #ddd' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {students.map((s) => {
-                  const matchedAdvisor = advisors.find((a) => a._id === s.advisor);
-                  return (
-                    <tr key={s._id}>
-                      <td style={{ padding: '8px', border: '1px solid #ddd' }}>{s.fullName}</td>
-                      <td style={{ padding: '8px', border: '1px solid #ddd' }}>{s.email}</td>
-                      <td style={{ padding: '8px', border: '1px solid #ddd' }}>{matchedAdvisor ? `${matchedAdvisor.fullName} (${matchedAdvisor.email})` : 'None'}</td>
-                      <td style={{ padding: '8px', border: '1px solid #ddd' }}>
-                        {matchedAdvisor && (
-                          <button 
-                            onClick={() => handleRemoveStudentAdvisor(s.email)} 
-                            style={{ background: '#c00', color: '#fff', border: 'none', padding: '5px 10px', cursor: 'pointer' }}
-                          >
-                            Unassign Advisor
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <Paper variant="outlined">
+            <Box sx={{ p: 2 }}>
+              <Typography variant="h6">Current assignments</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Unassigning a student does not delete the assignment history.
+              </Typography>
+            </Box>
+            <Divider />
+            <TableContainer>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Student</TableCell>
+                    <TableCell>Email</TableCell>
+                    <TableCell>Assigned advisor</TableCell>
+                    <TableCell align="right">Action</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {students.map((student) => {
+                    const advisor = advisors.find((item) => item._id === student.advisor);
+                    const actionKey = `unassign-${student.email}`;
+                    return (
+                      <TableRow key={student._id} hover>
+                        <TableCell>{student.fullName}</TableCell>
+                        <TableCell>{student.email}</TableCell>
+                        <TableCell>{advisor ? `${advisor.fullName} (${advisor.email})` : 'Unassigned'}</TableCell>
+                        <TableCell align="right">
+                          {advisor && (
+                            <Button
+                              color="error"
+                              size="small"
+                              onClick={() => handleRemoveStudentAdvisor(student.email)}
+                              disabled={Boolean(submitting)}
+                            >
+                              {submitting === actionKey ? 'Removing...' : 'Unassign'}
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {!students.length && (
+                    <TableRow>
+                      <TableCell colSpan={4} align="center">No advising students found.</TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+        </Stack>
       )}
-    </div>
+    </Box>
   );
 }
