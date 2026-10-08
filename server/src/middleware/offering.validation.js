@@ -56,3 +56,8 @@ export const slotParamsSchema = Joi.object({
   offeringId: Joi.string().hex().length(24).required(),
   slotId: Joi.string().hex().length(24).required(),
 }).required();
+
+// body of PATCH /api/offerings/:offeringId/publication.
+export const publicationSchema = Joi.object({
+  isPublished: Joi.boolean().strict().required(),
+}).required();

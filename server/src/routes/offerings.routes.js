@@ -8,6 +8,7 @@ import {
   listOfferingsQuerySchema,
   offeringIdParamsSchema,
   slotParamsSchema,
+  publicationSchema,
 } from '../middleware/offering.validation.js';
 import {
   createOffering,
@@ -15,6 +16,7 @@ import {
   deleteSlot,
   getOffering,
   listOfferings,
+  setPublication,
 } from '../controllers/offering.controller.js';
 
 const router = Router();
@@ -59,6 +61,16 @@ router.delete(
   authorize(ROLES.ADMINISTRATOR),
   validate(slotParamsSchema, 'params'),
   deleteSlot,
+);
+
+// publish or unpublish an offering.
+router.patch(
+  '/:offeringId/publication',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(offeringIdParamsSchema, 'params'),
+  validate(publicationSchema),
+  setPublication,
 );
 
 export default router;
