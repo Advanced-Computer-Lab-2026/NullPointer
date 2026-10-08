@@ -25,7 +25,9 @@ vi.mock('../src/services/scheduleLookup.js', () => ({
   findSchedules: vi.fn(),
 }));
 
-const ALL = ['processed'];
+// Standard (REQ-030) and advising (REQ-062 on) statuses
+const ALL = ['processed', 'draft', 'ready_for_review'];
+const STUDENT = ['processed', 'ready_for_review'];
 const O1 = '64b0000000000000000000a1';
 const O2 = '64b0000000000000000000a2';
 const slot = (_id, type, groupNumber, day, startTime, endTime, room) => ({
@@ -125,9 +127,10 @@ const standardSchedule = {
 };
 
 describe('REQ-031 visibility rules', () => {
-  it('normal and advising students: only their own processed schedule', () => {
+  it('students: only their own schedule; advising students also once ready for review', () => {
     expect(visibleStatuses('normal_student', 'normal_student', true)).toEqual(['processed']);
-    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(['processed']);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).toEqual(STUDENT);
+    expect(visibleStatuses('advising_student', 'advising_student', true)).not.toContain('draft');
     expect(visibleStatuses('normal_student', 'normal_student', false)).toBeNull();
     expect(visibleStatuses('advising_student', 'advising_student', false)).toBeNull();
   });
@@ -341,6 +344,14 @@ describe('REQ-031/032/033 endpoints', () => {
     expect(res.body.data.days[2].sessions[0]).toMatchObject({ type: 'lab', week: 'A' });
   });
 
+  it('shows an advising student their schedule once it is ready for review, not yet final', async () => {
+    lookupReturns([schedule('ready_for_review')]);
+    const res = await get('/api/schedules/me', 'advising_student');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'ready_for_review', isFinal: false });
+    expect(findSchedules.mock.calls[0][1]).toEqual(STUDENT);
+  });
+
   it('says when there is no schedule yet, or one with an unknown status', async () => {
     lookupReturns([schedule('draft')]);
     const res = await get('/api/schedules/me', 'advising_student');
@@ -353,6 +364,13 @@ describe('REQ-031/032/033 endpoints', () => {
     const res = await get('/api/schedules/students/64-10001', 'advisor');
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe('processed');
+  });
+
+  it("lets the assigned advisor see an advising student's draft", async () => {
+    lookupReturns([schedule('draft')]);
+    const res = await get('/api/schedules/students/64-10001', 'advisor');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'draft', isFinal: false });
   });
 
   it('blocks an advisor from an advising student assigned to another advisor', async () => {

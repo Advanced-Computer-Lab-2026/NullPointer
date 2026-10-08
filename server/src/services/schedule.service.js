@@ -6,6 +6,8 @@ import {
   SLOT_TYPE_VALUES,
   SCHEDULE_STATUSES,
   SCHEDULE_STATUS_VALUES,
+  ADVISING_SCHEDULE_STATUS,
+  ADVISING_SCHEDULE_STATUS_VALUES,
 } from '../config/constants.js';
 import { findStudentByUserId, findStudentByStudentId, findSchedules } from './scheduleLookup.js';
 
@@ -13,25 +15,29 @@ import { findStudentByUserId, findStudentByStudentId, findSchedules } from './sc
 // Visibility rules (REQ-031)
 // ---------------------------------------------------------------------------
 
+// Every status a schedule can have: standard schedules (REQ-030) and advising schedules (REQ-062 on).
+const ALL_STATUSES = [...new Set([...SCHEDULE_STATUS_VALUES, ...ADVISING_SCHEDULE_STATUS_VALUES])];
+// An advising student sees their own schedule once it is ready for review (REQ-080) or processed, never a draft.
+const STUDENT_STATUSES = [SCHEDULE_STATUSES.PROCESSED, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW];
+
 /**
  * Which schedule statuses a viewer may see for a student, or null if they may not see it at all.
- * The Schedule model (REQ-030) only stores processed schedules for now, so students see their own processed one.
- * - Normal and advising students: only their own processed schedule.
- * - Advisor: only the advising students assigned to them (the student's `advisor`).
+ * - Normal student: only their own processed standard schedule (REQ-030).
+ * - Advising student: only their own schedule, once it is ready for review (REQ-080) or processed; never a draft.
+ * - Advisor: only the advising students assigned to them (the student's `advisor`), including drafts.
  * - Coordinator: any student's schedule. Administrator: any student's schedule, read-only.
  */
 export function visibleStatuses(viewerRole, targetRole, isOwnSchedule, isAssignedAdvisor = false) {
   switch (viewerRole) {
     case ROLES.NORMAL_STUDENT:
-    case ROLES.ADVISING_STUDENT:
       return isOwnSchedule ? [SCHEDULE_STATUSES.PROCESSED] : null;
+    case ROLES.ADVISING_STUDENT:
+      return isOwnSchedule ? [...STUDENT_STATUSES] : null;
     case ROLES.ADVISOR:
-      return targetRole === ROLES.ADVISING_STUDENT && isAssignedAdvisor
-        ? [...SCHEDULE_STATUS_VALUES]
-        : null;
+      return targetRole === ROLES.ADVISING_STUDENT && isAssignedAdvisor ? [...ALL_STATUSES] : null;
     case ROLES.COORDINATOR:
     case ROLES.ADMINISTRATOR:
-      return [...SCHEDULE_STATUS_VALUES];
+      return [...ALL_STATUSES];
     default:
       return null;
   }
@@ -332,7 +338,6 @@ export async function getMyCourseDetails(user, offeringId, { termId } = {}) {
   if (!course) throw ApiError.notFound('This course is not one of your registered courses');
   return { scheduleId: header.scheduleId, term: header.term, status: header.status, course };
 }
-
 
 // REQ-049: everything needed to print or download the student's PROCESSED schedule
 export async function getMyProcessedScheduleForExport(user, { termId } = {}) {

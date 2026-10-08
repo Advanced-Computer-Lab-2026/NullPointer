@@ -96,6 +96,16 @@ export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
 export const MAX_PREFERENCES = 20;
 export const PREFERENCE_NOTE_MAX = 500;
 
+// REQ-062/074/080/081/082: advising schedules (AdvisingSchedule model). An Advisor or Coordinator creates and
+// saves a draft (062/074), marks it ready for the student's review (080) and processes it (081).
+// Reopening a processed schedule returns it to draft (082). The student sees it from ready_for_review on.
+export const ADVISING_SCHEDULE_STATUS = Object.freeze({
+  DRAFT: 'draft',
+  READY_FOR_REVIEW: 'ready_for_review',
+  PROCESSED: 'processed',
+});
+export const ADVISING_SCHEDULE_STATUS_VALUES = Object.values(ADVISING_SCHEDULE_STATUS);
+
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
 export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
 

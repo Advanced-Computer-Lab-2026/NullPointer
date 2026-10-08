@@ -190,6 +190,17 @@ describe('REQ-049 /api/schedules/me/pdf', () => {
     expect(res.body.message).toBe('Your processed schedule is not available yet');
   });
 
+  it('refuses a schedule that is only ready for review (the PDF is for processed schedules)', async () => {
+    findStudentByUserId.mockResolvedValue(profile('advising_student'));
+    lookupReturns('ready_for_review');
+    const res = await request(app)
+      .get('/api/schedules/me/pdf')
+      .set('Authorization', tokenFor('advising_student'));
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Your processed schedule is not available yet');
+    expect(findSchedules.mock.calls[0][1]).toEqual(['processed']);
+  });
+
   it('validates the disposition and requires a student login', async () => {
     const bad = await request(app)
       .get('/api/schedules/me/pdf?disposition=zzz')
