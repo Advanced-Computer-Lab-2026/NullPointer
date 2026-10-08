@@ -15,6 +15,11 @@ export const addAdvisorSystem = async (advisorEmail) => {
   return res.data;
 };
 
+export const lookupAdvisor = async (email) => {
+  const res = await api.get('/advisors/lookup', { params: { email } });
+  return res.data.advisor;
+};
+
 export const assignAdvisor = async (studentEmail, advisorEmail) => {
   const res = await api.post('/advisors/assign', { studentEmail, advisorEmail });
   return res.data;

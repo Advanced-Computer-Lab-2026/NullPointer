@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getAdvisorDropdownData, assignAdvisor, removeAdvisor, removeAdvisorSystem, addAdvisorSystem } from '../api/advisor';
+import { getAdvisorDropdownData, lookupAdvisor, assignAdvisor, removeAdvisor, removeAdvisorSystem, addAdvisorSystem } from '../api/advisor';
 
 export default function AdvisorManagementPanel() {
   const [students, setStudents] = useState([]);
@@ -9,6 +9,7 @@ export default function AdvisorManagementPanel() {
   
   // REQ-011 State
   const [addAdvisorEmailInput, setAddAdvisorEmailInput] = useState('');
+  const [advisorPreview, setAdvisorPreview] = useState(null);
 
   // REQ-012 State
   const [removeAdvisorEmailInput, setRemoveAdvisorEmailInput] = useState('');
@@ -46,6 +47,18 @@ export default function AdvisorManagementPanel() {
       fetchData();
     } catch (err) {
       setMessage({ type: 'error', text: err.response?.data?.message || 'Error adding advisor' });
+    }
+  };
+
+  const handleAdvisorLookup = async () => {
+    setAdvisorPreview(null);
+    if (!addAdvisorEmailInput.trim()) return;
+    try {
+      const advisor = await lookupAdvisor(addAdvisorEmailInput);
+      setAdvisorPreview(advisor);
+      setMessage({ type: '', text: '' });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.response?.data?.message || 'Unable to find an available advisor with that email.' });
     }
   };
 
@@ -118,9 +131,18 @@ export default function AdvisorManagementPanel() {
                 type="email" 
                 placeholder="advisor@guc.edu.eg" 
                 value={addAdvisorEmailInput} 
-                onChange={(e) => setAddAdvisorEmailInput(e.target.value)} 
+                onChange={(e) => {
+                  setAddAdvisorEmailInput(e.target.value);
+                  setAdvisorPreview(null);
+                }}
+                onBlur={handleAdvisorLookup}
                 style={{ width: '100%', padding: '8px', marginTop: '5px' }}
               />
+              {advisorPreview && (
+                <div style={{ marginTop: '8px' }}>
+                  Advisor found: <strong>{advisorPreview.fullName}</strong> ({advisorPreview.email})
+                </div>
+              )}
             </div>
             <button type="submit" style={{ padding: '10px', background: '#0056b3', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>
               Add Advisor to System
