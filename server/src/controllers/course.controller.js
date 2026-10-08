@@ -23,3 +23,9 @@ export const update = asyncHandler(async (req, res) => {
   const course = await courseService.updateCourse(req.params.id, req.body);
   res.json({ success: true, data: course });
 });
+
+// REQ-21
+export const remove = asyncHandler(async (req, res) => {
+  const result = await courseService.deleteCourse(req.params.id);
+  res.json({ success: true, data: result });
+});

@@ -25,6 +25,7 @@ import SwapDestinationsPage from './pages/swapDestinations/SwapDestinationsPage'
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
+import WalletPage from './pages/wallet/WalletPage';
 
 // Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
@@ -46,6 +47,9 @@ export default function App() {
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
             <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISING_STUDENT]} />}>
+            <Route path="/wallet" element={<WalletPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.ADMINISTRATOR]} />}>
             <Route path="/users" element={<UserAccountsPage />} />
