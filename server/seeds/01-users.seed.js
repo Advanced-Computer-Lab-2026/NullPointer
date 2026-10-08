@@ -1,5 +1,5 @@
 // Accounts for every role, so anyone can log in and test. Matches the workbook's evaluation DB minimum:
-// 1 administrator, 1 coordinator, 5 advisors, 10 advising students (plus 3 normal students).
+// 1 administrator, 1 coordinator, 5 advisor users, 10 advising students (plus 3 normal students).
 // Every account gets the password in SEED_PASSWORD. Safe to run twice: only missing accounts are created.
 import { env } from '../src/config/env.js';
 import { ROLES } from '../src/config/constants.js';
@@ -54,17 +54,13 @@ async function createUserIfMissing(account, seedPassword) {
 }
 
 export default async function seed() {
-  const advisors = [];
   for (const account of staffAccounts) {
     const user = await createUserIfMissing(account, env.seedPassword);
-    if (account.role === ROLES.ADVISOR) advisors.push(user);
   }
 
-  let nextAdvisor = 0;
   for (const account of studentAccounts) {
     const user = await createUserIfMissing(account, env.seedPassword);
     if (await Student.exists({ user: user._id })) continue;
-    const isAdvising = account.role === ROLES.ADVISING_STUDENT;
     await Student.create({
       user: user._id,
       studentId: account.studentId,
@@ -73,7 +69,8 @@ export default async function seed() {
       gpa: account.gpa,
       // Seed rule taken from the workbook: GPA 3.7 or higher counts as probation. Adjust if needed.
       academicStanding: account.gpa >= 3.7 ? 'Probation' : 'Good Academic Standing',
-      advisor: isAdvising ? advisors[nextAdvisor++ % advisors.length]._id : undefined,
+      // Advisor membership and assignment history are seeded by 02-advisors.seed.js.
+      advisor: undefined,
     });
   }
   console.log(`  ${staffAccounts.length} staff and ${studentAccounts.length} students ensured (password: SEED_PASSWORD)`);
