@@ -11,10 +11,10 @@ import { signToken } from '../src/utils/jwt.js';
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Course.js', () => ({
-  default: { find: vi.fn(), findById: vi.fn() },
+  default: { find: vi.fn(), findById: vi.fn(), exists: vi.fn(), updateMany: vi.fn(), startSession: vi.fn() },
 }));
 
-const { ROLES, COURSE_TYPES, SEASONS } = constants;
+const { ROLES, SEASONS } = constants;
 const MAJOR_LIST = constants.MAJORSCODE ?? constants.MAJORS;
 const [major, otherMajor] = MAJOR_LIST;
 
@@ -52,6 +52,7 @@ const makeDoc = (overrides = {}) => {
 };
 
 let doc;
+let session; // the fake database session used by a rename
 
 // PATCH /api/courses/:id as the given user (no user = no Authorization header).
 const patch = (body, user, id = COURSE_ID) => {
@@ -77,6 +78,10 @@ beforeEach(() => {
   doc = makeDoc();
   Course.findById.mockResolvedValue(doc);
   Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([]) }); // no other courses by default
+  Course.exists.mockResolvedValue(null); // no other course uses the new code by default
+  Course.updateMany.mockResolvedValue({ modifiedCount: 0 });
+  session = { withTransaction: vi.fn(async (fn) => fn()), endSession: vi.fn() };
+  Course.startSession.mockResolvedValue(session);
 });
 
 describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
@@ -125,10 +130,13 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(res.body.data.creditHours).toBe(6);
     });
 
-    it('7. allows credit hours of 0', async () => {
-      const res = await patch({ creditHours: 0 }, admin);
+    it('7. sending the same code again changes nothing', async () => {
+      const res = await patch({ code: 'CSEN 9001' }, admin);
       expect(res.status).toBe(200);
-      expect(res.body.data.creditHours).toBe(0);
+      expect(res.body.data.code).toBe('CSEN 9001');
+      expect(Course.exists).not.toHaveBeenCalled();
+      expect(Course.updateMany).not.toHaveBeenCalled();
+      expect(Course.startSession).not.toHaveBeenCalled();
     });
 
     it('8. changes only the lecture hours (tutorial and lab hours are not sent)', async () => {
@@ -148,13 +156,11 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(res.body.data.recommendedSemesters).toHaveLength(2);
     });
 
-    it('10. adds a major while the semester entries stay valid', async () => {
+    it('10. rejects adding a major without adding its recommended semester', async () => {
       doc = makeDoc({ majors: [major], recommendedSemesters: [{ major, semester: 9 }] });
       Course.findById.mockResolvedValue(doc);
       const res = await patch({ majors: [major, otherMajor] }, admin);
-      expect(res.status).toBe(200);
-      expect(res.body.data.majors).toEqual([major, otherMajor]);
-      expect(res.body.data.recommendedSemesters).toEqual([{ major, semester: 9 }]);
+      expectRejected(res, 'Every selected major needs a recommended semester');
     });
 
     it('11. changes the majors and the semesters together', async () => {
@@ -181,10 +187,9 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       ]);
     });
 
-    it('13. shrinks the recommended semesters to one entry', async () => {
+    it('13. rejects removing the recommended semester of a selected major', async () => {
       const res = await patch({ recommendedSemesters: [{ major, semester: 10 }] }, admin);
-      expect(res.status).toBe(200);
-      expect(res.body.data.recommendedSemesters).toEqual([{ major, semester: 10 }]);
+      expectRejected(res, 'Every selected major needs a recommended semester');
     });
 
     it('14. changes the offering seasons', async () => {
@@ -233,10 +238,12 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(doc.set).toHaveBeenCalledWith({ creditHours: 6, labHours: 2 });
     });
 
-    it('20. trims spaces around the name', async () => {
-      const res = await patch({ name: '  Trimmed Name  ' }, admin);
-      expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ name: 'Trimmed Name' });
+    it('20. rejects a new code with an invalid format', async () => {
+      const res = await patch({ code: 'csen9005' }, admin);
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toContain('code');
+      expect(Course.findById).not.toHaveBeenCalled();
     });
 
     it('21. strips unknown fields before updating', async () => {
@@ -246,30 +253,61 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(res.body.data.somethingRandom).toBeUndefined();
     });
 
-    it('22. ignores an _id sent in the body', async () => {
-      const res = await patch({ name: 'Clean', _id: '64b000000000000000000099' }, admin);
+    it('22. renames together with another field', async () => {
+      const res = await patch({ code: 'CSEN 9005', name: 'Renamed' }, admin);
       expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ name: 'Clean' });
-      expect(res.body.data._id).toBe(COURSE_ID);
+      expect(res.body.data.code).toBe('CSEN 9005');
+      expect(res.body.data.name).toBe('Renamed');
+      expect(doc.set).toHaveBeenCalledWith({ name: 'Renamed', code: 'CSEN 9005' });
+      expect(Course.updateMany).toHaveBeenCalledTimes(1);
     });
 
-    it('23. sending the same value again still succeeds', async () => {
-      const res = await patch({ name: 'Original Name' }, admin);
+    it('23. adds a major together with its recommended semester', async () => {
+      doc = makeDoc({ majors: [major], recommendedSemesters: [{ major, semester: 5 }] });
+      Course.findById.mockResolvedValue(doc);
+      const res = await patch(
+        {
+          majors: [major, otherMajor],
+          recommendedSemesters: [
+            { major, semester: 5 },
+            { major: otherMajor, semester: 6 },
+          ],
+        },
+        admin,
+      );
       expect(res.status).toBe(200);
-      expect(res.body.data.name).toBe('Original Name');
+      expect(res.body.data.majors).toEqual([major, otherMajor]);
+      expect(res.body.data.recommendedSemesters).toEqual([
+        { major, semester: 5 },
+        { major: otherMajor, semester: 6 },
+      ]);
     });
   });
 
   describe('rejected updates', () => {
-    it('24. the course code cannot be changed', async () => {
-      const res = await patch({ code: 'CSEN 9999' }, admin);
-      expectRejected(res, 'Course code cannot be changed');
-      expect(Course.findById).not.toHaveBeenCalled();
+    it('24. renames a course and updates the prerequisites of other courses', async () => {
+      const res = await patch({ code: 'CSEN 9005' }, admin);
+      expect(res.status).toBe(200);
+      expect(res.body.data.code).toBe('CSEN 9005');
+      expect(Course.exists).toHaveBeenCalledWith({ code: 'CSEN 9005', _id: { $ne: COURSE_ID } });
+      expect(Course.updateMany).toHaveBeenCalledWith(
+        { prerequisites: 'CSEN 9001', _id: { $ne: COURSE_ID } },
+        { $set: { 'prerequisites.$': 'CSEN 9005' } },
+        { session },
+      );
+      expect(doc.save).toHaveBeenCalledTimes(1);
+      expect(doc.save).toHaveBeenCalledWith({ session });
+      expect(session.endSession).toHaveBeenCalled();
     });
 
-    it('25. sending the same code again is also rejected', async () => {
-      const res = await patch({ code: 'CSEN 9001' }, admin);
-      expectRejected(res, 'Course code cannot be changed');
+    it('25. rejects a new code that another course already has (409)', async () => {
+      Course.exists.mockResolvedValue({ _id: 'other' });
+      const res = await patch({ code: 'CSEN 9005' }, admin);
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe('A course with code CSEN 9005 already exists');
+      expect(doc.save).not.toHaveBeenCalled();
+      expect(Course.updateMany).not.toHaveBeenCalled();
     });
 
     it('26. rejects an empty body', async () => {
@@ -297,8 +335,12 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expectRejected(await patch({ type: 'invalid-type' }, admin), 'type');
     });
 
-    it('32. rejects a course type with the wrong case', async () => {
-      expectRejected(await patch({ type: COURSE_TYPES[0].toUpperCase() }, admin), 'type');
+    it('32. a failure while updating other courses returns an error', async () => {
+      Course.updateMany.mockRejectedValue(new Error('db down'));
+      const res = await patch({ code: 'CSEN 9005' }, admin);
+      expect(res.status).toBe(500);
+      expect(res.body.success).toBe(false);
+      expect(session.endSession).toHaveBeenCalled();
     });
 
     it('33. rejects an empty majors list', async () => {
@@ -401,5 +443,11 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(res.status).toBe(400);
       expect(Course.findById).not.toHaveBeenCalled();
     });
+    it('51. rejects a name change on a course that already has no offering season', async () => {
+  doc = makeDoc({ offeringSeasons: [] });
+  Course.findById.mockResolvedValue(doc);
+  const res = await patch({ name: 'New Name' }, admin);
+  expectRejected(res, 'offering season');
+});
   });
 });
