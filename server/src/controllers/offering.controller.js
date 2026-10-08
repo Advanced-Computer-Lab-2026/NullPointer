@@ -39,3 +39,19 @@ export const setPublication = asyncHandler(async (req, res) => {
   );
   res.json({ success: true, data: { offering } });
 });
+
+// REQ-025: updates an offering's instructors and/or eligible groups and returns the updated offering.
+export const updateOffering = asyncHandler(async (req, res) => {
+  const offering = await offeringService.updateOffering(req.params.offeringId, req.body);
+  res.json({ success: true, data: { offering } });
+});
+
+// REQ-025: updates one slot of an offering and returns the whole updated offering.
+export const updateSlot = asyncHandler(async (req, res) => {
+  const offering = await offeringService.updateSlot(
+    req.params.offeringId,
+    req.params.slotId,
+    req.body,
+  );
+  res.json({ success: true, data: { offering } });
+});
