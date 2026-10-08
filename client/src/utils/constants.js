@@ -30,4 +30,9 @@ export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
 export const MAJOR_CODES = ['CSEN', 'DMET'];
 export const SEASONS = ['Winter', 'Spring', 'Summer'];
-export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{2,4}$/; // "CSEN 102", "CHEMp 102"
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{3,4}$/; // "CSEN 102", "CHEMp 102"
+export const SITTING_LABELS = {
+  regular: 'Regular',
+  first_makeup: 'First makeup',
+  second_makeup: 'Second makeup',
+};

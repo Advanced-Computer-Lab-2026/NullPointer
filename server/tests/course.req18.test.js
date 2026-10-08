@@ -14,7 +14,7 @@ vi.mock('../src/models/Course.js', () => ({
   default: { exists: vi.fn(), find: vi.fn(), create: vi.fn() },
 }));
 
-const { ROLES, COURSE_TYPES, SEASONS } = constants;
+const { ROLES, SEASONS } = constants;
 // The list of course majors. It is read from the constants file, so no major name is typed in this test.
 const MAJOR_LIST = constants.MAJORSCODE ?? constants.MAJORS;
 const [major, otherMajor] = MAJOR_LIST;
@@ -292,8 +292,12 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
       expectRejected(await post({ ...validCourse, type: 'invalid-type' }, admin), 'type');
     });
 
-    it('34. rejects a course type with the wrong case', async () => {
-      expectRejected(await post({ ...validCourse, type: COURSE_TYPES[0].toUpperCase() }, admin), 'type');
+    it('34. rejects a course with two majors but only one recommended semester', async () => {
+      const res = await post(
+        { ...validCourse, majors: [major, otherMajor], recommendedSemesters: [{ major, semester: 5 }] },
+        admin,
+      );
+      expectRejected(res, 'Every selected major needs a recommended semester');
     });
 
     it('35. rejects an empty majors list', async () => {

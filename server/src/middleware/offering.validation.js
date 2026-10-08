@@ -40,3 +40,14 @@ export const createOfferingSchema = Joi.object({
   isPublished: Joi.boolean().strict().required(),
   slots: Joi.array().items(slotSchema).min(1).required(),
 }).required();
+
+export const listOfferingsQuerySchema = Joi.object({
+  term: Joi.string().hex().length(24).required(),
+  // Bound page so the offset remains a safe integer even with the maximum supported limit.
+  page: Joi.number().integer().min(1).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(1),
+  limit: Joi.number().integer().min(1).max(100).default(20),
+}).required();
+
+export const offeringIdParamsSchema = Joi.object({
+  offeringId: Joi.string().hex().length(24).required(),
+}).required();
