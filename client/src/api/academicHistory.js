@@ -37,3 +37,7 @@ export async function downloadTranscriptPdf(ref, academicYear) {
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+// GET /api/academic-history/:ref/mandatory-candidates -> { student, courses } (REQ-061, advisor and coordinator)
+export const getMandatoryCandidates = (ref) =>
+  http.get(`${base(ref)}/mandatory-candidates`).then((res) => res.data.data);

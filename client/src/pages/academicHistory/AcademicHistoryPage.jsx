@@ -18,6 +18,7 @@ import useAuth from '../../hooks/useAuth';
 import { ROLES, SITTING_LABELS } from '../../utils/constants';
 import HistoryTable from './HistoryTable';
 import TranscriptSection from './TranscriptSection';
+import MandatoryCandidates from './MandatoryCandidates';
 
 const REMAINING_STATUS = { failed: 'Failed', unattended: 'Unattended', not_taken: 'Not taken yet' };
 
@@ -160,6 +161,7 @@ export default function AcademicHistoryPage() {
             <Tab label={`Completed (${history.completedCourses.length})`} />
             <Tab label={`Current (${history.currentCourses.length})`} />
             <Tab label={`Remaining (${history.remainingCourses.length})`} />
+            {!isStudent && <Tab label="Mandatory candidates" />}
           </Tabs>
 
           {tab === 0 && (
@@ -196,8 +198,10 @@ export default function AcademicHistoryPage() {
               />
             </>
           )}
-
-          <TranscriptSection key={target} target={target} years={history.attendedYears} />
+          {tab === 3 && !isStudent && (
+          <MandatoryCandidates key={`mandatory-${target}`} target={target} />
+          )}    
+          <TranscriptSection key={`transcript-${target}`} target={target} years={history.attendedYears} />
         </>
       )}
     </>
