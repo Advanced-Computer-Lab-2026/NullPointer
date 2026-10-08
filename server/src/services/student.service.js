@@ -7,6 +7,7 @@ import {
   ACCOUNT_STATUSES,
 } from '../config/constants.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
+import { ApiError } from '../utils/ApiError.js';
 
 // One row of the coordinator/administrator students list (never the password hash or reset fields).
 // `doc` is a lean Student with `user` and `advisor` populated.
@@ -33,6 +34,27 @@ export const toStudentRow = (doc) => {
     isActive: user?.isActive ?? null,
     lastUpdated: doc.updatedAt,
   };
+};
+
+// REQ-009: one student's details = the list row plus the academic profile fields.
+export const toStudentDetails = (doc) => ({
+  ...toStudentRow(doc),
+  faculty: doc.faculty ?? null,
+  gpa: doc.gpa ?? null,
+  completedHours: doc.completedHours ?? 0,
+  advisingReasons: doc.advisingReasons ?? [],
+  groupNumber: doc.groupNumber ?? null,
+  createdAt: doc.createdAt ?? null,
+});
+
+// REQ-009: 404 when the Student is missing or its user is missing or not a student (orphan / staff).
+export const getStudentDetails = async (id) => {
+  const doc = await Student.findById(id)
+    .populate('user', 'fullName email role isActive')
+    .populate('advisor', 'fullName email')
+    .lean();
+  if (!doc || !STUDENT_ROLES.includes(doc.user?.role)) throw ApiError.notFound('Student not found');
+  return toStudentDetails(doc);
 };
 
 // REQ-006: every student (normal and advising) with their current workflow status, newest update first.

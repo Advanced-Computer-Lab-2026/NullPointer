@@ -21,3 +21,8 @@ export const listStudentsQuery = Joi.object({
   blockingStep: Joi.string().trim().min(1).max(100),
   accountStatus: Joi.string().valid(...ACCOUNT_STATUS_VALUES),
 });
+
+// REQ-009: the Student `_id` in GET /api/students/:id.
+export const studentIdParams = Joi.object({
+  id: Joi.string().hex().length(24).required(),
+});
