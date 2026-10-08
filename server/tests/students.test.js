@@ -23,6 +23,20 @@ const ADVISOR_ID = '64b000000000000000000201';
 const UPDATED_1 = new Date('2026-09-01T10:00:00.000Z');
 const UPDATED_2 = new Date('2026-08-15T08:30:00.000Z');
 
+// REQ-008 change: the only allowed blocking steps (exact text, this order).
+const BLOCKING_STEPS = [
+  'Swap request awaiting review',
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+];
+
 const ROW_KEYS = [
   '_id',
   'studentId',
@@ -144,7 +158,7 @@ const advisingDraftUndeclaredInactive = () => ({
   academicStanding: 'Good Academic Standing',
   advisingReasons: ['Undeclared major'],
   workflowStatus: 'Draft',
-  blockingStep: 'Waiting for advisor draft',
+  blockingStep: 'Advisor to create the draft',
   updatedAt: UPDATED_2,
 });
 
@@ -373,7 +387,9 @@ describe('REQ-006 students list: workflow status and blocking step', () => {
     const res = await call('/api/students');
     expect(rowFor(res, '64c000000000000000000001').blockingStep).toBeNull();
     expect(rowFor(res, '64c000000000000000000002').blockingStep).toBeNull();
-    expect(rowFor(res, '64c000000000000000000004').blockingStep).toBe('Waiting for advisor draft');
+    expect(rowFor(res, '64c000000000000000000004').blockingStep).toBe(
+      'Advisor to create the draft',
+    );
   });
 });
 
@@ -731,7 +747,7 @@ describe('REQ-007 students search: empty, too long, pagination', () => {
 
   it('student-field filters alone make no User.find call', async () => {
     const res = await call(
-      `/api/students?major=CS&currentSemester=3&advisor=${VALID_ADVISOR}&academicStanding=Probation&workflowStatus=Draft&blockingStep=x`,
+      `/api/students?major=CS&currentSemester=3&advisor=${VALID_ADVISOR}&academicStanding=Probation&workflowStatus=Draft&blockingStep=Approval%20pending`,
     );
     expect(res.status).toBe(200);
     expect(User.find).not.toHaveBeenCalled();
@@ -821,10 +837,20 @@ describe('REQ-008 students filter: single filters', () => {
     expectSameFilterForFindAndCount();
   });
 
-  it('blockingStep is matched exactly after trimming', async () => {
-    const res = await call('/api/students?blockingStep=%20Waiting%20for%20advisor%20draft%20');
+  it.each(BLOCKING_STEPS)('blockingStep=%s filters by that exact step', async (step) => {
+    const res = await call(`/api/students?blockingStep=${encodeURIComponent(step)}`);
     expect(res.status).toBe(200);
-    expect(conditions()).toEqual([{ blockingStep: 'Waiting for advisor draft' }]);
+    expect(conditions()).toEqual([{ blockingStep: step }]);
+    expect(User.find).not.toHaveBeenCalled();
+    expectSameFilterForFindAndCount();
+  });
+
+  it('blockingStep=none matches students with no blocking step (null or missing)', async () => {
+    const res = await call('/api/students?blockingStep=none');
+    expect(res.status).toBe(200);
+    expect(conditions()).toEqual([{ blockingStep: null }]);
+    expect(User.find).not.toHaveBeenCalled();
+    expectSameFilterForFindAndCount();
   });
 
   it('accountStatus=active queries student-role Users with isActive true', async () => {
@@ -868,7 +894,7 @@ describe('REQ-008 students filter: combined filters and search', () => {
     const res = await call(
       `/api/students?q=ahmed&studentType=${ROLES.ADVISING_STUDENT}&accountStatus=active` +
         `&advisor=${VALID_ADVISOR}&major=CS&currentSemester=5&academicStanding=Probation` +
-        `&workflowStatus=Draft&blockingStep=Waiting&page=1&limit=10`,
+        `&workflowStatus=Draft&blockingStep=Approval%20pending&page=1&limit=10`,
     );
     expect(res.status).toBe(200);
     expect(Object.keys(studentFilter())).toEqual(['$and']);
@@ -883,7 +909,7 @@ describe('REQ-008 students filter: combined filters and search', () => {
         { currentSemester: 5 },
         { academicStanding: 'Probation' },
         { workflowStatus: 'Draft' },
-        { blockingStep: 'Waiting' },
+        { blockingStep: 'Approval pending' },
       ]),
     );
     // the text search is restricted by the same user condition
@@ -948,6 +974,9 @@ describe('REQ-008 students filter: validation', () => {
     ['workflowStatus=Done'],
     ['accountStatus=deleted'],
     [`blockingStep=${'b'.repeat(101)}`],
+    ['blockingStep=Awaiting%20Advisor'],
+    ['blockingStep=approval%20pending'],
+    ['blockingStep=None'],
   ])('?%s returns 400 with details and runs no query', async (qs) => {
     const res = await call(`/api/students?${qs}`);
     expect400(res);
@@ -1007,5 +1036,354 @@ describe('REQ-008 students filter: constants', () => {
   it('ACCOUNT_STATUSES is a frozen object with ACTIVE and INACTIVE', () => {
     expect(constants.ACCOUNT_STATUSES).toEqual({ ACTIVE: 'active', INACTIVE: 'inactive' });
     expect(Object.isFrozen(constants.ACCOUNT_STATUSES)).toBe(true);
+  });
+
+  it('BLOCKING_STEPS holds the 10 allowed steps in order', () => {
+    expect(constants.BLOCKING_STEPS).toEqual(BLOCKING_STEPS);
+    expect(constants.BLOCKING_STEPS).toHaveLength(10);
+  });
+
+  it("BLOCKING_STEP_NONE is 'none'", () => {
+    expect(constants.BLOCKING_STEP_NONE).toBe('none');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-009 (student details: GET /api/students/:id)
+// ---------------------------------------------------------------------------
+
+const DETAIL_ID = '64c000000000000000000001';
+
+const DETAIL_KEYS = [
+  ...ROW_KEYS,
+  'faculty',
+  'gpa',
+  'completedHours',
+  'advisingReasons',
+  'groupNumber',
+  'createdAt',
+].sort();
+
+// Student.findById(id).populate().populate().lean() resolves to `doc` (or null).
+const findByIdReturns = (doc) => {
+  const chain = {};
+  chain.populate = vi.fn().mockReturnValue(chain);
+  chain.select = vi.fn().mockReturnValue(chain);
+  chain.lean = vi.fn().mockResolvedValue(doc);
+  Student.findById.mockReturnValue(chain);
+  return chain;
+};
+
+const details = (id = DETAIL_ID, user) => call(`/api/students/${id}`, user);
+
+describe('REQ-009 student details: authentication', () => {
+  beforeEach(() => findByIdReturns(advisingWithAdvisor()));
+
+  it('returns 401 without a token', async () => {
+    const res = await request(app).get(`/api/students/${DETAIL_ID}`);
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(Student.findById).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 with a garbage token', async () => {
+    const res = await request(app)
+      .get(`/api/students/${DETAIL_ID}`)
+      .set('Authorization', 'Bearer not.a.real.token');
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(Student.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('REQ-009 student details: authorization', () => {
+  beforeEach(() => findByIdReturns(advisingWithAdvisor()));
+
+  it.each([ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADVISOR])(
+    '%s gets 403 and Student.findById is not called',
+    async (role) => {
+      const user = makeUser({ role });
+      User.findById.mockResolvedValue(user);
+      const res = await details(DETAIL_ID, user);
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(Student.findById).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([ROLES.COORDINATOR, ROLES.ADMINISTRATOR])('%s gets 200', async (role) => {
+    const user = makeUser({ role });
+    User.findById.mockResolvedValue(user);
+    const res = await details(DETAIL_ID, user);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data._id).toBe(DETAIL_ID);
+  });
+});
+
+describe('REQ-009 student details: response shape', () => {
+  it('returns success true and exactly the 19 spec keys', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details();
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(DETAIL_KEYS).toHaveLength(19);
+    expect(Object.keys(res.body.data).sort()).toEqual(DETAIL_KEYS);
+  });
+
+  it('maps every field for an advising student with an advisor', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details();
+    expect(res.body.data).toEqual({
+      _id: DETAIL_ID,
+      studentId: '64-10001',
+      fullName: 'Ahmed Hassan',
+      email: 'ahmed.hassan@student.guc.edu.eg',
+      studentType: 'advising_student',
+      major: 'CS',
+      currentSemester: 5,
+      academicStanding: 'Probation',
+      advisor: { _id: ADVISOR_ID, fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
+      workflowStatus: 'Not Started',
+      blockingStep: null,
+      isActive: true,
+      lastUpdated: UPDATED_1.toISOString(),
+      faculty: 'MET',
+      gpa: 1.9,
+      completedHours: 80,
+      advisingReasons: ['Probation'],
+      groupNumber: null,
+      createdAt: new Date('2026-01-01').toISOString(),
+    });
+  });
+
+  it('lastUpdated is the doc updatedAt and createdAt is the doc createdAt', async () => {
+    const created = new Date('2025-12-24T12:00:00.000Z');
+    findByIdReturns({ ...advisingWithAdvisor(), createdAt: created, updatedAt: UPDATED_2 });
+    const res = await details();
+    expect(res.body.data.lastUpdated).toBe(UPDATED_2.toISOString());
+    expect(res.body.data.createdAt).toBe(created.toISOString());
+  });
+
+  it('normal student: advisor null, groupNumber kept, inactive user reflected', async () => {
+    const doc = normalNoStatus();
+    doc.user.isActive = false;
+    findByIdReturns(doc);
+    const res = await details('64c000000000000000000002');
+    expect(res.status).toBe(200);
+    const d = res.body.data;
+    expect(d.studentType).toBe('normal_student');
+    expect(d.fullName).toBe('Mona Ali');
+    expect(d.email).toBe('mona.ali@student.guc.edu.eg');
+    expect(d.isActive).toBe(false);
+    expect(d.advisor).toBeNull();
+    expect(d.groupNumber).toBe(4);
+    expect(d.faculty).toBe('MET');
+  });
+
+  it('stored workflowStatus and blockingStep are preserved', async () => {
+    findByIdReturns(advisingDraftUndeclaredInactive());
+    const res = await details('64c000000000000000000004');
+    expect(res.body.data.workflowStatus).toBe('Draft');
+    expect(res.body.data.blockingStep).toBe('Advisor to create the draft');
+    expect(res.body.data.major).toBeNull();
+    expect(res.body.data.advisingReasons).toEqual(['Undeclared major']);
+  });
+
+  it('an advisor reference that no longer exists (populate gives null) returns advisor null', async () => {
+    findByIdReturns({ ...advisingWithAdvisor(), advisor: null });
+    const res = await details();
+    expect(res.status).toBe(200);
+    expect(res.body.data.advisor).toBeNull();
+  });
+});
+
+describe('REQ-009 student details: defaults', () => {
+  it('advising student without workflowStatus gets Not Started', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details();
+    expect(res.body.data.workflowStatus).toBe('Not Started');
+  });
+
+  it('normal student without workflowStatus gets null', async () => {
+    findByIdReturns(normalNoStatus());
+    const res = await details('64c000000000000000000002');
+    expect(res.body.data.workflowStatus).toBeNull();
+  });
+
+  it('missing gpa/faculty/groupNumber/createdAt -> null, completedHours -> 0, advisingReasons -> []', async () => {
+    findByIdReturns(normalAssigned()); // has none of these fields
+    const res = await details('64c000000000000000000003');
+    expect(res.status).toBe(200);
+    const d = res.body.data;
+    expect(d.gpa).toBeNull();
+    expect(d.faculty).toBeNull();
+    expect(d.groupNumber).toBeNull();
+    expect(d.completedHours).toBe(0);
+    expect(d.advisingReasons).toEqual([]);
+    expect(d.createdAt).toBeNull();
+    expect(d.blockingStep).toBeNull();
+    expect(Object.keys(d).sort()).toEqual(DETAIL_KEYS);
+  });
+
+  it('stored gpa 0 and completedHours 0 are kept as 0', async () => {
+    findByIdReturns({ ...advisingWithAdvisor(), gpa: 0, completedHours: 0 });
+    const res = await details();
+    expect(res.body.data.gpa).toBe(0);
+    expect(res.body.data.completedHours).toBe(0);
+  });
+});
+
+describe('REQ-009 student details: secrets', () => {
+  it('never returns passwordHash, resetToken, resetTokenExpires or __v', async () => {
+    findByIdReturns({
+      ...advisingWithAdvisor(),
+      passwordHash: 'DOC_HASH_SECRET',
+      resetToken: 'DOC_RESET_SECRET',
+      resetTokenExpires: new Date('2031-01-01'),
+    });
+    const res = await details();
+    expect(res.status).toBe(200);
+    const body = JSON.stringify(res.body);
+    for (const secret of ['passwordHash', 'resetToken', 'resetTokenExpires', '__v']) {
+      expect(body).not.toContain(secret);
+    }
+    for (const value of [
+      'USER_HASH_SECRET',
+      'USER_RESET_SECRET',
+      'ADVISOR_HASH_SECRET',
+      'ADVISOR_RESET_SECRET',
+      'DOC_HASH_SECRET',
+      'DOC_RESET_SECRET',
+    ]) {
+      expect(body).not.toContain(value);
+    }
+    expect(Object.keys(res.body.data.advisor).sort()).toEqual(['_id', 'email', 'fullName']);
+  });
+
+  it('does not leak the raw populated user object or updatedAt', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details();
+    expect(res.body.data).not.toHaveProperty('user');
+    expect(res.body.data).not.toHaveProperty('updatedAt');
+  });
+});
+
+describe('REQ-009 student details: query shape', () => {
+  it('calls findById with the id and populates user and advisor with public fields', async () => {
+    const chain = findByIdReturns(advisingWithAdvisor());
+    await details();
+    expect(Student.findById).toHaveBeenCalledTimes(1);
+    expect(Student.findById).toHaveBeenCalledWith(DETAIL_ID);
+    expect(chain.populate).toHaveBeenCalledWith('user', 'fullName email role isActive');
+    expect(chain.populate).toHaveBeenCalledWith('advisor', 'fullName email');
+    expect(chain.lean).toHaveBeenCalled();
+  });
+
+  it('accepts an uppercase hex id', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details('64C0000000000000000000AB');
+    expect(res.status).toBe(200);
+    expect(Student.findById).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not use the list query (Student.find / countDocuments)', async () => {
+    findByIdReturns(advisingWithAdvisor());
+    await details();
+    expect(Student.find).not.toHaveBeenCalled();
+    expect(Student.countDocuments).not.toHaveBeenCalled();
+  });
+});
+
+describe('REQ-009 student details: not found', () => {
+  it('404 when findById resolves null', async () => {
+    findByIdReturns(null);
+    const res = await details();
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+    expect(res.body).not.toHaveProperty('data');
+  });
+
+  it('404 for an orphan Student (user null)', async () => {
+    findByIdReturns(orphan());
+    const res = await details('64c000000000000000000005');
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+  });
+
+  it.each([ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR])(
+    '404 when the linked user role is %s (staff record)',
+    async (role) => {
+      const doc = advisingWithAdvisor();
+      doc.user.role = role;
+      findByIdReturns(doc);
+      const res = await details();
+      expect(res.status).toBe(404);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).not.toContain('Ahmed Hassan');
+    },
+  );
+});
+
+describe('REQ-009 student details: id validation', () => {
+  it.each([
+    ['notanid'],
+    ['a'.repeat(23)],
+    ['a'.repeat(25)],
+    ['g'.repeat(24)],
+    ['64c00000000000000000000z'],
+  ])('id=%s returns 400 with details on path id and runs no query', async (id) => {
+    findByIdReturns(advisingWithAdvisor());
+    const res = await details(id);
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe('Validation failed');
+    expect(Array.isArray(res.body.details)).toBe(true);
+    expect(res.body.details.length).toBeGreaterThan(0);
+    expect(res.body.details.some((d) => d.path === 'id')).toBe(true);
+    expect(Student.findById).not.toHaveBeenCalled();
+  });
+
+  it('403 wins over a bad id for a non-staff role (no query)', async () => {
+    const user = makeUser({ role: ROLES.NORMAL_STUDENT });
+    User.findById.mockResolvedValue(user);
+    const res = await details('notanid', user);
+    expect(res.status).toBe(403);
+    expect(Student.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('REQ-009 student details: errors', () => {
+  it('500 JSON when findById rejects', async () => {
+    const chain = findByIdReturns(null);
+    chain.lean.mockRejectedValue(new Error('db down'));
+    const res = await details();
+    expect(res.status).toBe(500);
+    expect(res.body.success).toBe(false);
+    expect(res.headers['content-type']).toMatch(/json/);
+  });
+});
+
+describe('REQ-009 student details: list route not shadowed', () => {
+  it('GET /api/students still returns the paginated list', async () => {
+    findReturns([advisingWithAdvisor(), normalNoStatus()]);
+    Student.countDocuments.mockResolvedValue(2);
+    const res = await call('/api/students');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
+    expect(res.body.data).toHaveLength(2);
+    expect(res.body.meta).toEqual({ page: 1, limit: 20, total: 2, pages: 1 });
+    expect(Student.findById).not.toHaveBeenCalled();
+    for (const row of res.body.data) {
+      expect(Object.keys(row).sort()).toEqual(ROW_KEYS);
+    }
+  });
+
+  it('GET /api/students/ (trailing slash) is the list, not details', async () => {
+    findReturns([]);
+    const res = await call('/api/students/');
+    expect(res.status).toBe(200);
+    expect(res.body.meta).toBeDefined();
+    expect(Student.findById).not.toHaveBeenCalled();
   });
 });

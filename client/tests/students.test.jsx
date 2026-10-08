@@ -28,7 +28,7 @@ const ziad = {
   academicStanding: 'Probation',
   advisor: mona,
   workflowStatus: 'Not Started',
-  blockingStep: 'Advisor approval',
+  blockingStep: 'Approval pending',
   isActive: true,
   lastUpdated: '2026-10-08T09:05:00',
 };
@@ -146,7 +146,7 @@ describe('getStudents API wrapper', () => {
 });
 
 describe('Students page (REQ-006 list)', () => {
-  it('shows the heading, the 11 column headers and the total', async () => {
+  it('shows the heading, the 12 column headers and the total', async () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Students' })).toBeTruthy();
     for (const header of [
@@ -156,6 +156,7 @@ describe('Students page (REQ-006 list)', () => {
       'Type',
       'Major',
       'Semester',
+      'Academic standing',
       'Advisor',
       'Workflow status',
       'Blocking step',
@@ -163,7 +164,10 @@ describe('Students page (REQ-006 list)', () => {
       'Last updated',
     ])
       expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader')).toHaveLength(11);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(12);
+    // REQ-008 change: Academic standing comes right after Semester.
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers.indexOf('Academic standing')).toBe(headers.indexOf('Semester') + 1);
     expect(screen.getByText('33 students')).toBeTruthy();
   });
 
@@ -181,9 +185,10 @@ describe('Students page (REQ-006 list)', () => {
       'Advising student',
       'DMET',
       '6',
+      'Probation',
       'Mona Sherif',
       'Not Started',
-      'Advisor approval',
+      'Approval pending',
       'Active',
       '2026-10-08 09:05',
     ])
@@ -194,6 +199,7 @@ describe('Students page (REQ-006 list)', () => {
     await renderPage();
     const row = screen.getByText('Sara Ali').closest('tr');
     expect(within(row).getByText('Student')).toBeTruthy();
+    expect(within(row).getByText('Good Academic Standing')).toBeTruthy();
     expect(within(row).getAllByText('—')).toHaveLength(3);
     expect(within(row).getByText('Inactive')).toBeTruthy();
     expect(within(row).getByText('Schedule Assigned')).toBeTruthy();
@@ -241,13 +247,46 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
   });
 
-  it('Search also sends the trimmed blocking step', async () => {
+  it('has no Blocking step text field and Search sends only q', async () => {
     await renderPage();
-    fireEvent.change(screen.getByLabelText('Blocking step'), {
-      target: { value: '  Advisor approval ' },
+    expect(screen.queryByRole('textbox', { name: 'Blocking step' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Blocking step' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
+      target: { value: 'ahmed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await expectLastParams({ page: 1, limit: 20, blockingStep: 'Advisor approval' });
+    await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
+  });
+
+  it('the Blocking step select comes right after Workflow status', async () => {
+    await renderPage();
+    const workflow = screen.getByRole('combobox', { name: 'Workflow status' });
+    const blocking = screen.getByRole('combobox', { name: 'Blocking step' });
+    const boxes = screen.getAllByRole('combobox');
+    expect(boxes.indexOf(blocking)).toBe(boxes.indexOf(workflow) + 1);
+  });
+
+  it('the Blocking step select lists All, None and the 10 steps in order', async () => {
+    await renderPage();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Blocking step' }));
+    const listbox = await screen.findByRole('listbox');
+    const options = within(listbox)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      'All',
+      'None',
+      'Swap request awaiting review',
+      'Advisor to create the draft',
+      'Advisor to complete the draft',
+      'Student review or slot-change request',
+      'Slot-change request decision',
+      'Approval pending',
+      'Student payment choice',
+      'Awaiting settlement (next installment)',
+      'Advisor to process the schedule',
+      'Advisor to update the reopened schedule',
+    ]);
   });
 
   it.each([
@@ -256,6 +295,8 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     ['Semester', '3', 'currentSemester', '3'],
     ['Academic standing', 'Probation', 'academicStanding', 'Probation'],
     ['Workflow status', 'Pending Approval', 'workflowStatus', 'Pending Approval'],
+    ['Blocking step', 'None', 'blockingStep', 'none'],
+    ['Blocking step', 'Advisor to create the draft', 'blockingStep', 'Advisor to create the draft'],
     ['Account status', 'Inactive', 'accountStatus', 'inactive'],
   ])(
     'the %s select sends its value and goes back to page 1',
@@ -283,25 +324,27 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     await expectLastParams({ page: 1, limit: 20, advisor: 'a2' });
   });
 
-  it('Clear filters empties the search, blocking step and selects', async () => {
+  it('Clear filters empties the search, the blocking step and the other selects', async () => {
     await renderPage();
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: 'ahmed' },
     });
-    fireEvent.change(screen.getByLabelText('Blocking step'), { target: { value: 'Payment' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await choose('Blocking step', 'Student payment choice');
     await choose('Major', 'CS');
     await expectLastParams({
       page: 1,
       limit: 20,
       q: 'ahmed',
-      blockingStep: 'Payment',
+      blockingStep: 'Student payment choice',
       major: 'CS',
     });
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await expectLastParams({ page: 1, limit: 20 });
     expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('');
-    expect(screen.getByLabelText('Blocking step').value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Blocking step' }).textContent).not.toContain(
+      'Student payment choice',
+    );
   });
 });
 
