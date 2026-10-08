@@ -48,6 +48,28 @@ export const NORMAL_WORKFLOW_STATUSES = Object.freeze({
   SWAP_WITHDRAWN: 'Swap Withdrawn',
   SWAP_EXPIRED: 'Swap Expired',
 });
+export const NORMAL_WORKFLOW_STATUS_VALUES = Object.values(NORMAL_WORKFLOW_STATUSES);
+// REQ-006: advising-student workflow statuses (Student.workflowStatus), set by services only.
+export const ADVISING_WORKFLOW_STATUSES = Object.freeze({
+  NOT_STARTED: 'Not Started',
+  DRAFT: 'Draft',
+  READY_FOR_STUDENT_REVIEW: 'Ready for Student Review',
+  CHANGE_REQUEST_PENDING: 'Change Request Pending',
+  PENDING_APPROVAL: 'Pending Approval',
+  AWAITING_PAYMENT_CHOICE: 'Awaiting Payment Choice',
+  DEFERRED_TO_NEXT_INSTALLMENT: 'Deferred to Next Installment',
+  READY_TO_PROCESS: 'Ready to Process',
+  PROCESSED: 'Processed',
+  REOPENED: 'Reopened',
+});
+export const ADVISING_WORKFLOW_STATUS_VALUES = Object.values(ADVISING_WORKFLOW_STATUSES);
+export const WORKFLOW_STATUS_VALUES = [
+  ...NORMAL_WORKFLOW_STATUS_VALUES,
+  ...ADVISING_WORKFLOW_STATUS_VALUES,
+];
+// REQ-008: account status filter of the students list (maps to User.isActive).
+export const ACCOUNT_STATUSES = Object.freeze({ ACTIVE: 'active', INACTIVE: 'inactive' });
+export const ACCOUNT_STATUS_VALUES = Object.values(ACCOUNT_STATUSES);
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
@@ -77,4 +99,3 @@ export const RECORD_STATUSES = ['passed', 'failed', 'current', 'unattended'];
 export const SITTINGS = ['regular', 'first_makeup', 'second_makeup'];
 // Student.major uses CS; the course catalogue uses CSEN.
 export const MAJOR_TO_CATALOGUE = Object.freeze({ CS: 'CSEN', DMET: 'DMET' });
-
