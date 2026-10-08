@@ -29,7 +29,7 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
 | `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
 | `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
-| `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35), 023, 026; future consumers 025, 027 |
+| `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35), 023, 026, 027; future consumer 025 |
 | `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
 | `Schedule` | A student's schedule for one term. | `student`, `term`, `status`, `groupNumber`, `template` (-> ScheduleTemplate); the sessions are derived from the template, not stored as `entries[]`; unique on student + term | 030-034, 049 |
 | `AcademicRecord` | One row per course attempt (history, transcript, failed courses). A makeup is its own row (`sitting`). | `student` (-> Student), `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `sitting` (regular/first_makeup/second_makeup), `status` (passed/failed/current/unattended), `grade` (required for passed/failed), `gradePoint`; unique on student + course + year + season + sitting | 054-056, 061 |
@@ -123,6 +123,14 @@ because an offering needs at least one. The delete query repeats these condition
 present), so a concurrent assignment cannot slip through. Schedule templates referencing
 the offering or slot are not checked; the coordinator must remove them from the template
 first. Editing offerings remains outside the current scope (REQ-025).
+
+REQ-027 changes only `isPublished`, through `PATCH /api/offerings/:offeringId/publication`.
+Publishing is always allowed. Unpublishing is refused (409) while any slot has
+`assignedCount > 0`: a processed schedule has taken those seats, and an unpublished offering
+is invisible to scheduling, so it would invalidate the schedule. The update repeats the
+condition in its filter (`'slots.assignedCount': { $not: { $gt: 0 } }`) and treats
+`matchedCount === 0` as a concurrent assignment (409). Schedule templates that picked the
+offering are not checked, as for REQ-026.
 
 ### Implemented Schedule contract (REQ-030)
 
