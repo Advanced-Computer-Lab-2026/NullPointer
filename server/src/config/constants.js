@@ -78,6 +78,24 @@ export const ADVISING_REASONS = [
   'Transfer',
 ];
 
+// Teaching week (Friday is the weekend) and the "HH:mm" time format: the same values as the offering
+// slots above (REQ-022), under the names the schedule and preference code uses.
+export const WEEK_DAYS = SLOT_DAYS;
+export const TIME_REGEX = SLOT_TIME_REGEX;
+
+// REQ-057: kinds of scheduling preference an advising student can rank.
+export const PREFERENCE_TYPES = Object.freeze({
+  PREFERRED_DAY: 'preferredDay',
+  AVOIDED_DAY: 'avoidedDay',
+  DESIRED_DAY_OFF: 'desiredDayOff',
+  PREFERRED_TIME_RANGE: 'preferredTimeRange',
+  AVOIDED_TIME_RANGE: 'avoidedTimeRange',
+  PREFERRED_GROUP: 'preferredGroup',
+});
+export const PREFERENCE_TYPE_VALUES = Object.values(PREFERENCE_TYPES);
+export const MAX_PREFERENCES = 20;
+export const PREFERENCE_NOTE_MAX = 500;
+
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
 export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
 

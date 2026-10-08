@@ -5,6 +5,9 @@ import LoginPage from './pages/auth/LoginPage';
 import ForgotPassword from './components/ForgotPassword';
 import HomePage from './pages/HomePage';
 import CoursesPage from './pages/courses/CoursesPage';
+import PreferencesPage from './pages/preferences/PreferencesPage';
+import MySchedulePage from './pages/schedule/MySchedulePage';
+import StudentSchedulePage from './pages/schedule/StudentSchedulePage';
 
 import ProfilePage from './pages/profile/ProfilePage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
@@ -54,6 +57,24 @@ export default function App() {
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR, ROLES.ADMINISTRATOR]} />}>
             <Route path="/students" element={<StudentsPage />} />
+          </Route>
+          {/* REQ-031, REQ-032, REQ-033: students only */}
+          <Route
+            element={<ProtectedRoute roles={[ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT]} />}
+          >
+            <Route path="/my-schedule" element={<MySchedulePage />} />
+          </Route>
+          {/* REQ-057: advising students only */}
+          <Route element={<ProtectedRoute roles={[ROLES.ADVISING_STUDENT]} />}>
+            <Route path="/preferences" element={<PreferencesPage />} />
+          </Route>
+          {/* REQ-031: advisors, coordinators and administrators */}
+          <Route
+            element={
+              <ProtectedRoute roles={[ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR]} />
+            }
+          >
+            <Route path="/student-schedules" element={<StudentSchedulePage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
