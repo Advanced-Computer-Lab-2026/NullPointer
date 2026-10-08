@@ -31,6 +31,7 @@ const navItems = [
   { label: 'Swap Destinations', path: '/swap-destinations', roles: [ROLES.NORMAL_STUDENT] },
   { label: 'Academic History', path: '/academic-history', roles: [ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR] },
   { label: 'User Accounts', path: '/users', roles: [ROLES.ADMINISTRATOR] },
+  { label: 'Students', path: '/students', roles: [ROLES.COORDINATOR, ROLES.ADMINISTRATOR] },
   { label: 'My Wallet', path: '/wallet', roles: [ROLES.ADVISING_STUDENT] },
 ];
 

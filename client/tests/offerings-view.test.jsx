@@ -81,7 +81,7 @@ it('selects a stored term and renders every detail and slot from fresh server da
   offering.slots.forEach((slot, index) => {
     const values = within(rows[index + 1]).getAllByRole('cell').map((cell) => cell.textContent);
     expect(values).toEqual([slot.type, String(slot.groupNumber), slot.day, slot.startTime,
-      slot.endTime, slot.room, '30', String(slot.assignedCount), String(slot.remainingCapacity)]);
+      slot.endTime, slot.room, '30', String(slot.assignedCount), String(slot.remainingCapacity), 'Delete']);
   });
 });
 
