@@ -34,3 +34,9 @@ export const downloadTranscriptPdf = asyncHandler(async (req, res) => {
   });
   res.send(pdf);
 });
+
+// REQ-061
+export const getMandatoryCandidates = asyncHandler(async (req, res) => {
+  const result = await academicHistoryService.getMandatoryCandidates(req.user, req.params.ref);
+  res.json({ success: true, data: result });
+});

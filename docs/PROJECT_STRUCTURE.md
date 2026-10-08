@@ -350,7 +350,7 @@ The Coordinator assigns or reassigns normal students to a standard schedule grou
 | `client/src/api/scheduleAssignments.js`                               | The API calls.                                                                                              |
 | `client/src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx`    | The Assign Students page (`/schedule-assignments`): groups, auto-assign and per-student assign or reassign. |
 
-## Academic history and transcripts (REQ-054, REQ-055, REQ-056)
+## Academic history and transcripts (REQ-054, REQ-055, REQ-056, REQ-061)
 
 Advising students see their own history, advisors and coordinators any advising student's. `ref` is `me`, a Student `_id` or a student ID like `64-10001`.
 
@@ -359,8 +359,10 @@ Advising students see their own history, advisors and coordinators any advising 
 | `GET /api/academic-history/:ref`                                   | Completed (with grades), current and remaining courses, plus advisor, major, GPA, completed hours, current semester and attended years. REQ-054. |
 | `GET /api/academic-history/:ref/transcript?academicYear=2025/2026` | Results of one year grouped by season, including first and second makeups. REQ-055.                                                              |
 | `GET /api/academic-history/:ref/transcript/pdf?academicYear=...`   | The same transcript as a PDF. REQ-056.                                                                                                           |
+| `GET /api/academic-history/:ref/mandatory-candidates` | Courses whose latest attempt is failed or unattended. Advisor and coordinator only. REQ-061. |
 
-Files: `models/AcademicRecord.js`, `services/academicHistory.service.js` (rules and access), `services/transcriptPdf.service.js`, `controllers/academicHistory.controller.js`, `routes/academic-history.routes.js`, `seeds/05-academic-records.seed.js`, `client/src/pages/academicHistory/`, `client/src/api/academicHistory.js`.
+Files: `models/AcademicRecord.js`, `services/academicHistory.service.js` (rules and access), `services/transcriptPdf.service.js`, `controllers/academicHistory.controller.js`, `routes/academic-history.routes.js`, `seeds/05-academic-records.seed.js`, `client/src/pages/academicHistory/`, `client/src/api/academicHistory.js`, `client/src/pages/academicHistory/MandatoryCandidates.jsx`, `seeds/06-unattended-records.seed.js`.
+
 Rules: remaining courses = core and huma courses of the student's major that are not passed or in progress (electives are chosen by the student, so they are not listed). A course failed and then passed in a makeup counts as completed.
 How to test: `npm run seed`, log in as `ahmed.hassan@student.guc.edu.eg` -> Academic History -> pick a year -> Download PDF. Then log in as `advisor1@guc.edu.eg` -> Advising Students -> View.
 
