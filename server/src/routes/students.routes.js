@@ -15,6 +15,6 @@ router.get(
   authorize(ROLES.COORDINATOR, ROLES.ADMINISTRATOR),
   validate(listStudentsQuery, 'query'),
   studentController.list,
-); // REQ-006
+); // REQ-006, REQ-007, REQ-008
 
 export default router;

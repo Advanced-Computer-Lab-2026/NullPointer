@@ -1,5 +1,12 @@
 import Student from '../models/Student.js';
-import { ROLES, ADVISING_WORKFLOW_STATUSES } from '../config/constants.js';
+import User from '../models/User.js';
+import {
+  ROLES,
+  STUDENT_ROLES,
+  ADVISING_WORKFLOW_STATUSES,
+  ACCOUNT_STATUSES,
+} from '../config/constants.js';
+import { escapeRegex } from '../utils/escapeRegex.js';
 
 // One row of the coordinator/administrator students list (never the password hash or reset fields).
 // `doc` is a lean Student with `user` and `advisor` populated.
@@ -11,13 +18,13 @@ export const toStudentRow = (doc) => {
 
   return {
     _id: doc._id,
-    studentId: doc.studentId,
+    studentId: doc.studentId ?? null,
     fullName: user?.fullName ?? null,
     email: user?.email ?? null,
     studentType,
     major: doc.major ?? null,
-    currentSemester: doc.currentSemester,
-    academicStanding: doc.academicStanding,
+    currentSemester: doc.currentSemester ?? null,
+    academicStanding: doc.academicStanding ?? null,
     advisor: doc.advisor
       ? { _id: doc.advisor._id, fullName: doc.advisor.fullName, email: doc.advisor.email }
       : null,
@@ -29,9 +36,60 @@ export const toStudentRow = (doc) => {
 };
 
 // REQ-006: every student (normal and advising) with their current workflow status, newest update first.
-// REQ-007/008 will build `filter` from search and filter params.
-export const listStudents = async ({ page = 1, limit = 20 } = {}) => {
-  const filter = {};
+// REQ-007: `q` searches student ID, full name or GUC email. REQ-008: filters. All combine with AND.
+export const listStudents = async ({
+  page = 1,
+  limit = 20,
+  q,
+  studentType,
+  advisor,
+  major,
+  currentSemester,
+  academicStanding,
+  workflowStatus,
+  blockingStep,
+  accountStatus,
+} = {}) => {
+  const conditions = [];
+
+  // User-level fields (role, isActive) live on the User, so they become a list of user ids.
+  const userCond = { role: studentType ?? { $in: STUDENT_ROLES } };
+  if (accountStatus) userCond.isActive = accountStatus === ACCOUNT_STATUSES.ACTIVE;
+  if (studentType || accountStatus) {
+    const ids = await User.find(userCond).distinct('_id');
+    conditions.push({ user: { $in: ids } });
+  }
+
+  const search = q?.trim();
+  if (search) {
+    const re = new RegExp(escapeRegex(search), 'i');
+    const textIds = await User.find({
+      ...userCond,
+      $or: [{ fullName: re }, { email: re }],
+    }).distinct('_id');
+    conditions.push({ $or: [{ studentId: re }, { user: { $in: textIds } }] });
+  }
+
+  if (advisor) conditions.push({ advisor });
+  if (major) conditions.push({ major });
+  if (currentSemester) conditions.push({ currentSemester });
+  if (academicStanding) conditions.push({ academicStanding });
+  if (blockingStep) conditions.push({ blockingStep });
+
+  if (workflowStatus === ADVISING_WORKFLOW_STATUSES.NOT_STARTED) {
+    // An advising student with no stored status is shown as Not Started, so match those too.
+    const advisingIds = await User.find({ role: ROLES.ADVISING_STUDENT }).distinct('_id');
+    conditions.push({
+      $or: [
+        { workflowStatus: ADVISING_WORKFLOW_STATUSES.NOT_STARTED },
+        { workflowStatus: null, user: { $in: advisingIds } },
+      ],
+    });
+  } else if (workflowStatus) {
+    conditions.push({ workflowStatus });
+  }
+
+  const filter = conditions.length ? { $and: conditions } : {};
   const [students, total] = await Promise.all([
     Student.find(filter)
       .populate('user', 'fullName email role isActive')

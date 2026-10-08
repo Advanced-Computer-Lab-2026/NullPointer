@@ -67,6 +67,9 @@ export const WORKFLOW_STATUS_VALUES = [
   ...NORMAL_WORKFLOW_STATUS_VALUES,
   ...ADVISING_WORKFLOW_STATUS_VALUES,
 ];
+// REQ-008: account status filter of the students list (maps to User.isActive).
+export const ACCOUNT_STATUSES = Object.freeze({ ACTIVE: 'active', INACTIVE: 'inactive' });
+export const ACCOUNT_STATUS_VALUES = Object.values(ACCOUNT_STATUSES);
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
