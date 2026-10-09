@@ -17,3 +17,26 @@ export async function createOffering(payload) {
   const response = await http.post('/offerings', payload);
   return response.data.data.offering;
 }
+
+// REQ-026: deletes a whole offering. Returns the deleted offering's id.
+export async function deleteOffering(offeringId) {
+  const response = await http.delete(`/offerings/${encodeURIComponent(offeringId)}`);
+  return response.data.data.offeringId;
+}
+
+// REQ-026: deletes one slot. Returns the updated offering.
+export async function deleteSlot(offeringId, slotId) {
+  const response = await http.delete(
+    `/offerings/${encodeURIComponent(offeringId)}/slots/${encodeURIComponent(slotId)}`,
+  );
+  return response.data.data.offering;
+}
+
+// publishes or unpublishes an offering and returns it with its new status.
+export async function setPublication(offeringId, isPublished) {
+  const response = await http.patch(
+    `/offerings/${encodeURIComponent(offeringId)}/publication`,
+    { isPublished },
+  );
+  return response.data.data.offering;
+}

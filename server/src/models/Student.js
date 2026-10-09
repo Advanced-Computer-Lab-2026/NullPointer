@@ -1,5 +1,10 @@
 import mongoose from 'mongoose';
-import { MAJORS, ACADEMIC_STANDINGS, ADVISING_REASONS, STUDENT_ID_REGEX } from '../config/constants.js';
+import {
+  MAJORS,
+  ACADEMIC_STANDINGS,
+  ADVISING_REASONS,
+  STUDENT_ID_REGEX,
+} from '../config/constants.js';
 
 // Academic profile of a student: 1:1 with a User whose role is normal_student or advising_student.
 // Other features may add fields here (say so in your PR and update docs/schema.md).
@@ -17,9 +22,9 @@ const studentSchema = new mongoose.Schema(
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // current advisor (a User with role advisor)
     groupNumber: { type: Number }, // normal students: standard schedule group
     workflowStatus: { type: String }, // current step of the student's scheduling workflow; set by services only
+    blockingStep: { type: String, trim: true }, // what the workflow is waiting on (REQ-006); set by services only
   },
   { timestamps: true },
-  
 );
 
 studentSchema.index({ advisor: 1 });

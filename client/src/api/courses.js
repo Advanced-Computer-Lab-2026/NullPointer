@@ -13,6 +13,9 @@ export const createCourse = (body) => http.post('/courses', body).then((res) => 
 // PATCH /api/courses/:id -> the updated course; send only the fields that changed (REQ-20)
 export const updateCourse = (id, changes) => http.patch(`/courses/${id}`, changes).then((res) => res.data.data);
 
+// DELETE /api/courses/:id -> { _id, code, name, removedFromPrerequisites } (REQ-21)
+export const deleteCourse = (id) => http.delete(`/courses/${id}`).then((res) => res.data.data);
+
 const ALL_COURSES_PAGE_SIZE = 200;
 
 // Every course in the catalogue: page 1 tells how many pages there are, then the rest are fetched one after another.

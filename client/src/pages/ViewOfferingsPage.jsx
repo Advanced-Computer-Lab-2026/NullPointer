@@ -3,7 +3,9 @@ import {
   Alert, Box, Button, Chip, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { getTerms } from '../api/terms';
-import { getOffering, listOfferings } from '../api/offerings';
+import {
+  deleteOffering, deleteSlot, getOffering, listOfferings, setPublication,
+} from '../api/offerings';
 import { getErrorMessage } from '../api/http';
 import OfferingDetails from '../components/OfferingDetails';
 
@@ -25,6 +27,7 @@ export default function ViewOfferingsPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [detailAttempt, setDetailAttempt] = useState(0);
+  const [notice, setNotice] = useState(''); // REQ-026: success message after a delete
 
   // Retrieve every stored term and suppress results from obsolete loads.
   useEffect(() => {
@@ -77,6 +80,7 @@ export default function ViewOfferingsPage() {
 
   // Clear all detail feedback immediately when its list context changes.
   function clearDetail() {
+    setNotice('');
     setOfferingId('');
     setOffering(null);
     setDetailError('');
@@ -107,6 +111,7 @@ export default function ViewOfferingsPage() {
 
   // Clear the previous offering synchronously before starting another detail request.
   function selectOffering(id) {
+    setNotice('');
     setOffering(null);
     setDetailError('');
     setDetailLoading(true);
@@ -132,6 +137,31 @@ export default function ViewOfferingsPage() {
     selectOffering(offeringId);
   }
 
+  // REQ-026: deletes one slot and shows the updated offering returned by the server.
+  async function handleDeleteSlot(slotId) {
+    const updated = await deleteSlot(offeringId, slotId);
+    setOffering(updated);
+    setNotice('The slot was deleted.');
+  }
+
+  // REQ-026: deletes the selected offering, then reloads the list without it.
+  async function handleDeleteOffering() {
+    const { code, name } = offering.course ?? {};
+    await deleteOffering(offeringId);
+    // If it was the only offering on a later page, that page no longer exists: go back one page.
+    if (offerings.length === 1 && page > 1) changePage(page - 1);
+    else retryList();
+    setNotice(`${code} ${name} was deleted.`);
+  }
+
+  // REQ-027: publishes or unpublishes the selected offering, then updates its details and its row in the list.
+  async function handleSetPublication(isPublished) {
+    const updated = await setPublication(offeringId, isPublished);
+    setOffering(updated);
+    setOfferings((list) => list.map((item) => (item._id === updated._id ? updated : item)));
+    setNotice(`${updated.course?.code} ${updated.course?.name} was ${isPublished ? 'published' : 'unpublished'}.`);
+  }
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -154,6 +184,7 @@ export default function ViewOfferingsPage() {
           {!termsLoading && !termsError && terms.length === 0 && <Alert severity="info">No academic terms are available.</Alert>}
         </Stack>
       </Paper>
+      {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {termId && <Box component="section" aria-label="Course offerings" aria-busy={listLoading}>
         <Stack spacing={2}>
           {listLoading && <Typography role="status">Loading course offerings…</Typography>}
@@ -192,7 +223,9 @@ export default function ViewOfferingsPage() {
       </Box>}
       {detailLoading && <Typography role="status">Loading offering details…</Typography>}
       {detailError && <Alert severity="error" action={<Button onClick={retryDetail}>Retry details</Button>}>{detailError}</Alert>}
-      {offering && <OfferingDetails offering={offering} />}
+      {offering && <OfferingDetails offering={offering}
+        onDeleteOffering={handleDeleteOffering} onDeleteSlot={handleDeleteSlot}
+        onSetPublication={handleSetPublication} />}
     </Stack>
   );
 }

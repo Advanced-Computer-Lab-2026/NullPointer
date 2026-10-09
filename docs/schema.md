@@ -35,6 +35,8 @@ The planned field lists are a starting point, not a contract: change them when a
 | `AcademicRecord`   | One row per course attempt (history, transcript, failed courses). A makeup is its own row (`sitting`).                                                                                                                                    | `student` (-> Student), `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `sitting` (regular/first_makeup/second_makeup), `status` (passed/failed/current/unattended), `grade` (required for passed/failed), `gradePoint`; unique on student + course + year + season + sitting                                                                                                                                                         | 054-056, 061                                                     |
 | `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
 | `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
+| `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
+| `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 
 ### Planned (Sprint 1)
 
@@ -42,8 +44,6 @@ The remaining planning rows are team reference only. `Term`, `Offering`, `Academ
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
-| `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
-| `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 | `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 
@@ -111,9 +111,26 @@ identifier for this flow.
 `getPublishedOfferingForTerm(offeringId, termId)` loads an offering in the selected term,
 returns 404 for missing/wrong-term offerings and 403 for unpublished ones. Schedule
 template selection filters to published offerings, and the assignment service also checks
-publication in its atomic seat update. Editing or deleting offerings remains outside the
-current scope. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for API contracts and
-verification.
+publication in its atomic seat update. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md)
+for API contracts and verification.
+
+REQ-026 deletes offerings and slots for real (no soft delete): it is only allowed while no
+student is assigned, so no history is lost; hiding an offering that should stay on record is
+REQ-027's unpublish. An offering is refused (409) while any slot has `assignedCount > 0`; a
+slot is refused (409) while it has assigned students, and the last slot is refused (400)
+because an offering needs at least one. The delete query repeats these conditions
+(`deleteOne` with no slot above 0, `updateOne` + `$pull` with the slot at 0 and `slots.1`
+present), so a concurrent assignment cannot slip through. Schedule templates referencing
+the offering or slot are not checked; the coordinator must remove them from the template
+first. Editing offerings remains outside the current scope (REQ-025).
+
+REQ-027 changes only `isPublished`, through `PATCH /api/offerings/:offeringId/publication`.
+Publishing is always allowed. Unpublishing is refused (409) while any slot has
+`assignedCount > 0`: a processed schedule has taken those seats, and an unpublished offering
+is invisible to scheduling, so it would invalidate the schedule. The update repeats the
+condition in its filter (`'slots.assignedCount': { $not: { $gt: 0 } }`) and treats
+`matchedCount === 0` as a concurrent assignment (409). Schedule templates that picked the
+offering are not checked, as for REQ-026.
 
 ### Implemented Schedule contract (REQ-030)
 
@@ -175,6 +192,9 @@ erDiagram
   ScheduleTemplate ||--o{ Schedule : "assigned group"
   Student ||--o{ AcademicRecord : "attempts"
   Student ||--o{ Preference : "submits"
+  Student ||--o{ AdvisingSchedule : "advising schedule"
+  Term ||--o{ AdvisingSchedule : "for"
+  Offering ||--o{ AdvisingSchedule : "entries point to its slots"
   Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
@@ -189,6 +209,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **User, Student**: everyone.
 - **Term, Course, Offering**: templates, schedules, swaps, advising. The owners of REQ-016/017, 018-021 and 022-027 should merge their models into `dev` early (first 1-2 days), because schedule work depends on them.
 - **Schedule**: REQ-030-034 and 049 now, the whole advising workflow in Sprint 2.
+- **AdvisingSchedule**: REQ-062/074/080/081 now; the rest of the advising workflow (063-082) adds courses, slots, review and processing to it.
 - **Wallet, WalletTransaction**: REQ-089 now; wallet payment and refunds in Sprint 2.
 
 ## Design decisions
