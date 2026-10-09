@@ -4,7 +4,13 @@ import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
-import { ROLES, ADVISING_SCHEDULE_STATUS, SLOT_TYPE_VALUES } from '../config/constants.js';
+import {
+  ROLES,
+  ADVISING_SCHEDULE_STATUS,
+  ADVISING_WORKFLOW_STATUSES,
+  BLOCKING_STEPS,
+  SLOT_TYPE_VALUES,
+} from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
@@ -128,6 +134,39 @@ export async function getDraftSetup(viewer, studentId, { termId } = {}) {
   return present(student, term, preference, schedule);
 }
 
+// REQ-006: Student.workflowStatus and blockingStep are "set by services only", by the service that performs the
+// workflow action. The advising-students list (REQ-050/052) and the profile (REQ-004) read them from the student.
+// Blocking steps use the team's fixed values (BLOCKING_STEPS), which the students-list filter (REQ-008) matches.
+const blockingStep = (text) => {
+  if (!BLOCKING_STEPS.includes(text)) throw new Error(`Unknown blocking step: ${text}`);
+  return text;
+};
+const WORKFLOW = {
+  [ADVISING_SCHEDULE_STATUS.DRAFT]: {
+    workflowStatus: ADVISING_WORKFLOW_STATUSES.DRAFT,
+    blockingStep: blockingStep('Advisor to complete the draft'),
+  },
+  [ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW]: {
+    workflowStatus: ADVISING_WORKFLOW_STATUSES.READY_FOR_STUDENT_REVIEW,
+    blockingStep: blockingStep('Student review or slot-change request'),
+  },
+  [ADVISING_SCHEDULE_STATUS.PROCESSED]: {
+    workflowStatus: ADVISING_WORKFLOW_STATUSES.PROCESSED,
+    blockingStep: null, // nothing left to wait on
+  },
+};
+
+// Records on the student where their advising workflow now stands (this also moves the student's updatedAt).
+async function recordWorkflow(student, scheduleStatus) {
+  const { workflowStatus, blockingStep } = WORKFLOW[scheduleStatus];
+  await Student.updateOne(
+    { _id: student._id },
+    blockingStep
+      ? { $set: { workflowStatus, blockingStep } }
+      : { $set: { workflowStatus }, $unset: { blockingStep: '' } },
+  );
+}
+
 // POST: create the open draft. Only before the term's advising deadline, and only once per term.
 export async function createDraft(viewer, studentId, { termId } = {}) {
   const student = await advisingStudentFor(viewer, studentId);
@@ -158,6 +197,7 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
     if (err?.code === 11000) throw alreadyExists(); // created by someone else at the same moment
     throw err;
   }
+  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
   return present(student, term, preference, schedule.toObject?.() ?? schedule);
 }
 
@@ -344,6 +384,7 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
       'This draft was changed by someone else since you opened it. Reload it and try again',
     );
   }
+  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
   return presentDraft(student, term, saved, catalogue);
 }
 
@@ -500,6 +541,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (!saved) {
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
+  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW);
   return presentDraft(student, term, saved, catalogue);
 }
 
@@ -555,5 +597,6 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
       'This schedule was changed since you opened it. Reload it and try again',
     );
   }
+  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
   return presentDraft(student, term, saved, catalogue);
 }

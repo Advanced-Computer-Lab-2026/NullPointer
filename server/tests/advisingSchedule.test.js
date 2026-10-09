@@ -13,7 +13,7 @@ import { signToken } from '../src/utils/jwt.js';
 // Models and the term lookup are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-003: no token is logged out
-vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), updateOne: vi.fn() } }));
 vi.mock('../src/models/Preference.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
@@ -847,5 +847,106 @@ describe('REQ-081 process the schedule', () => {
           .send({ version: VERSION })
       ).status,
     ).toBe(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-006: the actions record the student's workflow status and blocking step (read by REQ-050/052/004)
+// ---------------------------------------------------------------------------
+describe('REQ-062/074/080/081 record the workflow status on the student', () => {
+  const entry = (slotId, slotType, week = null) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week,
+  });
+  const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
+  const lastStudentUpdate = () => Student.updateOne.mock.calls.at(-1);
+
+  beforeEach(() => {
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+  });
+
+  it('creating a draft sets the student to Draft, waiting on the advisor', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(null));
+    AdvisingSchedule.create.mockResolvedValue({ _id: 'new', status: 'draft', entries: [] });
+    const res = await request(app).post(URL).set('Authorization', advisor()).send({});
+    expect(res.status).toBe(201);
+    expect(lastStudentUpdate()).toEqual([
+      { _id: STUDENT_PROFILE_ID },
+      {
+        $set: {
+          workflowStatus: 'Draft',
+          blockingStep: 'Advisor to complete the draft',
+        },
+      },
+    ]);
+  });
+
+  it('saving a draft keeps it Draft and moves the last update', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
+      lean(draft(update.$set.entries)),
+    );
+    const res = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [], version: VERSION });
+    expect(res.status).toBe(200);
+    expect(lastStudentUpdate()[1].$set.workflowStatus).toBe('Draft');
+  });
+
+  it('marking ready sets Ready for Student Review', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete())));
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
+      lean({ ...draft(complete()), status: update.$set.status }),
+    );
+    const res = await request(app)
+      .post(`${DRAFT_URL}/ready`)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(res.status).toBe(200);
+    expect(lastStudentUpdate()[1]).toEqual({
+      $set: {
+        workflowStatus: 'Ready for Student Review',
+        blockingStep: 'Student review or slot-change request',
+      },
+    });
+  });
+
+  it('processing sets Processed and clears the blocking step', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'ready_for_review')));
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
+      lean({ ...draft(complete()), ...update.$set }),
+    );
+    const res = await request(app)
+      .post(`${DRAFT_URL}/process`)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(200);
+    expect(lastStudentUpdate()[1]).toEqual({
+      $set: { workflowStatus: 'Processed' },
+      $unset: { blockingStep: '' },
+    });
+  });
+
+  it('only uses the blocking steps the team defined (BLOCKING_STEPS)', async () => {
+    const { BLOCKING_STEPS } = await import('../src/config/constants.js');
+    expect(BLOCKING_STEPS).toContain('Advisor to complete the draft');
+    expect(BLOCKING_STEPS).toContain('Student review or slot-change request');
+  });
+
+  it('does not touch the student when the action is refused', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([])));
+    const res = await request(app)
+      .post(`${DRAFT_URL}/ready`)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(Student.updateOne).not.toHaveBeenCalled();
   });
 });

@@ -17,7 +17,7 @@ export const getAllAdvisingStudents = async () => {
   return students.map((s) => ({
     ...s,
     workflowStatus: s.workflowStatus || 'Not Started',
-    blockingStep: null,
+    blockingStep: s.blockingStep ?? null,
     lastUpdated: s.updatedAt,
   }));
 };
@@ -48,7 +48,7 @@ export const searchAdvisingStudent = async (search = '') => {
   return matchingStudent.map((s) => ({
     ...s,
     workflowStatus: s.workflowStatus || 'Not Started',
-    blockingStep: null,
+    blockingStep: s.blockingStep ?? null,
     lastUpdated: s.updatedAt,
   }));
 
@@ -98,7 +98,7 @@ export const filterAdvisingStudents = async (filters = {}) => {
   return students.map((s) => ({
     ...s,
     workflowStatus: s.workflowStatus || 'Not Started',
-    blockingStep: null,
+    blockingStep: s.blockingStep ?? null,
     lastUpdated: s.updatedAt,
   }));
 
@@ -121,7 +121,7 @@ export const getAdvisingStudentDetailsById = async (studentId) => {
     ...student,
     user: { _id: student.user._id, fullName: student.user.fullName, email: student.user.email },
     workflowStatus: student.workflowStatus || 'Not Started',
-    blockingStep: null,
+    blockingStep: student.blockingStep ?? null,
     lastUpdated: student.updatedAt,
   };
 }

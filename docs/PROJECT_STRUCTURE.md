@@ -231,6 +231,13 @@ place to add later checks: a pending slot-change request (REQ-040) or unpaid ext
 processed, the student can download or print the schedule (REQ-049). Processing is allowed after the advising
 deadline, because review and processing happen after advising.
 
+Every action also records where the student's workflow stands, on the student (`Student.workflowStatus` and
+`blockingStep`, REQ-006 "set by services only", using the values in `ADVISING_WORKFLOW_STATUSES` and `BLOCKING_STEPS`):
+creating or saving a draft sets `Draft` / "Advisor to complete the draft", marking it ready sets
+`Ready for Student Review` / "Student review or slot-change request", and processing sets `Processed` and clears the
+blocking step. The advising-students list
+and filters (REQ-050/052) and the profile (REQ-004) read these values.
+
 ## Course offerings: current implementation (REQ-022 / REQ-023 / USS-35)
 
 | File | Responsibility |
