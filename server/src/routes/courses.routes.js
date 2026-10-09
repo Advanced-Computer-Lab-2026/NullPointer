@@ -5,6 +5,8 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/course.controller.js';
+import { uploadCourseCsv } from '../middleware/courseimport.js';
+import { codeKey } from '../utils/courseCode.js';
 
 // Mounted automatically at /api/courses. Administrator only.
 const router = Router();
@@ -24,7 +26,7 @@ const semesterEntry = Joi.object({
 const createCourseSchema = Joi.object({
   code: code.required(),
   name: Joi.string().trim().required(),
-  creditHours: Joi.number().min(0).required(),
+  creditHours: Joi.number().min(1).required(),
   lectureHours: hours,
   tutorialHours: hours,
   labHours: hours,
@@ -47,7 +49,7 @@ const createCourseSchema = Joi.object({
   if (majors.some((m) => !recommendedSemesters.some((s) => s.major === m))) {
     return helpers.message('Every selected major needs a recommended semester');
   }
-  if (prerequisites.includes(value.code)) {
+  if (prerequisites.some((prerequisite) => codeKey(prerequisite) === codeKey(value.code))) {
     return helpers.message('A course cannot be its own prerequisite');
   }
   return value;
@@ -57,7 +59,7 @@ const createCourseSchema = Joi.object({
 const updateCourseSchema = Joi.object({
   code, // same format rule as on create; the service checks that no other course has it
   name: Joi.string().trim(),
-  creditHours: Joi.number().min(0),
+  creditHours: Joi.number().min(1),
   lectureHours: Joi.number().min(0),
   tutorialHours: Joi.number().min(0),
   labHours: Joi.number().min(0),
@@ -70,7 +72,8 @@ const updateCourseSchema = Joi.object({
   .min(1)
   .messages({ 'object.min': 'Send at least one field to update' });
 
-router.patch('/:id', validate(updateCourseSchema), controller.update); 
+router.post('/import', uploadCourseCsv, controller.importCsv); // REQ-128 (multipart/form-data, field "file")
+router.patch('/:id', validate(updateCourseSchema), controller.update);
 router.get('/', controller.list); // REQ-19
 router.get('/:id', controller.getOne); // REQ-19 (any fixed GET path must be declared above this line)
 router.post('/', validate(createCourseSchema), controller.create);

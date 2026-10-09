@@ -7,7 +7,7 @@ import Course from '../src/models/Course.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import AcademicRecord from '../src/models/AcademicRecord.js';
-import { MAJOR_TO_CATALOGUE, ROLES } from '../src/config/constants.js';
+import { COURSE_CODE_REGEX, MAJOR_TO_CATALOGUE, ROLES } from '../src/config/constants.js';
 import { studentAccounts } from './01-users.seed.js';
 
 // GUC scale: lower grade points are better.
@@ -86,7 +86,9 @@ export function recordsForStudent({ major, currentSemester }, studentIndex, cour
 }
 
 export default async function seed() {
-  const courses = await Course.find().sort({ code: 1 }).lean();
+  // A record needs a valid course code (letters, a space, 3-4 digits). A catalogue course with an older code
+  // (for example two digits) cannot be copied into a record, so it is left out instead of stopping the seed.
+  const courses = (await Course.find().sort({ code: 1 }).lean()).filter((course) => COURSE_CODE_REGEX.test(course.code));
   if (courses.length === 0) {
     console.log('  academic records: no catalogue courses found (run 03-courses first)');
     return;

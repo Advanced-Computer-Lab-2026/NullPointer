@@ -126,7 +126,7 @@ function getMissingErrors(form) {
   if (!form.code.trim()) errors.code = 'Code is required';
   if (!form.name.trim()) errors.name = 'Name is required';
   if (form.creditHours === '') errors.creditHours = 'Credit hours are required';
-  else if (!isNonNegative(form.creditHours)) errors.creditHours = 'Credit hours must be 0 or more';
+  else if (!(Number(form.creditHours) >= 1)) errors.creditHours = 'Credit hours must be at least 1';
   for (const key of HOUR_KEYS) {
     if (form[key] !== '' && !isNonNegative(form[key])) errors[key] = 'Hours must be 0 or more';
   }

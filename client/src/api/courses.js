@@ -16,6 +16,15 @@ export const updateCourse = (id, changes) => http.patch(`/courses/${id}`, change
 // DELETE /api/courses/:id -> { _id, code, name, removedFromPrerequisites } (REQ-21)
 export const deleteCourse = (id) => http.delete(`/courses/${id}`).then((res) => res.data.data);
 
+// POST /api/courses/import (multipart, field "file") -> { created, updated, total } (REQ-128)
+// The Content-Type is not set by hand: the browser adds it, with the multipart boundary.
+// A 400 keeps response.data.details ([{ path: 'row 3: creditHours', message }]) on the error for the dialog.
+export const importCourses = (file) => {
+  const body = new FormData();
+  body.append('file', file);
+  return http.post('/courses/import', body).then((res) => res.data.data);
+};
+
 const ALL_COURSES_PAGE_SIZE = 200;
 
 // Every course in the catalogue: page 1 tells how many pages there are, then the rest are fetched one after another.

@@ -22,17 +22,19 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { getCourses } from '../../api/courses';
 import { getErrorMessage } from '../../api/http';
 import CourseFormDialog from './CourseFormDialog';
 import CourseDetailsDialog from './CourseDetailsDialog';
 import CourseDeleteDialog from './CourseDeleteDialog';
+import ImportCoursesDialog from './ImportCoursesDialog';
 
 const ROWS_PER_PAGE_OPTIONS = [10, 20, 50];
 
 // REQ-19: the course catalogue. "Add course" (REQ-18) and Edit (REQ-20) open the form dialog, Delete (REQ-21) a
-// confirmation dialog. Administrator only.
+// confirmation dialog, "Import CSV" (REQ-128) the import dialog. Administrator only.
 export default function CoursesPage() {
   const [courses, setCourses] = useState([]);
   const [total, setTotal] = useState(0);
@@ -43,6 +45,7 @@ export default function CoursesPage() {
   const [form, setForm] = useState(null); // null = closed, { courseId: null } = create, { courseId } = edit
   const [detailsId, setDetailsId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null); // the course shown in the delete dialog
+  const [importOpen, setImportOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -78,10 +81,10 @@ export default function CoursesPage() {
     reload();
   };
 
-  const handleDeleted = (result) => {
+  const handleDeleted = () => {
     setDeleteTarget(null);
     setDetailsId(null);
-    setMessage(`Deleted ${result.code}. Removed from the prerequisites of ${result.removedFromPrerequisites} course(s).`);
+    setMessage('Course deleted');
     if (courses.length === 1 && page > 0) {
       // The last course of this page is gone: go back one page (the page change fetches the list again).
       setLoading(true);
@@ -89,6 +92,12 @@ export default function CoursesPage() {
     } else {
       reload();
     }
+  };
+
+  // The import has finished: close the dialog and load the table again (the page you were on stays).
+  const handleImported = () => {
+    setImportOpen(false);
+    reload();
   };
 
   const openEdit = (id) => {
@@ -102,9 +111,14 @@ export default function CoursesPage() {
         <Typography variant="h5" component="h1">
           Course Catalogue
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setForm({ courseId: null })}>
-          Add course
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportOpen(true)}>
+            Import CSV
+          </Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setForm({ courseId: null })}>
+            Add course
+          </Button>
+        </Stack>
       </Stack>
 
       {error && (
@@ -200,9 +214,12 @@ export default function CoursesPage() {
             setPage(newPage);
           }}
           onRowsPerPageChange={(event) => {
+            // Keep the first row that is on screen: with 10 rows per page, page 3 starts at row 21, and with 20 rows
+            // per page row 21 starts page 2.
+            const newRowsPerPage = Number(event.target.value);
             setLoading(true);
-            setRowsPerPage(Number(event.target.value));
-            setPage(0);
+            setPage(Math.floor((page * rowsPerPage) / newRowsPerPage));
+            setRowsPerPage(newRowsPerPage);
           }}
         />
       </Paper>
@@ -215,6 +232,7 @@ export default function CoursesPage() {
           onDelete={setDeleteTarget}
         />
       )}
+      {importOpen && <ImportCoursesDialog onClose={() => setImportOpen(false)} onImported={handleImported} />}
       <CourseDeleteDialog
         open={Boolean(deleteTarget)}
         course={deleteTarget}

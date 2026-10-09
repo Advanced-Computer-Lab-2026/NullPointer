@@ -51,6 +51,10 @@ userSchema.pre('validate', function() {
   const isStudentRole = ['student', 'normal_student', 'advising_student', 'advising-student'].includes(this.role);
   const isStudentEmail = this.email && this.email.endsWith('@student.guc.edu.eg');
 
+  if (!this.password && !this.passwordHash) {
+    this.invalidate('password', 'A password or password hash is required');
+  }
+
   if (isStudentRole && !isStudentEmail) {
     this.invalidate('email', 'Student role requires a student email');
   } else if (!isStudentRole && isStudentEmail) {
@@ -76,11 +80,9 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
   const pwd = this.passwordHash || this.password;
   if (!pwd) return false;
   try {
-    // If test fixtures contain plain text or mismatched formats, safely fallback
-    if (pwd === candidatePassword) return true;
     return await bcrypt.compare(candidatePassword, pwd);
-  } catch (err) {
-    return pwd === candidatePassword;
+  } catch {
+    return false;
   }
 };
 

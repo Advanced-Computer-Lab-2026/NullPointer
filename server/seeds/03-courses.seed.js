@@ -3,6 +3,7 @@
 // Safe to run twice: courses are upserted by code, so nothing is duplicated (it also resets a seeded course to these values).
 import Course from '../src/models/Course.js';
 import { COURSE_TYPES, MAJORSCODE, SEASONS } from '../src/config/constants.js';
+import { CODE_COLLATION, codeKey, findCoursesByCodes } from '../src/utils/courseCode.js';
 
 const [A, B] = MAJORSCODE; // the two course majors
 const ALL_SEASONS = [...SEASONS];
@@ -51,8 +52,8 @@ export function validateSeedCourses(list) {
     const fail = (reason) => {
       throw new Error(`Seed course "${course.code}": ${reason}`);
     };
-    if (codes.has(course.code)) fail('the code appears twice in the seed list');
-    codes.add(course.code);
+    if (codes.has(codeKey(course.code))) fail('the code appears twice in the seed list (codes ignore case)');
+    codes.add(codeKey(course.code));
     if (!COURSE_TYPES.includes(course.type)) fail(`unknown type "${course.type}"`);
     if (!course.majors.length) fail('majors is empty');
     if (new Set(course.majors).size !== course.majors.length) fail('a major is repeated in majors');
@@ -71,14 +72,14 @@ export function validateSeedCourses(list) {
   }
 }
 
-// A prerequisite must be in the seed list or already in the database.
+// A prerequisite must be in the seed list or already in the database (codes ignore case).
 async function assertPrerequisitesKnown(list) {
-  const known = new Set(list.map((c) => c.code));
-  const outside = [...new Set(list.flatMap((c) => c.prerequisites))].filter((code) => !known.has(code));
+  const known = new Set(list.map((c) => codeKey(c.code)));
+  const outside = [...new Set(list.flatMap((c) => c.prerequisites))].filter((code) => !known.has(codeKey(code)));
   if (!outside.length) return;
-  const found = new Set((await Course.find({ code: { $in: outside } }).select('code')).map((c) => c.code));
+  const found = new Set((await findCoursesByCodes(outside)).map((c) => codeKey(c.code)));
   for (const course of list) {
-    const missing = course.prerequisites.filter((code) => !known.has(code) && !found.has(code));
+    const missing = course.prerequisites.filter((code) => !known.has(codeKey(code)) && !found.has(codeKey(code)));
     if (missing.length) throw new Error(`Seed course "${course.code}": prerequisite(s) not found: ${missing.join(', ')}`);
   }
 }
@@ -92,7 +93,8 @@ export default async function seed() {
     const result = await Course.updateOne(
       { code: course.code },
       { $set: course },
-      { upsert: true, runValidators: true, setDefaultsOnInsert: true },
+      // The collation matches a course stored as "csen 102" too, so the seed never tries to insert a second one.
+      { upsert: true, runValidators: true, setDefaultsOnInsert: true, collation: CODE_COLLATION },
     );
     if (result.upsertedCount) created += 1;
   }

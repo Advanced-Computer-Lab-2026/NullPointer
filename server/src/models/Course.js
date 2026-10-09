@@ -11,7 +11,7 @@ const semesterSchema = new mongoose.Schema(
 
 const courseSchema = new mongoose.Schema(
   {
-    code: { type: String, required: true, unique: true, trim: true, match: COURSE_CODE_REGEX },
+    code: { type: String, required: true, trim: true, match: COURSE_CODE_REGEX }, // unique ignoring case: see the index below
     name: { type: String, required: true, trim: true },
     creditHours: { type: Number, required: true, min: 0 },
     lectureHours: { type: Number, default: 0, min: 0 },
@@ -33,5 +33,9 @@ const courseSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// "CSEN 100" and "csen 100" are the same course, so the unique index compares codes without regard to case.
+// The collation is the same as CODE_COLLATION in utils/courseCode.js (not imported here: that file imports this model).
+courseSchema.index({ code: 1 }, { name: 'code_unique_ignore_case', unique: true, collation: { locale: 'en', strength: 2 } });
 
 export default mongoose.model('Course', courseSchema);
