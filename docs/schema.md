@@ -23,7 +23,7 @@ The planned field lists are a starting point, not a contract: change them when a
 
 | Model | Purpose | Key fields | Used by (REQ) |
 |---|---|---|---|
-| `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive`, `statusChangedAt`, `statusChangedBy` (-> User, who last activated/deactivated the account), `resetToken`, `resetTokenExpires` (one-time password-reset code and its expiry, REQ-002) | 001-005, 010, everything that needs "who is logged in" |
+| `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. Updated with password comparison safety, account status flags (`isActive`, `status`), and password reset token tracking. | `email` (unique), `passwordHash` / `password` (hidden by default), `fullName`, `role`, `isActive`, `status`, `resetToken`, `resetTokenExpires` | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`, `blockingStep` (what the workflow is waiting on; set by services only) | 004, 006-009, 014-015, 030, 050-053 |
 | `Preference` | An advising student's ranked scheduling preferences for one term. Submitting again updates it. | `student` (-> Student), `term`, `items[]` (embedded, sorted: `priority` 1 = most important, `type` from `PREFERENCE_TYPES`, then `day` / `startTime` + `endTime` / `groupNumber` + optional `courseCode`, `slotType` depending on the type), `note`, `submittedAt`, `revision`; unique on student + term | 057, 058 |
 | `AdvisingSchedule` | An advising student's schedule for one term, built by an Advisor or Coordinator. Normal students' standard schedules are in `Schedule` instead. | `student` (-> Student), `term`, `status` (`draft` -> `ready_for_review` -> `processed`, from `ADVISING_SCHEDULE_STATUS`; reopening returns it to `draft`), `entries[]` (embedded: `offering`, `courseCode`, `slotType`, `slotId`, `week` A/B/null), `createdBy`, `updatedBy`, `processedBy` (-> User), `processedAt`; unique on student + term | 062, 074, 080, 081; later 063-082, and read by 031-033, 049 |
@@ -37,6 +37,8 @@ The planned field lists are a starting point, not a contract: change them when a
 | `AcademicRecord` | One row per course attempt (history, transcript, failed courses). A makeup is its own row (`sitting`). | `student` (-> Student), `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `sitting` (regular/first_makeup/second_makeup), `status` (passed/failed/current/unattended), `grade` (required for passed/failed), `gradePoint`; unique on student + course + year + season + sitting | 054-056, 061 |
 | `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
 | `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
+| `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
+| `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 
 ### Planned (Sprint 1)
 
@@ -44,8 +46,7 @@ The remaining planning rows are team reference only. `Term`, `Offering`, `Academ
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
-| `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
-| `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
+| `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 
 ### Implemented Term contract (REQ-016/017)
@@ -234,6 +235,7 @@ erDiagram
   Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
+  User ||--o{ RevokedToken : "logged-out tokens"
   User ||--o{ RevokedToken : "logged-out tokens"
 ```
 
