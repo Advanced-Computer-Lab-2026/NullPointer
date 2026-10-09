@@ -117,6 +117,47 @@ describe('REQ-19 - course catalogue page', () => {
     await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 10 }));
   });
 
+  // Picks a number of rows per page from the pagination footer.
+  async function chooseRowsPerPage(user, rows) {
+    await user.click(screen.getByRole('combobox', { name: /rows per page/i }));
+    await user.click(await screen.findByRole('option', { name: String(rows) }));
+  }
+
+  it('5b. keeps the first row on screen when the rows per page change (page 3 of 10 -> page 2 of 20)', async () => {
+    const user = userEvent.setup();
+    getCourses.mockResolvedValue(page([course], 45, 5));
+    render(<CoursesPage />);
+    await screen.findByText('CSEN 102');
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 10 }));
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 3, limit: 10 }));
+    await chooseRowsPerPage(user, 20);
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 20 }));
+  });
+
+  it('5c. stays on the first page when the rows per page change there', async () => {
+    const user = userEvent.setup();
+    getCourses.mockResolvedValue(page([course], 45, 5));
+    render(<CoursesPage />);
+    await screen.findByText('CSEN 102');
+    await chooseRowsPerPage(user, 50);
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 1, limit: 50 }));
+  });
+
+  it('5d. does not jump back to page 1 when fewer rows per page are chosen', async () => {
+    const user = userEvent.setup();
+    getCourses.mockResolvedValue(page([course], 45, 3));
+    render(<CoursesPage />);
+    await screen.findByText('CSEN 102');
+    await chooseRowsPerPage(user, 20);
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 1, limit: 20 }));
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 20 }));
+    await chooseRowsPerPage(user, 10);
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 3, limit: 10 }));
+  });
+
   it('6. has an Add course button, a View, an Edit and a Delete button on every row', async () => {
     render(<CoursesPage />);
     await screen.findByText('CSEN 102');
@@ -153,12 +194,12 @@ describe('REQ-19 - course catalogue page', () => {
   });
 
   it('10. refreshes the list and shows a message after a course is deleted', async () => {
-    deleteCourse.mockResolvedValue({ _id: 'c1', code: 'CSEN 102', name: course.name, removedFromPrerequisites: 2 });
+    deleteCourse.mockResolvedValue({ _id: 'c1', code: 'CSEN 102', name: course.name });
     render(<CoursesPage />);
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: 'Delete CSEN 102' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Deleted CSEN 102. Removed from the prerequisites of 2 course(s).')).toBeTruthy();
+    expect(await screen.findByText('Course deleted')).toBeTruthy();
     expect(deleteCourse).toHaveBeenCalledWith('c1');
     await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
   });
@@ -344,6 +385,15 @@ describe('REQ-18 - create form', () => {
     expect(screen.getByRole('option', { name: 'CSEN 202' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'MATH 101' })).toBeTruthy();
   });
+
+  it('49. blocks credit hours below 1 without calling the server', async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    await user.type(screen.getByLabelText(/^Credit hours/), '0');
+    await user.click(screen.getByRole('button', { name: 'Create course' }));
+    expect(screen.getByText('Credit hours must be at least 1')).toBeTruthy();
+    expect(createCourse).not.toHaveBeenCalled();
+  });
 });
 
 describe('REQ-20 - edit form', () => {
@@ -483,7 +533,7 @@ describe('REQ-21 - delete dialog', () => {
     renderDelete();
     expect(screen.getByText(/Delete "CSEN 102 - Introduction to Computer Science"\?/)).toBeTruthy();
     expect(screen.getByText(/This cannot be undone/)).toBeTruthy();
-    expect(screen.getByText(/removed from the\s+prerequisites of every course that lists it/)).toBeTruthy();
+    expect(screen.queryByText(/prerequisites of every course/)).toBeNull();
   });
 
   it('37. does nothing when Cancel is clicked', () => {
@@ -496,7 +546,7 @@ describe('REQ-21 - delete dialog', () => {
 
   it('38. deletes the course and hands the result to the page', async () => {
     const onDeleted = vi.fn();
-    const result = { _id: 'c1', code: 'CSEN 102', name: course.name, removedFromPrerequisites: 3 };
+    const result = { _id: 'c1', code: 'CSEN 102', name: course.name };
     deleteCourse.mockResolvedValue(result);
     renderDelete({ onDeleted });
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -521,6 +571,99 @@ describe('REQ-21 - delete dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(true));
     expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true);
-    finish({ _id: 'c1', code: 'CSEN 102', name: course.name, removedFromPrerequisites: 0 });
+    finish({ _id: 'c1', code: 'CSEN 102', name: course.name });
+  });
+
+  describe('a course that is in use (409)', () => {
+    const message =
+      'Cannot delete CSEN 102 because it is a prerequisite of other courses, it is used in course offerings and it appears in academic records (transcripts).';
+    const manyPrerequisites = Array.from({ length: 30 }, (_, index) => ({
+      path: 'prerequisites',
+      message: `CSEN ${9100 + index} (Course ${index + 1})`,
+    }));
+    const details = [
+      ...manyPrerequisites,
+      { path: 'offerings', message: '2026/2027 Winter' },
+      { path: 'offerings', message: '2026/2027 Spring' },
+      { path: 'academicRecords', message: '2026/2027 Winter: 3 record(s)' },
+    ];
+
+    async function openBlocked(props = {}) {
+      deleteCourse.mockRejectedValue(serverError(409, message, details));
+      render(<CourseDeleteDialog open course={course} onClose={() => {}} onDeleted={() => {}} {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await screen.findByText(message);
+    }
+
+    it('41. shows the server message word for word and keeps the dialog open', async () => {
+      const onDeleted = vi.fn();
+      await openBlocked({ onDeleted });
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(onDeleted).not.toHaveBeenCalled();
+    });
+
+    it('42. lists every entry of a long list (30 courses) inside a scrollable container', async () => {
+      await openBlocked();
+      const region = screen.getByRole('region', { name: 'What uses this course' });
+      for (const { message: entry } of manyPrerequisites) expect(within(region).getByText(entry)).toBeTruthy();
+      expect(within(region).getAllByRole('listitem')).toHaveLength(30 + 2 + 1);
+      expect(getComputedStyle(region).maxHeight).toBe('300px');
+      expect(getComputedStyle(region).overflow).toBe('auto');
+    });
+
+    it('43. gives each section a heading, without a count', async () => {
+      await openBlocked();
+      expect(screen.getByText('Prerequisites')).toBeTruthy();
+      expect(screen.getByText('Offerings')).toBeTruthy();
+      expect(screen.getByText('Academic records')).toBeTruthy();
+      expect(screen.queryByText(/\(\d+\)$/)).toBeNull();
+    });
+
+    it('44. puts each entry under its own section', async () => {
+      await openBlocked();
+      const sectionOf = (text) => screen.getByText(text).closest('li').parentElement.previousSibling.textContent;
+      expect(sectionOf('CSEN 9100 (Course 1)')).toBe('Prerequisites');
+      expect(sectionOf('2026/2027 Spring')).toBe('Offerings');
+      expect(sectionOf('2026/2027 Winter: 3 record(s)')).toBe('Academic records');
+    });
+
+    it('45. shows only the sections that apply', async () => {
+      deleteCourse.mockRejectedValue(
+        serverError(409, 'Cannot delete CSEN 102 because it is used in course offerings.', [
+          { path: 'offerings', message: '2026/2027 Winter' },
+        ]),
+      );
+      render(<CourseDeleteDialog open course={course} onClose={() => {}} onDeleted={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await screen.findByText('Offerings');
+      expect(screen.queryByText(/^Prerequisites/)).toBeNull();
+      expect(screen.queryByText('Academic records')).toBeNull();
+    });
+
+    it('46. removes the Delete button and the question, and offers Close', async () => {
+      await openBlocked();
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+      expect(screen.queryByText(/This cannot be undone/)).toBeNull();
+      expect(deleteCourse).toHaveBeenCalledTimes(1);
+    });
+
+    it('47. Close closes the dialog', async () => {
+      const onClose = vi.fn();
+      await openBlocked({ onClose });
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('48. other errors keep the Delete button, the question and no lists', async () => {
+      deleteCourse.mockRejectedValue(serverError(500, 'Database is down'));
+      render(<CourseDeleteDialog open course={course} onClose={() => {}} onDeleted={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('Database is down')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Delete' }).disabled).toBe(false);
+      expect(screen.getByText(/This cannot be undone/)).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'What uses this course' })).toBeNull();
+    });
   });
 });

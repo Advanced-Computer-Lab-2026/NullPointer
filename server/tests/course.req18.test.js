@@ -19,6 +19,18 @@ const { ROLES, SEASONS } = constants;
 const MAJOR_LIST = constants.MAJORSCODE ?? constants.MAJORS;
 const [major, otherMajor] = MAJOR_LIST;
 const season = SEASONS[0];
+// How the service asks MongoDB for codes: "CSEN 100" and "csen 100" are the same course.
+const IGNORE_CASE = { collation: { locale: 'en', strength: 2 } };
+
+// Makes Course.find answer like the database: only the stored courses whose code was asked for, in any case.
+const storedCourses = (...codes) =>
+  Course.find.mockImplementation((filter) => ({
+    select: vi.fn().mockResolvedValue(
+      codes
+        .filter((code) => filter.code.$in.some((asked) => asked.toLowerCase() === code.toLowerCase()))
+        .map((code) => ({ _id: code, code })),
+    ),
+  }));
 
 const makeUser = (role, isActive = true) => ({ _id: '64b000000000000000000001', role, isActive });
 const admin = makeUser(ROLES.ADMINISTRATOR);
@@ -66,8 +78,7 @@ const expectRejected = (res, text) => {
 beforeEach(() => {
   vi.clearAllMocks();
   RevokedToken.exists.mockResolvedValue(null);
-  Course.exists.mockResolvedValue(null); // no duplicate by default
-  Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([]) }); // no existing courses by default
+  Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([]) }); // no existing courses by default (no duplicate)
   Course.create.mockImplementation(async (data) => data);
 });
 
@@ -157,7 +168,7 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
       const saved = Course.create.mock.calls[0][0];
       expect(saved.code).toBe('CSEN 9001');
       expect(saved.name).toBe('Spaced Name');
-      expect(Course.exists).toHaveBeenCalledWith({ code: 'CSEN 9001' });
+      expect(Course.find).toHaveBeenCalledWith({ code: { $in: ['CSEN 9001'] } }, null, IGNORE_CASE);
     });
 
     it('12. converts numeric strings to numbers', async () => {
@@ -184,10 +195,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('14. creates a course when its prerequisite exists', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ code: 'CSEN 9002' }]) });
+      storedCourses('CSEN 9002');
       const res = await post({ ...validCourse, prerequisites: ['CSEN 9002'] }, admin);
       expect(res.status).toBe(201);
-      expect(Course.find).toHaveBeenCalledWith({ code: { $in: ['CSEN 9002'] } });
+      expect(Course.find).toHaveBeenCalledWith({ code: { $in: ['CSEN 9002'] } }, null, IGNORE_CASE);
     });
 
     it('15. accepts the semester boundaries 1 and 10', async () => {
@@ -208,7 +219,7 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
   describe('duplicate code', () => {
     it('16. rejects a duplicate course code with 409', async () => {
-      Course.exists.mockResolvedValue({ _id: 'x' });
+      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]) });
       const res = await post(validCourse, admin);
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
@@ -381,6 +392,61 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
     it('50. rejects duplicate prerequisites', async () => {
       expectRejected(await post({ ...validCourse, prerequisites: ['CSEN 9002', 'CSEN 9002'] }, admin), 'prerequisites');
+    });
+  });
+
+  describe('codes are compared without regard to case', () => {
+    it('51. looks codes up with a case-insensitive collation', async () => {
+      await post(validCourse, admin);
+      expect(Course.find.mock.calls[0][2]).toEqual(IGNORE_CASE);
+    });
+
+    it('52. rejects a code that differs from an existing one only in case (409)', async () => {
+      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]) });
+      const res = await post({ ...validCourse, code: 'csen 9001' }, admin);
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe('A course with code csen 9001 already exists (as CSEN 9001)');
+      expect(Course.create).not.toHaveBeenCalled();
+    });
+
+    it('53. saves a prerequisite typed in another case under its stored spelling', async () => {
+      storedCourses('CSEN 9002');
+      const res = await post({ ...validCourse, prerequisites: ['csen 9002'] }, admin);
+      expect(res.status).toBe(201);
+      expect(Course.create.mock.calls[0][0].prerequisites).toEqual(['CSEN 9002']);
+    });
+
+    it('54. saves one prerequisite when the same code is listed in two cases', async () => {
+      storedCourses('CSEN 9002');
+      const res = await post({ ...validCourse, prerequisites: ['CSEN 9002', 'csen 9002'] }, admin);
+      expect(res.status).toBe(201);
+      expect(Course.create.mock.calls[0][0].prerequisites).toEqual(['CSEN 9002']);
+    });
+
+    it('55. rejects a course that is its own prerequisite written in another case', async () => {
+      expectRejected(await post({ ...validCourse, prerequisites: ['csen 9001'] }, admin), 'own prerequisite');
+    });
+
+    it('56. names the prerequisite as typed when it exists in no case', async () => {
+      const res = await post({ ...validCourse, prerequisites: ['csen 9999'] }, admin);
+      expectRejected(res, 'csen 9999');
+    });
+  });
+
+  describe('credit hours are at least 1', () => {
+    it('57. rejects credit hours of 0', async () => {
+      expectRejected(await post({ ...validCourse, creditHours: 0 }, admin), 'creditHours');
+    });
+
+    it('58. rejects credit hours between 0 and 1', async () => {
+      expectRejected(await post({ ...validCourse, creditHours: 0.5 }, admin), 'creditHours');
+    });
+
+    it('59. accepts credit hours of exactly 1', async () => {
+      const res = await post({ ...validCourse, creditHours: 1 }, admin);
+      expect(res.status).toBe(201);
+      expect(Course.create.mock.calls[0][0].creditHours).toBe(1);
     });
   });
 });
