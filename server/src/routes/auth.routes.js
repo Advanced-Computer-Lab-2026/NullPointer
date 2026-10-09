@@ -58,7 +58,7 @@ const resetPasswordSchema = Joi.object({
 
 router.post('/login', loginLimiter, validate(loginSchema), controller.login);
 router.get('/me', authenticate, controller.me);
-router.post('/forgot-password', validate(forgotPasswordSchema), controller.requestPasswordReset);
+router.post('/forgot-password', validate(forgotPasswordSchema), controller.forgotPassword);
 router.post('/reset-password', validate(resetPasswordSchema), controller.resetPassword);
 router.post('/logout', authenticate, controller.logout); // REQ-003
 

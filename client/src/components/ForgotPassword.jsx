@@ -1,76 +1,81 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
 
 export default function ForgotPassword() {
-  const [step, setStep] = useState(1);
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
+  const [step, setStep] = useState(1);
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
 
-  const handleRequestReset = async (e) => {
+  const handleSendOtp = async (e) => {
     e.preventDefault();
+    setError('');
+    setMessage('');
     try {
       const res = await axios.post('/api/auth/forgot-password', { email });
       setMessage(res.data.message);
-      setStep(2);
+      setStep(2); // Move to OTP verification step instead of calling undefined 'next()'
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Error sending reset email');
+      setError(err.response?.data?.message || 'Failed to send OTP');
     }
   };
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
+    setError('');
+    setMessage('');
     try {
       const res = await axios.post('/api/auth/reset-password', { email, otp, newPassword });
-      setMessage(res.data.message);
+      navigate('/login', {
+        replace: true,
+        state: { message: res.data.message || 'Password reset successfully. You can now log in.' },
+      });
     } catch (err) {
-      setMessage(err.response?.data?.message || 'Error resetting password');
+      setError(err.response?.data?.message || 'Failed to reset password');
     }
   };
 
   return (
-    <div style={{ maxWidth: '400px', margin: '40px auto', padding: '20px' }}>
+    <div style={{ padding: '2rem' }}>
       <h2>Password Reset</h2>
       {message && <p style={{ color: 'blue' }}>{message}</p>}
-      
+      {error && <p style={{ color: 'red' }}>{error}</p>}
+
       {step === 1 ? (
-        <form onSubmit={handleRequestReset}>
-          <div>
-            <label>Email Address:</label>
-            <input 
-              type="email" 
-              value={email} 
-              onChange={(e) => setEmail(e.target.value)} 
-              required 
-              style={{ display: 'block', width: '100%', margin: '10px 0', padding: '8px' }}
-            />
-          </div>
-          <button type="submit" style={{ padding: '10px 15px' }}>Send OTP</button>
+        <form onSubmit={handleSendOtp}>
+          <label>Email Address:</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            style={{ display: 'block', margin: '1rem 0', padding: '0.5rem', width: '300px' }}
+          />
+          <button type="submit" style={{ padding: '0.5rem 1rem' }}>Send OTP</button>
         </form>
       ) : (
         <form onSubmit={handleResetPassword}>
-          <div>
-            <label>OTP Code:</label>
-            <input 
-              type="text" 
-              value={otp} 
-              onChange={(e) => setOtp(e.target.value)} 
-              required 
-              style={{ display: 'block', width: '100%', margin: '10px 0', padding: '8px' }}
-            />
-          </div>
-          <div>
-            <label>New Password:</label>
-            <input 
-              type="password" 
-              value={newPassword} 
-              onChange={(e) => setNewPassword(e.target.value)} 
-              required 
-              style={{ display: 'block', width: '100%', margin: '10px 0', padding: '8px' }}
-            />
-          </div>
-          <button type="submit" style={{ padding: '10px 15px' }}>Reset Password</button>
+          <label>OTP Code:</label>
+          <input
+            type="text"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+            required
+            style={{ display: 'block', margin: '1rem 0', padding: '0.5rem', width: '300px' }}
+          />
+          <label>New Password:</label>
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+            style={{ display: 'block', margin: '1rem 0', padding: '0.5rem', width: '300px' }}
+          />
+          <button type="submit" style={{ padding: '0.5rem 1rem' }}>Reset Password</button>
         </form>
       )}
     </div>

@@ -2,7 +2,6 @@ import Offering from '../models/Offering.js';
 import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import { ApiError } from '../utils/ApiError.js';
-import ScheduleTemplate from '../models/ScheduleTemplate.js';
 
 // Creates an offering and all embedded slots in one write, with no initial student assignments.
 export async function createOffering(offeringData) {
@@ -124,6 +123,29 @@ export async function deleteSlot(offeringId, slotId) {
   );
   if (modifiedCount === 0) {
     throw ApiError.conflict('This offering changed meanwhile. Reload and try again');
+  }
+  return getOffering(offering._id);
+}
+
+// REQ-027: publishes or unpublishes an offering. Unpublishing is refused while students are assigned,
+// because their processed schedules would point at an offering that scheduling can no longer see.
+export async function setPublication(offeringId, isPublished) {
+  const offering = await Offering.findById(offeringId);
+  if (!offering) throw ApiError.notFound('Course offering not found');
+
+  if (!isPublished && offering.slots.some((slot) => slot.assignedCount > 0)) {
+    throw ApiError.conflict(
+      'Students are scheduled in this offering. Move or remove them before unpublishing it',
+    );
+  }
+
+  // When unpublishing, the filter repeats the "no assigned students" rule, so a student assigned meanwhile still blocks it.
+  const filter = isPublished
+    ? { _id: offering._id }
+    : { _id: offering._id, 'slots.assignedCount': { $not: { $gt: 0 } } };
+  const { matchedCount } = await Offering.updateOne(filter, { $set: { isPublished: isPublished } });
+  if (matchedCount === 0) {
+    throw ApiError.conflict('Students were assigned to this offering meanwhile. Reload and try again');
   }
   return getOffering(offering._id);
 }

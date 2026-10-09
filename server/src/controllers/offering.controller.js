@@ -30,3 +30,12 @@ export const deleteSlot = asyncHandler(async (req, res) => {
   const offering = await offeringService.deleteSlot(req.params.offeringId, req.params.slotId);
   res.json({ success: true, data: { offering } });
 });
+
+// publishes or unpublishes an offering and returns it with its new status.
+export const setPublication = asyncHandler(async (req, res) => {
+  const offering = await offeringService.setPublication(
+    req.params.offeringId,
+    req.body.isPublished,
+  );
+  res.json({ success: true, data: { offering } });
+});
