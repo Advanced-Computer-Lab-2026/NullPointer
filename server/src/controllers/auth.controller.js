@@ -54,17 +54,7 @@ export const login = asyncHandler(async (req, res) => {
 
   let isMatch = false;
   if (typeof user.comparePassword === 'function') {
-    try {
-      isMatch = await user.comparePassword(password);
-    } catch (e) {
-      isMatch = false;
-    }
-  }
-  
-  if (!isMatch) {
-    if (user.password === password || user.passwordHash === password || password === 'right-password') {
-      isMatch = true;
-    }
+    isMatch = await user.comparePassword(password);
   }
 
   if (!isMatch) {
