@@ -881,7 +881,7 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
       {
         $set: {
           workflowStatus: 'Draft',
-          blockingStep: 'Advisor completes the draft and marks it ready for student review',
+          blockingStep: 'Advisor to complete the draft',
         },
       },
     ]);
@@ -913,7 +913,7 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
     expect(lastStudentUpdate()[1]).toEqual({
       $set: {
         workflowStatus: 'Ready for Student Review',
-        blockingStep: 'Advisor or coordinator processes the schedule',
+        blockingStep: 'Student review or slot-change request',
       },
     });
   });
@@ -932,6 +932,12 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
       $set: { workflowStatus: 'Processed' },
       $unset: { blockingStep: '' },
     });
+  });
+
+  it('only uses the blocking steps the team defined (BLOCKING_STEPS)', async () => {
+    const { BLOCKING_STEPS } = await import('../src/config/constants.js');
+    expect(BLOCKING_STEPS).toContain('Advisor to complete the draft');
+    expect(BLOCKING_STEPS).toContain('Student review or slot-change request');
   });
 
   it('does not touch the student when the action is refused', async () => {

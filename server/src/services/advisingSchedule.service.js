@@ -8,6 +8,7 @@ import {
   ROLES,
   ADVISING_SCHEDULE_STATUS,
   ADVISING_WORKFLOW_STATUSES,
+  BLOCKING_STEPS,
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
@@ -135,18 +136,23 @@ export async function getDraftSetup(viewer, studentId, { termId } = {}) {
 
 // REQ-006: Student.workflowStatus and blockingStep are "set by services only", by the service that performs the
 // workflow action. The advising-students list (REQ-050/052) and the profile (REQ-004) read them from the student.
+// Blocking steps use the team's fixed values (BLOCKING_STEPS), which the students-list filter (REQ-008) matches.
+const blockingStep = (text) => {
+  if (!BLOCKING_STEPS.includes(text)) throw new Error(`Unknown blocking step: ${text}`);
+  return text;
+};
 const WORKFLOW = {
   [ADVISING_SCHEDULE_STATUS.DRAFT]: {
     workflowStatus: ADVISING_WORKFLOW_STATUSES.DRAFT,
-    blockingStep: 'Advisor completes the draft and marks it ready for student review',
+    blockingStep: blockingStep('Advisor to complete the draft'),
   },
   [ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW]: {
     workflowStatus: ADVISING_WORKFLOW_STATUSES.READY_FOR_STUDENT_REVIEW,
-    blockingStep: 'Advisor or coordinator processes the schedule',
+    blockingStep: blockingStep('Student review or slot-change request'),
   },
   [ADVISING_SCHEDULE_STATUS.PROCESSED]: {
     workflowStatus: ADVISING_WORKFLOW_STATUSES.PROCESSED,
-    blockingStep: null,
+    blockingStep: null, // nothing left to wait on
   },
 };
 
