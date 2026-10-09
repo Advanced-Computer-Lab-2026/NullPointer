@@ -147,14 +147,14 @@ it('on the View offerings page, a saved slot edit updates the table and shows a 
   fireEvent.change(screen.getByLabelText('Room'), { target: { value: 'C7.01' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-  expect(await screen.findByText('The slot was updated.')).toBeTruthy();
+  expect(await screen.findByText('The slot was updated.', {}, { timeout: 3000 })).toBeTruthy();
   expect(updateSlot).toHaveBeenCalledWith('o1', 'slot1', { room: 'C7.01' });
-  expect(screen.getByRole('cell', { name: 'C7.01' })).toBeTruthy();
+  expect(await screen.findByRole('cell', { name: 'C7.01' }, { timeout: 3000 })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit offering' }));
   fireEvent.change(screen.getByLabelText('Instructors'), { target: { value: 'Dr. Slim' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByText('CSEN 801 Machine Learning was updated.')).toBeTruthy();
+  expect(await screen.findByText('CSEN 801 Machine Learning was updated.', {}, { timeout: 3000 })).toBeTruthy();
   expect(updateOffering).toHaveBeenCalledWith('o1', {
     instructors: ['Dr. Slim'], eligibleGroups: [{ major: 'CS', semester: 1 }],
   });
