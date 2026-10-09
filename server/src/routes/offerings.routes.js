@@ -9,6 +9,8 @@ import {
   offeringIdParamsSchema,
   slotParamsSchema,
   publicationSchema,
+  updateOfferingSchema,
+  updateSlotSchema,
 } from '../middleware/offering.validation.js';
 import {
   createOffering,
@@ -17,6 +19,8 @@ import {
   getOffering,
   listOfferings,
   setPublication,
+  updateOffering,
+  updateSlot,
 } from '../controllers/offering.controller.js';
 
 const router = Router();
@@ -71,6 +75,26 @@ router.patch(
   validate(offeringIdParamsSchema, 'params'),
   validate(publicationSchema),
   setPublication,
+);
+
+// edit an offering's instructors and/or eligible groups.
+router.patch(
+  '/:offeringId',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(offeringIdParamsSchema, 'params'),
+  validate(updateOfferingSchema),
+  updateOffering,
+);
+
+// edit one lecture, tutorial or lab slot of an offering.
+router.patch(
+  '/:offeringId/slots/:slotId',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(slotParamsSchema, 'params'),
+  validate(updateSlotSchema),
+  updateSlot,
 );
 
 export default router;

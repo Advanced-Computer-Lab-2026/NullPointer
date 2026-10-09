@@ -6,7 +6,7 @@ This repo is a monorepo: one Git repository with two apps.
 
 The shared foundation exists: login, the `User` and `Student` models, role checks, the app shell and seed accounts.
 Academic-term creation/update (REQ-016/017), catalogue creation/viewing/editing (REQ-018/019/020)
-course-offering creation, viewing, deletion and publishing (REQ-022 / REQ-023 / REQ-026 / REQ-027) and the advising-student wallet (REQ-089) are also implemented. See the current
+course-offering creation, viewing, editing, deletion and publishing (REQ-022 / REQ-023 / REQ-025 / REQ-026 / REQ-027) and the advising-student wallet (REQ-089) are also implemented. See the current
 file and API maps below; remaining features follow the "How to add a feature" steps.
 
 Folders that contain only a `.gitkeep` file are intentionally empty. Put your files in them and leave the `.gitkeep` alone.
@@ -237,19 +237,21 @@ deadline, because review and processing happen after advising.
 | --- | --- |
 | `server/src/models/Offering.js` | Course/Term references, instructor names, eligibility/publication, embedded teaching slots, unique course/term index and remaining-capacity virtual. See [schema.md](schema.md). |
 | `server/src/config/constants.js` | Shared offering majors, slot types, days and `HH:mm` pattern, alongside the merged catalogue and term constants. |
-| `server/src/middleware/offering.validation.js` | Required creation fields, existing-record ID format (one ID, or offering + slot IDs for REQ-026), the REQ-027 publication body (`isPublished`, a strict boolean), eligibility and slot validation; rejects client-supplied assignment/remaining counts. |
-| `server/src/routes/offerings.routes.js` | Administrator-only authenticated GET list/detail, POST creation, DELETE offering/slot (REQ-026) and PATCH publication (REQ-027) routes, mounted at `/api/offerings`. |
-| `server/src/controllers/offering.controller.js` | Returns the established creation, paginated-list, detail, delete (REQ-026) and publication (REQ-027) response envelopes. |
-| `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, lists a selected term's offerings, loads populated details, deletes offerings and slots under the REQ-026 rules, publishes and unpublishes under the REQ-027 rule and exports the publication guard used by scheduling services. |
+| `server/src/middleware/offering.validation.js` | Required creation fields, existing-record ID format (one ID, or offering + slot IDs for REQ-026), the REQ-027 publication body (`isPublished`, a strict boolean), the REQ-025 edit bodies (`updateOfferingSchema`, `updateSlotSchema`), eligibility and slot validation; rejects client-supplied assignment/remaining counts. |
+| `server/src/routes/offerings.routes.js` | Administrator-only authenticated GET list/detail, POST creation, DELETE offering/slot (REQ-026), PATCH publication (REQ-027) and PATCH offering/slot (REQ-025) routes, mounted at `/api/offerings`. |
+| `server/src/controllers/offering.controller.js` | Returns the established creation, paginated-list, detail, delete (REQ-026), publication (REQ-027) and update (REQ-025) response envelopes. |
+| `server/src/services/offering.service.js` | Resolves Course/Term, creates one offering with all slots and zero assignments, lists a selected term's offerings, loads populated details, deletes offerings and slots under the REQ-026 rules, publishes and unpublishes under the REQ-027 rule, updates an offering or one slot under the REQ-025 rules (`updateOffering`, `updateSlot`, `checkPickedSlotMove`; reads `ScheduleTemplate` for the clash checks) and exports the publication guard used by scheduling services. |
 | `server/src/models/Course.js`, `server/src/models/Term.js` | Persisted dependencies owned by catalogue and term requirements; offering creation performs no dependency writes. |
-| `client/src/api/offerings.js` | Authenticated creation, selected-term list, detail, delete (REQ-026) and publication (REQ-027) requests using the shared HTTP client. |
+| `client/src/api/offerings.js` | Authenticated creation, selected-term list, detail, delete (REQ-026), publication (REQ-027) and update (REQ-025: `updateOffering`, `updateSlot`) requests using the shared HTTP client. |
 | `client/src/utils/offerings.js` | Blank Course/Term reference draft, dynamic rows, payload conversion, precise local validation and mapping of server paths/reference errors to fields. |
 | `client/src/pages/OfferingsPage.jsx` | Administrator form with API-backed Course/Term dropdowns, retryable lookup states, returned offering/slot table, inline field errors and smooth scrolling/focus to the first affected field. |
-| `client/src/pages/ViewOfferingsPage.jsx`, `client/src/components/OfferingDetails.jsx` | Administrator REQ-023 view: academic-term dropdown, paginated offering selection and complete persisted metadata/slot-capacity display. REQ-026 adds Delete offering and per-slot Delete buttons with a confirmation dialog that shows the server's refusal reason. REQ-027 adds a Publish / Unpublish button that updates the status chip in the details and in the list, and shows the server's refusal reason. |
+| `client/src/pages/ViewOfferingsPage.jsx`, `client/src/components/OfferingDetails.jsx` | Administrator REQ-023 view: academic-term dropdown, paginated offering selection and complete persisted metadata/slot-capacity display. REQ-026 adds Delete offering and per-slot Delete buttons with a confirmation dialog that shows the server's refusal reason. REQ-027 adds a Publish / Unpublish button that updates the status chip in the details and in the list, and shows the server's refusal reason. REQ-025 adds an Edit offering button (instructors and eligible groups) and a per-slot Edit button; the slot dialog sends only the changed fields, and on a refusal the dialog stays open with the server's reason. |
 | `client/src/api/courses.js`, `client/src/api/terms.js` | Existing paginated catalogue and academic-term APIs used to populate the offering reference dropdowns. |
 | `server/seeds/03-courses.seed.js`, `server/seeds/04-terms.seed.js` | Repeat-safe local catalogue and academic-term fixtures used by the offering workflow. |
 | `client/src/App.jsx`, `client/src/layouts/navItems.js` | Administrator-only `/offerings` creation and `/offerings/view` read pages with separate navigation links. |
 | `server/tests/offering.test.js`, `server/tests/req022-catalogue-dependency.test.js` | HTTP/service/model/dependency regressions, publication guard and supported teaching-group combinations. |
+| `server/tests/offering-update.test.js` | REQ-025 offering and slot updates: access, validation, partial updates, capacity, type/group lock and template/room clash rules (no database). |
+| `client/tests/offerings-edit.test.jsx` | REQ-025 Edit offering and Edit slot dialogs: sent values, local errors, Cancel, server refusals and the page notice. |
 | `client/tests/offerings.test.jsx`, `client/tests/offerings-api.test.js` | Form/API/role/error/focus/scroll regression checks. |
 | `client/tests/offerings-view.test.jsx`, `client/tests/offerings-view-api.test.js` | REQ-023 dropdown, pagination, detail, retry and stale-response interaction checks. |
 | `server/tests/offering-atlas.live.js`, `server/tests/offering-browser-server.live.js`, `server/tests/offering-browser-readback.live.js` | Opt-in live persistence/browser fixtures and independent readback; use only with a configured test database and retain created records. |
@@ -314,7 +316,20 @@ still blocks it (409, "reload and try again"). Expected statuses: `400` invalid 
 `401`/`403` authentication and role, `404` unknown offering, `409` students assigned.
 Schedule templates that picked the offering are not checked, as for REQ-026.
 
-There is no general offering edit endpoint yet (REQ-025). Scheduling has its own routes/services:
+REQ-025 adds two administrator-only updates, both returning the updated populated offering in
+`{ success: true, data: { offering } }`. `PATCH /api/offerings/:offeringId` takes `instructors`
+and/or `eligibleGroups` (at least one; `course`, `term`, `isPublished` and `slots` give 400).
+`PATCH /api/offerings/:offeringId/slots/:slotId` takes any of `type`, `groupNumber`, `day`,
+`startTime`, `endTime`, `room` and `maxCapacity` (at least one; `assignedCount` and
+`remainingCapacity` give 400) and changes only those fields. Start must stay before end after
+merging with the saved times (400), and capacity can't go below the assigned students (409, also
+repeated in the update query). A slot picked by a schedule template of the term keeps its type and
+group number (409), and a new day, time or room must not clash with its templates' other sessions
+or with a room used by another template-picked slot (409, except in opposite weeks A/B). Expected
+statuses: `400` invalid ID or body, `401`/`403` authentication and role, `404` unknown offering or
+slot, `409` capacity or clash. Full rules and known gaps: [schema.md](schema.md).
+
+Scheduling has its own routes/services:
 template options select only published offerings in the requested term, and seat assignment
 atomically requires the offering to remain published. An unpublished offering stays visible
 to an administrator but cannot be used for scheduling.
