@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import App from '../src/App';
 import StudentsPage from '../src/pages/students/StudentsPage';
+import StudentDetailsPage from '../src/pages/students/StudentDetailsPage';
 import { AuthContext } from '../src/context/AuthContext';
-import { getStudents } from '../src/api/students';
+import { getStudent, getStudents } from '../src/api/students';
 import http from '../src/api/http';
 import navItems from '../src/layouts/navItems';
 
@@ -28,7 +29,7 @@ const ziad = {
   academicStanding: 'Probation',
   advisor: mona,
   workflowStatus: 'Not Started',
-  blockingStep: 'Advisor approval',
+  blockingStep: 'Approval pending',
   isActive: true,
   lastUpdated: '2026-10-08T09:05:00',
 };
@@ -54,6 +55,28 @@ const advisorRows = [
   { ...ziad, _id: 's4', advisor: mona },
 ];
 
+// REQ-009: the details payload (19 keys) for each list student; any other id answers 404.
+const ziadDetail = {
+  ...ziad,
+  faculty: 'Engineering',
+  gpa: 2.85,
+  completedHours: 96,
+  advisingReasons: ['Probation', 'Failed courses'],
+  groupNumber: 7,
+  createdAt: '2025-09-01T08:00:00',
+};
+const saraDetail = {
+  ...sara,
+  faculty: null,
+  gpa: null,
+  completedHours: 0,
+  advisingReasons: [],
+  groupNumber: null,
+  createdAt: '2026-01-02T10:30:00',
+};
+const details = { s1: ziadDetail, s2: saraDetail };
+const notFound = { response: { status: 404, data: { message: 'Student not found' } } };
+
 const isAdvisorOptionsCall = (config) =>
   config?.params?.studentType === 'advising_student' && config?.params?.limit === 100;
 
@@ -71,6 +94,10 @@ function mockApi({
         });
       if (error) return Promise.reject(error);
       return Promise.resolve({ data: { data: rows, meta } });
+    }
+    if (url.startsWith('/students/')) {
+      const detail = details[url.slice('/students/'.length)];
+      return detail ? Promise.resolve({ data: { data: detail } }) : Promise.reject(notFound);
     }
     if (url === '/notifications/unread-count')
       return Promise.resolve({ data: { data: { count: 0 } } });
@@ -146,7 +173,7 @@ describe('getStudents API wrapper', () => {
 });
 
 describe('Students page (REQ-006 list)', () => {
-  it('shows the heading, the 11 column headers and the total', async () => {
+  it('shows the heading, the 12 column headers and the total', async () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Students' })).toBeTruthy();
     for (const header of [
@@ -156,6 +183,7 @@ describe('Students page (REQ-006 list)', () => {
       'Type',
       'Major',
       'Semester',
+      'Academic standing',
       'Advisor',
       'Workflow status',
       'Blocking step',
@@ -163,7 +191,10 @@ describe('Students page (REQ-006 list)', () => {
       'Last updated',
     ])
       expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader')).toHaveLength(11);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(12);
+    // REQ-008 change: Academic standing comes right after Semester.
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers.indexOf('Academic standing')).toBe(headers.indexOf('Semester') + 1);
     expect(screen.getByText('33 students')).toBeTruthy();
   });
 
@@ -181,9 +212,10 @@ describe('Students page (REQ-006 list)', () => {
       'Advising student',
       'DMET',
       '6',
+      'Probation',
       'Mona Sherif',
       'Not Started',
-      'Advisor approval',
+      'Approval pending',
       'Active',
       '2026-10-08 09:05',
     ])
@@ -194,6 +226,7 @@ describe('Students page (REQ-006 list)', () => {
     await renderPage();
     const row = screen.getByText('Sara Ali').closest('tr');
     expect(within(row).getByText('Student')).toBeTruthy();
+    expect(within(row).getByText('Good Academic Standing')).toBeTruthy();
     expect(within(row).getAllByText('—')).toHaveLength(3);
     expect(within(row).getByText('Inactive')).toBeTruthy();
     expect(within(row).getByText('Schedule Assigned')).toBeTruthy();
@@ -241,13 +274,46 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
   });
 
-  it('Search also sends the trimmed blocking step', async () => {
+  it('has no Blocking step text field and Search sends only q', async () => {
     await renderPage();
-    fireEvent.change(screen.getByLabelText('Blocking step'), {
-      target: { value: '  Advisor approval ' },
+    expect(screen.queryByRole('textbox', { name: 'Blocking step' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Blocking step' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
+      target: { value: 'ahmed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await expectLastParams({ page: 1, limit: 20, blockingStep: 'Advisor approval' });
+    await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
+  });
+
+  it('the Blocking step select comes right after Workflow status', async () => {
+    await renderPage();
+    const workflow = screen.getByRole('combobox', { name: 'Workflow status' });
+    const blocking = screen.getByRole('combobox', { name: 'Blocking step' });
+    const boxes = screen.getAllByRole('combobox');
+    expect(boxes.indexOf(blocking)).toBe(boxes.indexOf(workflow) + 1);
+  });
+
+  it('the Blocking step select lists All, None and the 10 steps in order', async () => {
+    await renderPage();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Blocking step' }));
+    const listbox = await screen.findByRole('listbox');
+    const options = within(listbox)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      'All',
+      'None',
+      'Swap request awaiting review',
+      'Advisor to create the draft',
+      'Advisor to complete the draft',
+      'Student review or slot-change request',
+      'Slot-change request decision',
+      'Approval pending',
+      'Student payment choice',
+      'Awaiting settlement (next installment)',
+      'Advisor to process the schedule',
+      'Advisor to update the reopened schedule',
+    ]);
   });
 
   it.each([
@@ -256,6 +322,8 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     ['Semester', '3', 'currentSemester', '3'],
     ['Academic standing', 'Probation', 'academicStanding', 'Probation'],
     ['Workflow status', 'Pending Approval', 'workflowStatus', 'Pending Approval'],
+    ['Blocking step', 'None', 'blockingStep', 'none'],
+    ['Blocking step', 'Advisor to create the draft', 'blockingStep', 'Advisor to create the draft'],
     ['Account status', 'Inactive', 'accountStatus', 'inactive'],
   ])(
     'the %s select sends its value and goes back to page 1',
@@ -283,25 +351,27 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     await expectLastParams({ page: 1, limit: 20, advisor: 'a2' });
   });
 
-  it('Clear filters empties the search, blocking step and selects', async () => {
+  it('Clear filters empties the search, the blocking step and the other selects', async () => {
     await renderPage();
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: 'ahmed' },
     });
-    fireEvent.change(screen.getByLabelText('Blocking step'), { target: { value: 'Payment' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await choose('Blocking step', 'Student payment choice');
     await choose('Major', 'CS');
     await expectLastParams({
       page: 1,
       limit: 20,
       q: 'ahmed',
-      blockingStep: 'Payment',
+      blockingStep: 'Student payment choice',
       major: 'CS',
     });
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await expectLastParams({ page: 1, limit: 20 });
     expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('');
-    expect(screen.getByLabelText('Blocking step').value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Blocking step' }).textContent).not.toContain(
+      'Student payment choice',
+    );
   });
 });
 
@@ -341,6 +411,223 @@ describe('Students navigation and route guard', () => {
       ).toBeTruthy();
       expect(screen.queryByRole('heading', { level: 1, name: 'Students' })).toBeNull();
       expect(screen.queryAllByRole('link', { name: 'Students' })).toHaveLength(0);
+    }
+  });
+});
+
+// ---------- REQ-009: open a student's details from the list ----------
+
+// Shows the current URL so tests can check where navigation went.
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
+const currentUrl = () => screen.getByTestId('location').textContent;
+const urlParams = () => Object.fromEntries(new URLSearchParams(currentUrl().split('?')[1] ?? ''));
+
+function renderRoutes(entry) {
+  render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/students" element={<StudentsPage />} />
+        <Route path="/students/:id" element={<StudentDetailsPage />} />
+      </Routes>
+      <LocationDisplay />
+    </MemoryRouter>,
+  );
+}
+
+// The value printed next to a details label (Field = label + value side by side).
+const fieldValue = (label) =>
+  screen.getByText(label, { exact: true }).nextElementSibling.textContent;
+
+const filteredUrl = '/students?q=ahmed&major=CS&page=2';
+
+describe('getStudent API wrapper (REQ-009)', () => {
+  it("getStudent('abc') calls GET /students/abc and returns res.data.data", async () => {
+    http.get.mockResolvedValueOnce({ data: { data: ziadDetail } });
+    const result = await getStudent('abc');
+    expect(http.get).toHaveBeenCalledWith('/students/abc');
+    expect(result).toEqual(ziadDetail);
+  });
+});
+
+describe('Students list keeps its search in the URL (REQ-009)', () => {
+  beforeEach(() => mockApi({ meta: { page: 2, limit: 20, total: 33, pages: 2 } }));
+
+  it('rendering /students?q=ahmed&major=CS&page=2 sends q, major and page 2 and fills the search box', async () => {
+    renderRoutes(filteredUrl);
+    await screen.findByText('Ziad Emad');
+    await expectLastParams({ page: 2, limit: 20, q: 'ahmed', major: 'CS' });
+    expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('ahmed');
+    expect(screen.getByRole('combobox', { name: 'Major' }).textContent).toContain('CS');
+  });
+
+  it('a select change keeps q and major, goes back to page 1 and drops page from the URL', async () => {
+    renderRoutes(filteredUrl);
+    await screen.findByText('Ziad Emad');
+    await choose('Semester', '3');
+    await expectLastParams({ page: 1, limit: 20, q: 'ahmed', major: 'CS', currentSemester: '3' });
+    expect(urlParams()).toMatchObject({ q: 'ahmed', major: 'CS' });
+    expect(urlParams().page).toBeUndefined();
+  });
+
+  it('Search writes the new q to the URL and goes back to page 1', async () => {
+    renderRoutes(filteredUrl);
+    await screen.findByText('Ziad Emad');
+    fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
+      target: { value: ' mona ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await expectLastParams({ page: 1, limit: 20, q: 'mona', major: 'CS' });
+    expect(urlParams().q).toBe('mona');
+    expect(urlParams().page).toBeUndefined();
+  });
+
+  it('Clear filters removes every param from the URL and the request', async () => {
+    renderRoutes(filteredUrl);
+    await screen.findByText('Ziad Emad');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await expectLastParams({ page: 1, limit: 20 });
+    expect(currentUrl()).toBe('/students');
+    expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('');
+  });
+
+  it('pagination keeps the filters and writes no page param for page 1', async () => {
+    renderRoutes(filteredUrl);
+    await screen.findByText('Ziad Emad');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to page 1' }));
+    await expectLastParams({ page: 1, limit: 20, q: 'ahmed', major: 'CS' });
+    expect(urlParams()).toEqual({ q: 'ahmed', major: 'CS' });
+  });
+});
+
+describe('Opening a student from the list (REQ-009)', () => {
+  it('clicking a row navigates to /students/<id> and shows that student', async () => {
+    renderRoutes('/students');
+    fireEvent.click((await screen.findByText('Sara Ali')).closest('tr'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sara Ali' })).toBeTruthy();
+    expect(currentUrl()).toBe('/students/s2');
+    expect(http.get).toHaveBeenCalledWith('/students/s2');
+  });
+
+  it('Back after opening a student returns to the same filtered list URL', async () => {
+    mockApi({ meta: { page: 2, limit: 20, total: 33, pages: 2 } });
+    renderRoutes(filteredUrl);
+    fireEvent.click((await screen.findByText('Ziad Emad')).closest('tr'));
+    await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
+    fireEvent.click(screen.getByRole('button', { name: '← Back to students' }));
+    await screen.findByRole('heading', { level: 1, name: 'Students' });
+    expect(urlParams()).toEqual({ q: 'ahmed', major: 'CS', page: '2' });
+    await expectLastParams({ page: 2, limit: 20, q: 'ahmed', major: 'CS' });
+    expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('ahmed');
+  });
+
+  it('Back on a page opened directly goes to /students', async () => {
+    renderRoutes('/students/s1');
+    await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
+    fireEvent.click(screen.getByRole('button', { name: '← Back to students' }));
+    await screen.findByRole('heading', { level: 1, name: 'Students' });
+    expect(currentUrl()).toBe('/students');
+  });
+});
+
+describe('Student details page (REQ-009)', () => {
+  it('shows the heading and every label with its value for a full student', async () => {
+    renderRoutes('/students/s1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeTruthy();
+    expect(http.get).toHaveBeenCalledWith('/students/s1');
+    const expected = {
+      'Student ID': '64-10010',
+      'GUC email': 'ziad.emad@student.guc.edu.eg',
+      'Student type': 'Advising student',
+      Faculty: 'Engineering',
+      Major: 'DMET',
+      'Current semester': '6',
+      GPA: '2.85',
+      'Completed hours': '96',
+      'Academic standing': 'Probation',
+      'Advising reasons': 'Probation, Failed courses',
+      'Assigned advisor': 'Mona Sherif (mona@guc.edu.eg)',
+      'Group number': '7',
+      'Workflow status': 'Not Started',
+      'Blocking step': 'Approval pending',
+      Account: 'Active',
+      Created: '2025-09-01 08:00',
+      'Last update': '2026-10-08 09:05',
+    };
+    for (const [label, value] of Object.entries(expected)) expect(fieldValue(label)).toBe(value);
+  });
+
+  it('shows —, Unassigned, Inactive and the Student label when values are missing', async () => {
+    renderRoutes('/students/s2');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sara Ali' })).toBeTruthy();
+    const expected = {
+      'Student type': 'Student',
+      Faculty: '—',
+      Major: '—',
+      GPA: '—',
+      'Completed hours': '0',
+      'Academic standing': 'Good Academic Standing',
+      'Advising reasons': '—',
+      'Assigned advisor': 'Unassigned',
+      'Group number': '—',
+      'Workflow status': 'Schedule Assigned',
+      'Blocking step': '—',
+      Account: 'Inactive',
+      Created: '2026-01-02 10:30',
+      'Last update': '2026-01-15 17:40',
+    };
+    for (const [label, value] of Object.entries(expected)) expect(fieldValue(label)).toBe(value);
+  });
+
+  it.each([
+    ['404', 'missing', notFound, 'Student not found'],
+    [
+      '400',
+      'bad-id',
+      { response: { status: 400, data: { message: 'Validation failed' } } },
+      'Validation failed',
+    ],
+  ])(
+    'a %s shows the error alert and keeps the Back button',
+    async (_status, id, error, message) => {
+      const base = http.get.getMockImplementation();
+      http.get.mockImplementation((url, config) =>
+        url === `/students/${id}` ? Promise.reject(error) : base(url, config),
+      );
+      renderRoutes(`/students/${id}`);
+      const alert = await screen.findByText(message);
+      expect(alert.closest('[role="alert"]')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '← Back to students' })).toBeTruthy();
+      expect(screen.queryByText('Student ID')).toBeNull();
+    },
+  );
+});
+
+describe('Student details route guard (REQ-009)', () => {
+  it.each([
+    ['coordinator', true],
+    ['administrator', true],
+    ['normal_student', false],
+  ])('the /students/:id route for %s shows the details: %s', async (role, allowed) => {
+    render(
+      <AuthContext.Provider
+        value={{ user: { role, fullName: 'Test User' }, loading: false, logout: vi.fn() }}
+      >
+        <MemoryRouter initialEntries={['/students/s1']}>
+          <App />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+    if (allowed) {
+      expect(await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeTruthy();
+    } else {
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Welcome, Test User' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeNull();
+      expect(http.get).not.toHaveBeenCalledWith('/students/s1');
     }
   });
 });

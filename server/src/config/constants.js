@@ -70,6 +70,20 @@ export const WORKFLOW_STATUS_VALUES = [
 // REQ-008: account status filter of the students list (maps to User.isActive).
 export const ACCOUNT_STATUSES = Object.freeze({ ACTIVE: 'active', INACTIVE: 'inactive' });
 export const ACCOUNT_STATUS_VALUES = Object.values(ACCOUNT_STATUSES);
+// REQ-006/REQ-008: what a student's workflow is waiting on
+export const BLOCKING_STEPS = Object.freeze([
+  'Swap request awaiting review',
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+]);
+export const BLOCKING_STEP_NONE = 'none';
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',
