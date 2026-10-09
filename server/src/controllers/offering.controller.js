@@ -18,3 +18,24 @@ export const getOffering = asyncHandler(async (req, res) => {
   const offering = await offeringService.getOffering(req.params.offeringId);
   res.json({ success: true, data: { offering } });
 });
+
+// Deletes an offering with all its slots.
+export const deleteOffering = asyncHandler(async (req, res) => {
+  const result = await offeringService.deleteOffering(req.params.offeringId);
+  res.json({ success: true, data: result });
+});
+
+// Deletes one slot and returns the updated offering.
+export const deleteSlot = asyncHandler(async (req, res) => {
+  const offering = await offeringService.deleteSlot(req.params.offeringId, req.params.slotId);
+  res.json({ success: true, data: { offering } });
+});
+
+// publishes or unpublishes an offering and returns it with its new status.
+export const setPublication = asyncHandler(async (req, res) => {
+  const offering = await offeringService.setPublication(
+    req.params.offeringId,
+    req.body.isPublished,
+  );
+  res.json({ success: true, data: { offering } });
+});

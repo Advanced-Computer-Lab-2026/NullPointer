@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import {
-  Alert, Box, Chip, Paper, Stack, Table, TableBody, TableCell,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText,
+  DialogTitle, Paper, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Typography,
 } from '@mui/material';
+import { getErrorMessage } from '../api/http';
 
 // Show a term instant with its timezone, without treating it as a timetable time.
 function formatDate(value) {
@@ -15,20 +18,83 @@ function Detail({ label, children }) {
 }
 
 // Render the server's complete offering metadata and every teaching group's capacity.
-export default function OfferingDetails({ offering }) {
+// REQ-026: when onDeleteOffering / onDeleteSlot are given, shows delete buttons with a confirmation dialog.
+// REQ-027: when onSetPublication is given, shows a Publish / Unpublish button.
+export default function OfferingDetails({ offering, onDeleteOffering, onDeleteSlot, onSetPublication }) {
   const { course, term, instructors = [], eligibleGroups = [], slots = [] } = offering;
+
+  // REQ-026: what the admin is about to delete: null, { kind: 'offering' } or { kind: 'slot', slot }.
+  const [pending, setPending] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [publishing, setPublishing] = useState(false); // REQ-027: true while the request runs
+  const [publicationError, setPublicationError] = useState(''); // REQ-027: the server's refusal
+
+  // REQ-026: opens the confirmation dialog for the offering or one slot.
+  function askToDelete(target) {
+    setDeleteError('');
+    setPending(target);
+  }
+
+  // REQ-026: closes the dialog, unless a delete is still running.
+  function closeDialog() {
+    if (!deleting) setPending(null);
+  }
+
+  // REQ-026: runs the delete through the page; on failure keeps the dialog open with the server's reason.
+  async function confirmDelete() {
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      if (pending.kind === 'offering') await onDeleteOffering();
+      else await onDeleteSlot(pending.slot._id);
+      setPending(null);
+    } catch (error) {
+      setDeleteError(getErrorMessage(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  // REQ-027: publishes or unpublishes through the page; on failure shows the server's reason.
+  async function togglePublication() {
+    setPublishing(true);
+    setPublicationError('');
+    try {
+      await onSetPublication(!offering.isPublished);
+    } catch (error) {
+      setPublicationError(getErrorMessage(error));
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  const describeSlot = (slot) => `${slot.type} group ${slot.groupNumber}, ${slot.day} ${slot.startTime}–${slot.endTime}, room ${slot.room}`;
+
   return (
     <Paper component="section" aria-labelledby="offering-details-heading" sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={3}>
-        <Box>
-          <Typography id="offering-details-heading" variant="h5" component="h2">
-            Offering details: {course?.code} {course?.name}
-          </Typography>
-          <Chip label={offering.isPublished ? 'Published' : 'Unpublished'}
-            color={offering.isPublished ? 'success' : 'default'} sx={{ mt: 1 }} />
-        </Box>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'flex-start' }}>
+          <Box>
+            <Typography id="offering-details-heading" variant="h5" component="h2">
+              Offering details: {course?.code} {course?.name}
+            </Typography>
+            <Chip label={offering.isPublished ? 'Published' : 'Unpublished'}
+              color={offering.isPublished ? 'success' : 'default'} sx={{ mt: 1 }} />
+          </Box>
+          <Stack direction="row" spacing={1}>
+            {onSetPublication && <Button variant="outlined" onClick={togglePublication} disabled={publishing}>
+              {publishing ? 'Saving…' : offering.isPublished ? 'Unpublish' : 'Publish'}
+            </Button>}
+            {onDeleteOffering && <Button color="error" variant="outlined"
+              onClick={() => askToDelete({ kind: 'offering' })}>Delete offering</Button>}
+          </Stack>
+        </Stack>
         {!offering.isPublished && <Alert severity="info">
           This offering is unpublished and cannot be scheduled in this term.
+        </Alert>}
+        {publicationError && <Alert severity="error" onClose={() => setPublicationError('')}>
+          {publicationError}
         </Alert>}
         <Box component="dl" sx={{ m: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           <Detail label="Academic year and term">{term ? `${term.academicYear} — ${term.season}` : 'Not available'}</Detail>
@@ -65,6 +131,7 @@ export default function OfferingDetails({ offering }) {
                     // Label each slot field for table navigation.
                     (label) => <TableCell key={label}>{label}</TableCell>,
                   )}
+                  {onDeleteSlot && <TableCell>Actions</TableCell>}
                 </TableRow></TableHead>
                 <TableBody>{slots.map(
                   // Show server-supplied remaining capacity without a client-side replacement.
@@ -74,6 +141,10 @@ export default function OfferingDetails({ offering }) {
                     <TableCell>{slot.endTime}</TableCell><TableCell>{slot.room}</TableCell>
                     <TableCell>{slot.maxCapacity}</TableCell><TableCell>{slot.assignedCount}</TableCell>
                     <TableCell>{slot.remainingCapacity ?? 'Not available'}</TableCell>
+                    {onDeleteSlot && <TableCell>
+                      <Button size="small" color="error" aria-label={`Delete ${describeSlot(slot)}`}
+                        onClick={() => askToDelete({ kind: 'slot', slot })}>Delete</Button>
+                    </TableCell>}
                   </TableRow>,
                 )}</TableBody>
               </Table>
@@ -81,6 +152,27 @@ export default function OfferingDetails({ offering }) {
           )}
         </Box>
       </Stack>
+
+      {/* REQ-026: one confirmation dialog for both kinds of delete. */}
+      <Dialog open={Boolean(pending)} onClose={closeDialog} aria-labelledby="delete-dialog-title">
+        <DialogTitle id="delete-dialog-title">
+          {pending?.kind === 'offering' ? 'Delete this offering?' : 'Delete this slot?'}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {pending?.kind === 'offering'
+              ? `${course?.code} ${course?.name} and all its slots will be permanently deleted from this term.`
+              : pending && `The ${describeSlot(pending.slot)} will be permanently deleted.`}
+          </DialogContentText>
+          {deleteError && <Alert severity="error" sx={{ mt: 2 }}>{deleteError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeDialog} disabled={deleting}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={confirmDelete} disabled={deleting}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 }

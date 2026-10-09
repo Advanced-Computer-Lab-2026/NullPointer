@@ -21,20 +21,22 @@ The planned field lists are a starting point, not a contract: change them when a
 
 ### Built
 
-| Model | Purpose | Key fields | Used by (REQ) |
-|---|---|---|---|
-| `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. | `email` (unique), `passwordHash` (hidden by default), `fullName`, `role`, `isActive`, `statusChangedAt`, `statusChangedBy` (-> User, who last activated/deactivated the account), `resetToken`, `resetTokenExpires` (one-time password-reset code and its expiry, REQ-002) | 001-005, 010, everything that needs "who is logged in" |
-| `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus` | 004, 006-009, 014-015, 030, 050-053 |
-| `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
-| `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-021, 128 (CSV import); read by 022-029 and 054-056 |
-| `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
-| `Term` (**built**) | An academic term with its dates and deadlines. | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season | 016, 017 |
-| `Offering` | A catalogue course offered in one academic term, with embedded teaching slots. | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term | 022 (USS-35); future consumers 023, 025-027 |
-| `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030 |
-| `Schedule` | A student's schedule for one term. | `student`, `term`, `status`, `groupNumber`, `template` (-> ScheduleTemplate); the sessions are derived from the template, not stored as `entries[]`; unique on student + term | 030-034, 049 |
-| `AcademicRecord` | One row per course attempt (history, transcript, failed courses). A makeup is its own row (`sitting`). | `student` (-> Student), `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `sitting` (regular/first_makeup/second_makeup), `status` (passed/failed/current/unattended), `grade` (required for passed/failed), `gradePoint`; unique on student + course + year + season + sitting | 054-056, 061 |
+| Model              | Purpose                                                                                                                                                                                                                                   | Key fields                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Used by (REQ)                                                    |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `User`             | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. Updated with password comparison safety, account status flags (`isActive`, `status`), and password reset token tracking.                           | `email` (unique), `passwordHash` / `password` (hidden by default), `fullName`, `role`, `isActive`, `status`, `resetToken`, `resetTokenExpires`                                                                                                                                                                                                                                                                                                                | 001-005, 010, everything that needs "who is logged in"           |
+| `Student`          | Academic profile of a student, 1:1 with a `User` whose role is a student role.                                                                                                                                                            | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`                                                                                                                                                                                                                                                                | 004, 006-009, 014-015, 030, 050-053                              |
+| `RevokedToken`     | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). Tracks revoked tokens tied to a specific `user`.                          | `jti` (the token's unique id, unique), `user`, `expiresAt`                                                                                                                                                                                                                                                                                                                                                                                                 | 003, every protected endpoint                                    |
+| `Course`           | Catalogue entry (electives included). The administrator creates, views and edits courses.                                                                                                                                                 | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes)                                                                                                                                                                   | 018-020 021 and 128 ; read by 022-029 and 054-056 |
+| `Notification`     | An in-app notification for one user. Never deleted, only marked as read.                                                                                                                                                                  | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt`                                                                                                                                                                                                                                                                                                           | 005, and every feature that notifies a user (Sprint 2: 117-120)  |
+| `Term` (**built**) | An academic term with its dates and deadlines.                                                                                                                                                                                            | `academicYear`, `season` (Winter/Spring/Summer), `termStart`, `termEnd`, `teachingStart`, `teachingEnd`, `advisingDeadline`, `swapDeadline`; unique on year + season                                                                                                                                                                                                                                                                                       | 016, 017                                                         |
+| `Offering`         | A catalogue course offered in one academic term, with embedded teaching slots.                                                                                                                                                            | `course` (-> Course), `term` (-> Term), `instructors[]` (names), `eligibleGroups[]`, `isPublished`, `slots[]`; unique on course + term                                                                                                                                                                                                                                                                                                                     | 022 (USS-35); future consumers 023, 025-027                      |
+| `ScheduleTemplate` | Standard weekly schedule of one normal-student group (term + major + semester + group), built by the Coordinator from published offerings. **This is the version in use; it extends the planned `slotIds[]` design without breaking it.** | `term`, `major`, `semester`, `groupNumber`, `status` (`draft`/`published`), `courses[]` (`offering` + `slots[]` of `slotId` and nullable `week` `A`/`B` for an every-other-week session, `null` = weekly; `slotIds[]` is still stored and kept in sync automatically, and data sent with only `slotIds[]` is saved as all weekly), `createdBy` (-> User, optional); unique on term + major + semester + group. Rules and the edit lock: design decision 11 | 028, 029, 030                                                    |
+| `Schedule`         | A student's schedule for one term.                                                                                                                                                                                                        | `student`, `term`, `kind` (`standard`/`advising`), `status`, `groupNumber`, `template`, `entries[]` (`offering`, `courseCode`, `slotType`, `slotId`); unique on student + term                                                                                                                                                                                                                                                                             | 030-034, 049                                                     |
+| `AcademicRecord`   | One row per course attempt (history, transcript, failed courses). A makeup is its own row (`sitting`).                                                                                                                                    | `student` (-> Student), `courseCode`, `courseName`, `creditHours`, `academicYear`, `season`, `sitting` (regular/first_makeup/second_makeup), `status` (passed/failed/current/unattended), `grade` (required for passed/failed), `gradePoint`; unique on student + course + year + season + sitting                                                                                                                                                         | 054-056, 061                                                     |
 | `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
 | `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
+| `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
+| `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 
 ### Planned (Sprint 1)
 
@@ -42,8 +44,6 @@ The remaining planning rows are team reference only. `Term`, `Offering`, `Academ
 
 | Model | Purpose | Key fields | REQ |
 |---|---|---|---|
-| `Advisor` | An advisor User added to / removed from the advising system. | `user` (unique), `status` (`active`/`removed`), `addedBy`, `addedAt`, `removedAt` | 011-013 |
-| `AdvisorAssignment` | History of which advisor had which student. | `student`, `advisor`, `assignedBy`, `assignedAt`, `unassignedAt` (empty = current) | 014, 015 |
 | `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
 | `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
 
@@ -111,9 +111,26 @@ identifier for this flow.
 `getPublishedOfferingForTerm(offeringId, termId)` loads an offering in the selected term,
 returns 404 for missing/wrong-term offerings and 403 for unpublished ones. Schedule
 template selection filters to published offerings, and the assignment service also checks
-publication in its atomic seat update. Editing or deleting offerings remains outside the
-current scope. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for API contracts and
-verification.
+publication in its atomic seat update. See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md)
+for API contracts and verification.
+
+REQ-026 deletes offerings and slots for real (no soft delete): it is only allowed while no
+student is assigned, so no history is lost; hiding an offering that should stay on record is
+REQ-027's unpublish. An offering is refused (409) while any slot has `assignedCount > 0`; a
+slot is refused (409) while it has assigned students, and the last slot is refused (400)
+because an offering needs at least one. The delete query repeats these conditions
+(`deleteOne` with no slot above 0, `updateOne` + `$pull` with the slot at 0 and `slots.1`
+present), so a concurrent assignment cannot slip through. Schedule templates referencing
+the offering or slot are not checked; the coordinator must remove them from the template
+first. Editing offerings remains outside the current scope (REQ-025).
+
+REQ-027 changes only `isPublished`, through `PATCH /api/offerings/:offeringId/publication`.
+Publishing is always allowed. Unpublishing is refused (409) while any slot has
+`assignedCount > 0`: a processed schedule has taken those seats, and an unpublished offering
+is invisible to scheduling, so it would invalidate the schedule. The update repeats the
+condition in its filter (`'slots.assignedCount': { $not: { $gt: 0 } }`) and treats
+`matchedCount === 0` as a concurrent assignment (409). Schedule templates that picked the
+offering are not checked, as for REQ-026.
 
 ### Implemented Schedule contract (REQ-030)
 
@@ -175,9 +192,13 @@ erDiagram
   ScheduleTemplate ||--o{ Schedule : "assigned group"
   Student ||--o{ AcademicRecord : "attempts"
   Student ||--o{ Preference : "submits"
+  Student ||--o{ AdvisingSchedule : "advising schedule"
+  Term ||--o{ AdvisingSchedule : "for"
+  Offering ||--o{ AdvisingSchedule : "entries point to its slots"
   Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
+  User ||--o{ RevokedToken : "logged-out tokens"
   User ||--o{ RevokedToken : "logged-out tokens"
 ```
 
@@ -188,6 +209,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **User, Student**: everyone.
 - **Term, Course, Offering**: templates, schedules, swaps, advising. The owners of REQ-016/017, 018-021 and 022-027 should merge their models into `dev` early (first 1-2 days), because schedule work depends on them.
 - **Schedule**: REQ-030-034 and 049 now, the whole advising workflow in Sprint 2.
+- **AdvisingSchedule**: REQ-062/074/080/081 now; the rest of the advising workflow (063-082) adds courses, slots, review and processing to it.
 - **Wallet, WalletTransaction**: REQ-089 now; wallet payment and refunds in Sprint 2.
 
 ## Design decisions
