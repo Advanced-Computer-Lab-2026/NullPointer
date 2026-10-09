@@ -16,3 +16,7 @@ export const filterAdvisingStudents = (filters) =>
 // GET /api/advising-students/:id -> one advising student's details (REQ-053)
 export const getAdvisingStudentDetails = (id) =>
   http.get(`/advising-students/${id}`).then((res) => res.data.data);
+
+// GET /api/advising-students/:id/preferences -> the student's latest submitted preferences (REQ-058)
+export const getAdvisingStudentPreferences = (id) =>
+  http.get(`/advising-students/${id}/preferences`).then((res) => res.data.data);
