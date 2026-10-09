@@ -30,8 +30,8 @@ export default function AdvisorInfo() {
       </Typography>
       {advisor ? (
         <div>
-          <Typography variant="body1"><strong>Name:</strong> {advisor.name}</Typography>
-          <Typography variant="body1"><strong>Email:</strong> {advisor.gucEmail}</Typography>
+          <Typography variant="body1"><strong>Name:</strong> {advisor.fullName}</Typography>
+          <Typography variant="body1"><strong>Email:</strong> {advisor.email}</Typography>
         </div>
       ) : (
         <Typography variant="body2">No advisor assigned.</Typography>

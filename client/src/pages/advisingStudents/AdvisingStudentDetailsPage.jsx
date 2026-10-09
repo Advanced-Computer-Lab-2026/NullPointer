@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
-import { getAdvisingStudentDetails } from '../../api/advisingStudents';
+import {
+  getAdvisingStudentDetails,
+  getAdvisingStudentPreferences,
+} from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 
 // One label/value line
@@ -17,14 +20,39 @@ function Field({ label, value }) {
   );
 }
 
+// Readable names for the preference types. Keep in sync with PREFERENCE_TYPES in server/src/config/constants.js.
+const TYPE_LABELS = {
+  preferredDay: 'Preferred day',
+  avoidedDay: 'Avoided day',
+  desiredDayOff: 'Desired day off',
+  preferredTimeRange: 'Preferred time range',
+  avoidedTimeRange: 'Avoided time range',
+  preferredGroup: 'Preferred group',
+};
+
+// One preference as a readable sentence, whatever its type
+function describeItem(item) {
+  const label = TYPE_LABELS[item.type] ?? item.type;
+  if (item.startTime && item.endTime) {
+    return `${label}: ${item.startTime}–${item.endTime}${item.day ? ` on ${item.day}` : ''}`;
+  }
+  if (item.groupNumber) {
+    const target = [item.courseCode, item.slotType].filter(Boolean).join(' ');
+    return `${label}: group ${item.groupNumber}${target ? ` (${target})` : ''}`;
+  }
+  return `${label}: ${item.day ?? '—'}`;
+}
+
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
+// REQ-058: the student's latest submitted scheduling preferences, in priority order.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
-  // The result remembers which student it belongs to, so a different student's data is never shown by mistake.
+  // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
+  const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
 
   useEffect(() => {
     let ignore = false;
@@ -40,9 +68,27 @@ export default function AdvisingStudentDetailsPage() {
     };
   }, [id]);
 
+  useEffect(() => {
+    let ignore = false;
+    getAdvisingStudentPreferences(id)
+      .then((data) => {
+        if (!ignore) setPrefsResult({ id, data, error: '' });
+      })
+      .catch((e) => {
+        if (!ignore) setPrefsResult({ id, data: null, error: getErrorMessage(e) });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [id]);
+
   const loading = result.id !== id;
   const student = loading ? null : result.student;
   const error = loading ? '' : result.error;
+
+  const prefsLoading = prefsResult.id !== id;
+  const prefs = prefsLoading ? null : prefsResult.data;
+  const prefsError = prefsLoading ? '' : prefsResult.error;
 
   // One step back in the browser history = the same search/filter URL the advisor came from.
   // If the page was opened directly (no history), go to the plain list instead.
@@ -89,6 +135,50 @@ export default function AdvisingStudentDetailsPage() {
               value={dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm')}
             />
           </Stack>
+        </Paper>
+      )}
+
+      {student && (
+        <Paper sx={{ p: 3, maxWidth: 640, mt: 2 }}>
+          <Typography variant="h6" component="h2" gutterBottom>
+            Scheduling preferences
+          </Typography>
+
+          {prefsLoading && <CircularProgress size={24} />}
+          {prefsError && <Alert severity="error">{prefsError}</Alert>}
+
+          {!prefsLoading && !prefsError && prefs && !prefs.submitted && (
+            <Alert severity="info">
+              This student has not submitted scheduling preferences. They can still receive a schedule.
+            </Alert>
+          )}
+
+          {!prefsLoading && !prefsError && prefs?.submitted && (
+            <Stack spacing={1.5}>
+              {prefs.term && (
+                <Typography variant="body2" color="text.secondary">
+                  {prefs.term.season} {prefs.term.academicYear}
+                </Typography>
+              )}
+              {prefs.preferences.items.map((item) => (
+                <Typography key={item.priority} variant="body2">
+                  {item.priority}. {describeItem(item)}
+                </Typography>
+              ))}
+              {prefs.preferences.note && (
+                <Field label="Student's note" value={prefs.preferences.note} />
+              )}
+              <Field
+                label="Last updated"
+                value={dayjs(prefs.preferences.lastUpdated).format('YYYY-MM-DD HH:mm')}
+              />
+              <Typography variant="caption" color="text.secondary">
+                Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
+                published offerings, capacity, timetable-clash rules, credit-hour limits or approved
+                extra-hour rules.
+              </Typography>
+            </Stack>
+          )}
         </Paper>
       )}
     </>

@@ -4,7 +4,7 @@ import {
 } from '@mui/material';
 import { getTerms } from '../api/terms';
 import {
-  deleteOffering, deleteSlot, getOffering, listOfferings, setPublication,
+  deleteOffering, deleteSlot, getOffering, listOfferings, setPublication, updateOffering, updateSlot,
 } from '../api/offerings';
 import { getErrorMessage } from '../api/http';
 import OfferingDetails from '../components/OfferingDetails';
@@ -162,6 +162,20 @@ export default function ViewOfferingsPage() {
     setNotice(`${updated.course?.code} ${updated.course?.name} was ${isPublished ? 'published' : 'unpublished'}.`);
   }
 
+  // REQ-025: saves an offering edit (instructors / eligible groups) and shows the updated details.
+  async function handleUpdateOffering(changes) {
+    const updated = await updateOffering(offeringId, changes);
+    setOffering(updated);
+    setNotice(`${updated.course?.code} ${updated.course?.name} was updated.`);
+  }
+
+  // REQ-025: saves a slot edit and shows the updated offering returned by the server.
+  async function handleUpdateSlot(slotId, changes) {
+    const updated = await updateSlot(offeringId, slotId, changes);
+    setOffering(updated);
+    setNotice('The slot was updated.');
+  }
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -225,7 +239,8 @@ export default function ViewOfferingsPage() {
       {detailError && <Alert severity="error" action={<Button onClick={retryDetail}>Retry details</Button>}>{detailError}</Alert>}
       {offering && <OfferingDetails offering={offering}
         onDeleteOffering={handleDeleteOffering} onDeleteSlot={handleDeleteSlot}
-        onSetPublication={handleSetPublication} />}
+        onSetPublication={handleSetPublication}
+        onUpdateOffering={handleUpdateOffering} onUpdateSlot={handleUpdateSlot} />}
     </Stack>
   );
 }

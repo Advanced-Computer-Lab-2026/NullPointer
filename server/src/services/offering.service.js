@@ -2,6 +2,7 @@ import Offering from '../models/Offering.js';
 import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import { ApiError } from '../utils/ApiError.js';
+import ScheduleTemplate from '../models/ScheduleTemplate.js';
 
 // Creates an offering and all embedded slots in one write, with no initial student assignments.
 export async function createOffering(offeringData) {
@@ -148,4 +149,173 @@ export async function setPublication(offeringId, isPublished) {
     throw ApiError.conflict('Students were assigned to this offering meanwhile. Reload and try again');
   }
   return getOffering(offering._id);
+}
+
+// REQ-025: updates an offering's instructors and/or eligible groups. Course and term never change,
+// publication is REQ-027's endpoint and slots are changed one at a time by updateSlot.
+export async function updateOffering(offeringId, changes) {
+  const offering = await Offering.findById(offeringId);
+  if (!offering) throw ApiError.notFound('Course offering not found');
+
+  if (changes.instructors !== undefined) offering.instructors = changes.instructors;
+  if (changes.eligibleGroups !== undefined) offering.eligibleGroups = changes.eligibleGroups;
+  await offering.save();
+  return getOffering(offering._id);
+}
+
+// ---- REQ-025 helpers used by updateSlot ----
+
+// Two sessions overlap when they are on the same day and each starts before the other ends.
+// HH:mm strings compare correctly as text, and touching times (one ends 10:00, the other starts 10:00) do not overlap.
+function timesOverlap(a, b) {
+  return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
+}
+
+// "C3.22", "c3.22" and "C3. 22" are the same room.
+function normalizeRoom(room) {
+  return room.toLowerCase().replace(/\s+/g, '');
+}
+
+// The picks of one course inside a template. Older data may only have slotIds; those count as weekly.
+function picksOf(templateCourse) {
+  if (templateCourse.slots?.length > 0) return templateCourse.slots;
+  return (templateCourse.slotIds ?? []).map((slotId) => ({ slotId, week: null }));
+}
+
+// Two picks never meet when both are every-other-week and in different weeks (A and B).
+// null means weekly, which meets every week.
+function differentWeeks(weekA, weekB) {
+  return Boolean(weekA && weekB && weekA !== weekB);
+}
+
+// Two slots can share a room only if every week one is used in differs from every week the other is used in.
+// Example: [A] and [B] never meet; [A] and [B, null] do meet (null = weekly).
+function neverMeet(weeksA, weeksB) {
+  return weeksA.every((weekA) => weeksB.every((weekB) => differentWeeks(weekA, weekB)));
+}
+
+// REQ-025: updates one lecture, tutorial or lab slot of an offering. Only the fields sent change.
+// A slot picked by a schedule template keeps its type and group number, and may only move
+// if it clashes with nothing in its templates (C) and with no other picked slot's room (A).
+export async function updateSlot(offeringId, slotId, changes) {
+  // 1. The offering and the slot must exist.
+  const offering = await Offering.findById(offeringId).lean();
+  if (!offering) throw ApiError.notFound('Course offering not found');
+  const slot = offering.slots.find((s) => String(s._id) === String(slotId));
+  if (!slot) throw ApiError.notFound('Slot not found');
+
+  // 2. The slot as it will look after the save: old values, replaced by the ones sent.
+  const updated = { ...slot, ...changes };
+  if (updated.startTime >= updated.endTime) {
+    throw ApiError.badRequest('endTime must be after startTime');
+  }
+
+  // 3. Capacity can't go below the students already assigned.
+  if (updated.maxCapacity < slot.assignedCount) {
+    throw ApiError.conflict(
+      `${slot.assignedCount} students are assigned to this slot, so its capacity can't be lower than that`,
+    );
+  }
+
+  // 4. Templates of this term (draft and published) that picked this slot.
+  const templates = await ScheduleTemplate.find({ term: offering.term }).lean();
+  const isThisSlot = (pick) => String(pick.slotId) === String(slotId);
+  const usingTemplates = templates.filter((template) =>
+    template.courses.some((course) => picksOf(course).some(isThisSlot)),
+  );
+
+  if (usingTemplates.length > 0) {
+    // 5. Templates picked it as this type and group, so those can't change.
+    if (updated.type !== slot.type || updated.groupNumber !== slot.groupNumber) {
+      throw ApiError.conflict(
+        "This slot is used by a schedule template, so its type and group number can't change",
+      );
+    }
+
+    // 6. Moving it (day, time or room) must not create a clash. Written in part 3.
+    const moved = ['day', 'startTime', 'endTime', 'room'].some((field) => updated[field] !== slot[field]);
+    if (moved) await checkPickedSlotMove(templates, usingTemplates, slotId, updated);
+  }
+
+  // 7. Save only the fields sent, and only if the capacity rule still holds right now.
+  const fieldsToSet = {};
+  for (const [field, value] of Object.entries(changes)) fieldsToSet[`slots.$.${field}`] = value;
+
+  const result = await Offering.updateOne(
+    {
+      _id: offeringId,
+      slots: { $elemMatch: { _id: slotId, assignedCount: { $lte: updated.maxCapacity } } },
+    },
+    { $set: fieldsToSet },
+  );
+  if (result.matchedCount === 0) {
+    throw ApiError.conflict('The slot changed meanwhile. Reload and try again');
+  }
+  return getOffering(offeringId);
+}
+
+// REQ-025 step 6: a slot picked by templates is moving to `moved` (its new day, time and room).
+// C: in every template that picked it, it must not overlap another session of that template,
+//    except two every-other-week sessions of the same type in different weeks (schema.md decision 11).
+// A: it must not use the same room at the same time as another slot picked by any template of the term,
+//    unless the two are only used in opposite weeks. Slots no template uses are not checked (like create).
+async function checkPickedSlotMove(templates, usingTemplates, slotId, moved) {
+  const isThisSlot = (id) => String(id) === String(slotId);
+
+  // Every slot picked by a template of the term, with the weeks it is picked in, and the offerings to load.
+  const offeringIds = new Set();
+  const weeksBySlot = new Map();
+  for (const template of templates) {
+    for (const course of template.courses) {
+      offeringIds.add(String(course.offering));
+      for (const pick of picksOf(course)) {
+        const id = String(pick.slotId);
+        if (!weeksBySlot.has(id)) weeksBySlot.set(id, []);
+        weeksBySlot.get(id).push(pick.week ?? null);
+      }
+    }
+  }
+
+  // Templates store only ids, so day, time, room and course code are read from the offerings.
+  const offerings = await Offering.find({ _id: { $in: [...offeringIds] } })
+    .populate('course', 'code')
+    .lean();
+  const slotsById = new Map();
+  for (const offering of offerings) {
+    for (const slot of offering.slots) {
+      slotsById.set(String(slot._id), { ...slot, courseCode: offering.course?.code });
+    }
+  }
+  const describe = (s) =>
+    `${s.courseCode} ${s.type} group ${s.groupNumber} (${s.day} ${s.startTime}-${s.endTime})`;
+
+  // C: the other sessions of each template that picked this slot.
+  for (const template of usingTemplates) {
+    const picks = template.courses.flatMap(picksOf);
+    const ownWeek = picks.find((pick) => isThisSlot(pick.slotId)).week ?? null;
+    for (const pick of picks) {
+      if (isThisSlot(pick.slotId)) continue;
+      const other = slotsById.get(String(pick.slotId));
+      if (!other || !timesOverlap(moved, other)) continue;
+      const allowed = other.type === moved.type && differentWeeks(ownWeek, pick.week ?? null);
+      if (!allowed) {
+        throw ApiError.conflict(
+          `This time clashes with ${describe(other)} in the schedule template of ` +
+            `${template.major} semester ${template.semester} group ${template.groupNumber}`,
+        );
+      }
+    }
+  }
+
+  // A: every other picked slot in the same room at an overlapping time.
+  const ownWeeks = weeksBySlot.get(String(slotId));
+  for (const [otherId, otherWeeks] of weeksBySlot) {
+    if (isThisSlot(otherId)) continue;
+    const other = slotsById.get(otherId);
+    if (!other || normalizeRoom(other.room) !== normalizeRoom(moved.room)) continue;
+    if (!timesOverlap(moved, other)) continue;
+    if (!neverMeet(ownWeeks, otherWeeks)) {
+      throw ApiError.conflict(`Room ${moved.room} is already used by ${describe(other)}`);
+    }
+  }
 }
