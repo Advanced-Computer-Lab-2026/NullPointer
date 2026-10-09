@@ -38,6 +38,20 @@ export const WORKFLOW_STATUSES = [
   'Reopened',
 ];
 export const ACCOUNT_STATUSES = { ACTIVE: 'active', INACTIVE: 'inactive' };
+// REQ-006/REQ-008: what a student's workflow is waiting on ('none' = no blocking step).
+export const BLOCKING_STEPS = [
+  'Swap request awaiting review',
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+];
+export const BLOCKING_STEP_NONE = 'none';
 export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
 export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };

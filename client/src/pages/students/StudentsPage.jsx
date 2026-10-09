@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -23,6 +24,8 @@ import { getErrorMessage } from '../../api/http';
 import {
   ACADEMIC_STANDINGS,
   ACCOUNT_STATUSES,
+  BLOCKING_STEP_NONE,
+  BLOCKING_STEPS,
   MAJORS,
   ROLE_LABELS,
   ROLES,
@@ -30,46 +33,57 @@ import {
 } from '../../utils/constants';
 
 const PAGE_SIZE = 20;
-const EMPTY_FILTERS = {
-  q: '',
-  blockingStep: '',
-  studentType: '',
-  advisor: '',
-  major: '',
-  currentSemester: '',
-  academicStanding: '',
-  workflowStatus: '',
-  accountStatus: '',
-};
+const FILTER_KEYS = [
+  'studentType',
+  'advisor',
+  'major',
+  'currentSemester',
+  'academicStanding',
+  'workflowStatus',
+  'blockingStep',
+  'accountStatus',
+];
 const SEMESTERS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value);
 
 // REQ-006: coordinators and administrators see every student with their workflow status.
-// REQ-007: search by student ID, full name or GUC email. REQ-008: filter by the dropdowns and blocking step.
+// REQ-007: search by student ID, full name or GUC email. REQ-008: filter by the dropdowns (incl. blocking step).
+// REQ-009: click a row to open the student's details.
 export default function StudentsPage() {
-  const [searchInput, setSearchInput] = useState('');
-  const [blockingStepInput, setBlockingStepInput] = useState('');
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [page, setPage] = useState(1);
-  const [items, setItems] = useState([]);
-  const [meta, setMeta] = useState({ pages: 0, total: 0 });
+  const navigate = useNavigate();
+
+  // Search text, filters and page live in the URL (?q=...&major=...&page=2), so the Back button
+  // from a student's details page returns to exactly the same results.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const q = searchParams.get('q') ?? '';
+  const page = Number(searchParams.get('page')) || 1;
+  const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) ?? '']));
+  const requestKey = searchParams.toString();
+
+  const [searchInput, setSearchInput] = useState(q);
+  // The result remembers which URL it belongs to, so it is "loading" until the current URL's answer arrives.
+  const [result, setResult] = useState({
+    key: null,
+    items: [],
+    meta: { pages: 0, total: 0 },
+    error: '',
+  });
   const [advisors, setAdvisors] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [advisorError, setAdvisorError] = useState('');
 
   // The distinct advisors of the advising students (used for the Advisor dropdown)
   useEffect(() => {
     let active = true;
     getStudents({ studentType: ROLES.ADVISING_STUDENT, limit: 100 })
-      .then((result) => {
+      .then((res) => {
         if (!active) return;
         const byId = new Map();
-        result.items.forEach((s) => {
+        res.items.forEach((s) => {
           if (s.advisor) byId.set(s.advisor._id, s.advisor);
         });
         setAdvisors([...byId.values()]);
       })
-      .catch((e) => active && setError(getErrorMessage(e)));
+      .catch((e) => active && setAdvisorError(getErrorMessage(e)));
     return () => {
       active = false;
     };
@@ -77,49 +91,65 @@ export default function StudentsPage() {
 
   useEffect(() => {
     let active = true;
-    getStudents({ page, limit: PAGE_SIZE, ...filters })
-      .then((result) => {
-        if (!active) return;
-        setItems(result.items);
-        setMeta(result.meta);
-        setError('');
+    const params = { page: Number(searchParams.get('page')) || 1, limit: PAGE_SIZE };
+    ['q', ...FILTER_KEYS].forEach((key) => {
+      params[key] = searchParams.get(key) ?? '';
+    });
+    const key = searchParams.toString();
+    getStudents(params)
+      .then((res) => {
+        if (active) setResult({ key, items: res.items, meta: res.meta, error: '' });
       })
-      .catch((e) => active && setError(getErrorMessage(e)))
-      .finally(() => active && setLoading(false));
+      .catch((e) => {
+        if (active) setResult((prev) => ({ ...prev, key, items: [], error: getErrorMessage(e) }));
+      });
     return () => {
       active = false;
     };
-  }, [page, filters]);
+  }, [searchParams]);
 
-  const changeFilter = (name, value) => {
-    setLoading(true);
-    setPage(1);
-    setFilters((current) => ({ ...current, [name]: value }));
-  };
+  const loading = result.key !== requestKey;
+  const { items, meta } = result;
+  const error = advisorError || (loading ? '' : result.error);
+
+  // Sets the given values in the URL (empty values are removed) and goes back to page 1.
+  // "replace" avoids one history entry per change.
+  const updateParams = (values) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        Object.entries(values).forEach(([key, value]) => {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        });
+        next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
+
+  const changeFilter = (name, value) => updateParams({ [name]: value });
 
   const handleSearch = (event) => {
     event.preventDefault();
-    setLoading(true);
-    setPage(1);
-    setFilters((current) => ({
-      ...current,
-      q: searchInput.trim(),
-      blockingStep: blockingStepInput.trim(),
-    }));
+    updateParams({ q: searchInput.trim() });
   };
 
   const clearFilters = () => {
     setSearchInput('');
-    setBlockingStepInput('');
-    setLoading(true);
-    setPage(1);
-    setFilters(EMPTY_FILTERS);
+    setSearchParams({}, { replace: true });
   };
 
-  const handlePage = (_event, value) => {
-    setLoading(true);
-    setPage(value);
-  };
+  const handlePage = (_event, value) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value > 1) next.set('page', String(value));
+        else next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
 
   const selects = [
     {
@@ -152,6 +182,14 @@ export default function StudentsPage() {
       options: WORKFLOW_STATUSES.map((value) => ({ value, label: value })),
     },
     {
+      name: 'blockingStep',
+      label: 'Blocking step',
+      options: [
+        { value: BLOCKING_STEP_NONE, label: 'None' },
+        ...BLOCKING_STEPS.map((value) => ({ value, label: value })),
+      ],
+    },
+    {
       name: 'accountStatus',
       label: 'Account status',
       options: [
@@ -167,7 +205,7 @@ export default function StudentsPage() {
         Students
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {meta.total} {meta.total === 1 ? 'student' : 'students'}
+        {loading ? 'Loading…' : `${meta.total} ${meta.total === 1 ? 'student' : 'students'}`}
       </Typography>
 
       <Stack
@@ -183,13 +221,6 @@ export default function StudentsPage() {
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           sx={{ minWidth: 300 }}
-        />
-        <TextField
-          size="small"
-          label="Blocking step"
-          value={blockingStepInput}
-          onChange={(e) => setBlockingStepInput(e.target.value)}
-          sx={{ minWidth: 180 }}
         />
         <Button type="submit" variant="outlined">
           Search
@@ -239,6 +270,7 @@ export default function StudentsPage() {
                 <TableCell>Type</TableCell>
                 <TableCell>Major</TableCell>
                 <TableCell>Semester</TableCell>
+                <TableCell>Academic standing</TableCell>
                 <TableCell>Advisor</TableCell>
                 <TableCell>Workflow status</TableCell>
                 <TableCell>Blocking step</TableCell>
@@ -248,13 +280,19 @@ export default function StudentsPage() {
             </TableHead>
             <TableBody>
               {items.map((s) => (
-                <TableRow key={s._id}>
+                <TableRow
+                  key={s._id}
+                  hover
+                  onClick={() => navigate(`/students/${s._id}`)}
+                  sx={{ cursor: 'pointer' }}
+                >
                   <TableCell>{show(s.studentId)}</TableCell>
                   <TableCell>{show(s.fullName)}</TableCell>
                   <TableCell>{show(s.email)}</TableCell>
                   <TableCell>{show(ROLE_LABELS[s.studentType])}</TableCell>
                   <TableCell>{show(s.major)}</TableCell>
                   <TableCell>{show(s.currentSemester)}</TableCell>
+                  <TableCell>{show(s.academicStanding)}</TableCell>
                   <TableCell>{show(s.advisor?.fullName)}</TableCell>
                   <TableCell>{show(s.workflowStatus)}</TableCell>
                   <TableCell>{show(s.blockingStep)}</TableCell>

@@ -12,3 +12,6 @@ export const getStudents = (params = {}) =>
       ),
     })
     .then((res) => ({ items: res.data.data, meta: res.data.meta }));
+
+// GET /api/students/:id -> one student's details (coordinator/administrator, REQ-009).
+export const getStudent = (id) => http.get(`/students/${id}`).then((res) => res.data.data);
