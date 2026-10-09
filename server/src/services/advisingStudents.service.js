@@ -3,6 +3,9 @@ import User from '../models/User.js';
 import { ROLES } from '../config/constants.js';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError.js';
+import Preference from '../models/Preference.js';
+import { findOpenAdvisingTerm, findLatestTerm } from './termLookup.js';
+
 export const getAllAdvisingStudents = async () => {
   const userIds = await User.find({ role: ROLES.ADVISING_STUDENT }).distinct('_id');
 
@@ -120,5 +123,34 @@ export const getAdvisingStudentDetailsById = async (studentId) => {
     workflowStatus: student.workflowStatus || 'Not Started',
     blockingStep: null,
     lastUpdated: student.updatedAt,
+  };
+}
+
+//view an advising student's submitted scheduling preferences while creating or updating the draft schedule
+
+export const getAdvisingStudentPreferences = async (studentId) => {
+  if(!mongoose.isValidObjectId(studentId)) throw ApiError.badRequest('Invalid student id');
+
+  const student = await Student.findById(studentId).populate('user', 'role').lean();
+    if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) throw ApiError.notFound('Advising student not found');
+
+    const term = await findOpenAdvisingTerm() || await findLatestTerm();
+    if (!term) return {term: null, submitted: false, preferences: null}; // No term found
+
+    //    student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+    const doc = await Preference.findOne({student: studentId, term: term._id}).lean();
+
+    return {
+    term: { id: term._id, academicYear: term.academicYear, season: term.season },
+    submitted: Boolean(doc),
+    // A student who submitted nothing still gets a schedule, so this is an empty state, not an error
+    preferences: doc
+      ? {
+          items: [...doc.items].sort((a, b) => a.priority - b.priority),
+          note: doc.note ?? '',
+          submittedAt: doc.submittedAt,
+          lastUpdated: doc.updatedAt,
+        }
+      : null,
   };
 }

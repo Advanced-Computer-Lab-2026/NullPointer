@@ -24,3 +24,9 @@ export const getAdvisingStudentDetailsById = asyncHandler(async (req, res) => {
   const student = await advisingStudentsService.getAdvisingStudentDetailsById(id);
   res.json({ success: true, data: student });
 });
+
+export const getAdvisingStudentPreferences = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const preferences = await advisingStudentsService.getAdvisingStudentPreferences(id);
+  res.json({ success: true, data: preferences });
+});
