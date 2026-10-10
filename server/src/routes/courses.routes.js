@@ -7,12 +7,13 @@ import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/course.controller.js';
 import { uploadCourseCsv } from '../middleware/courseimport.js';
 import { codeKey } from '../utils/courseCode.js';
+import { courseHoursEqualCredits } from '../utils/courseHours.js';
 
 // Mounted automatically at /api/courses. Administrator only.
 const router = Router();
 router.use(authenticate, authorize(ROLES.ADMINISTRATOR));
 
-const hours = Joi.number().min(0).default(0);
+const hours = Joi.number().min(0).required();
 
 const code = Joi.string().trim().pattern(COURSE_CODE_REGEX).messages({
   'string.pattern.base': 'Course code must look like "CSEN 102" (letters, one space, 3-4 digits)',
@@ -51,6 +52,9 @@ const createCourseSchema = Joi.object({
   }
   if (prerequisites.some((prerequisite) => codeKey(prerequisite) === codeKey(value.code))) {
     return helpers.message('A course cannot be its own prerequisite');
+  }
+  if (!courseHoursEqualCredits(value)) {
+    return helpers.message('Lecture, tutorial and lab hours must add up to credit hours');
   }
   return value;
 });

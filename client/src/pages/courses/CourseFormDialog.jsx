@@ -114,7 +114,7 @@ function getCreateBody(form) {
     offeringSeasons: form.offeringSeasons,
     prerequisites: form.prerequisites,
   };
-  for (const key of HOUR_KEYS) if (form[key] !== '') body[key] = Number(form[key]);
+  for (const key of HOUR_KEYS) body[key] = Number(form[key]);
   return body;
 }
 
@@ -128,7 +128,15 @@ function getMissingErrors(form) {
   if (form.creditHours === '') errors.creditHours = 'Credit hours are required';
   else if (!(Number(form.creditHours) >= 1)) errors.creditHours = 'Credit hours must be at least 1';
   for (const key of HOUR_KEYS) {
-    if (form[key] !== '' && !isNonNegative(form[key])) errors[key] = 'Hours must be 0 or more';
+    if (form[key] === '') errors[key] = `${key.replace('Hours', ' hours')} are required`;
+    else if (!isNonNegative(form[key])) errors[key] = 'Hours must be 0 or more';
+  }
+  if (
+    !errors.creditHours &&
+    HOUR_KEYS.every((key) => !errors[key]) &&
+    Math.abs(Number(form.creditHours) - HOUR_KEYS.reduce((total, key) => total + Number(form[key]), 0)) >= 1e-9
+  ) {
+    errors.creditHours = 'Credit hours must equal lecture + tutorial + lab hours';
   }
   if (!form.type) errors.type = 'Type is required';
   if (!form.majors.length) errors.majors = 'Select at least one major';
@@ -315,9 +323,9 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 {[
                   ['creditHours', 'Credit hours', true],
-                  ['lectureHours', 'Lecture hours', false],
-                  ['tutorialHours', 'Tutorial hours', false],
-                  ['labHours', 'Lab hours', false],
+                  ['lectureHours', 'Lecture hours', true],
+                  ['tutorialHours', 'Tutorial hours', true],
+                  ['labHours', 'Lab hours', true],
                 ].map(([key, label, required]) => (
                   <TextField
                     key={key}

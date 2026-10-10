@@ -52,7 +52,7 @@ const defaults = {
   prerequisites: '',
   lectureHours: '2',
   tutorialHours: '1',
-  labHours: '0',
+  labHours: '3',
 };
 const row = (cells = {}) => COLUMNS.map((column) => ({ ...defaults, ...cells })[column]).join(',');
 const csv = (...lines) => [HEADER, ...lines].join('\n');
@@ -197,7 +197,7 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('17. matches header names without regard to case or spaces and ignores unknown columns', async () => {
-      const text = ` CODE , Name ,CREDITHOURS,Type,Majors,RecommendedSemesters,OfferingSeasons, Prerequisites ,Notes\n${[
+      const text = ` CODE , Name ,CREDITHOURS,Type,Majors,RecommendedSemesters,OfferingSeasons, Prerequisites ,LectureHours,TutorialHours,LabHours,Notes\n${[
         'CSEN 9001',
         'Imported Course',
         '6',
@@ -206,6 +206,9 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
         `${major}:3`,
         season,
         '',
+        '2',
+        '1',
+        '3',
         'a note',
       ].join(',')}`;
       const res = await send(admin, text);
@@ -409,25 +412,25 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
       expect(ops[1].updateOne.filter).toEqual({ code: 'CSEN 9002' });
     });
 
-    it('42. leaves the hours of an existing course alone when the cells are blank, and sets 0 for a new course', async () => {
+    it('42. rejects blank hour cells because all hour columns are required', async () => {
       existingCodes('CSEN 9002');
-      await send(
+      const res = await send(
         admin,
         csv(
           row({ code: 'CSEN 9001', lectureHours: '', tutorialHours: '', labHours: '' }),
           row({ code: 'CSEN 9002', lectureHours: '', tutorialHours: '', labHours: '' }),
         ),
       );
-      const [created, updated] = operations();
-      expect(created.$set).toMatchObject({ lectureHours: 0, tutorialHours: 0, labHours: 0 });
-      expect(updated.$set.lectureHours).toBeUndefined();
-      expect(updated.$set.tutorialHours).toBeUndefined();
-      expect(updated.$set.labHours).toBeUndefined();
+      expect(res.status).toBe(400);
+      expect(detailPaths(res)).toContain('row 2: lectureHours');
+      expect(detailPaths(res)).toContain('row 2: tutorialHours');
+      expect(detailPaths(res)).toContain('row 2: labHours');
+      expect(Course.bulkWrite).not.toHaveBeenCalled();
     });
 
     it('43. sets the hours given in the file', async () => {
-      await send(admin, csv(row({ lectureHours: '3', tutorialHours: '2', labHours: '4' })));
-      expect(operations()[0].$set).toMatchObject({ lectureHours: 3, tutorialHours: 2, labHours: 4 });
+      await send(admin, csv(row({ lectureHours: '3', tutorialHours: '2', labHours: '1' })));
+      expect(operations()[0].$set).toMatchObject({ lectureHours: 3, tutorialHours: 2, labHours: 1 });
     });
 
     it('44. rejects a file without a prerequisites column and names it', async () => {
@@ -580,7 +583,7 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('64. accepts credit hours of exactly 1', async () => {
-      const res = await send(admin, csv(row({ creditHours: '1' })));
+      const res = await send(admin, csv(row({ creditHours: '1', lectureHours: '1', tutorialHours: '0', labHours: '0' })));
       expect(res.status).toBe(200);
       expect(operations()[0].$set.creditHours).toBe(1);
     });

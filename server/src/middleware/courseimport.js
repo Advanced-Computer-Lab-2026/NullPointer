@@ -3,11 +3,12 @@ import multer from 'multer';
 import { COURSE_TYPES, SEASONS, MAJORSCODE, COURSE_CODE_REGEX } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { codeKey } from '../utils/courseCode.js';
+import { courseHoursEqualCredits } from '../utils/courseHours.js';
 
 // REQ-128: the CSV import. This file holds the upload middleware and a copy of the create rules (the same ones as in
 // courses.routes.js), so the import service can validate every CSV row exactly like a course created by hand.
 
-const hours = Joi.number().min(0).default(0);
+const hours = Joi.number().min(0).required();
 
 const code = Joi.string().trim().pattern(COURSE_CODE_REGEX).messages({
   'string.pattern.base': 'Course code must look like "CSEN 102" (letters, one space, 3-4 digits)',
@@ -46,6 +47,9 @@ export const createCourseSchema = Joi.object({
   }
   if (prerequisites.some((prerequisite) => codeKey(prerequisite) === codeKey(value.code))) {
     return helpers.message('A course cannot be its own prerequisite');
+  }
+  if (!courseHoursEqualCredits(value)) {
+    return helpers.message('Lecture, tutorial and lab hours must add up to credit hours');
   }
   return value;
 });

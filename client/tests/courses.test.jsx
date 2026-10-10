@@ -24,7 +24,7 @@ const course = {
   creditHours: 6,
   lectureHours: 2,
   tutorialHours: 1,
-  labHours: 2,
+  labHours: 3,
   type: 'core',
   majors: ['CSEN', 'DMET'],
   recommendedSemesters: [
@@ -65,6 +65,9 @@ async function fillRequired(user, { code = 'CSEN 150' } = {}) {
   await user.type(screen.getByLabelText(/^Code/), code);
   await user.type(screen.getByLabelText(/^Name/), 'Test Course');
   await user.type(screen.getByLabelText(/^Credit hours/), '6');
+  await user.type(screen.getByLabelText(/^Lecture hours/), '2');
+  await user.type(screen.getByLabelText(/^Tutorial hours/), '1');
+  await user.type(screen.getByLabelText(/^Lab hours/), '3');
   await choose(user, /^Type/, 'core');
   await choose(user, /^Offering seasons/, 'Winter');
   await user.keyboard('{Escape}');
@@ -209,7 +212,7 @@ describe('REQ-19 - course details dialog', () => {
   it('11. shows every field of the course', async () => {
     render(<CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={() => {}} onDelete={() => {}} />);
     await screen.findByText('CSEN 102 - Introduction to Computer Science');
-    expect(screen.getByText('2 / 1 / 2')).toBeTruthy();
+    expect(screen.getByText('2 / 1 / 3')).toBeTruthy();
     expect(screen.getByText('CSEN: semester 1')).toBeTruthy();
     expect(screen.getByText('DMET: semester 2')).toBeTruthy();
     expect(screen.getByText('MATH 101')).toBeTruthy();
@@ -318,7 +321,6 @@ describe('REQ-18 - create form', () => {
     await fillRequired(user, { code: ' CSEN 150 ' });
     await selectMajors(user, 'CSEN');
     await choose(user, 'CSEN semester', '3');
-    await user.type(screen.getByLabelText(/^Lecture hours/), '2');
     await user.click(screen.getByRole('button', { name: 'Create course' }));
     await waitFor(() => expect(createCourse).toHaveBeenCalledTimes(1));
     expect(createCourse).toHaveBeenCalledWith({
@@ -326,6 +328,8 @@ describe('REQ-18 - create form', () => {
       name: 'Test Course',
       creditHours: 6,
       lectureHours: 2,
+      tutorialHours: 1,
+      labHours: 3,
       type: 'core',
       majors: ['CSEN'],
       recommendedSemesters: [{ major: 'CSEN', semester: 3 }],

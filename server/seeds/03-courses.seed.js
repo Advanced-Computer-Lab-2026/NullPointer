@@ -11,20 +11,20 @@ const WS = [SEASONS[0], SEASONS[1]];
 
 // [code, name, creditHours, lecture, tutorial, lab, type, majors, recommendedSemesters (major -> semester), offeringSeasons, prerequisites]
 const rows = [
-  ['CSEN 102', 'Introduction to Computer Science', 6, 2, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, WS, []],
-  ['CSEN 202', 'Introduction to Programming', 6, 2, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, WS, ['CSEN 102']],
-  ['CSEN 301', 'Data Structures and Algorithms', 7, 3, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 3, DMET: 3 }, WS, ['CSEN 202']],
+  ['CSEN 102', 'Introduction to Computer Science', 6, 2, 1, 3, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, WS, []],
+  ['CSEN 202', 'Introduction to Programming', 6, 2, 1, 3, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, WS, ['CSEN 102']],
+  ['CSEN 301', 'Data Structures and Algorithms', 7, 3, 2, 2, 'core', ['CSEN', 'DMET'], { CSEN: 3, DMET: 3 }, WS, ['CSEN 202']],
   ['CSEN 401', 'Computer Programming Lab', 4, 1, 0, 3, 'core', ['CSEN'], { CSEN: 4 }, WS, ['CSEN 301']],
-  ['CSEN 501', 'Operating Systems', 6, 3, 1, 1, 'core', ['CSEN'], { CSEN: 5 }, WS, ['CSEN 301']],
-  ['CSEN 601', 'Database Systems', 6, 3, 1, 1, 'core', ['CSEN', 'DMET'], { CSEN: 6, DMET: 6 }, ALL_SEASONS, ['CSEN 301']],
-  ['CSEN 701', 'Software Engineering', 6, 3, 1, 1, 'core', ['CSEN'], { CSEN: 7 }, WS, ['CSEN 601']],
+  ['CSEN 501', 'Operating Systems', 6, 3, 1, 2, 'core', ['CSEN'], { CSEN: 5 }, WS, ['CSEN 301']],
+  ['CSEN 601', 'Database Systems', 6, 3, 1, 2, 'core', ['CSEN', 'DMET'], { CSEN: 6, DMET: 6 }, ALL_SEASONS, ['CSEN 301']],
+  ['CSEN 701', 'Software Engineering', 6, 3, 1, 2, 'core', ['CSEN'], { CSEN: 7 }, WS, ['CSEN 601']],
   ['DMET 101', 'Introduction to Digital Media', 5, 2, 1, 2, 'core', ['DMET'], { DMET: 1 }, WS, []],
-  ['DMET 301', 'Computer Graphics', 6, 3, 1, 1, 'core', ['DMET'], { DMET: 3 }, WS, ['CSEN 202']],
-  ['DMET 502', 'Multimedia Systems', 6, 3, 1, 1, 'core', ['DMET', 'CSEN'], { DMET: 5, CSEN: 7 }, WS, ['DMET 301']],
-  ['MATH 101', 'Mathematics I', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
-  ['MATH 201', 'Mathematics II', 6, 3, 2, 0, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, ['MATH 101']],
-  ['CSEN 801', 'Machine Learning', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Winter'], ['CSEN 301']],
-  ['CSEN 802', 'Computer Vision', 6, 3, 1, 1, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Spring'], ['CSEN 301']],
+  ['DMET 301', 'Computer Graphics', 6, 3, 1, 2, 'core', ['DMET'], { DMET: 3 }, WS, ['CSEN 202']],
+  ['DMET 502', 'Multimedia Systems', 6, 3, 1, 2, 'core', ['DMET', 'CSEN'], { DMET: 5, CSEN: 7 }, WS, ['DMET 301']],
+  ['MATH 101', 'Mathematics I', 6, 3, 2, 1, 'core', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
+  ['MATH 201', 'Mathematics II', 6, 3, 2, 1, 'core', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, ['MATH 101']],
+  ['CSEN 801', 'Machine Learning', 6, 3, 1, 2, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Winter'], ['CSEN 301']],
+  ['CSEN 802', 'Computer Vision', 6, 3, 1, 2, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Spring'], ['CSEN 301']],
   ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
   ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, []],
 ];
@@ -59,6 +59,13 @@ export function validateSeedCourses(list) {
     if (new Set(course.majors).size !== course.majors.length) fail('a major is repeated in majors');
     if (course.majors.some((m) => !MAJORSCODE.includes(m))) fail('majors contains an unknown major');
     if (!course.offeringSeasons.length) fail('offeringSeasons is empty');
+    if (course.creditHours < 1) fail('creditHours must be at least 1');
+    if ([course.lectureHours, course.tutorialHours, course.labHours].some((hours) => hours < 0)) {
+      fail('lectureHours, tutorialHours and labHours must be non-negative');
+    }
+    if (course.lectureHours + course.tutorialHours + course.labHours !== course.creditHours) {
+      fail('lectureHours + tutorialHours + labHours must equal creditHours');
+    }
     if (course.offeringSeasons.some((s) => !SEASONS.includes(s))) fail('offeringSeasons contains an unknown season');
     if (!course.recommendedSemesters.length) fail('recommendedSemesters is empty');
     const entryMajors = course.recommendedSemesters.map((s) => s.major);
