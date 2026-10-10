@@ -197,6 +197,11 @@ function timesOverlap(a, b) {
   return a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
 }
 
+// Identifies a slot by the fields that define its distinct timetable group.
+function slotStructureKey({ type, groupNumber, day, startTime, endTime, room }) {
+  return [type, groupNumber, day, startTime, endTime, room].join('\u0000');
+}
+
 // "C3.22", "c3.22" and "C3. 22" are the same room.
 function normalizeRoom(room) {
   return room.toLowerCase().replace(/\s+/g, '');
@@ -241,6 +246,15 @@ export async function updateSlot(offeringId, slotId, changes) {
     throw ApiError.conflict(
       `${slot.assignedCount} students are assigned to this slot, so its capacity can't be lower than that`,
     );
+  }
+
+  if (
+    offering.slots.some(
+      (other) =>
+        String(other._id) !== String(slotId) && slotStructureKey(other) === slotStructureKey(updated),
+    )
+  ) {
+    throw ApiError.badRequest('Slots must be distinct');
   }
 
   // 4. Templates of this term (draft and published) that picked this slot.

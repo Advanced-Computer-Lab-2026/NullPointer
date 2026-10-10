@@ -11,6 +11,22 @@ function hasValues(values) {
   return Array.isArray(values) && values.length > 0;
 }
 
+// Confirms that each eligible major and semester combination appears once.
+function hasDistinctEligibleGroups(groups) {
+  const keys = new Set(groups.map(({ major, semester }) => `${major}:${semester}`));
+  return keys.size === groups.length;
+}
+
+// Confirms that no two slots share the same type, group, time and room.
+function hasDistinctSlots(slots) {
+  const keys = new Set(
+    slots.map(({ type, groupNumber, day, startTime, endTime, room }) =>
+      [type, groupNumber, day, startTime, endTime, room].join('\u0000'),
+    ),
+  );
+  return keys.size === slots.length;
+}
+
 // Compares zero-padded HH:mm values within the same timetable day.
 function endsAfterStart(endTime) {
   return endTime > this.startTime;
@@ -79,13 +95,19 @@ const offeringSchema = new mongoose.Schema(
     eligibleGroups: {
       type: [eligibleGroupSchema],
       required: true,
-      validate: { validator: hasValues, message: 'At least one eligible group is required' },
+      validate: [
+        { validator: hasValues, message: 'At least one eligible group is required' },
+        { validator: hasDistinctEligibleGroups, message: 'Eligible groups must be distinct' },
+      ],
     },
     isPublished: { type: Boolean, required: true },
     slots: {
       type: [slotSchema],
       required: true,
-      validate: { validator: hasValues, message: 'At least one slot is required' },
+      validate: [
+        { validator: hasValues, message: 'At least one slot is required' },
+        { validator: hasDistinctSlots, message: 'Slots must be distinct' },
+      ],
     },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },

@@ -14,6 +14,28 @@ function validateSlotTimes(slot, helpers) {
   return slot;
 }
 
+// Rejects repeated eligible major and semester combinations in one offering request.
+function validateDistinctEligibleGroups(groups, helpers) {
+  const keys = new Set(groups.map(({ major, semester }) => `${major}:${semester}`));
+  if (keys.size !== groups.length) {
+    return helpers.message('Eligible groups must be distinct');
+  }
+  return groups;
+}
+
+// Rejects repeated slots that share the same type, group, time and room.
+function validateDistinctSlots(slots, helpers) {
+  const keys = new Set(
+    slots.map(({ type, groupNumber, day, startTime, endTime, room }) =>
+      [type, groupNumber, day, startTime, endTime, room].join('\u0000'),
+    ),
+  );
+  if (keys.size !== slots.length) {
+    return helpers.message('Slots must be distinct');
+  }
+  return slots;
+}
+
 const slotSchema = Joi.object({
   type: Joi.string().valid(...SLOT_TYPE_VALUES).required(),
   groupNumber: Joi.number().integer().min(1).required(),
@@ -36,9 +58,13 @@ export const createOfferingSchema = Joi.object({
   term: Joi.string().hex().length(24).required(),
   // #TODO: change name validation when the instructor reference contract is defined.
   instructors: Joi.array().items(Joi.string().trim().required()).min(1).required(),
-  eligibleGroups: Joi.array().items(eligibleGroupSchema).min(1).required(),
+  eligibleGroups: Joi.array()
+    .items(eligibleGroupSchema)
+    .min(1)
+    .custom(validateDistinctEligibleGroups)
+    .required(),
   isPublished: Joi.boolean().strict().required(),
-  slots: Joi.array().items(slotSchema).min(1).required(),
+  slots: Joi.array().items(slotSchema).min(1).custom(validateDistinctSlots).required(),
 }).required();
 
 export const listOfferingsQuerySchema = Joi.object({
@@ -68,7 +94,7 @@ export const publicationSchema = Joi.object({
 export const updateOfferingSchema = Joi.object({
   // #TODO: change name validation when the instructor reference contract is defined.
   instructors: Joi.array().items(Joi.string().trim().required()).min(1),
-  eligibleGroups: Joi.array().items(eligibleGroupSchema).min(1),
+  eligibleGroups: Joi.array().items(eligibleGroupSchema).min(1).custom(validateDistinctEligibleGroups),
   course: Joi.forbidden(),
   term: Joi.forbidden(),
   isPublished: Joi.forbidden(),
