@@ -1,3 +1,3 @@
 code,name,creditHours,type,majors,recommendedSemesters,offeringSeasons,prerequisites,lectureHours,tutorialHours,labHours
-CSEN 102,Introduction to Computer Science,6,core,CSEN|DMET,CSEN:1|DMET:1,Winter|Spring,,2,1,2
+CSEN 102,Introduction to Computer Science,6,core,CSEN|DMET,CSEN:1|DMET:1,Winter|Spring,,2,1,3
 CSEN 301,Data Structures and Algorithms,7,core,CSEN|DMET,CSEN:3|DMET:3,Winter|Spring,CSEN 102|MATH 101,3,1,2

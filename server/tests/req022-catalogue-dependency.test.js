@@ -15,7 +15,7 @@ const admin = { _id: courseId, role: 'administrator', isActive: true };
 // Build a full catalogue dependency with explicitly synthetic credit data.
 function catalogueData() {
   return {
-    code: 'DMET 502', name: 'Computer Graphics', creditHours: 3, type: 'core',
+    code: 'DMET 502', name: 'Computer Graphics', creditHours: 6, type: 'core',
     lectureHours: 2, tutorialHours: 2, labHours: 2, majors: ['CSEN', 'DMET'],
     recommendedSemesters: [{ major: 'DMET', semester: 5 }, { major: 'CSEN', semester: 7 }],
     offeringSeasons: ['Winter', 'Spring', 'Summer'], prerequisites: ['CSEN 202', 'CSEN 301'],
@@ -61,13 +61,14 @@ describe('REQ022 complete catalogue dependency', () => {
     expect(new Course({ ...catalogueData(), [field]: value }).validateSync()).toBeDefined();
   });
 
-  // Optional catalogue teaching-hour fields retain upstream defaults and trim semantics.
-  it('uses upstream defaults without inventing course metadata', () => {
-    const course = new Course({ code: ' CSEN 102 ', name: ' Catalogue fixture ', creditHours: 0, type: 'elective',
+  // Teaching-hour fields are required and must account for all credit hours.
+  it('requires a complete teaching-hour breakdown', () => {
+    const course = new Course({ code: ' CSEN 102 ', name: ' Catalogue fixture ', creditHours: 3,
+      lectureHours: 1, tutorialHours: 1, labHours: 1, type: 'elective',
       recommendedSemesters: [{ major: 'CSEN', semester: 1 }] });
     expect(course.validateSync()).toBeUndefined();
     expect(course.toObject()).toMatchObject({ code: 'CSEN 102', name: 'Catalogue fixture',
-      creditHours: 0, lectureHours: 0, tutorialHours: 0, labHours: 0,
+      creditHours: 3, lectureHours: 1, tutorialHours: 1, labHours: 1,
       recommendedSemesters: [{ major: 'CSEN', semester: 1 }], prerequisites: [] });
   });
 });

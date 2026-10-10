@@ -125,8 +125,8 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(doc.save).toHaveBeenCalledTimes(1);
     });
 
-    it('6. changes the credit hours', async () => {
-      const res = await patch({ creditHours: 6 }, admin);
+    it('6. changes the credit hours and matching hours', async () => {
+      const res = await patch({ creditHours: 6, lectureHours: 2, tutorialHours: 2, labHours: 2 }, admin);
       expect(res.status).toBe(200);
       expect(res.body.data.creditHours).toBe(6);
     });
@@ -140,11 +140,11 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(Course.startSession).not.toHaveBeenCalled();
     });
 
-    it('8. changes only the lecture hours (tutorial and lab hours are not sent)', async () => {
-      const res = await patch({ lectureHours: 3 }, admin);
+    it('8. changes the lecture hours when the complete hour breakdown is sent', async () => {
+      const res = await patch({ creditHours: 4, lectureHours: 3, tutorialHours: 1, labHours: 0 }, admin);
       expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ lectureHours: 3 });
-      expect(res.body.data.tutorialHours).toBe(2);
+      expect(doc.set).toHaveBeenCalledWith({ creditHours: 4, lectureHours: 3, tutorialHours: 1, labHours: 0 });
+      expect(res.body.data.tutorialHours).toBe(1);
       expect(res.body.data.labHours).toBe(0);
     });
 
@@ -226,7 +226,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('18. changes several fields at once', async () => {
-      const res = await patch({ name: 'Several', creditHours: 5, offeringSeasons: [SEASONS[1]] }, admin);
+      const res = await patch(
+        { name: 'Several', creditHours: 5, lectureHours: 2, tutorialHours: 2, labHours: 1, offeringSeasons: [SEASONS[1]] },
+        admin,
+      );
       expect(res.status).toBe(200);
       expect(res.body.data.name).toBe('Several');
       expect(res.body.data.creditHours).toBe(5);
@@ -234,9 +237,9 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('19. converts numeric strings to numbers', async () => {
-      const res = await patch({ creditHours: '6', labHours: '2' }, admin);
+      const res = await patch({ creditHours: '6', lectureHours: '2', tutorialHours: '2', labHours: '2' }, admin);
       expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ creditHours: 6, labHours: 2 });
+      expect(doc.set).toHaveBeenCalledWith({ creditHours: 6, lectureHours: 2, tutorialHours: 2, labHours: 2 });
     });
 
     it('20. rejects a new code with an invalid format', async () => {
@@ -497,8 +500,8 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expectRejected(await patch({ creditHours: 0.5 }, admin), 'creditHours');
     });
 
-    it('59. accepts credit hours of exactly 1', async () => {
-      const res = await patch({ creditHours: 1 }, admin);
+    it('59. accepts credit hours of exactly 1 with a matching breakdown', async () => {
+      const res = await patch({ creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 }, admin);
       expect(res.status).toBe(200);
       expect(res.body.data.creditHours).toBe(1);
     });

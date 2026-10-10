@@ -4,6 +4,7 @@ import AcademicRecord from '../models/AcademicRecord.js';
 import { TERM_SEASONS } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { CODE_COLLATION, codeKey, findCoursesByCodes } from '../utils/courseCode.js';
+import { courseHoursEqualCredits } from '../utils/courseHours.js';
 
 // The message for a code that is taken. If it is taken in another case ("csen 100" vs "CSEN 100") it says which.
 const codeTakenMessage = (code, existingCode) =>
@@ -108,6 +109,9 @@ if (!course.offeringSeasons.length) {
   }
   if (course.prerequisites.some((prerequisite) => codeKey(prerequisite) === codeKey(course.code))) {
     throw ApiError.badRequest('A course cannot be its own prerequisite');
+  }
+  if (!courseHoursEqualCredits(course)) {
+    throw ApiError.badRequest('Lecture, tutorial and lab hours must add up to credit hours');
   }
   if (changes.prerequisites) course.set({ prerequisites: await resolvePrerequisites(course.prerequisites) });
 

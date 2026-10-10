@@ -147,13 +147,12 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
       expect(Course.create.mock.calls[0][0].recommendedSemesters).toHaveLength(2);
     });
 
-    it('9. defaults omitted lecture/tutorial/lab hours to zero', async () => {
+    it('9. requires lecture, tutorial and lab hours', async () => {
       const { lectureHours, tutorialHours, labHours, ...data } = validCourse;
       const res = await post(data, admin);
-      expect(res.status).toBe(201);
-      expect(res.body.data.lectureHours).toBe(0);
-      expect(res.body.data.tutorialHours).toBe(0);
-      expect(res.body.data.labHours).toBe(0);
+      expectRejected(res, 'lectureHours');
+      expect(JSON.stringify(res.body)).toContain('tutorialHours');
+      expect(JSON.stringify(res.body)).toContain('labHours');
     });
 
     it('10. saves an empty prerequisites list when prerequisites are omitted', async () => {
@@ -299,7 +298,11 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
       expectRejected(await post({ ...validCourse, lectureHours: -1 }, admin), 'lectureHours');
     });
 
-    it('33. rejects an invalid course type', async () => {
+    it('33. rejects hours that do not add up to credit hours', async () => {
+      expectRejected(await post({ ...validCourse, labHours: 1 }, admin), 'hours must add up');
+    });
+
+    it('34. rejects an invalid course type', async () => {
       expectRejected(await post({ ...validCourse, type: 'invalid-type' }, admin), 'type');
     });
 
@@ -444,7 +447,7 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('59. accepts credit hours of exactly 1', async () => {
-      const res = await post({ ...validCourse, creditHours: 1 }, admin);
+      const res = await post({ ...validCourse, creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 }, admin);
       expect(res.status).toBe(201);
       expect(Course.create.mock.calls[0][0].creditHours).toBe(1);
     });

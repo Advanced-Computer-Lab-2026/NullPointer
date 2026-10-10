@@ -11,13 +11,16 @@ const REQUIRED_COLUMNS = [
   'code',
   'name',
   'creditHours',
+  'lectureHours',
+  'tutorialHours',
+  'labHours',
   'type',
   'majors',
   'recommendedSemesters',
   'offeringSeasons',
   'prerequisites',
 ];
-const OPTIONAL_COLUMNS = ['lectureHours', 'tutorialHours', 'labHours'];
+const OPTIONAL_COLUMNS = [];
 const HOUR_FIELDS = ['lectureHours', 'tutorialHours', 'labHours'];
 // Header names are matched without regard to case or surrounding spaces.
 const COLUMN_BY_LOWERCASE = new Map([...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS].map((name) => [name.toLowerCase(), name]));
