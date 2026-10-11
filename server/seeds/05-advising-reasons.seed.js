@@ -6,32 +6,6 @@ import AcademicRecord from '../src/models/AcademicRecord.js'; // *NEW*
 
 const [PROBATION, FAILED, UNATTENDED, UNDECLARED, TRANSFER] = ADVISING_REASONS;
 
-// Old Code - PROBLEM: contains hard-coded values instead of getting correct values based on other seed.js files
-/*
-const sample = [
-  ['64-10001', [FAILED]],
-  ['64-10002', [PROBATION]],
-  ['64-10003', [UNATTENDED, FAILED]],
-  ['64-10004', [UNDECLARED]],
-  ['64-10005', [PROBATION]],
-  ['64-10006', [TRANSFER]],
-  ['64-10007', [FAILED]],
-  ['64-10008', [UNATTENDED]],
-  ['64-10009', [PROBATION]],
-  ['64-10010', [TRANSFER, UNDECLARED]],
-];
-
-
-export default async function seed() {
-  for (const [studentId, advisingReasons] of sample) {
-    await Student.updateOne({ studentId }, { $set: { advisingReasons } });
-  }
-  console.log(`  advising reasons set for ${sample.length} advising students`);
-}
-*/
-
-// ** NEW CODE:
-
 const compareRecords = (a, b) =>
   a.academicYear.localeCompare(b.academicYear) ||
   TERM_SEASONS.indexOf(a.season) - TERM_SEASONS.indexOf(b.season) ||

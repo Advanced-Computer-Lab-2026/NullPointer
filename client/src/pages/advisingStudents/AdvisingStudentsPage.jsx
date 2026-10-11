@@ -24,6 +24,7 @@ import {
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
+import { ADVISING_BLOCKING_STEPS, BLOCKING_STEP_NONE } from '../../utils/constants';
 import { Link as RouterLink } from 'react-router-dom'; // new import
 // add Button to the existing '@mui/material' import list
 
@@ -52,7 +53,13 @@ const STATUS_OPTIONS = toOptions([
   'Reopened',
 ]);
 
-const FILTER_KEYS = ['advisor', 'major', 'advisingReason', 'scheduleStatus'];
+// 'none' = students with no blocking step; the other values are the steps an advising student can wait on.
+const BLOCKING_STEP_OPTIONS = [
+  { value: BLOCKING_STEP_NONE, label: 'No blocking step' },
+  ...toOptions(ADVISING_BLOCKING_STEPS),
+];
+
+const FILTER_KEYS = ['advisor', 'major', 'advisingReason', 'scheduleStatus', 'blockingStep'];
 const SEARCH_DEBOUNCE_MS = 500;
 
 // One dropdown filter with an "All" choice
@@ -80,7 +87,7 @@ function FilterSelect({ label, value, onChange, options, minWidth = 160 }) {
 
 // REQ-050: advisors see every advising student, including those assigned to other advisors.
 // REQ-051: search by student ID, full name or GUC email.
-// REQ-052: filter by advisor, major, advising reason and schedule status (combinable, clearable).
+// REQ-052: filter by advisor, major, advising reason, schedule status and pending-request type (blocking step); combinable, clearable.
 // REQ-053: click a row to open the student's details.
 export default function AdvisingStudentsPage() {
   const { user } = useAuth();
@@ -95,7 +102,10 @@ export default function AdvisingStudentsPage() {
   const major = searchParams.get('major') ?? '';
   const advisingReason = searchParams.get('advisingReason') ?? '';
   const scheduleStatus = searchParams.get('scheduleStatus') ?? '';
-  const filtersActive = Boolean(advisor || major || advisingReason || scheduleStatus);
+  const blockingStep = searchParams.get('blockingStep') ?? '';
+  const filtersActive = Boolean(
+    advisor || major || advisingReason || scheduleStatus || blockingStep,
+  );
 
   const [students, setStudents] = useState([]);
   const [advisorsInList, setAdvisorsInList] = useState([]);
@@ -165,7 +175,9 @@ export default function AdvisingStudentsPage() {
       const term = search.trim();
       const hasSearch = term.length > 0;
       const active = Object.fromEntries(
-        Object.entries({ advisor, major, advisingReason, scheduleStatus }).filter(([, v]) => v),
+        Object.entries({ advisor, major, advisingReason, scheduleStatus, blockingStep }).filter(
+          ([, v]) => v,
+        ),
       );
       const hasFilters = Object.keys(active).length > 0;
 
@@ -204,7 +216,7 @@ export default function AdvisingStudentsPage() {
       ignore = true;
       clearTimeout(timer);
     };
-  }, [search, advisor, major, advisingReason, scheduleStatus]);
+  }, [search, advisor, major, advisingReason, scheduleStatus, blockingStep]);
 
   return (
     <>
@@ -251,19 +263,13 @@ export default function AdvisingStudentsPage() {
           minWidth={210}
         />
 
-        {/* Pending requests (slot change, course removal, extra hours) are Sprint 2, so there is nothing to choose yet */}
-        <TextField
-          select
-          label="Pending request type"
-          size="small"
-          value=""
-          helperText="No pending requests yet (Sprint 2)"
-          sx={{ minWidth: 230 }}
-        >
-          <MenuItem value="" disabled>
-            No pending requests yet
-          </MenuItem>
-        </TextField>
+        <FilterSelect
+          label="Pending request type (blocking step)"
+          value={blockingStep}
+          onChange={(e) => updateParam('blockingStep', e.target.value)}
+          options={BLOCKING_STEP_OPTIONS}
+          minWidth={260}
+        />
 
         <Button
           variant="outlined"
