@@ -75,6 +75,34 @@ describe('User model', () => {
     expect(User.schema.path('isActive').options.default).toBe(true);
   });
 
+  it('verifies statusChangedAt and statusChangedBy exist and default to null', () => {
+    expect(User.schema.path('statusChangedAt')).toBeDefined();
+    expect(User.schema.path('statusChangedAt').options.default).toBe(null);
+    expect(User.schema.path('statusChangedBy')).toBeDefined();
+    expect(User.schema.path('statusChangedBy').options.default).toBe(null);
+
+    const user = new User({});
+    expect(user.statusChangedAt).toBeNull();
+    expect(user.statusChangedBy).toBeNull();
+  });
+
+  it('persists statusChangedAt and statusChangedBy (regression for REQ-010)', () => {
+    const now = new Date();
+    const actorId = '65c123456789012345678901';
+    const user = new User({
+      fullName: 'A',
+      email: 'a@guc.edu.eg',
+      password: 'x',
+      role: 'advisor',
+    });
+    user.statusChangedAt = now;
+    user.statusChangedBy = actorId;
+
+    const obj = user.toObject();
+    expect(obj.statusChangedAt).toEqual(now);
+    expect(String(obj.statusChangedBy)).toBe(actorId);
+  });
+
   it('comparePassword works with a real bcrypt hash', async () => {
     const user = new User({
       email: 'a@guc.edu.eg',

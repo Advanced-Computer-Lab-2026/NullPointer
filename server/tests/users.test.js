@@ -99,6 +99,7 @@ describe('GET /api/users', () => {
       role: 'advisor',
       isActive: true,
       statusChangedAt: null,
+      statusChangedBy: null,
     });
     expect(JSON.stringify(res.body)).not.toContain('secret');
     expect(chain.skip).toHaveBeenCalledWith(10);
@@ -140,6 +141,8 @@ describe('PATCH /api/users/:id/status', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.isActive).toBe(false);
+    expect(res.body.data.statusChangedAt).not.toBeNull();
+    expect(res.body.data.statusChangedBy).toBe(ADMIN_ID);
     expect(target.isActive).toBe(false);
     expect(target.statusChangedBy).toBe(ADMIN_ID);
     expect(target.statusChangedAt).toBeInstanceOf(Date);
@@ -154,18 +157,23 @@ describe('PATCH /api/users/:id/status', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.isActive).toBe(true);
+    expect(res.body.data.statusChangedAt).not.toBeNull();
+    expect(res.body.data.statusChangedBy).toBe(ADMIN_ID);
     expect(target.save).toHaveBeenCalledTimes(1);
   });
 
   it('changes nothing when the account already has that status', async () => {
     const target = makeTarget();
+    const initialChangedBy = target.statusChangedBy;
+    const initialChangedAt = target.statusChangedAt;
     loggedInAdminAndTarget(target);
 
     const res = await call('patch', `/api/users/${TARGET_ID}/status`).send({ isActive: true });
 
     expect(res.status).toBe(200);
     expect(target.save).not.toHaveBeenCalled();
-    expect(target.statusChangedBy).toBeUndefined();
+    expect(target.statusChangedBy).toBe(initialChangedBy);
+    expect(target.statusChangedAt).toBe(initialChangedAt);
   });
 
   it('does not let an administrator change their own account (403)', async () => {

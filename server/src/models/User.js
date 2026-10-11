@@ -32,6 +32,15 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  statusChangedAt: {
+    type: Date,
+    default: null,
+  },
+  statusChangedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
   resetToken: {
     type: String,
     default: null,

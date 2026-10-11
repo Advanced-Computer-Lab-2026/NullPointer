@@ -12,6 +12,7 @@ export const toAccount = (user) => ({
   role: user.role,
   isActive: user.isActive,
   statusChangedAt: user.statusChangedAt ?? null,
+  statusChangedBy: user.statusChangedBy ? String(user.statusChangedBy) : null,
 });
 
 // REQ-010: all accounts of every role, with optional search (name or email), role and status filters.
