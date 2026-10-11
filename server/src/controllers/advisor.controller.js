@@ -132,6 +132,10 @@ export const assignAdvisor = asyncHandler(async (req, res) => {
   const studentUser = await User.findOne({ email: studentEmail.toLowerCase().trim() });
   if (!studentUser) throw ApiError.notFound('Student user not found');
 
+  if (studentUser.role !== ROLES.ADVISING_STUDENT) {
+    throw ApiError.badRequest('Only advising students can be assigned an advisor');
+  }
+
   const student = await Student.findOne({ user: studentUser._id });
   if (!student) throw ApiError.notFound('Student record not found');
 
@@ -140,16 +144,16 @@ export const assignAdvisor = asyncHandler(async (req, res) => {
   const advisorRecord = await Advisor.findOne({ user: advisorUser._id, status: 'active' });
   if (!advisorRecord) throw ApiError.notFound('Active advisor not found with this GUC email');
 
-  const previousAdvisorUserId = student.advisor;
-  if (previousAdvisorUserId && String(previousAdvisorUserId) !== String(advisorUser._id)) {
-    const previousRecord = await Advisor.findOne({ user: previousAdvisorUserId });
-    if (previousRecord) {
-      await AdvisorAssignment.updateOne(
-        { student: student._id, advisor: previousRecord._id, unassignedAt: null },
-        { $set: { unassignedAt: new Date() } },
-      );
-    }
+  if (String(student.advisor) === String(advisorUser._id) ||
+      await AdvisorAssignment.exists({ student: student._id, advisor: advisorRecord._id, unassignedAt: null })) {
+    throw ApiError.conflict('This student is already assigned to that advisor');
   }
+
+  await AdvisorAssignment.updateMany(
+    { student: student._id, unassignedAt: null },
+    { $set: { unassignedAt: new Date() } },
+  );
+
   await AdvisorAssignment.create({
     student: student._id,
     advisor: advisorRecord._id,
