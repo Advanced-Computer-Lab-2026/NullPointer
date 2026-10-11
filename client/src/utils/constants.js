@@ -1,0 +1,87 @@
+// Mirror of the server enums the UI needs (server/src/config/constants.js is the source of truth).
+export const ROLES = {
+  NORMAL_STUDENT: 'normal_student',
+  ADVISING_STUDENT: 'advising_student',
+  ADVISOR: 'advisor',
+  COORDINATOR: 'coordinator',
+  ADMINISTRATOR: 'administrator',
+};
+
+// Names shown to users.
+export const ROLE_LABELS = {
+  normal_student: 'Student',
+  advising_student: 'Advising student',
+  advisor: 'Advisor',
+  coordinator: 'Coordinator',
+  administrator: 'Administrator',
+};
+
+export const MAJORS = ['CS', 'DMET'];
+
+// REQ-006 to REQ-008: students list filters (copied from server/src/config/constants.js).
+export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+export const WORKFLOW_STATUSES = [
+  'Schedule Assigned',
+  'Swap Request Open',
+  'Swap Completed',
+  'Swap Withdrawn',
+  'Swap Expired',
+  'Not Started',
+  'Draft',
+  'Ready for Student Review',
+  'Change Request Pending',
+  'Pending Approval',
+  'Awaiting Payment Choice',
+  'Deferred to Next Installment',
+  'Ready to Process',
+  'Processed',
+  'Reopened',
+];
+export const ACCOUNT_STATUSES = { ACTIVE: 'active', INACTIVE: 'inactive' };
+// REQ-006/REQ-008: what a student's workflow is waiting on ('none' = no blocking step).
+export const BLOCKING_STEPS = [
+  'Swap request awaiting review',
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+];
+export const BLOCKING_STEP_NONE = 'none';
+// REQ-052: the blocking steps an advising student can have (BLOCKING_STEPS without
+// 'Swap request awaiting review', which only applies to normal students).
+// The server holds the master copy: keep in sync with ADVISING_BLOCKING_STEPS in server/src/config/constants.js.
+export const ADVISING_BLOCKING_STEPS = [
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+];
+export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
+export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
+
+export const TEMPLATE_STATUS_LABELS = { draft: 'Draft', published: 'Published' };
+
+// Keep season choices aligned with server/src/config/constants.js.
+export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+
+// Course catalogue (REQ-18 to REQ-20). The server is the authority, these only drive the form controls.
+export const COURSE_TYPES = ['core', 'elective', 'huma'];
+export const MAJOR_CODES = ['CSEN', 'DMET'];
+export const SEASONS = ['Winter', 'Spring', 'Summer'];
+export const COURSE_CODE_REGEX = /^[A-Za-z]+ \d{3,4}$/; // "CSEN 102", "CHEMp 102"
+export const SITTING_LABELS = {
+  regular: 'Regular',
+  first_makeup: 'First makeup',
+  second_makeup: 'Second makeup',
+};

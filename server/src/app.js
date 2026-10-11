@@ -15,6 +15,7 @@ app.use(express.json());
 if (!env.isTest) app.use(morgan('dev'));
 
 app.use('/api', await buildApiRouter());
+
 app.use(notFound);
 app.use(errorHandler);
 

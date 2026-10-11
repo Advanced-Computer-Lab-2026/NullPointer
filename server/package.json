@@ -10,7 +10,11 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "test": "vitest run"
+    "seed": "node seeds/index.js",
+    "seed:reset": "node seeds/index.js --reset",
+    "seed:eval": "node seeds/eval/index.js",
+    "test": "vitest run",
+    "test:offerings:live": "node tests/offering-atlas.live.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -20,17 +24,18 @@
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.0",
     "helmet": "^8.3.0",
+    "joi": "^18.2.9",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.10.3",
     "morgan": "^1.12.1",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.13",
-    "pdfkit": "^0.20.2",
-    "zod": "^4.6.5"
+    "pdfkit": "^0.20.2"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^5.0.2",
     "nodemon": "^3.1.14",
-    "supertest": "^7.3.0",
+    "supertest": "^7.3.1",
     "vitest": "^5.0.2"
   }
 }

@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Alert, Container, Typography } from '@mui/material';
+import { Alert, Paper, Typography } from '@mui/material';
 import http, { getErrorMessage } from '../api/http';
+import useAuth from '../hooks/useAuth';
+import AdvisorInfo from '../components/AdvisorInfo';
+import { ROLES } from '../utils/constants';
 
-// Temporary page that proves frontend -> backend -> database works. Replace it once real pages exist.
+// Temporary home page: greets the user and shows whether the API and database are reachable.
+// Replace it with a real dashboard later.
 export default function HomePage() {
+  const { user } = useAuth();
   const [health, setHealth] = useState(null);
   const [error, setError] = useState('');
 
@@ -15,16 +20,23 @@ export default function HomePage() {
   }, []);
 
   return (
-    <Container sx={{ py: 4 }}>
-      <Typography variant="h4" gutterBottom>
-        University Scheduling System
+    <>
+      <Typography variant="h5" component="h1" gutterBottom>
+        Welcome, {user.fullName}
       </Typography>
-      {error && <Alert severity="error">{error}</Alert>}
-      {health && (
-        <Alert severity={health.db === 'connected' ? 'success' : 'warning'}>
-          API: {health.status} | Database: {health.db}
-        </Alert>
-      )}
-    </Container>
+      <Paper sx={{ p: 2, mb: 2 }}>
+        <Typography variant="subtitle2" gutterBottom>
+          System status
+        </Typography>
+        {error && <Alert severity="error">{error}</Alert>}
+        {health && (
+          <Alert severity={health.db === 'connected' ? 'success' : 'warning'}>
+            API: {health.status} | Database: {health.db}
+          </Alert>
+        )}
+      </Paper>
+
+      {user?.role === ROLES.ADVISING_STUDENT && <AdvisorInfo />}
+    </>
   );
 }
