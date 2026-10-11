@@ -46,6 +46,7 @@ export function recordsForStudent({ major, currentSemester }, studentIndex, cour
 
   const records = planned.map(({ course, semester }, i) => {
     const base = {
+      course: course._id,
       courseCode: course.code,
       courseName: course.name,
       creditHours: course.creditHours,
@@ -65,9 +66,10 @@ export function recordsForStudent({ major, currentSemester }, studentIndex, cour
   const lastPassed = records.filter((r) => r.status === 'passed').at(-1);
   if (lastPassed && studentIndex % 3 === 0) {
     // Failed the regular sitting, passed the first makeup.
-    const { courseCode, courseName, creditHours, academicYear, season } = lastPassed;
+    const { course, courseCode, courseName, creditHours, academicYear, season } = lastPassed;
     Object.assign(lastPassed, { status: 'failed', grade: 'F', gradePoint: 5 });
     records.push({
+      course,
       courseCode,
       courseName,
       creditHours,

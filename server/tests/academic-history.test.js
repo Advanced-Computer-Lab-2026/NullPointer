@@ -212,4 +212,11 @@ describe('transcript endpoints', () => {
     expect(res.headers['content-disposition']).toContain('attachment');
     expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
   });
+  it('keeps a record joined to its course after the course code is renamed', () => {
+  const renamed = [{ ...course('CSEN 103', 1), _id: 'c1' }];
+  const recs = [{ ...rec('CSEN 102', '2025/2026', 'Winter', 'passed', 'A', 1.0), course: 'c1' }];
+  const h = buildAcademicHistory(student, recs, renamed);
+  expect(h.remainingCourses).toEqual([]);
+  expect(h.completedCourses[0].courseCode).toBe('CSEN 102'); // snapshot only; live data needs populate
+  });
 });
