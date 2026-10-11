@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { 
-  getAdvisorDropdownData, 
-  assignAdvisor, 
+import {
+  getAdvisorDropdownData,
+  assignAdvisor,
   removeAdvisor,
   removeAdvisorSystem,
   addAdvisorSystem,
@@ -17,8 +17,8 @@ const router = Router();
 router.use(authenticate);
 
 // CRITICAL: Static routes like /my-advisor and /dropdown-data MUST come before any parameterized routes (e.g., /:id)
-router.get('/my-advisor', authorize('advising_student', 'advising-student'), getMyAdvisor);
-router.get('/dropdown-data', getAdvisorDropdownData);
+router.get('/my-advisor', authorize(ROLES.ADVISING_STUDENT), getMyAdvisor);
+router.get('/dropdown-data', authorize(ROLES.COORDINATOR), getAdvisorDropdownData);
 router.get('/lookup', authorize(ROLES.COORDINATOR), lookupAdvisor);
 router.post('/add-system', authorize(ROLES.COORDINATOR), addAdvisorSystem);
 router.post('/assign', authorize(ROLES.COORDINATOR), assignAdvisor);
