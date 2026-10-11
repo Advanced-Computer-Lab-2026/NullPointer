@@ -24,6 +24,7 @@ export default async function seed() {
       { student: student._id, courseCode, academicYear, season, sitting: 'regular' },
       {
         $setOnInsert: {
+          course: course._id,
           courseName: course.name,
           creditHours: course.creditHours,
           status: 'unattended',

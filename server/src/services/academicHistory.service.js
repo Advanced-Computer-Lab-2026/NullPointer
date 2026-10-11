@@ -3,6 +3,7 @@ import AcademicRecord from '../models/AcademicRecord.js';
 import Course from '../models/Course.js';
 import { ApiError } from '../utils/ApiError.js';
 import { MAJOR_TO_CATALOGUE, ROLES, SITTINGS, TERM_SEASONS } from '../config/constants.js';
+import { codeKey } from '../utils/courseCode.js';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 
@@ -38,6 +39,28 @@ export async function findViewableStudent(viewer, ref) {
   return student;
 }
 
+// Gives every record a stable identity (courseKey) and the course's CURRENT code and name.
+// Records that point to a course (record.course) are matched by id; older records fall back to their code.
+// `catalogue` lets a code-only record join an id-based one for the same course.
+export function withCourseInfo(records, catalogue = []) {
+  const idByCode = new Map(
+    catalogue.filter((c) => c._id).map((c) => [codeKey(c.code), String(c._id)]),
+  );
+  return records.map((r) => {
+    const live = r.course && typeof r.course === 'object' && r.course.code ? r.course : null;
+    const courseId = r.course ? String(r.course._id ?? r.course) : null;
+    const code = live?.code ?? r.courseCode;
+    return {
+      ...r,
+      courseCode: code,
+      courseName: live?.name ?? r.courseName,
+      courseKey: courseId ?? idByCode.get(codeKey(code)) ?? `code:${codeKey(code)}`,
+    };
+  });
+}
+
+const catalogueKey = (c) => (c._id ? String(c._id) : `code:${codeKey(c.code)}`);
+
 const studentSummary = (student) => ({
   id: String(student._id),
   studentId: student.studentId,
@@ -54,11 +77,12 @@ const studentSummary = (student) => ({
 
 // Pure (no database): completed, current and remaining courses of one student. REQ-054.
 // `catalogue` = the core and huma courses of the student's major.
-export function buildAcademicHistory(student, records, catalogue) {
+export function buildAcademicHistory(student, rawRecords, catalogue) {
+  const records = withCourseInfo(rawRecords, catalogue);
   const sorted = [...records].sort(compareRecords);
   // The latest attempt of a course decides where it is shown (failed, then passed in a makeup = completed).
   const latestByCourse = new Map();
-  for (const record of sorted) latestByCourse.set(record.courseCode, record);
+  for (const record of sorted) latestByCourse.set(record.courseKey, record);
   const latest = [...latestByCourse.values()].sort(
     (a, b) => compareRecords(a, b) || a.courseCode.localeCompare(b.courseCode),
   );
@@ -89,7 +113,7 @@ export function buildAcademicHistory(student, records, catalogue) {
     }));
 
   const remainingCourses = (catalogueMajor ? catalogue : [])
-    .filter((c) => !['passed', 'current'].includes(latestByCourse.get(c.code)?.status))
+    .filter((c) => !['passed', 'current'].includes(latestByCourse.get(catalogueKey(c))?.status))
     .map((c) => ({
       code: c.code,
       name: c.name,
@@ -100,7 +124,7 @@ export function buildAcademicHistory(student, records, catalogue) {
       prerequisites: c.prerequisites ?? [],
       offeringSeasons: c.offeringSeasons ?? [],
       // failed / unattended / not_taken (REQ-061 builds on this)
-      status: latestByCourse.get(c.code)?.status ?? 'not_taken',
+      status: latestByCourse.get(catalogueKey(c))?.status ?? 'not_taken',
     }))
     .sort(
       (a, b) =>
@@ -121,7 +145,8 @@ export function buildAcademicHistory(student, records, catalogue) {
 }
 
 // Pure: the transcript of one academic year, grouped by season. REQ-055.
-export function buildTranscript(student, academicYear, records) {
+export function buildTranscript(student, academicYear, rawRecords) {
+  const records = withCourseInfo(rawRecords);
   const sorted = [...records].sort(
     (a, b) => compareRecords(a, b) || a.courseCode.localeCompare(b.courseCode),
   );
@@ -155,10 +180,10 @@ export function buildTranscript(student, academicYear, records) {
 
 // Pure: REQ-061. A course is a mandatory candidate when its LATEST attempt is failed or unattended.
 // Failed then passed in a makeup = completed; failed then retaken now (current) = in progress.
-export function buildMandatoryCandidates(student, records) {
+export function buildMandatoryCandidates(student, rawRecords) {
   const latestByCourse = new Map();
-  for (const record of [...records].sort(compareRecords)) {
-    latestByCourse.set(record.courseCode, record);
+  for (const record of [...withCourseInfo(rawRecords)].sort(compareRecords)) {
+    latestByCourse.set(record.courseKey, record);
   }
   const courses = [...latestByCourse.values()]
     .filter((r) => ['failed', 'unattended'].includes(r.status))
@@ -181,7 +206,7 @@ export async function getAcademicHistory(viewer, ref) {
   const student = await findViewableStudent(viewer, ref);
   const catalogueMajor = MAJOR_TO_CATALOGUE[student.major];
   const [records, catalogue] = await Promise.all([
-    AcademicRecord.find({ student: student._id }).lean(),
+    AcademicRecord.find({ student: student._id }).populate('course', 'code name').lean(),
     catalogueMajor
       ? Course.find({ majors: catalogueMajor, type: { $in: ['core', 'huma'] } })
           .sort({ code: 1 })
@@ -194,7 +219,9 @@ export async function getAcademicHistory(viewer, ref) {
 // REQ-055 (and the data behind REQ-056)
 export async function getTranscript(viewer, ref, academicYear) {
   const student = await findViewableStudent(viewer, ref);
-  const records = await AcademicRecord.find({ student: student._id, academicYear }).lean();
+  const records = await AcademicRecord.find({ student: student._id, academicYear })
+  .populate('course', 'code name')
+  .lean();
   if (records.length === 0) {
     throw ApiError.notFound(`No results found for the academic year ${academicYear}`);
   }
@@ -204,6 +231,8 @@ export async function getTranscript(viewer, ref, academicYear) {
 // REQ-061 (advisor and coordinator; the route blocks every other role)
 export async function getMandatoryCandidates(viewer, ref) {
   const student = await findViewableStudent(viewer, ref);
-  const records = await AcademicRecord.find({ student: student._id }).lean();
+  const records = await AcademicRecord.find({ student: student._id })
+  .populate('course', 'code name')
+  .lean();
   return buildMandatoryCandidates(student, records);
 }
