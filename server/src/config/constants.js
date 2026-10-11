@@ -84,6 +84,10 @@ export const BLOCKING_STEPS = Object.freeze([
   'Advisor to update the reopened schedule',
 ]);
 export const BLOCKING_STEP_NONE = 'none';
+// REQ-052: the blocking steps an advising student can have ('Swap request awaiting review' only applies to normal students).
+export const ADVISING_BLOCKING_STEPS = Object.freeze(
+  BLOCKING_STEPS.filter((step) => step !== 'Swap request awaiting review'),
+);
 export const ADVISING_REASONS = [
   'Probation',
   'More than two failed courses in a season',

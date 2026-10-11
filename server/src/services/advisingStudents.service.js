@@ -1,6 +1,6 @@
 import Student from '../models/Student.js';
 import User from '../models/User.js';
-import { ROLES } from '../config/constants.js';
+import { ADVISING_BLOCKING_STEPS, BLOCKING_STEP_NONE, ROLES } from '../config/constants.js';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError.js';
 import Preference from '../models/Preference.js';
@@ -57,7 +57,7 @@ export const searchAdvisingStudent = async (search = '') => {
 
 }
 
-//filter advising students by Advisor, major, advising reason, schedule status and pending-request type
+//filter advising students by Advisor, major, advising reason, schedule status and pending-request type (the student's blocking step)
 //Filters may be combined and cleared. An Advisor can choose themselves in the Advisor filter to display 'My assigned students', but may also view students assigned to other Advisors.
 
 const asText = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -88,6 +88,17 @@ export const filterAdvisingStudents = async (filters = {}) => {
   const scheduleStatus = asText(filters.scheduleStatus);
   if (scheduleStatus) {
     query.workflowStatus = scheduleStatus === 'Not Started' ? { $in: ['Not Started', null] } : scheduleStatus;
+  }
+
+  const blockingStep = asText(filters.blockingStep);
+  if (blockingStep) {
+    if (blockingStep === BLOCKING_STEP_NONE) {
+      query.blockingStep = null;
+    } else if (!ADVISING_BLOCKING_STEPS.includes(blockingStep)) {
+      throw ApiError.badRequest('Invalid blocking step');
+    } else {
+      query.blockingStep = blockingStep;
+    }
   }
 
 
