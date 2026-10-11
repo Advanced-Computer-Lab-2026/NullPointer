@@ -62,8 +62,34 @@ export function isValidTermTimestamp(value) {
     && Number.isFinite(Date.parse(value));
 }
 
-// Validate selected inputs without adding ordering or future-only business rules.
-export function validateTermPayload(payload, termId) {
+// Returns [{ path, message }] for every broken date-order rule.
+export function termDateIssues(values = {}) {
+  const time = (field) => Date.parse(values[field]);
+  const known = (a, b) => Number.isFinite(time(a)) && Number.isFinite(time(b));
+  const issues = [];
+  if (known('termEnd', 'termStart') && time('termEnd') <= time('termStart')) {
+    issues.push({ path: 'termEnd', message: 'Term end must be after term start' });
+  }
+  if (known('teachingEnd', 'teachingStart') && time('teachingEnd') <= time('teachingStart')) {
+    issues.push({ path: 'teachingEnd', message: 'Teaching end must be after teaching start' });
+  }
+  if (known('teachingStart', 'termStart') && time('teachingStart') < time('termStart')) {
+    issues.push({ path: 'teachingStart', message: 'Teaching must not start before the term starts' });
+  }
+  if (known('teachingEnd', 'termEnd') && time('teachingEnd') > time('termEnd')) {
+    issues.push({ path: 'teachingEnd', message: 'Teaching must not end after the term ends' });
+  }
+  if (known('advisingDeadline', 'teachingEnd') && time('advisingDeadline') > time('teachingEnd')) {
+    issues.push({ path: 'advisingDeadline', message: 'The advising deadline must not be after teaching ends' });
+  }
+  if (known('swapDeadline', 'teachingEnd') && time('swapDeadline') > time('teachingEnd')) {
+    issues.push({ path: 'swapDeadline', message: 'The swap deadline must not be after teaching ends' });
+  }
+  return issues;
+}
+
+// Validate selected inputs and date ordering without future-only business rules.
+export function validateTermPayload(payload, termId, storedTerm) {
   const errors = {};
   if (termId !== undefined && !/^[a-f\d]{24}$/i.test(termId)) {
     errors.termId = 'Enter a 24-character hexadecimal term ID.';
@@ -81,6 +107,11 @@ export function validateTermPayload(payload, termId) {
       if (!TERM_SEASONS.includes(value)) errors[name] = 'Choose Winter, Spring or Summer.';
     } else if (!isValidTermTimestamp(value)) {
       errors[name] = 'Enter an ISO date and time with Z or an explicit +/-HH:mm offset.';
+    }
+  }
+  if (!Object.keys(errors).length) {
+    for (const issue of termDateIssues({ ...storedTerm, ...payload })) {
+      if (!errors[issue.path]) errors[issue.path] = issue.message;
     }
   }
   return errors;

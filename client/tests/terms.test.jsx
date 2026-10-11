@@ -7,7 +7,10 @@ import { AuthContext } from '../src/context/AuthContext';
 import { createTerm, getTerms, updateTerm } from '../src/api/terms';
 import http from '../src/api/http';
 import navItems from '../src/layouts/navItems';
-import { emptyTermValues, isValidTermTimestamp, toIsoTermDate, toLocalTermDate, validateTermPayload } from '../src/utils/terms';
+import {
+  emptyTermValues, isValidTermTimestamp, termDateIssues, toIsoTermDate, toLocalTermDate,
+  validateTermPayload,
+} from '../src/utils/terms';
 
 vi.mock('../src/api/http', () => ({
   default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
@@ -15,8 +18,15 @@ vi.mock('../src/api/http', () => ({
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
 }));
 const values = { ...emptyTermValues(), academicYear: '2026/2027', season: 'Winter' };
-for (const name of Object.keys(values).slice(2)) values[name] = '2026-10-04T23:59:59.123+03:00';
-const saved = { ...values, _id: '64b000000000000000000016', termStart: '2026-10-04T20:59:59.123Z' };
+Object.assign(values, {
+  termStart: '2026-10-04T20:00:00.000Z',
+  termEnd: '2026-10-05T20:00:00.000Z',
+  teachingStart: '2026-10-04T21:00:00.000Z',
+  teachingEnd: '2026-10-05T19:00:00.000Z',
+  advisingDeadline: '2026-10-04T19:00:00.000Z',
+  swapDeadline: '2026-10-04T19:30:00.000Z',
+});
+const saved = { ...values, _id: '64b000000000000000000016' };
 
 // Reset HTTP responses and viewport-only browser functions between mounted screens.
 beforeEach(() => {
@@ -40,6 +50,43 @@ function populate() {
 }
 
 describe('term input and API contract helpers', () => {
+  it.each([
+    ['termEnd', '2026-10-03T20:00:00Z', 'Term end must be after term start'],
+    ['teachingEnd', '2026-10-04T20:00:00Z', 'Teaching end must be after teaching start'],
+    ['teachingStart', '2026-10-03T20:00:00Z', 'Teaching must not start before the term starts'],
+    ['teachingEnd', '2026-10-06T20:00:00Z', 'Teaching must not end after the term ends'],
+    ['advisingDeadline', '2026-10-06T20:00:00Z', 'The advising deadline must not be after teaching ends'],
+    ['swapDeadline', '2026-10-06T20:00:00Z', 'The swap deadline must not be after teaching ends'],
+  ])('reports date-order issue for %s', (field, value, message) => {
+    const issue = termDateIssues({
+      termStart: '2026-10-04T20:00:00Z',
+      termEnd: '2026-10-05T20:00:00Z',
+      teachingStart: '2026-10-04T21:00:00Z',
+      teachingEnd: '2026-10-05T00:00:00Z',
+      advisingDeadline: '2026-10-04T19:00:00Z',
+      swapDeadline: '2026-10-04T19:00:00Z',
+      [field]: value,
+    });
+    expect(issue).toContainEqual({ path: field, message });
+  });
+  it('allows equal boundaries and deadlines before the term', () => {
+    expect(termDateIssues({
+      termStart: '2026-10-04T20:00:00Z',
+      termEnd: '2026-10-05T00:00:00Z',
+      teachingStart: '2026-10-04T20:00:00Z',
+      teachingEnd: '2026-10-05T00:00:00Z',
+      advisingDeadline: '2026-10-03T00:00:00Z',
+      swapDeadline: '2026-10-05T00:00:00Z',
+    })).toEqual([]);
+  });
+  it('merges stored dates into update validation', () => {
+    expect(validateTermPayload(
+      { termEnd: '2026-10-03T20:00:00Z' },
+      saved._id,
+      { termStart: '2026-10-04T20:00:00Z' },
+    )).toMatchObject({ termEnd: 'Term end must be after term start' });
+    expect(validateTermPayload({ season: 'Spring' }, saved._id, saved)).not.toHaveProperty('termEnd');
+  });
   // Preserve timezone precision while rejecting invalid calendar and missing timezone values.
   it.each([
     ['2024-02-29T23:59:59.123+03:00', true],
@@ -139,6 +186,16 @@ describe('actual rendered term form interactions with mocked HTTP', () => {
     expect(screen.getAllByText('This field is required.')).toHaveLength(8);
     expect(http.post).not.toHaveBeenCalled();
   });
+  it('shows a local term-end ordering error and blocks creation', () => {
+    render(<TermsPage />);
+    populate();
+    fireEvent.change(document.querySelector('#term-termEnd'), {
+      target: { value: toLocalTermDate('2026-10-03T20:00:00Z') },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create academic term' }));
+    expect(screen.getByText('Term end must be after term start')).toBeDefined();
+    expect(http.post).not.toHaveBeenCalled();
+  });
   // Confirm MUI input values, full payload, returned record, and precision-preserving edit.
   it('creates and loads the last saved record for a selective update', async () => {
     render(<TermsPage />);
@@ -148,7 +205,7 @@ describe('actual rendered term form interactions with mocked HTTP', () => {
     expect(http.post).toHaveBeenCalledWith('/terms', Object.fromEntries(Object.entries(values).map(([name, value]) => [name, name === 'academicYear' || name === 'season' ? value : new Date(value).toISOString()])));
     fireEvent.click(screen.getByRole('button', { name: 'Edit this term' }));
     expect(document.querySelector('#term-id').value).toBe(saved._id);
-    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart));
+    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart).slice(0, 16));
     expect(document.querySelector('#term-termStart').disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Update advising deadline' }));
     fireEvent.change(document.querySelector('#term-advisingDeadline'), {
@@ -170,9 +227,23 @@ describe('actual rendered term form interactions with mocked HTTP', () => {
     fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
     expect(document.querySelector('#term-id').value).toBe(saved._id);
     expect(document.querySelector('#term-id').readOnly).toBe(true);
-    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart));
+    expect(document.querySelector('#term-termStart').value).toBe(toLocalTermDate(saved.termStart).slice(0, 16));
     fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
     expect(screen.getByText('Select at least one field to update.')).toBeDefined();
+    expect(http.patch).not.toHaveBeenCalled();
+  });
+  it('checks selected update dates against the stored term and blocks invalid updates', async () => {
+    render(<TermsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Update term end' }));
+    fireEvent.change(document.querySelector('#term-termEnd'), {
+      target: { value: toLocalTermDate('2026-10-03T20:00:00Z') },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
+    expect(screen.getByText('Term end must be after term start')).toBeDefined();
     expect(http.patch).not.toHaveBeenCalled();
   });
   // Server failures retain the selected target and local drafts.
@@ -189,6 +260,38 @@ describe('actual rendered term form interactions with mocked HTTP', () => {
     expect(document.querySelector('#term-id').value).toBe(saved._id);
     fireEvent.click(screen.getByRole('button', { name: 'Create term' }));
     expect(screen.queryByText('Academic term not found')).toBeNull();
+  });
+  it('shows server date validation beside the affected field', async () => {
+    http.patch.mockRejectedValue({
+      response: {
+        data: {
+          message: 'Validation failed',
+          details: [{ path: 'teachingEnd', message: 'Teaching end is invalid' }],
+        },
+      },
+    });
+    render(<TermsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Update teaching end' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText('Teaching end is invalid')).toBeDefined();
+    expect(document.querySelector('#term-teachingEnd').getAttribute('aria-invalid')).toBe('true');
+  });
+  it('shows a concurrent-update conflict in the feedback area', async () => {
+    http.patch.mockRejectedValue({
+      response: { data: { message: 'This term was changed by someone else. Reload it and try again.' } },
+    });
+    render(<TermsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update term' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Select academic term' }).getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Select academic term' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026/2027 - Winter' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Update season' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText('This term was changed by someone else. Reload it and try again.')).toBeDefined();
   });
   // Retrieval errors offer retry and never require a direct API call.
   it('retries a failed list and reports an empty list', async () => {
