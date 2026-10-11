@@ -231,12 +231,14 @@ describe('POST /api/auth/forgot-password and /reset-password', () => {
 
   it('generates and saves OTP for an active user on forgot-password', async () => {
     const mockUser = makeUser({ save: vi.fn().mockResolvedValue(true) });
-    User.findOne.mockResolvedValue(mockUser);
+    const select = vi.fn().mockResolvedValue(mockUser);
+    User.findOne.mockReturnValue({ select });
 
     const res = await request(app)
       .post('/api/auth/forgot-password')
       .send({ email: 'advisor1@guc.edu.eg' });
     expect(res.status).toBe(200);
+    expect(select).toHaveBeenCalledWith('+passwordHash +password');
     expect(mockUser.resetToken).toBeDefined();
     expect(mockUser.resetTokenExpires).toBeDefined();
   });

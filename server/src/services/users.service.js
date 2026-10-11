@@ -50,10 +50,14 @@ export const setAccountStatus = async (actor, targetId, isActive) => {
   if (!user) throw ApiError.notFound('User not found');
 
   if (user.isActive !== isActive) {
+    const statusChangedAt = new Date();
+    await User.updateOne(
+      { _id: targetId },
+      { $set: { isActive, statusChangedAt, statusChangedBy: actor._id } },
+    );
     user.isActive = isActive;
-    user.statusChangedAt = new Date();
+    user.statusChangedAt = statusChangedAt;
     user.statusChangedBy = actor._id;
-    await user.save();
   }
   return toAccount(user);
 };

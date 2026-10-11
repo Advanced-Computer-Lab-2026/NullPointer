@@ -111,7 +111,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
   const cleanEmail = email.toLowerCase().trim();
   const query = User.findOne({ email: cleanEmail });
-  const user = typeof query.select === 'function' ? await query.select() : await query;
+  const user =
+    typeof query.select === 'function' ? await query.select('+passwordHash +password') : await query;
 
   if (!user) {
     return res.json({ success: true, message: 'If that email exists, an OTP has been sent.' });
