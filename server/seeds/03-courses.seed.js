@@ -97,13 +97,16 @@ export default async function seed() {
 
   let created = 0;
   for (const course of courses) {
-    const result = await Course.updateOne(
-      { code: course.code },
-      { $set: course },
-      // The collation matches a course stored as "csen 102" too, so the seed never tries to insert a second one.
-      { upsert: true, runValidators: true, setDefaultsOnInsert: true, collation: CODE_COLLATION },
-    );
-    if (result.upsertedCount) created += 1;
+    // Save a hydrated document so the cross-field hour validator sees the complete course,
+    // including fields that are not individually changed by an update validator.
+    const existing = await Course.findOne({ code: course.code }).collation(CODE_COLLATION);
+    if (existing) {
+      existing.set(course);
+      await existing.save();
+    } else {
+      await new Course(course).save();
+      created += 1;
+    }
   }
   console.log(`  courses: ${created} created, ${courses.length - created} already existed (updated to the seed values)`);
 }
