@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { ROLE_VALUES, STUDENT_ROLES, STUDENT_EMAIL_DOMAIN, STAFF_EMAIL_DOMAIN } from '../config/constants.js';
 
 const userSchema = new mongoose.Schema({
   fullName: {
@@ -25,15 +26,11 @@ const userSchema = new mongoose.Schema({
   role: {
     type: String,
     required: true,
-    enum: ['normal_student', 'advising_student', 'advising-student', 'student', 'advisor', 'faculty', 'coordinator', 'admin', 'administrator'],
+    enum: ROLE_VALUES,
   },
   isActive: {
     type: Boolean,
     default: true,
-  },
-  status: {
-    type: String,
-    default: 'active',
   },
   resetToken: {
     type: String,
@@ -48,17 +45,20 @@ const userSchema = new mongoose.Schema({
 });
 
 userSchema.pre('validate', function() {
-  const isStudentRole = ['student', 'normal_student', 'advising_student', 'advising-student'].includes(this.role);
-  const isStudentEmail = this.email && this.email.endsWith('@student.guc.edu.eg');
-
   if (!this.password && !this.passwordHash) {
     this.invalidate('password', 'A password or password hash is required');
   }
 
-  if (isStudentRole && !isStudentEmail) {
-    this.invalidate('email', 'Student role requires a student email');
-  } else if (!isStudentRole && isStudentEmail) {
-    this.invalidate('email', 'Staff role cannot use a student email');
+  if (!this.email || !this.role) return;
+
+  if (STUDENT_ROLES.includes(this.role)) {
+    if (!this.email.endsWith(STUDENT_EMAIL_DOMAIN)) {
+      this.invalidate('email', 'Student role requires a @student.guc.edu.eg email');
+    }
+  } else {
+    if (!this.email.endsWith(STAFF_EMAIL_DOMAIN)) {
+      this.invalidate('email', 'Staff role requires a @guc.edu.eg email');
+    }
   }
 });
 
