@@ -9,9 +9,6 @@ import { signToken, verifyToken } from '../src/utils/jwt.js';
 
 // The models are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({ default: { findOne: vi.fn(), findById: vi.fn() } }));
-vi.mock('../src/services/emailOTP.service.js', () => ({
-  sendResetTokenEmail: vi.fn().mockResolvedValue(true),
-}));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(), create: vi.fn() } }));
 
 const makeUser = (overrides = {}) => ({
@@ -80,6 +77,41 @@ describe('POST /api/auth/login (REQ-001)', () => {
       isActive: true,
     });
     expect(res.body.data.user.passwordHash).toBeUndefined();
+  });
+
+  it('treats regex characters in the email literally', async () => {
+    findOneReturns(null);
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: '(', password: 'x' });
+    expect(res.status).toBe(401);
+    expect(User.findOne).toHaveBeenCalledWith({ email: '(' });
+  });
+
+  it('does not let a pattern match another account', async () => {
+    findOneReturns(null);
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: '.*', password: 'x' });
+    expect(res.status).toBe(401);
+    expect(User.findOne).toHaveBeenCalledWith({ email: '.*' });
+  });
+
+  it('looks the email up trimmed and in lower case', async () => {
+    findOneReturns(makeUser());
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: '  Advisor1@GUC.edu.eg ', password: 'right-password' });
+    expect(res.status).toBe(200);
+    expect(User.findOne).toHaveBeenCalledWith({ email: 'advisor1@guc.edu.eg' });
+  });
+
+  it('still rejects an inactive account before checking the password', async () => {
+    findOneReturns(makeUser({ isActive: false }));
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'advisor1@guc.edu.eg', password: 'wrong-password' });
+    expect(res.status).toBe(403);
   });
 });
 
@@ -167,41 +199,6 @@ describe('POST /api/auth/logout (REQ-003)', () => {
   });
 });
 
-describe('POST /api/auth/logout (REQ-003)', () => {
-  it('returns 401 without a token', async () => {
-    const res = await request(app).post('/api/auth/logout');
-    expect(res.status).toBe(401);
-    expect(RevokedToken.create).not.toHaveBeenCalled();
-  });
-
-  it('stores the token id with its expiry and answers 200', async () => {
-    const user = makeUser();
-    User.findById.mockResolvedValue(user);
-    const token = signToken(user);
-    const { jti, exp } = verifyToken(token);
-
-    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(RevokedToken.create).toHaveBeenCalledTimes(1);
-    const saved = RevokedToken.create.mock.calls[0][0];
-    expect(saved.jti).toBe(jti);
-    expect(saved.user).toBe(user._id);
-    expect(saved.expiresAt.getTime()).toBe(exp * 1000);
-  });
-
-  it('does not touch the database for an old token that has no id', async () => {
-    const { default: jwt } = await import('jsonwebtoken');
-    const user = makeUser();
-    User.findById.mockResolvedValue(user);
-    const oldToken = jwt.sign({ sub: user._id, role: user.role }, env.jwtSecret, { expiresIn: '1h' });
-    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${oldToken}`);
-    expect(res.status).toBe(200);
-    expect(RevokedToken.create).not.toHaveBeenCalled();
-  });
-});
-
 describe('authorize(...roles)', () => {
   const run = (role, allowed) => {
     let error;
@@ -269,5 +266,17 @@ describe('POST /api/auth/forgot-password and /reset-password', () => {
     expect(mockUser.password).toBe('new-secure-password');
     expect(mockUser.resetToken).toBeUndefined();
     expect(mockUser.resetTokenExpires).toBeUndefined();
+  });
+});
+
+describe('POST /api/auth/register', () => {
+  it('has no public registration endpoint', async () => {
+    const res = await request(app).post('/api/auth/register').send({
+      fullName: 'Test User',
+      email: 'test@guc.edu.eg',
+      password: 'Password123!',
+      role: 'student',
+    });
+    expect(res.status).toBe(404);
   });
 });

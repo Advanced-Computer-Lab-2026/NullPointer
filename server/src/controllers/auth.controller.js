@@ -7,33 +7,6 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import crypto from 'crypto';
 
-export const register = asyncHandler(async (req, res) => {
-  const { fullName, email, password, role } = req.body;
-
-  if (!fullName || !email || !password || !role) {
-    throw ApiError.badRequest('All fields are required');
-  }
-
-  const cleanEmail = email.toLowerCase().trim();
-  const existingUser = await User.findOne({ email: cleanEmail });
-  if (existingUser) {
-    throw ApiError.badRequest('Email is already in use');
-  }
-
-  const user = await User.create({
-    fullName,
-    email: cleanEmail,
-    password,
-    role,
-  });
-
-  res.status(201).json({
-    success: true,
-    message: 'User registered successfully',
-    data: { userId: user._id, email: user.email, role: user.role }
-  });
-});
-
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
@@ -41,14 +14,14 @@ export const login = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('Email and password are required');
   }
 
-  let query = User.findOne({ email: new RegExp(`^${email.trim()}$`, 'i') }).select('+passwordHash +password');
-  let user = typeof query.select === 'function' ? await query.select() : await query;
-  
+  const cleanEmail = String(email).trim().toLowerCase();
+  const user = await User.findOne({ email: cleanEmail }).select('+passwordHash +password');
+
   if (!user) {
     throw ApiError.unauthorized('Invalid email or password');
   }
 
-  if (user.isActive === false || user.status === 'inactive' || user.status === false || user.status === 'disabled') {
+  if (user.isActive === false) {
     throw ApiError.forbidden('Your account is inactive or disabled.');
   }
 
@@ -139,7 +112,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   const cleanEmail = email.toLowerCase().trim();
   const query = User.findOne({ email: cleanEmail });
   const user = typeof query.select === 'function' ? await query.select() : await query;
-  
+
   if (!user) {
     return res.json({ success: true, message: 'If that email exists, an OTP has been sent.' });
   }
