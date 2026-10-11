@@ -12,6 +12,7 @@
     "start": "node src/server.js",
     "seed": "node seeds/index.js",
     "seed:reset": "node seeds/index.js --reset",
+    "seed:eval": "node seeds/eval/index.js",
     "test": "vitest run",
     "test:offerings:live": "node tests/offering-atlas.live.js"
   },

@@ -9,6 +9,7 @@
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "seed": "npm --prefix server run seed",
+    "seed:eval": "npm --prefix server run seed:eval",
     "test": "npm --prefix server test",
     "build": "npm --prefix client run build",
     "format": "prettier --write \"server/**/*.js\" \"client/src/**/*.{js,jsx}\" \"docs/**/*.md\""
