@@ -9,7 +9,7 @@ export const searchAdvisingStudents = (search) =>
   http.get('/advising-students/search', { params: { search } }).then((res) => res.data.data);
 
 
-// GET /api/advising-students/filter?advisor=...&major=... -> filtered students (REQ-052)
+// GET /api/advising-students/filter?advisor=...&major=...&blockingStep=... -> filtered students (REQ-052)
 export const filterAdvisingStudents = (filters) =>
   http.get('/advising-students/filter', { params: filters }).then((res) => res.data.data);
 

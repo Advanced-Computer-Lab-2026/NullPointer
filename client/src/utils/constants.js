@@ -52,6 +52,20 @@ export const BLOCKING_STEPS = [
   'Advisor to update the reopened schedule',
 ];
 export const BLOCKING_STEP_NONE = 'none';
+// REQ-052: the blocking steps an advising student can have (BLOCKING_STEPS without
+// 'Swap request awaiting review', which only applies to normal students).
+// The server holds the master copy: keep in sync with ADVISING_BLOCKING_STEPS in server/src/config/constants.js.
+export const ADVISING_BLOCKING_STEPS = [
+  'Advisor to create the draft',
+  'Advisor to complete the draft',
+  'Student review or slot-change request',
+  'Slot-change request decision',
+  'Approval pending',
+  'Student payment choice',
+  'Awaiting settlement (next installment)',
+  'Advisor to process the schedule',
+  'Advisor to update the reopened schedule',
+];
 export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
 export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
