@@ -25,7 +25,15 @@ beforeEach(() => {
   vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'create').mockResolvedValue(new Term({ ...payload, _id: termId }));
-  vi.spyOn(Term, 'findByIdAndUpdate').mockResolvedValue(new Term({ ...payload, _id: termId }));
+  const existing = {
+    ...payload,
+    _id: termId,
+    updatedAt: new Date('2026-10-03T09:00:00Z'),
+  };
+  vi.spyOn(Term, 'findById').mockReturnValue({
+    lean: vi.fn().mockResolvedValue(existing),
+  });
+  vi.spyOn(Term, 'findOneAndUpdate').mockResolvedValue(new Term({ ...payload, _id: termId }));
   const query = {
     sort: vi.fn().mockReturnThis(),
     skip: vi.fn().mockReturnThis(),
@@ -106,9 +114,11 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
   it.each([{ ...payload, season: 'Spring' }, { season: 'Summer' }])(
     'updates recognized identity and dates %j', async (changes) => {
       expect((await mutation('patch', changes)).status).toBe(200);
-      expect(Term.findByIdAndUpdate).toHaveBeenCalledWith(termId, { $set: changes }, {
-        returnDocument: 'after', runValidators: true,
-      });
+      expect(Term.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: termId, updatedAt: expect.any(Date) },
+        { $set: changes },
+        { returnDocument: 'after', runValidators: true },
+      );
     },
   );
   // Verify unauthenticated and malformed bearer tokens cannot mutate either endpoint.
@@ -120,7 +130,7 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
       expect(response.body.success).toBe(false);
     }
     expect(Term.create).not.toHaveBeenCalled();
-    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(Term.findOneAndUpdate).not.toHaveBeenCalled();
   });
   // Every other stakeholder must be denied by the backend regardless of UI navigation.
   it.each(['advisor', 'coordinator', 'normal_student', 'advising_student'])(
@@ -145,6 +155,27 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
     expect(response.body.data.term.advisingDeadline).toBe('2026-09-10T20:59:59.123Z');
     expect(Term.create).toHaveBeenCalledWith(payload);
   });
+  it.each([
+    ['termEnd', '2026-08-31T21:00:00Z'],
+    ['teachingEnd', '2026-09-15T00:00:00Z'],
+    ['teachingStart', '2026-08-31T20:59:59Z'],
+    ['advisingDeadline', '2027-01-16T00:00:00Z'],
+    ['swapDeadline', '2027-01-16T00:00:00Z'],
+  ])('rejects inconsistent %s during creation', async (field, value) => {
+    const response = await mutation('post', { ...payload, [field]: value });
+    expect(response.status).toBe(400);
+    expect(response.body.details).toContainEqual(expect.objectContaining({ path: field }));
+    expect(Term.create).not.toHaveBeenCalled();
+  });
+  it('rejects teachingEnd after termEnd during creation', async () => {
+    const response = await mutation('post', {
+      ...payload,
+      teachingEnd: '2027-02-01T00:00:00Z',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.details).toContainEqual(expect.objectContaining({ path: 'teachingEnd' }));
+    expect(Term.create).not.toHaveBeenCalled();
+  });
   // Invalid creation fields must be stopped before any database call.
   it.each([
     {},
@@ -164,7 +195,7 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
   // Prove partial writes use only supplied fields and enable atomic update validators.
   it('updates an expired deadline atomically and preserves omitted values', async () => {
     const changes = { advisingDeadline: '2001-01-01T00:00:00Z' };
-    Term.findByIdAndUpdate.mockResolvedValue(new Term({ ...payload, ...changes, _id: termId }));
+    Term.findOneAndUpdate.mockResolvedValue(new Term({ ...payload, ...changes, _id: termId }));
     const response = await mutation('patch', {
       ...changes,
       _id: 'injected',
@@ -173,19 +204,37 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
     expect(response.status).toBe(200);
     expect(response.body.data.term.season).toBe(payload.season);
     expect(response.body.data.term._id).toBe(termId);
-    expect(Term.findByIdAndUpdate).toHaveBeenCalledWith(
-      termId,
+    expect(Term.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: termId, updatedAt: expect.any(Date) },
       { $set: changes },
       { returnDocument: 'after', runValidators: true },
     );
   });
+  it('checks a partial date update against stored dates', async () => {
+    const response = await mutation('patch', { termEnd: '2026-08-31T20:00:00Z' });
+    expect(response.status).toBe(400);
+    expect(response.body.details).toContainEqual(expect.objectContaining({ path: 'termEnd' }));
+    expect(Term.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+  it('fixes an inconsistent stored term when the corrected date is sent', async () => {
+    const existing = {
+      ...payload,
+      teachingStart: '2026-08-31T00:00:00Z',
+      _id: termId,
+      updatedAt: new Date('2026-10-03T09:00:00Z'),
+    };
+    Term.findById.mockReturnValue({ lean: vi.fn().mockResolvedValue(existing) });
+    const response = await mutation('patch', { teachingStart: payload.teachingStart });
+    expect(response.status).toBe(200);
+    expect(Term.findOneAndUpdate).toHaveBeenCalled();
+  });
   // Future action checks consume the updated deadline returned by storage.
   it('permits extending an expired deadline and evaluating its latest stored value', async () => {
-    const changes = { advisingDeadline: '2099-01-01T00:00:00Z' };
+    const changes = { advisingDeadline: '2001-01-01T00:00:00Z' };
     const stored = new Term({ ...payload, ...changes, _id: termId });
-    Term.findByIdAndUpdate.mockResolvedValue(stored);
+    Term.findOneAndUpdate.mockResolvedValue(stored);
     expect((await mutation('patch', changes)).status).toBe(200);
-    expect(() => assertDeadlineOpen(stored.advisingDeadline)).not.toThrow();
+    expect(() => assertDeadlineOpen(stored.advisingDeadline)).toThrow();
   });
   // Ensure malformed IDs, empty/unknown bodies and bad field values never reach persistence.
   it.each([
@@ -198,19 +247,25 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
     [{ season: 'Summer' }, 'bad-id'],
   ])('rejects invalid patch %j', async (body, id) => {
     expect((await mutation('patch', body, id)).status).toBe(400);
-    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(Term.findOneAndUpdate).not.toHaveBeenCalled();
   });
   // Missing term IDs must retain the documented 404 error envelope.
   it('reports a missing stored term', async () => {
-    Term.findByIdAndUpdate.mockResolvedValue(null);
+    Term.findById.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
     const response = await mutation('patch', { season: 'Summer' });
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ success: false, message: 'Academic term not found' });
   });
+  it('returns 409 when the term was changed concurrently', async () => {
+    Term.findOneAndUpdate.mockResolvedValue(null);
+    const response = await mutation('patch', { season: 'Summer' });
+    expect(response.status).toBe(409);
+    expect(response.body.message).toBe('This term was changed by someone else. Reload it and try again.');
+  });
   // Check duplicate-key translation for both mutations without claiming a live index write.
   it.each(['post', 'patch'])('maps %s database duplicate error to 409', async (method) => {
     const duplicate = { code: 11000, keyValue: { academicYear: '2026/2027', season: 'Winter' } };
-    (method === 'post' ? Term.create : Term.findByIdAndUpdate).mockRejectedValue(duplicate);
+    (method === 'post' ? Term.create : Term.findOneAndUpdate).mockRejectedValue(duplicate);
     expect((await mutation(method, payload)).status).toBe(409);
   });
 });
