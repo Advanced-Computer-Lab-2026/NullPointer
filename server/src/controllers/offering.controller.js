@@ -55,3 +55,9 @@ export const updateSlot = asyncHandler(async (req, res) => {
   );
   res.json({ success: true, data: { offering } });
 });
+
+// REQ-025: adds one slot to an offering and returns the whole updated offering.
+export const addSlot = asyncHandler(async (req, res) => {
+  const offering = await offeringService.addSlot(req.params.offeringId, req.body);
+  res.status(201).json({ success: true, data: { offering } });
+});

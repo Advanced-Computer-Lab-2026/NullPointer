@@ -4,7 +4,7 @@ import {
 } from '@mui/material';
 import { getTerms } from '../api/terms';
 import {
-  deleteOffering, deleteSlot, getOffering, listOfferings, setPublication, updateOffering, updateSlot,
+  addSlot, deleteOffering, deleteSlot, getOffering, listOfferings, setPublication, updateOffering, updateSlot,
 } from '../api/offerings';
 import { getErrorMessage } from '../api/http';
 import OfferingDetails from '../components/OfferingDetails';
@@ -176,6 +176,13 @@ export default function ViewOfferingsPage() {
     setNotice('The slot was updated.');
   }
 
+  // REQ-025: adds a slot and shows the updated offering returned by the server.
+  async function handleAddSlot(slot) {
+    const updated = await addSlot(offeringId, slot);
+    setOffering(updated);
+    setNotice('The slot was added.');
+  }
+
   return (
     <Stack spacing={3}>
       <Box>
@@ -240,7 +247,8 @@ export default function ViewOfferingsPage() {
       {offering && <OfferingDetails offering={offering}
         onDeleteOffering={handleDeleteOffering} onDeleteSlot={handleDeleteSlot}
         onSetPublication={handleSetPublication}
-        onUpdateOffering={handleUpdateOffering} onUpdateSlot={handleUpdateSlot} />}
+        onUpdateOffering={handleUpdateOffering} onUpdateSlot={handleUpdateSlot}
+        onAddSlot={handleAddSlot} />}
     </Stack>
   );
 }

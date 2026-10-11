@@ -189,7 +189,48 @@ export async function updateOffering(offeringId, changes) {
   return getOffering(offering._id);
 }
 
-// ---- REQ-025 helpers used by updateSlot ----
+// REQ-025: adds one lecture, tutorial or lab slot to an existing offering and returns the updated offering.
+// A new slot has no students and no template has picked it, so the capacity and clash rules don't apply
+// (like creation). A copy of an existing slot (same type, group, day, times and room) is refused, like
+// creation and updateSlot refuse it.
+export async function addSlot(offeringId, slotData) {
+  const offering = await Offering.findById(offeringId).lean();
+  if (!offering) throw ApiError.notFound('Course offering not found');
+
+  const slot = {
+    type: slotData.type,
+    groupNumber: slotData.groupNumber,
+    day: slotData.day,
+    startTime: slotData.startTime,
+    endTime: slotData.endTime,
+    room: slotData.room,
+    maxCapacity: slotData.maxCapacity,
+    assignedCount: 0,
+  };
+  if (offering.slots.some((other) => slotStructureKey(other) === slotStructureKey(slot))) {
+    throw ApiError.badRequest('Slots must be distinct');
+  }
+
+  // The filter repeats the duplicate rule, so the same slot added twice at once is still saved only once.
+  const { type, groupNumber, day, startTime, endTime, room } = slot;
+  const { matchedCount } = await Offering.updateOne(
+    {
+      _id: offering._id,
+      slots: { $not: { $elemMatch: { type, groupNumber, day, startTime, endTime, room } } },
+    },
+    { $push: { slots: slot } },
+  );
+  if (matchedCount === 0) {
+    // Either the offering was deleted meanwhile, or the same slot was just added by someone else.
+    if (!(await Offering.exists({ _id: offering._id }))) {
+      throw ApiError.notFound('Course offering not found');
+    }
+    throw ApiError.badRequest('Slots must be distinct');
+  }
+  return getOffering(offering._id);
+}
+
+// ---- REQ-025 helpers used by updateSlot and addSlot ----
 
 // Two sessions overlap when they are on the same day and each starts before the other ends.
 // HH:mm strings compare correctly as text, and touching times (one ends 10:00, the other starts 10:00) do not overlap.

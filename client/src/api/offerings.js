@@ -55,3 +55,9 @@ export async function updateSlot(offeringId, slotId, changes) {
   );
   return response.data.data.offering;
 }
+
+// REQ-025: adds one slot to an offering; returns the whole updated offering.
+export async function addSlot(offeringId, slot) {
+  const response = await http.post(`/offerings/${encodeURIComponent(offeringId)}/slots`, slot);
+  return response.data.data.offering;
+}

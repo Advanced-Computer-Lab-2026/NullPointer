@@ -11,7 +11,7 @@ import { getOffering, listOfferings, updateOffering, updateSlot } from '../src/a
 vi.mock('../src/api/terms', () => ({ getTerms: vi.fn() }));
 vi.mock('../src/api/offerings', () => ({
   getOffering: vi.fn(), listOfferings: vi.fn(), updateOffering: vi.fn(), updateSlot: vi.fn(),
-  deleteOffering: vi.fn(), deleteSlot: vi.fn(), setPublication: vi.fn(),
+  deleteOffering: vi.fn(), deleteSlot: vi.fn(), setPublication: vi.fn(), addSlot: vi.fn(),
 }));
 
 const term = { _id: 'spring', academicYear: '2026/2027', season: 'Spring' };
