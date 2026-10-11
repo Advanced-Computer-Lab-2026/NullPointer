@@ -133,8 +133,9 @@ Publishing is always allowed. Unpublishing is refused (409) while any slot has
 `assignedCount > 0`: a processed schedule has taken those seats, and an unpublished offering
 is invisible to scheduling, so it would invalidate the schedule. The update repeats the
 condition in its filter (`'slots.assignedCount': { $not: { $gt: 0 } }`) and treats
-`matchedCount === 0` as a concurrent assignment (409). Schedule templates that picked the
-offering are not checked.
+`matchedCount === 0` as a concurrent assignment (409). Unpublishing is also refused (409) while a
+`ScheduleTemplate` (draft or published) picked the offering (`courses.offering`), as for REQ-026: the
+template could no longer be published or have students assigned. The message names the templates.
 
 REQ-025 edits an offering or one slot in place; no field is added to the model.
 `PATCH /api/offerings/:offeringId` may change `instructors` (nonempty list of names) and/or

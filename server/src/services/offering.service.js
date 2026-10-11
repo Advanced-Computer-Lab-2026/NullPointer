@@ -155,7 +155,9 @@ export async function deleteSlot(offeringId, slotId) {
 }
 
 // REQ-027: publishes or unpublishes an offering. Unpublishing is refused while students are assigned,
-// because their processed schedules would point at an offering that scheduling can no longer see.
+// because their processed schedules would point at an offering that scheduling can no longer see, and
+// while a schedule template (draft or published) picked it, because that template could then no longer
+// be published or have students assigned.
 export async function setPublication(offeringId, isPublished) {
   const offering = await Offering.findById(offeringId);
   if (!offering) throw ApiError.notFound('Course offering not found');
@@ -165,6 +167,9 @@ export async function setPublication(offeringId, isPublished) {
       'Students are scheduled in this offering. Move or remove them before unpublishing it',
     );
   }
+
+  // A draft or published template that picked this offering would lose it from scheduling.
+  if (!isPublished) refuseIfPicked(await templatesUsing(offering._id), 'This offering');
 
   // When unpublishing, the filter repeats the "no assigned students" rule, so a student assigned meanwhile still blocks it.
   const filter = isPublished
