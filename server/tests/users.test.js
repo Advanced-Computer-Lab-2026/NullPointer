@@ -8,7 +8,7 @@ import { ROLES } from '../src/config/constants.js';
 
 // The models are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({
-  default: { findOne: vi.fn(), findById: vi.fn(), find: vi.fn(), countDocuments: vi.fn() },
+  default: { findOne: vi.fn(), findById: vi.fn(), find: vi.fn(), countDocuments: vi.fn(), updateOne: vi.fn() },
 }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(), create: vi.fn() } }));
 
@@ -99,6 +99,7 @@ describe('GET /api/users', () => {
       role: 'advisor',
       isActive: true,
       statusChangedAt: null,
+      statusChangedBy: null,
     });
     expect(JSON.stringify(res.body)).not.toContain('secret');
     expect(chain.skip).toHaveBeenCalledWith(10);
@@ -140,10 +141,22 @@ describe('PATCH /api/users/:id/status', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.isActive).toBe(false);
+    expect(res.body.data.statusChangedAt).not.toBeNull();
+    expect(res.body.data.statusChangedBy).toBe(ADMIN_ID);
     expect(target.isActive).toBe(false);
     expect(target.statusChangedBy).toBe(ADMIN_ID);
     expect(target.statusChangedAt).toBeInstanceOf(Date);
-    expect(target.save).toHaveBeenCalledTimes(1);
+    expect(User.updateOne).toHaveBeenCalledWith(
+      { _id: TARGET_ID },
+      {
+        $set: expect.objectContaining({
+          isActive: false,
+          statusChangedAt: expect.any(Date),
+          statusChangedBy: ADMIN_ID,
+        }),
+      },
+    );
+    expect(target.save).not.toHaveBeenCalled();
   });
 
   it('reactivates a deactivated account', async () => {
@@ -154,18 +167,23 @@ describe('PATCH /api/users/:id/status', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.isActive).toBe(true);
-    expect(target.save).toHaveBeenCalledTimes(1);
+    expect(res.body.data.statusChangedAt).not.toBeNull();
+    expect(res.body.data.statusChangedBy).toBe(ADMIN_ID);
+    expect(User.updateOne).toHaveBeenCalledTimes(1);
   });
 
   it('changes nothing when the account already has that status', async () => {
     const target = makeTarget();
+    const initialChangedBy = target.statusChangedBy;
+    const initialChangedAt = target.statusChangedAt;
     loggedInAdminAndTarget(target);
 
     const res = await call('patch', `/api/users/${TARGET_ID}/status`).send({ isActive: true });
 
     expect(res.status).toBe(200);
-    expect(target.save).not.toHaveBeenCalled();
-    expect(target.statusChangedBy).toBeUndefined();
+    expect(User.updateOne).not.toHaveBeenCalled();
+    expect(target.statusChangedBy).toBe(initialChangedBy);
+    expect(target.statusChangedAt).toBe(initialChangedAt);
   });
 
   it('does not let an administrator change their own account (403)', async () => {
