@@ -95,11 +95,17 @@ function EditOfferingDialog({ offering, onSave, onClose }) {
   );
 }
 
-// REQ-025: dialog to change one slot. Only the fields that actually changed are sent, matching the
-// partial update on the server.
+// A blank slot for the Add slot dialog.
+const NEW_SLOT = { type: SLOT_TYPES[0], groupNumber: '', day: SLOT_DAYS[0], startTime: '', endTime: '', room: '',
+  maxCapacity: '', assignedCount: 0 };
+
+// REQ-025: dialog to change one slot, or to add a new one when `slot` is not given. When editing, only the
+// fields that actually changed are sent, matching the partial update on the server; when adding, all are sent.
 function EditSlotDialog({ slot, onSave, onClose }) {
+  const adding = !slot;
+  const saved = slot ?? NEW_SLOT;
   const [values, setValues] = useState(() => Object.fromEntries(
-    SLOT_FIELDS.map((field) => [field, String(slot[field] ?? '')]),
+    SLOT_FIELDS.map((field) => [field, String(saved[field] ?? '')]),
   ));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -115,7 +121,7 @@ function EditSlotDialog({ slot, onSave, onClose }) {
       room: values.room.trim(),
     };
     const changes = Object.fromEntries(
-      SLOT_FIELDS.filter((field) => typed[field] !== slot[field]).map((field) => [field, typed[field]]),
+      SLOT_FIELDS.filter((field) => adding || typed[field] !== saved[field]).map((field) => [field, typed[field]]),
     );
     if (Object.keys(changes).length === 0) return onClose();
     setSaving(true);
@@ -131,7 +137,7 @@ function EditSlotDialog({ slot, onSave, onClose }) {
 
   return (
     <Dialog open onClose={saving ? undefined : onClose} aria-labelledby="edit-slot-title" fullWidth maxWidth="sm">
-      <DialogTitle id="edit-slot-title">Edit slot</DialogTitle>
+      <DialogTitle id="edit-slot-title">{adding ? 'Add slot' : 'Edit slot'}</DialogTitle>
       <DialogContent>
         <Box sx={{ mt: 1, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           <TextField select label="Type" value={values.type} onChange={update('type')} slotProps={nativeSelect}>
@@ -149,17 +155,19 @@ function EditSlotDialog({ slot, onSave, onClose }) {
             slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="number" label="Maximum capacity" value={values.maxCapacity} onChange={update('maxCapacity')}
             slotProps={{ htmlInput: { min: 1 } }}
-            helperText={`At least ${slot.assignedCount} (students already assigned).`} />
+            helperText={adding ? undefined : `At least ${saved.assignedCount} (students already assigned).`} />
         </Box>
         <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
-          If a schedule template uses this slot, its type and group number can't change, and a new day, time or
-          room must not clash with the template's other sessions or with a room another template uses.
+          {adding
+            ? 'The new slot starts with no assigned students. It must not be an exact copy of another slot of this offering.'
+            : "If a schedule template uses this slot, its type and group number can't change, and a new day, time or "
+              + "room must not clash with the template's other sessions or with a room another template uses."}
         </Typography>
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={saving}>Cancel</Button>
-        <Button variant="contained" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+        <Button variant="contained" onClick={save} disabled={saving}>{saving ? 'Saving…' : (adding ? 'Add' : 'Save')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -170,7 +178,7 @@ function EditSlotDialog({ slot, onSave, onClose }) {
 // REQ-027: when onSetPublication is given, shows a Publish / Unpublish button.
 // REQ-025: when onUpdateOffering / onUpdateSlot are given, shows Edit buttons that open edit dialogs.
 export default function OfferingDetails({
-  offering, onDeleteOffering, onDeleteSlot, onSetPublication, onUpdateOffering, onUpdateSlot,
+  offering, onDeleteOffering, onDeleteSlot, onSetPublication, onUpdateOffering, onUpdateSlot, onAddSlot,
 }) {
   const { course, term, instructors = [], eligibleGroups = [], slots = [] } = offering;
 
@@ -180,7 +188,7 @@ export default function OfferingDetails({
   const [deleteError, setDeleteError] = useState('');
   const [publishing, setPublishing] = useState(false); // REQ-027: true while the request runs
   const [publicationError, setPublicationError] = useState(''); // REQ-027: the server's refusal
-  const [editing, setEditing] = useState(null); // REQ-025: null, { kind: 'offering' } or { kind: 'slot', slot }
+  const [editing, setEditing] = useState(null); // REQ-025: null, { kind: 'offering' }, { kind: 'slot', slot } or { kind: 'new-slot' }
 
   // REQ-026: opens the confirmation dialog for the offering or one slot.
   function askToDelete(target) {
@@ -277,6 +285,8 @@ export default function OfferingDetails({
         <Box>
           <Typography variant="h6" component="h3">Lecture, tutorial and lab groups</Typography>
           <Typography color="text.secondary">Remaining capacity is calculated by the system.</Typography>
+          {onAddSlot && <Button variant="outlined" sx={{ my: 1 }}
+            onClick={() => setEditing({ kind: 'new-slot' })}>Add slot</Button>}
           {slots.length === 0 ? <Alert severity="info">No teaching groups recorded.</Alert> : (
             <TableContainer tabIndex={0} role="region" aria-label="Teaching groups and capacities">
               <Table size="small" aria-label="Offering teaching slots">
@@ -335,6 +345,7 @@ export default function OfferingDetails({
         onSave={onUpdateOffering} onClose={() => setEditing(null)} />}
       {editing?.kind === 'slot' && <EditSlotDialog slot={editing.slot}
         onSave={(changes) => onUpdateSlot(editing.slot._id, changes)} onClose={() => setEditing(null)} />}
+      {editing?.kind === 'new-slot' && <EditSlotDialog onSave={onAddSlot} onClose={() => setEditing(null)} />}
     </Paper>
   );
 }

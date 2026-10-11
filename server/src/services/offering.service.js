@@ -71,10 +71,30 @@ export async function getPublishedOfferingForTerm(offeringId, termId) {
   return offering;
 }
 
+// ---- REQ-026 helpers used by deleteOffering and deleteSlot ----
 
+// The schedule templates (draft or published) that picked this offering, or, when a slotId is
+// given, that picked this one slot. Old templates with only slotIds[] are matched too.
+async function templatesUsing(offeringId, slotId) {
+  const filter = slotId
+    ? { $or: [{ 'courses.slots.slotId': slotId }, { 'courses.slotIds': slotId }] }
+    : { 'courses.offering': offeringId };
+  return ScheduleTemplate.find(filter).select('major semester groupNumber status').lean();
+}
 
+// Refuses the delete (409) and names the templates, so the coordinator knows what to fix first.
+function refuseIfPicked(templates, what) {
+  if (templates.length === 0) return;
+  const names = templates
+    .map((t) => `${t.major} semester ${t.semester} group ${t.groupNumber} (${t.status})`)
+    .join(', ');
+  throw ApiError.conflict(
+    `${what} is used by schedule template ${names}. Remove it from the template first`,
+  );
+}
 
-// REQ-026: deletes an offering with all its slots, unless students are assigned.
+// REQ-026: deletes an offering with all its slots, unless students are assigned or a schedule
+// template picked it.
 export async function deleteOffering(offeringId) {
   const offering = await Offering.findById(offeringId);
   if (!offering) throw ApiError.notFound('Course offering not found');
@@ -84,6 +104,9 @@ export async function deleteOffering(offeringId) {
       'This offering has assigned students. Move or remove them before deleting it',
     );
   }
+
+  // A template that picked any slot of this offering would point at slots that no longer exist.
+  refuseIfPicked(await templatesUsing(offering._id), 'This offering');
 
   // The filter repeats the "no assigned students" rule, so a student assigned meanwhile still blocks the delete.
   const { deletedCount } = await Offering.deleteOne({
@@ -96,8 +119,8 @@ export async function deleteOffering(offeringId) {
   return { offeringId: offering._id };
 }
 
-// REQ-026: deletes one slot of an offering, unless students are assigned or it is the offering's
-// last slot. Returns the updated offering.
+// REQ-026: deletes one slot of an offering, unless students are assigned, it is the offering's
+// last slot, or a schedule template picked it. Returns the updated offering.
 export async function deleteSlot(offeringId, slotId) {
   const offering = await Offering.findById(offeringId);
   if (!offering) throw ApiError.notFound('Course offering not found');
@@ -112,6 +135,9 @@ export async function deleteSlot(offeringId, slotId) {
   if (offering.slots.length === 1) {
     throw ApiError.badRequest('An offering needs at least one slot. Delete the whole offering instead');
   }
+
+  // A template that picked this slot would point at a slot that no longer exists.
+  refuseIfPicked(await templatesUsing(offering._id, slot._id), 'This slot');
 
   // Removes the slot only if it still has no students and is still not the last slot.
   const { modifiedCount } = await Offering.updateOne(
@@ -163,7 +189,48 @@ export async function updateOffering(offeringId, changes) {
   return getOffering(offering._id);
 }
 
-// ---- REQ-025 helpers used by updateSlot ----
+// REQ-025: adds one lecture, tutorial or lab slot to an existing offering and returns the updated offering.
+// A new slot has no students and no template has picked it, so the capacity and clash rules don't apply
+// (like creation). A copy of an existing slot (same type, group, day, times and room) is refused, like
+// creation and updateSlot refuse it.
+export async function addSlot(offeringId, slotData) {
+  const offering = await Offering.findById(offeringId).lean();
+  if (!offering) throw ApiError.notFound('Course offering not found');
+
+  const slot = {
+    type: slotData.type,
+    groupNumber: slotData.groupNumber,
+    day: slotData.day,
+    startTime: slotData.startTime,
+    endTime: slotData.endTime,
+    room: slotData.room,
+    maxCapacity: slotData.maxCapacity,
+    assignedCount: 0,
+  };
+  if (offering.slots.some((other) => slotStructureKey(other) === slotStructureKey(slot))) {
+    throw ApiError.badRequest('Slots must be distinct');
+  }
+
+  // The filter repeats the duplicate rule, so the same slot added twice at once is still saved only once.
+  const { type, groupNumber, day, startTime, endTime, room } = slot;
+  const { matchedCount } = await Offering.updateOne(
+    {
+      _id: offering._id,
+      slots: { $not: { $elemMatch: { type, groupNumber, day, startTime, endTime, room } } },
+    },
+    { $push: { slots: slot } },
+  );
+  if (matchedCount === 0) {
+    // Either the offering was deleted meanwhile, or the same slot was just added by someone else.
+    if (!(await Offering.exists({ _id: offering._id }))) {
+      throw ApiError.notFound('Course offering not found');
+    }
+    throw ApiError.badRequest('Slots must be distinct');
+  }
+  return getOffering(offering._id);
+}
+
+// ---- REQ-025 helpers used by updateSlot and addSlot ----
 
 // Two sessions overlap when they are on the same day and each starts before the other ends.
 // HH:mm strings compare correctly as text, and touching times (one ends 10:00, the other starts 10:00) do not overlap.

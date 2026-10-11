@@ -103,6 +103,10 @@ export const updateOfferingSchema = Joi.object({
   .min(1)
   .required();
 
+// REQ-025: adding one slot to an existing offering uses exactly the creation rules for a slot.
+// The service refuses a copy of a slot the offering already has, like validateDistinctSlots does on creation.
+export const addSlotSchema = slotSchema.required();
+
 // REQ-025: a slot edit may send any of the slot's own fields. Start-before-end is checked by the
 // service after merging with the saved values, because only one of the two times may be sent.
 export const updateSlotSchema = Joi.object({

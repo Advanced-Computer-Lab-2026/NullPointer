@@ -122,9 +122,11 @@ REQ-027's unpublish. An offering is refused (409) while any slot has `assignedCo
 slot is refused (409) while it has assigned students, and the last slot is refused (400)
 because an offering needs at least one. The delete query repeats these conditions
 (`deleteOne` with no slot above 0, `updateOne` + `$pull` with the slot at 0 and `slots.1`
-present), so a concurrent assignment cannot slip through. Schedule templates referencing
-the offering or slot are not checked; the coordinator must remove them from the template
-first. Editing an offering or a slot is REQ-025 (below).
+present), so a concurrent assignment cannot slip through. Both are also refused (409) while a
+`ScheduleTemplate` (draft or published) picked the offering or slot (`courses.offering`, or
+`courses.slots.slotId` / old `courses.slotIds`); the message names the templates, and the
+coordinator removes the pick first. This check is not atomic with the delete. Editing an offering
+or a slot is REQ-025 (below).
 
 REQ-027 changes only `isPublished`, through `PATCH /api/offerings/:offeringId/publication`.
 Publishing is always allowed. Unpublishing is refused (409) while any slot has
@@ -132,7 +134,7 @@ Publishing is always allowed. Unpublishing is refused (409) while any slot has
 is invisible to scheduling, so it would invalidate the schedule. The update repeats the
 condition in its filter (`'slots.assignedCount': { $not: { $gt: 0 } }`) and treats
 `matchedCount === 0` as a concurrent assignment (409). Schedule templates that picked the
-offering are not checked, as for REQ-026.
+offering are not checked.
 
 REQ-025 edits an offering or one slot in place; no field is added to the model.
 `PATCH /api/offerings/:offeringId` may change `instructors` (nonempty list of names) and/or
@@ -168,6 +170,16 @@ slots (creation and REQ-028 template picks don't check rooms); slots used by
 `AdvisingSchedule.entries` are not checked, so changing the type of such a slot leaves the
 entry's copied `slotType` stale (advising workflow, Sprint 2); instructor clashes are out of
 scope.
+
+REQ-025 can also add one slot to an existing offering: `POST /api/offerings/:offeringId/slots`
+takes the creation slot fields and `$push`es the slot with `assignedCount: 0`. A new slot has no
+students and no template has picked it, so the capacity and clash rules don't apply (like
+creation). Eligible groups and slots must stay distinct, as on creation: the model and the Joi
+schemas refuse a repeated `{ major, semester }` and a repeated slot (same type, group number, day,
+start, end and room), `updateSlot` refuses an edit that turns a slot into a copy of another, and
+`addSlot` refuses a copy of an existing slot (400 "Slots must be distinct"). The `addSlot` update
+filter repeats the duplicate rule (`slots: { $not: { $elemMatch: ... } }`), so the same slot
+added twice at once is saved only once.
 
 ### Implemented Schedule contract (REQ-030)
 

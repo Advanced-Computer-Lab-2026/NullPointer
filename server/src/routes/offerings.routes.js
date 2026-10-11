@@ -11,8 +11,10 @@ import {
   publicationSchema,
   updateOfferingSchema,
   updateSlotSchema,
+  addSlotSchema,
 } from '../middleware/offering.validation.js';
 import {
+  addSlot,
   createOffering,
   deleteOffering,
   deleteSlot,
@@ -95,6 +97,16 @@ router.patch(
   validate(slotParamsSchema, 'params'),
   validate(updateSlotSchema),
   updateSlot,
+);
+
+// REQ-025: add one lecture, tutorial or lab slot to an existing offering.
+router.post(
+  '/:offeringId/slots',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR),
+  validate(offeringIdParamsSchema, 'params'),
+  validate(addSlotSchema),
+  addSlot,
 );
 
 export default router;
