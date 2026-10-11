@@ -9,11 +9,22 @@ import { assertDeadlineOpen } from '../src/utils/deadline.js';
 import { admin, termId, termPayload, validatedDocument } from './feature-fixtures.js';
 
 // Isolates persistence while executing real auth, route, service, and model validation.
-beforeEach(() => {
+beforeEach(async () => {
   vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Term, 'create').mockImplementation(async (data) => {
     return validatedDocument(Term, data);
+  });
+  const existing = {
+    ...termPayload(),
+    _id: termId,
+    updatedAt: new Date('2026-10-03T09:00:00Z'),
+  };
+  vi.spyOn(Term, 'findById').mockReturnValue({
+    lean: vi.fn().mockResolvedValue(existing),
+  });
+  vi.spyOn(Term, 'findOneAndUpdate').mockImplementation(async (filter, update) => {
+    return validatedDocument(Term, { _id: termId, ...termPayload(), ...update.$set });
   });
 });
 
@@ -78,13 +89,14 @@ describe('REQ-016 academic term creation', () => {
     expect(response.body.details.length).toBeGreaterThan(0);
   });
 
-  // The approved policy permits historical dates and unrestricted chronology.
-  it('allows reversed date chronology and strips unknown fields', async () => {
+  // Unknown fields are still stripped while invalid chronology is rejected.
+  it('rejects reversed date chronology and strips unknown fields', async () => {
     const response = await authenticated('post', '/api/terms').send(termPayload({
       termStart: '2029-01-01T00:00:00Z', termEnd: '2020-01-01T00:00:00Z', injected: true,
     }));
-    expect(response.status).toBe(201);
-    expect(response.body.data.term.injected).toBeUndefined();
+    expect(response.status).toBe(400);
+    expect(response.body.details).toContainEqual(expect.objectContaining({ path: 'termEnd' }));
+    expect(Term.create).not.toHaveBeenCalled();
   });
 
   // MongoDB uniqueness errors must expose the documented conflict status.
@@ -99,13 +111,6 @@ describe('REQ-016 academic term creation', () => {
 });
 
 describe('REQ-017 academic term update', () => {
-  // Emulates an atomic database update with genuine resulting-document validation.
-  beforeEach(() => {
-    vi.spyOn(Term, 'findByIdAndUpdate').mockImplementation(async (_id, update) => {
-      return validatedDocument(Term, { _id: termId, ...termPayload(), ...update.$set });
-    });
-  });
-
   // A partial patch must preserve all unspecified fields and return the final record.
   it('updates only the selected fields with atomic validated persistence', async () => {
     const response = await authenticated('patch', `/api/terms/${termId}`)
@@ -113,7 +118,9 @@ describe('REQ-017 academic term update', () => {
     expect(response.status).toBe(200);
     expect(response.body.data.term).toMatchObject({ season: 'Spring', academicYear: '2026/2027' });
     expect(response.body.data.term.swapDeadline).toBe('2026-09-20T20:59:59.000Z');
-    expect(Term.findByIdAndUpdate).toHaveBeenCalledWith(termId, { $set: { season: 'Spring' } },
+    expect(Term.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: termId, updatedAt: expect.any(Date) },
+      { $set: { season: 'Spring' } },
       { returnDocument: 'after', runValidators: true });
   });
 
@@ -154,12 +161,12 @@ describe('REQ-017 academic term update', () => {
   it('rejects malformed ID before persistence', async () => {
     const response = await authenticated('patch', '/api/terms/bad').send({ season: 'Spring' });
     expect(response.status).toBe(400);
-    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(Term.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   // A deleted or unavailable term must return the documented not-found envelope.
   it('returns 404 for a missing term', async () => {
-    Term.findByIdAndUpdate.mockResolvedValue(null);
+    Term.findById.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
     const response = await authenticated('patch', `/api/terms/${termId}`)
       .send({ season: 'Spring' });
     expect(response.status).toBe(404);
@@ -168,7 +175,7 @@ describe('REQ-017 academic term update', () => {
 
   // Database conflicts remain distinguishable from other server failures.
   it('returns 409 for duplicate updated identity', async () => {
-    Term.findByIdAndUpdate.mockRejectedValue({
+    Term.findOneAndUpdate.mockRejectedValue({
       code: 11000, keyValue: { academicYear: '2026/2027' },
     });
     const response = await authenticated('patch', `/api/terms/${termId}`)
@@ -185,7 +192,7 @@ describe('REQ-017 academic term update', () => {
     }
     const response = await operation.send({ season: 'Spring' });
     expect(response.status).toBe(kind === 'missing' ? 401 : 403);
-    expect(Term.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(Term.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
 

@@ -134,7 +134,10 @@ export default function TermsPage() {
         }
       }
     }
-    const nextErrors = { ...validateTermPayload(payload, updating ? termId : undefined), ...pickerErrors };
+    const nextErrors = {
+      ...validateTermPayload(payload, updating ? termId : undefined, updating ? originalTerm : undefined),
+      ...pickerErrors,
+    };
     setErrors(nextErrors);
     setMessage('');
     setSuccess('');
