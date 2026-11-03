@@ -4,10 +4,10 @@ This repo is a monorepo: one Git repository with two apps.
 `server/` is the backend (Node + Express + Mongoose, talking to MongoDB Atlas) and `client/` is the frontend
 (React + Vite). Everything is plain JavaScript (no TypeScript).
 
-The shared foundation exists: login, the `User` and `Student` models, role checks, the app shell and seed accounts.
-Academic-term creation/update (REQ-016/017), catalogue creation/viewing/editing (REQ-018/019/020)
-course-offering creation, viewing, editing, deletion and publishing (REQ-022 / REQ-023 / REQ-025 / REQ-026 / REQ-027) and the advising-student wallet (REQ-089) are also implemented. See the current
-file and API maps below; remaining features follow the "How to add a feature" steps.
+All 46 Sprint 1 requirements are implemented (login and roles, accounts, students, advisors, terms, catalogue, offerings,
+schedule templates and assignment, schedules, advising students, academic history, wallet, swap destinations), plus
+REQ-062, 074, 080 and 081. See the current file and API maps below. Sprint 2 work follows "Sprint 2: shared foundation,
+ownership and file map" and then the "How to add a feature" steps.
 
 Folders that contain only a `.gitkeep` file are intentionally empty. Put your files in them and leave the `.gitkeep` alone.
 
@@ -24,6 +24,7 @@ Folders that contain only a `.gitkeep` file are intentionally empty. Put your fi
 | `.editorconfig`, `.prettierrc` | Shared formatting rules. Run `npm run format` before committing.                                                                                   |
 | `README.md`                    | Quick start, plus the sections the course requires for the Sprint 2 README.                                                                        |
 | `CONTRIBUTING.md`              | Branching and pull request rules. Read it before your first branch.                                                                                |
+| `AGENTS.md`, `CLAUDE.md` | The rules every AI tool reads before it writes code (backend flow, UI kit, tests, git). `CLAUDE.md` only points to `AGENTS.md`. |
 
 ## server/ (backend)
 
@@ -36,13 +37,13 @@ Folders that contain only a `.gitkeep` file are intentionally empty. Put your fi
 | `src/config/env.js`       | Reads and checks environment variables. Import `env` from here instead of using `process.env`.                                                                                                                                                                                                                                                                                                                              |
 | `src/config/db.js`        | The MongoDB Atlas connection.                                                                                                                                                                                                                                                                                                                                                                                               |
 | `src/config/constants.js` | Shared enums and rules: `ROLES`, email domains, student ID format, majors. Add new shared values here.                                                                                                                                                                                                                                                                                                                      |
-| `src/routes/`             | **URL definitions.** One file per area, named `<name>.routes.js`, is mounted automatically at `/api/<name>` (`students.routes.js` becomes `/api/students`). A route file only wires a URL and its middleware to a controller function. Existing: `health.routes.js`, `auth.routes.js`, `advising-students.routes.js` (advising students: list, search, filter, details and preferences, REQ-050 to 053, 058), `profile.routes.js` (the logged-in user's own profile, REQ-004), `notifications.routes.js` (REQ-005), `users.routes.js` (administrator: list accounts, activate or deactivate), `courses.routes.js`, `terms.routes.js`, `advisor.routes.js`, `offerings.routes.js`, `schedule-assignments.routes.js`, `schedule-templates.routes.js`, `wallets.routes.js` (the advising student's own wallet, REQ-089), `preferences.routes.js` (REQ-057), `schedules.routes.js` (REQ-031/032/033/049), `students.routes.js` (coordinator/administrator students list, REQ-006), `advising-schedules.routes.js` (REQ-062/074/080/081). |
+| `src/routes/`             | **URL definitions.** One file per area, named `<name>.routes.js`, is mounted automatically at `/api/<name>` (`students.routes.js` becomes `/api/students`). A route file only wires a URL and its middleware to a controller function. Existing: `health.routes.js`, `auth.routes.js`, `advising-students.routes.js` (advising students: list, search, filter, details and preferences, REQ-050 to 053, 058), `profile.routes.js` (the logged-in user's own profile, REQ-004), `notifications.routes.js` (REQ-005), `users.routes.js` (administrator: list accounts, activate or deactivate), `courses.routes.js`, `terms.routes.js`, `advisors.routes.js`, `offerings.routes.js`, `schedule-assignments.routes.js`, `schedule-templates.routes.js`, `wallets.routes.js` (the advising student's own wallet, REQ-089), `preferences.routes.js` (REQ-057), `schedules.routes.js` (REQ-031/032/033/049), `students.routes.js` (coordinator/administrator students list, REQ-006), `advising-schedules.routes.js` (REQ-062/074/080/081). |
 | `src/controllers/`        | Receive the request, call a service, send `{ success: true, data }`. No business rules here. Existing: `auth.controller.js`, `advisingStudents.controller.js` (REQ-050 to 053, 058), `profile.controller.js` (the logged-in user's own profile, REQ-004), `notifications.controller.js` (REQ-005), `users.controller.js`, `course.controller.js`, `term.controller.js`, `advisor.controller.js`, `offering.controller.js`, `scheduleAssignment.controller.js`, `scheduleTemplate.controller.js`, `wallet.controller.js` (REQ-089), `preference.controller.js` (REQ-057), `schedule.controller.js` (REQ-031/032/033/049), `student.controller.js` (REQ-006), `advisingSchedule.controller.js` (REQ-062/074/080/081).                                                                                                                                                |
-| `src/services/`           | The real logic: business rules, database queries, calling other services (email, PDF). No `req` or `res` here. Existing: `auth.service.js`, `advisingStudents.service.js` (REQ-050 to 053, 058), `profile.service.js` (the logged-in user's own profile, REQ-004), `notification.service.js` (REQ-005; also exports `createNotification()` for other features), `users.service.js` (accounts list and activate/deactivate, REQ-010), `emailOTP.service.js`, `course.service.js`, `term.service.js`, `offering.service.js`, `scheduleAssignment.service.js`, `scheduleSessions.service.js`, `scheduleTemplate.service.js`, `wallet.service.js` (REQ-089), `preference.service.js` + `termLookup.js` (REQ-057), `schedule.service.js` + `scheduleLookup.js` (REQ-031/032/033; all schedule database reads are in `scheduleLookup.js`), `schedulePdf.service.js` (REQ-049), `student.service.js` (students list, search and filter, REQ-006 to 008),  `advisingSchedule.service.js` (REQ-062/074/080/081).                                                                                   |
+| `src/services/`           | The real logic: business rules, database queries, calling other services (email, PDF). No `req` or `res` here. Existing: `advisingStudents.service.js` (REQ-050 to 053, 058), `profile.service.js` (the logged-in user's own profile, REQ-004), `notification.service.js` (REQ-005; also exports `createNotification()` for other features), `users.service.js` (accounts list and activate/deactivate, REQ-010), `course.service.js`, `term.service.js`, `offering.service.js`, `scheduleAssignment.service.js`, `scheduleSessions.service.js`, `scheduleTemplate.service.js`, `wallet.service.js` (REQ-089), `preference.service.js` + `termLookup.js` (REQ-057), `schedule.service.js` + `scheduleLookup.js` (REQ-031/032/033; all schedule database reads are in `scheduleLookup.js`), `schedulePdf.service.js` (REQ-049), `student.service.js` (students list, search and filter, REQ-006 to 008),  `advisingSchedule.service.js` (REQ-062/074/080/081).                                                                                   |
 | `src/models/`             | Mongoose models (the database collections), one file per model. Existing: `User.js` (login identity of all 5 roles), `Student.js` (student academic profile), `RevokedToken.js` (logged-out login tokens, REQ-003), `Notification.js` (in-app notifications, REQ-005), `Term.js`, `Course.js`, `Offering.js`, `Schedule.js`, `ScheduleTemplate.js`, `Wallet.js` and `WalletTransaction.js` (wallet balance and its history, REQ-089), `Preference.js` (an advising student's ranked scheduling preferences, REQ-057), `AdvisingSchedule.js` (an advising student's schedule built by staff, REQ-062 on). See `docs/schema.md`.                                                                                                                                |
 | `src/middleware/`         | Code that runs before controllers. `authenticate` (valid, not logged-out login token required; sets `req.user` and `req.token`), `authorize(...roles)` (only these roles), `validate(joiSchema)` (checks the request body), `notFound`, `errorHandler`.                                                                                                                                                                     |
 | `src/utils/`              | Small helpers. `ApiError` (throw errors with a status code), `asyncHandler` (lets async controllers throw safely), `jwt` (sign and verify tokens; every token has a unique id), `password` (hash and compare).                                                                                                                                                                                                              |
-| `seeds/`                  | Scripts that fill the database with test data. `npm run seed` runs every `NN-name.seed.js` in order; `01-users.seed.js`, `02-notifications.seed.js`, `02-schedule-template-demo.seed.js`, `03-courses.seed.js`, `04-terms.seed.js`, `05-advising-reasons.seed.js`, `05-normal-students-demo.seed.js`, `06-wallets.seed.js` (demo wallets for 3 advising students, REQ-089), `07-schedule-templates-demo.seed.js` (CS semester 6 templates, students and one assignment for trying REQ-028/029/030), and `index.js` (the runner that executes every `NN-name.seed.js` in order).                                                                                                                                                          |
+| `seeds/`                  | Scripts that fill the database with test data. `npm run seed` runs every `NN-name.seed.js` in order; `01-users.seed.js`, `02-notifications.seed.js`, `02-schedule-template-demo.seed.js`, `03-courses.seed.js`, `04-terms.seed.js`, `05-advising-reasons.seed.js`, `05-normal-students-demo.seed.js`, `06-wallets.seed.js` (demo wallets for 3 advising students, REQ-089), `02-schedule-template-demo.seed.js` (CS semester 6 templates, students and one assignment for trying REQ-028/029/030), and `index.js` (the runner that executes every `NN-name.seed.js` in order).                                                                                                                                                          |
 | `tests/`                  | Automated backend tests (Vitest + Supertest), files end with `.test.js`. They run without a database.                                                                                                                                                                                                                                                                                                                       |
 
 Request flow: **route -> middleware (authenticate, authorize, validate) -> controller -> service -> model -> MongoDB**.
@@ -107,7 +108,7 @@ Model: `ScheduleTemplate` (see `docs/schema.md`, design decision 11). Every endp
 | `server/src/services/scheduleTemplateRules.js`                            | The pure rules: sessions needed from the hours, clashes, group match, completeness. No database.                    |
 | `server/src/services/templateUsage.js`                                    | Which templates a student schedule already uses (reads `schedules.template`).                                       |
 | `server/seeds/02-schedule-template-demo.seed.js`                          | Demo terms, courses and offerings for trying templates. Invented times and rooms.                                   |
-| `server/seeds/07-schedule-templates-demo.seed.js`                         | CS semester 6 (Winter 2026/2027): 6 students, groups 1 and 2 published (one student in group 1, small CSEN 603 labs), group 3 a partial draft. |
+| `server/seeds/02-schedule-template-demo.seed.js`                         | CS semester 6 (Winter 2026/2027): 6 students, groups 1 and 2 published (one student in group 1, small CSEN 603 labs), group 3 a partial draft. |
 | `server/tests/schedule-templates*.test.js`, `schedule-template-*.test.js` | Tests for the rules, the endpoints, the model and the seed.                                                         |
 | `client/src/api/scheduleTemplates.js`                                     | The API calls.                                                                                                      |
 | `client/src/pages/scheduleTemplates/`                                     | The list, create and edit pages (`/schedule-templates`, `/schedule-templates/new`, `/schedule-templates/:id/edit`). |
@@ -122,7 +123,7 @@ Model: `ScheduleTemplate` (see `docs/schema.md`, design decision 11). Every endp
 | `PROJECT_STRUCTURE.md` | This file. Update it when you add a new top-level folder.                                                          |
 | `schema.md`            | The database design: every collection, key fields and relationships. Update it in the same PR as any model change. |
 | `ATLAS_SETUP.md`       | How to create and connect the MongoDB Atlas database.                                                              |
-| `REQ-22.md`            | Course-offering API contract, current scope and portable manual test steps.                                        |
+| `UI_GUIDE.md` | How every page looks and behaves: the UI kit components and one recipe per page type. |
 
 ## Academic terms: current implementation (REQ-016/017)
 
@@ -144,8 +145,6 @@ The existing folder descriptions above remain applicable. These files extend the
 | `server/tests/terms.test.js`, `client/tests/terms.test.jsx`              | Existing automated term regressions; backend HTTP/model/deadline checks and frontend form/API/role/timezone checks.                                                                     |
 | `server/tests/terms-live.qa.js`, `server/tests/terms-browser-live.qa.js` | Opt-in live Atlas/API and browser-backed persistence verification. Retain database test records under current agent instructions.                                                       |
 | `server/tests/terms-ui-fixture.js`                                       | In-memory browser fixture; its results do not establish real database persistence.                                                                                                      |
-| `codex-agent-notes/features/`                                            | Feature decisions, per-file change records and independent review handoffs.                                                                                                             |
-| `codex-agent-notes/test-logs/`                                           | Standardized QA reports and manual test instructions.                                                                                                                                   |
 
 ### API contract
 
@@ -174,7 +173,6 @@ Run `npm run dev:server` and `npm run dev:client` from the repository root in se
 
 Pickers support seconds and milliseconds. Invalid calendar values and nonexistent local daylight-saving times are rejected. A newly selected time in a repeated daylight-saving hour uses the browser's first occurrence; unchanged loaded values preserve their original instant, including a second occurrence and millisecond precision.
 
-Current manual reports: `codex-agent-notes/test-logs/feature_req_016_test_05_10_2026.md`, `feature_req_017_test_05_10_2026.md` and `feature_academic_term_picker_test_05_10_2026.md` in the same folder. The picker report supersedes older manual ISO/typed-ID instructions. Existing regression commands are `npm --prefix server test` and `npm --prefix client test`; lint/build use `npm --prefix client run lint` and `npm run build`. Consult report prerequisites before running opt-in live QA; database test records must be retained, and no database reset is implied.
 
 Term administration supplies persisted deadlines and the reusable guard only. Owners of dependent advising/swap requirements must load the current stored deadline and check it immediately before their mutation, with their own authorization and atomicity controls. Those action endpoints are outside REQ-016/017; the guard's tests do not establish enforcement in absent workflows.
 
@@ -289,7 +287,7 @@ course/term pair. Unknown fields are stripped by shared validation.
 
 At least one instructor, eligible group and teaching slot is required. Lecture,
 tutorial and lab combinations are optional; lab-only is valid. Exact field rules and
-a request example are in [REQ-22.md](REQ-22.md). Invalid fields display inline messages;
+Invalid fields display inline messages;
 local errors, server validation paths, missing references and duplicate reference
 errors focus and center the first affected control after rendering. Unmapped request
 errors appear in the feedback area. Failed requests preserve entered values; successful
@@ -353,7 +351,6 @@ template options select only published offerings in the requested term, and seat
 atomically requires the offering to remain published. An unpublished offering stays visible
 to an administrator but cannot be used for scheduling.
 
-See [REQ-22.md](REQ-22.md) and [REQ-23.md](REQ-23.md) for manual frontend, API and database verification. The latest
 post-merge automated run passed 345 backend and 55 client cases plus build/lint; earlier
 REQ-022 live database/browser checks establish creation persistence before the final
 merge. Live checks were not rerun after that merge. Documentation-only changes do not
@@ -477,6 +474,96 @@ normal students only.
 | `client/src/api/swapDestinations.js` | The API calls. |
 | `client/src/pages/swapDestinations/SwapDestinationsPage.jsx` | The Swap Destinations page (`/swap-destinations`): term choice, the student's group and the eligible groups. |
 | `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
+
+## Sprint 2: shared foundation, ownership and file map
+
+Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
+other's files, every area below has one owner and its own files. Anything used by three or more people is built first by
+Khalid ("Wave 0") and merged into `dev` before the others depend on it. The database side of every row is in
+[schema.md](schema.md), "Sprint 2 design (contract)".
+
+### Wave 0: shared foundation (Khalid, merged into dev first)
+
+| Item | Where | What it gives everyone |
+| --- | --- | --- |
+| Constants | `server/src/config/constants.js` | Every Sprint 2 status enum, rate and credit limit, in one PR. Nobody else edits this file for Sprint 2. |
+| Notifications | `server/src/services/notification.service.js` (`notifyEvent`), `server/src/config/notificationEvents.js` | One call per event, one catalogue of events, titles and recipients. |
+| Workflow state | `server/src/services/workflowState.service.js` (`recomputeWorkflowState`), `server/src/services/workflowRules/*.rule.js` | `workflowStatus` and `blockingStep` are derived. Each area adds one rule file; rule files load automatically. |
+| List helper | `server/src/utils/pagination.js` (`parsePage`, `paginate`, `buildMeta`) | The `{ page, limit, total, pages }` meta used by every list, search and filter endpoint. |
+| Transactions | `server/src/utils/transaction.js` (`runInTransaction`) | Safe multi-document changes: swap, slot change, slot assignment, payment, refund. |
+| Client areas | `client/src/areas/<area>.jsx`, collected by `App.jsx` and `layouts/navItems.js` | Each area exports its own `routes` and `navItems`, so nobody edits `App.jsx` or `navItems.js` (the biggest merge-conflict spots). |
+| UI kit and theme | `client/src/ui/`, `client/src/theme.js` | Same layout, tables, filters, dialogs, states and colours on every page. See "UI kit" below. |
+| AI and style rules | `AGENTS.md`, `CLAUDE.md`, `docs/UI_GUIDE.md`, `npm run check:ui` | The rules every AI tool reads, the page recipes, and a check that fails the PR when the kit is bypassed. |
+| Docs and PR template | this file, `schema.md`, `.github/pull_request_template.md` | A UI checklist and a screenshot per new page in every PR. |
+
+### Ownership and file map
+
+Route files are mounted automatically at `/api/<file name>`. A route file belongs to one owner; when two people work in the
+same area they get separate route files, so there is never a shared file to edit. Server files are in
+`server/src/<folder>/` and client files in `client/src/<folder>/`.
+
+| Area | REQ | Owner | Route file (URL) | Server files | Client files |
+| --- | --- | --- | --- | --- | --- |
+| Notification events | 117, 119 | Khalid | `notifications.routes.js` (existing) | `notification.service.js`, `notificationEvents.js` | `NotificationBell.jsx`, `NotificationsPage.jsx` (existing) |
+| Calendar sync | 116 | Khalid | `calendar.routes.js` (`/api/calendar`) | `calendar.controller.js`, `calendar.service.js`, `CalendarConnection.js` | `api/calendar.js`, `pages/calendar/` |
+| Swap requests | 035-039 | Youssef Rafik | `swap-requests.routes.js` (`/api/swap-requests`) | `swapRequest.controller.js`, `swapRequest.service.js`, `SwapRequest.js` | `api/swapRequests.js`, `pages/swapRequests/` |
+| Slot change, student | 040-042 | Youssef Rafik | `slot-change-requests.routes.js` (`/api/slot-change-requests`) | `slotChangeRequest.controller.js`, `slotChangeRequest.service.js`, `SlotChangeRequest.js` | `api/slotChangeRequests.js`, `pages/slotChangeRequests/` |
+| Slot change, staff | 043-048 | Aly | `slot-change-reviews.routes.js` (`/api/slot-change-reviews`) | `slotChangeReview.controller.js`, `slotChangeReview.service.js` (same model) | `api/slotChangeReviews.js`, `pages/slotChangeReviews/` |
+| Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-slots.routes.js` (`/api/advising-slots`); reopen is added to `advising-schedules.routes.js` | `advisingSlots.service.js`, `advisingValidation.service.js`, `advisingSchedule.service.js` (existing) | `components/draft/SlotPicker.jsx`, `ValidationIssuesPanel.jsx`; he owns `DraftEditorPage.jsx` |
+| Draft courses, mandatory courses, hours | 063, 071-073 | Abdelrahman Ossama | `advising-courses.routes.js` (`/api/advising-courses`) | `advisingCourses.service.js` | `components/draft/MandatoryCoursesPanel.jsx`, `CreditHoursSummary.jsx` |
+| Eligible courses | 070 | Zeiad | `eligible-courses.routes.js` (`/api/eligible-courses`) | `eligibleCourses.service.js` | `components/draft/EligibleCoursesPanel.jsx` |
+| Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |
+| Advising summary, allowance, bachelor project | 059, 060 | Abdulrahman Mohamed | `advising-students.routes.js` (existing), `bachelor-projects.routes.js` (`/api/bachelor-projects`) | `creditRules.service.js` (`allowedCreditHours`), `bachelorProject.service.js` | `AdvisingStudentDetailsPage.jsx` (existing), `pages/bachelorProjects/` |
+| Extra hours: advisor and Coordinator | 083-087, 095, 096 | Eslam | `extra-hours.routes.js` (`/api/extra-hours`) | `extraHours.controller.js`, `extraHours.service.js`, `ExtraHoursRequest.js` | `api/extraHours.js`, `pages/extraHours/` |
+| Extra hours: student settlement | 088, 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `payment.service.js`, `receiptPdf.service.js`, `FinancialRecord.js` | `api/myExtraHours.js`, `pages/myExtraHours/` |
+| Financial reversals | 102 | Omar Ahmed | `financial-reversals.routes.js` (`/api/financial-reversals`) | `reversal.service.js` | `pages/financialRecords/ReversalDialog.jsx` |
+| Financial records | 098-101, 127 | Omar Elhousseiny | `financial-records.routes.js` (`/api/financial-records`) | `financialRecord.controller.js`, `financialRecord.service.js` | `api/financialRecords.js`, `pages/financialRecords/` |
+| Schedule activity history | 123-126 | Omar Elhousseiny | `schedule-activity.routes.js` (`/api/schedule-activity`) | `scheduleActivity.controller.js`, `scheduleActivity.service.js` (`recordScheduleActivity`), `ScheduleActivity.js`, `utils/csvExport.js` | `api/scheduleActivity.js`, `pages/scheduleActivity/` |
+| Pending-work dashboard | 122 | Omar Elhousseiny | `dashboard.routes.js` (`/api/dashboard`) | `dashboard.controller.js`, `dashboard.service.js` | `pages/dashboard/PendingWorkPage.jsx` |
+| Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
+| Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
+| Graduation lists, student views | 110-112, 114, 115 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | events in `notificationEvents.js` | none |
+| Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
+| Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |
+| Probation warning email | 118 | Abdulrahman Mohamed | none (job) | `server/src/jobs/probationWarning.job.js` | none |
+
+Rules for working in this map:
+
+- Draft editor: Youssef Roshdy owns `DraftEditorPage.jsx`. Other people build their part as a component in
+  `components/draft/` and add one line to the page.
+- Add your own row to this table when you create a new area, and update the docs in the same PR (existing rule).
+- Seed files: Sprint 2 uses the numbers 10 to 19, one per slot (see schema.md, decision 21).
+- Every API reply, role check, validation and test follows the "How to add a feature" checklist below.
+
+### UI kit (`client/src/ui/`)
+
+One barrel file, `client/src/ui/index.js`. Pages import from it and never build their own tables, dialogs or status colours.
+`/ui-kit` (development only) shows every component and is the visual reference. The page recipes, the design language and
+the rubric mapping are in [UI_GUIDE.md](UI_GUIDE.md); the rules for AI tools are in `AGENTS.md` at the repository root.
+
+| Group | Components and helpers |
+| --- | --- |
+| Layout | `PageContainer`, `PageHeader` (title, description, status chips, actions), `SectionCard`, `DetailsList`, `StatCard`, `WorkflowStepper` |
+| Lists | `DataTable` (columns, loading, empty and error states, row click, pagination), `FilterBar` (search that waits while typing, filters, clear), `useUrlListState` (search, filters and page kept in the URL) |
+| Feedback | `StatusChip` (the single mapping from every status to a colour; add statuses in `ui/statusTone.js`), `useNotify` (success and error messages), `ConfirmDialog`, `FormDialog`, `EmptyState`, `ErrorState` (with retry), `LoadingState`, `InlineAlert` |
+| Forms | `FormActions` (Cancel and Save in the same place and order); `getErrorMessage` and `getFieldErrors` for server errors |
+
+The layout (`client/src/layouts/`) gives every page, without any work from the page author: the grouped sidebar, a top bar with page search
+(Ctrl+K), notifications, light and dark mode and the account menu, and a breadcrumb trail with an on-screen Back button built from the URL.
+The theme (`client/src/theme.js`) holds the palette, font (Inter), shape and component defaults for both colour modes.
+
+Client areas: each area has `client/src/areas/<area>.jsx` exporting `routes`, `navItems` and optionally `homeWidgets` (cards for the home
+page). `App.jsx` and `layouts/navItems.js` collect them. Sprint 1 pages stay in `App.jsx` until the revamp week moves them.
+
+The rules, also written in `AGENTS.md` and `docs/UI_GUIDE.md`:
+
+- Colours, spacing and type come from `theme.js` only: no hex colours, no inline `style`, no `sx` colour literals.
+- Every page is `PageContainer` > `PageHeader` > `SectionCard`s, built from one recipe in `docs/UI_GUIDE.md` (list, details, form, request and decision, dashboard).
+- Every data view shows loading, empty and error states. Every destructive action uses `ConfirmDialog`. Never `alert()` or `window.confirm()`.
+- Every status shown to a user goes through `StatusChip`.
+- `npm run check:ui` (client) runs in CI and fails the PR on bypasses (raw MUI table imports, hex colours, inline styles, `alert`). Sprint 1 files that
+  still break the rules are listed in `client/scripts/check-ui-baseline.json` until the revamp week; new files must be clean.
 
 ## How to add a feature (checklist)
 
