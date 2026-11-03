@@ -125,7 +125,7 @@ export const ADVISING_SCHEDULE_STATUS = Object.freeze({
 export const ADVISING_SCHEDULE_STATUS_VALUES = Object.values(ADVISING_SCHEDULE_STATUS);
 
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
-export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule'];
+export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule', 'swap', 'request', 'payment', 'graduation'];
 
 // REQ-028: standard schedule templates for normal students.
 export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
@@ -145,3 +145,111 @@ export const RECORD_STATUSES = ['passed', 'failed', 'current', 'unattended'];
 export const SITTINGS = ['regular', 'first_makeup', 'second_makeup'];
 // Student.major uses CS; the course catalogue uses CSEN.
 export const MAJOR_TO_CATALOGUE = Object.freeze({ CS: 'CSEN', DMET: 'DMET' });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sprint 2 shared constants (docs/schema.md, "Sprint 2 design"). Khalid owns this block: other people do not edit it,
+// they ask. Every status is stored exactly as written here.
+// ---------------------------------------------------------------------------------------------------------------
+
+// REQ-035 to 039: a normal student's whole-schedule swap request.
+export const SWAP_REQUEST_STATUS = Object.freeze({
+  OPEN: 'open',
+  COMPLETED: 'completed',
+  WITHDRAWN: 'withdrawn',
+  EXPIRED: 'expired',
+});
+export const SWAP_REQUEST_STATUS_VALUES = Object.values(SWAP_REQUEST_STATUS);
+
+// REQ-040 to 048: an advising student's request to change one slot.
+export const SLOT_CHANGE_STATUS = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  WITHDRAWN: 'withdrawn',
+});
+export const SLOT_CHANGE_STATUS_VALUES = Object.values(SLOT_CHANGE_STATUS);
+
+// REQ-064 to 069: an advisor's request to remove a mandatory course.
+export const MANDATORY_REMOVAL_STATUS = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+});
+export const MANDATORY_REMOVAL_STATUS_VALUES = Object.values(MANDATORY_REMOVAL_STATUS);
+export const MANDATORY_REMOVAL_REASONS = Object.freeze({
+  MAKEUP_ELIGIBILITY: 'makeup_eligibility',
+  DEFERRAL_OVER_157_HOURS: 'deferral_over_157_hours',
+  RESTRICTED_COURSE_PAIR: 'restricted_course_pair',
+});
+export const MANDATORY_REMOVAL_REASON_VALUES = Object.values(MANDATORY_REMOVAL_REASONS);
+
+// REQ-083 to 087, 096: the coordinator's decision on an extra-hours request.
+export const EXTRA_HOURS_DECISION = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  WITHDRAWN: 'withdrawn',
+});
+export const EXTRA_HOURS_DECISION_VALUES = Object.values(EXTRA_HOURS_DECISION);
+
+// REQ-090 to 095, 102: the student's settlement of an approved extra-hours request.
+export const SETTLEMENT_STATUS = Object.freeze({
+  AWAITING_PAYMENT_CHOICE: 'awaiting_payment_choice',
+  PAID: 'paid',
+  DEFERRED_TO_NEXT_INSTALLMENT: 'deferred_to_next_installment',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  REFUNDED: 'refunded',
+});
+export const SETTLEMENT_STATUS_VALUES = Object.values(SETTLEMENT_STATUS);
+export const SETTLEMENT_OPTIONS = Object.freeze({ PAY_NOW: 'pay_now', NEXT_INSTALLMENT: 'next_installment' });
+export const SETTLEMENT_OPTION_VALUES = Object.values(SETTLEMENT_OPTIONS);
+export const PAYMENT_METHODS = Object.freeze({ WALLET: 'wallet', GATEWAY: 'gateway' });
+export const PAYMENT_METHOD_VALUES = Object.values(PAYMENT_METHODS);
+
+// REQ-091 to 102, 127: one payment, deferred charge or reversal.
+export const FINANCIAL_RECORD_STATUS = Object.freeze({
+  PAID: 'paid',
+  DEFERRED: 'deferred',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  REFUNDED: 'refunded',
+});
+export const FINANCIAL_RECORD_STATUS_VALUES = Object.values(FINANCIAL_RECORD_STATUS);
+
+// REQ-103 to 114: graduation plans and exit exams.
+export const GRADUATION_PLAN_STATUS = Object.freeze({ DRAFT: 'draft', SUBMITTED: 'submitted', ACCEPTED: 'accepted' });
+export const GRADUATION_PLAN_STATUS_VALUES = Object.values(GRADUATION_PLAN_STATUS);
+export const EXIT_EXAM_STATUS = Object.freeze({ PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' });
+export const EXIT_EXAM_STATUS_VALUES = Object.values(EXIT_EXAM_STATUS);
+
+// REQ-081, 082, 123 to 126: the log of processing and reopening an advising schedule.
+export const SCHEDULE_ACTIVITY_ACTIONS = Object.freeze({ PROCESSED: 'processed', REOPENED: 'reopened' });
+export const SCHEDULE_ACTIVITY_ACTION_VALUES = Object.values(SCHEDULE_ACTIVITY_ACTIONS);
+
+// REQ-116: supported calendar providers.
+export const CALENDAR_PROVIDERS = Object.freeze({ GOOGLE: 'google', OUTLOOK: 'outlook' });
+export const CALENDAR_PROVIDER_VALUES = Object.values(CALENDAR_PROVIDERS);
+
+// REQ-118, 121: what a ReminderLog row remembers.
+export const REMINDER_KINDS = Object.freeze({ ADVISING_DEADLINE: 'advising_deadline', PROBATION_WARNING: 'probation_warning' });
+export const REMINDER_KIND_VALUES = Object.values(REMINDER_KINDS);
+
+// REQ-083: price of extra credit hours, in whole EGP per hour.
+export const EXTRA_HOURS_RATES = Object.freeze({ REPEATED_COURSE_PER_HOUR: 1000, NEW_COURSE_PER_HOUR: 800 });
+
+// REQ-059, 063, 073, 079, 083: credit-hour limits. The one calculation that uses them is allowedCreditHours(student)
+// (REQ-059). Semesters below 3 are not given in the workbook table: the REQ-059 owner decides them with the PM.
+export const CREDIT_HOUR_LIMITS = Object.freeze({
+  allowanceBySemester: Object.freeze([
+    Object.freeze({ fromSemester: 3, toSemester: 4, hours: 34 }),
+    Object.freeze({ fromSemester: 5, toSemester: 6, hours: 30 }),
+    Object.freeze({ fromSemester: 7, toSemester: 7, hours: 28 }),
+    Object.freeze({ fromSemester: 8, toSemester: null, hours: 24 }), // 8 and later
+  ]),
+  maximumHours: 34,
+  // A student on probation (GPA 3.70 or above in this workbook's convention) gets 25% fewer hours, rounded up.
+  probation: Object.freeze({ gpaThreshold: 3.7, reductionPercent: 25 }),
+  // A student who will not graduate within a year may take at most this many hours above the allowance.
+  extraHoursMaxNotGraduatingWithinYear: 3,
+});
