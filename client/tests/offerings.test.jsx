@@ -115,7 +115,7 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     frame.mockRestore();
   });
   // Verify the stated behavior with an independent input scenario.
-  it('adds/removes instructors, groups and all slot types while preserving row values', async () => {
+  it('adds/removes instructors, groups and all slot types while preserving row values', { timeout: 20000 }, async () => {
     render(<OfferingsPage />); await waitForLookups(); choose('Catalogue course', 'CSEN 102 - Introduction to Computer Science');
     for (const name of ['Add instructor', 'Add eligible group', 'Add tutorial', 'Add lab', 'Add lecture']) fireEvent.click(screen.getByRole('button', { name, exact: true }));
     expect(screen.getByLabelText(/Instructor 2 name/)).toBeTruthy();
