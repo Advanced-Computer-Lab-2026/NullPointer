@@ -254,7 +254,7 @@ that file for Sprint 2 constants)
 | `CALENDAR_PROVIDERS` | `google`, `outlook` | 116 |
 | `EXTRA_HOURS_RATES` | repeated course 1000 EGP per hour, new course 800 EGP per hour | 083 |
 | `CREDIT_HOUR_LIMITS` | allowance by semester (3-4: 34, 5-6: 30, 7: 28, 8 and later: 24), maximum 34, probation at GPA 3.70 or above (25% fewer hours, rounded up), extra hours above the allowance for a student not graduating within a year: at most 3 | 059, 063, 073, 079, 083 |
-| `NOTIFICATION_TYPES`, `NOTIFICATION_EVENTS` | one entry per event, see decision 16 | 117, 119, 120 and every feature that notifies |
+| `NOTIFICATION_TYPES` (`constants.js`), `NOTIFICATION_EVENTS` (`config/notificationEvents.js`) | one catalogue entry per event, see decision 16 | 117, 119, 120 and every feature that notifies |
 
 **New collections**
 
@@ -285,17 +285,29 @@ that file for Sprint 2 constants)
 - `Wallet` and `WalletTransaction`: `related.kind` also takes `ExtraHoursRequest` and `FinancialRecord`. The writers are
   REQ-091 (debit) and REQ-102 (credit) and follow decision 15.
 
-**Workflow status and blocking step for Sprint 2** (proposed; Khalid confirms and updates this table in Wave 0)
+**Workflow status and blocking step for Sprint 2.** Every value below already exists in `constants.js`
+(`NORMAL_WORKFLOW_STATUSES`, `ADVISING_WORKFLOW_STATUSES`, `BLOCKING_STEPS`), so Sprint 2 adds no new status. The only decision
+is when each one applies. Each area adds one rule file in `server/src/services/workflowRules/` (decision 17) and calls
+`recomputeWorkflowState(studentId)` after its action.
 
-| Student | `workflowStatus` | `blockingStep` |
-|---|---|---|
-| Normal | `Swap Open` | Waiting for another student to complete the swap |
-| Normal | `Swap Completed` | none |
-| Advising | `Draft` (exists) | Advisor to complete the draft (exists) |
-| Advising | `Ready for Student Review` (exists) | Student review or slot-change request (exists) |
-| Advising | `Pending Approval` | Coordinator to decide the slot-change, mandatory-removal or extra-hours request (one value each) |
-| Advising | `Awaiting Settlement` | Student to choose a payment option, or Student to complete the payment |
-| Advising | `Processed` (exists) | none |
+| Student | `workflowStatus` | `blockingStep` | Rule file (owner) |
+|---|---|---|---|
+| Normal | `Schedule Assigned` | none | `normalSchedule.rule.js` (Wave 0, built) |
+| Normal | `Swap Request Open` | `Swap request awaiting review` | `swap.rule.js` (Youssef Rafik) |
+| Normal | `Swap Completed`, `Swap Withdrawn`, `Swap Expired` | none | `swap.rule.js` (Youssef Rafik) |
+| Advising | `Draft` | `Advisor to complete the draft` | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Ready for Student Review` | `Student review or slot-change request` | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Change Request Pending` | `Slot-change request decision` | `slotChange.rule.js` (Aly) |
+| Advising | `Pending Approval` | `Approval pending` (a mandatory-removal or extra-hours request waits for the Coordinator) | `approval.rule.js` (Eslam, with Abdelrahman Ossama's removal requests) |
+| Advising | `Awaiting Payment Choice` | `Student payment choice` | `settlement.rule.js` (Omar Ahmed) |
+| Advising | `Deferred to Next Installment` | `Awaiting settlement (next installment)` | `settlement.rule.js` (Omar Ahmed) |
+| Advising | `Ready to Process` | `Advisor to process the schedule` | `readyToProcess.rule.js` (Youssef Roshdy) |
+| Advising | `Processed` | none | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Reopened` | `Advisor to update the reopened schedule` | `reopened.rule.js` (Youssef Roshdy) |
+
+Priorities: the base schedule rules have priority 10; a rule for an open request uses 50; "Reopened" uses 60. The highest priority
+that returns a result wins. The Sprint 1 code that writes these two fields directly (`recordWorkflow` in the advising schedule service,
+the schedule assignment service) stays as it is; new Sprint 2 actions call `recomputeWorkflowState` instead.
 
 ## Relationships
 
@@ -386,9 +398,11 @@ These are read by several features. Adding a field is fine; renaming, removing o
     A refund is the same in reverse and is allowed only while the record is `paid`, so it cannot happen twice. Choosing
     "next installment" (092) creates a `deferred` `FinancialRecord` and never touches the wallet. The gateway is a sandbox:
     store only its reference and status, never card data.
-16. **Notifications.** `NOTIFICATION_EVENTS` is the one catalogue: each event key has a type, a title and its recipients.
-    Feature owners call `notifyEvent('swap.completed', { ... })` once their change is saved; a failing notification
-    never rolls the change back. Khalid checks REQ-117, 119 and 120 end to end at the end of the sprint.
+16. **Notifications.** `NOTIFICATION_EVENTS` (`server/src/config/notificationEvents.js`) is the one catalogue: each event key has a type,
+    recipients, a title and a message. Feature owners call `notifyEvent('swap.completed', { users: [...], requestId, actor, ... })`
+    from `notification.service.js` once their change is saved (never inside `runInTransaction`); the catalogue decides the rest. A failing
+    notification never rolls the change back, and the person who did the action (`actor`) is not notified. `Notification.event` stores the
+    key. Khalid checks REQ-117, 119 and 120 end to end at the end of the sprint. To add an event, ask Khalid.
 17. **Workflow status is derived.** `recomputeWorkflowState(studentId)` (`workflowState.service.js`, Khalid) reads the
     student's schedule and open requests and writes `workflowStatus` and `blockingStep`. Each area adds one small rule file in
     `server/src/services/workflowRules/` (loaded automatically, like routes) and calls the function after its action. Nobody

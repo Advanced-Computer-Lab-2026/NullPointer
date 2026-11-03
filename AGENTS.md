@@ -8,7 +8,7 @@ Database: `docs/schema.md`. UI: `docs/UI_GUIDE.md`.
 
 1. Do not run `git add`, `git commit`, `git checkout`, `git push` or any command that changes git history. The developer makes the commits.
 2. Do not touch `.env` files, run seeds, or change the database unless the task says so.
-3. Work only inside the files your task names. Shared files (`constants.js`, `notification.service.js`, `theme.js`, `src/ui/*`, `App.jsx`, `navItems.js`) belong to the Scrum Master (Wave 0). If you need a change there, say so instead of editing.
+3. Work only inside the files your task names. Shared files (`constants.js`, `notificationEvents.js`, `notification.service.js`, `workflowState.service.js`, `theme.js`, `src/ui/*`, `App.jsx`, `navItems.js`) belong to the Scrum Master (Wave 0). If you need a change there, say so instead of editing.
 4. New files use LF line endings. If an edit fails once, rewrite the whole file.
 5. Finish by running the verify commands below and report the result. Stop and report if something fails; do not paper over it.
 
@@ -18,9 +18,12 @@ Database: `docs/schema.md`. UI: `docs/UI_GUIDE.md`.
 - A route file `server/src/routes/<name>.routes.js` is mounted at `/api/<name>`. One owner per route file.
 - Reply shape is `{ success, data, meta? }`; errors use `ApiError`. Lists return `meta: { page, limit, total, pages }`.
 - Validate input with Joi. Check the role on the server for every endpoint.
-- Seat counts change atomically on `Offering.slots` (`assignedCount`). Money and multi-document changes use `runInTransaction()`.
-- A change a user must hear about calls `notifyEvent()` after it is saved. Never write `workflowStatus` or `blockingStep` by hand; call `recomputeWorkflowState()`.
-- Constants and statuses come from `server/src/config/constants.js`; never repeat the strings.
+- Seat counts change atomically on `Offering.slots` (`assignedCount`). A change that touches several documents (swap, slot change, payment, refund) runs inside `runInTransaction()`.
+- A change a user must hear about calls `notifyEvent('<event.key>', { users, actor, requestId, ... })` AFTER it is saved and outside any transaction. Events live in `config/notificationEvents.js`; ask the Scrum Master for a new one.
+- Never write `workflowStatus` or `blockingStep` by hand. Add one rule file in `services/workflowRules/` for your area and call `recomputeWorkflowState(studentId)` after your action.
+- Lists use `parsePage()` and `paginate()` from `utils/pagination.js` and reply `{ items, meta: { page, limit, total, pages } }`.
+- Constants and statuses come from `server/src/config/constants.js`; never repeat the strings. Do not edit the Sprint 2 block there; ask.
+- Usage and test snippets for all of these helpers: `docs/SERVER_HELPERS.md`.
 - Every endpoint gets a Vitest test in `server/tests/`.
 
 ## Frontend rules (client/)
