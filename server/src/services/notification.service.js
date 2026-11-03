@@ -1,10 +1,72 @@
 import Notification from '../models/Notification.js';
+import User from '../models/User.js';
+import { NOTIFICATION_EVENTS, USERS } from '../config/notificationEvents.js';
 import { ApiError } from '../utils/ApiError.js';
 
-// REQ-005. For other features: call createNotification() when something happens that a user should know about.
-// Example: await createNotification({ user: advisorId, type: 'advising', title: 'New student', message: '...' });
-export const createNotification = ({ user, type = 'general', title, message, ref }) =>
-  Notification.create({ user, type, title, message, ref });
+// REQ-005. Low level: one notification for one user. Features should call notifyEvent() below instead.
+export const createNotification = ({ user, type = 'general', title, message, ref, event }) =>
+  Notification.create({ user, type, title, message, ref, event });
+
+const clip = (value, max) => String(value ?? '').slice(0, max);
+
+// Who gets the event: the users named in payload.users, or every active user with the event's role.
+// The person who did the action (payload.actor) is never notified about their own action.
+async function resolveRecipients(event, payload) {
+  let ids;
+  if (event.recipients === USERS) {
+    ids = (payload.users ?? []).map((user) => user?._id ?? user);
+  } else {
+    const found = await User.find({ role: event.recipients.role, isActive: true }).select('_id').lean();
+    ids = found.map((user) => user._id);
+  }
+  const skip = payload.actor ? String(payload.actor?._id ?? payload.actor) : null;
+  const seen = new Set();
+  return ids.filter((id) => {
+    if (!id) return false;
+    const key = String(id);
+    if (key === skip || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// REQ-117, 119, 120 and every Sprint 2 feature: call this AFTER your change is saved (never inside runInTransaction).
+//   await notifyEvent('swap.completed', { users: [requesterUserId, otherUserId], requestId, newGroup: 4, actor: userId });
+// The catalogue (config/notificationEvents.js) decides the type, title, message and recipients. Payload: `users` (user ids,
+// for events sent to named people), `actor` (not notified), `requestId` (what the notification links to), and the details
+// the event message uses. A failure here is logged and never undoes your change. In tests an unknown event key throws, so
+// a typo is caught; in production it is only logged. Returns { sent }.
+export async function notifyEvent(eventKey, payload = {}) {
+  const event = NOTIFICATION_EVENTS[eventKey];
+  if (!event) {
+    const error = new Error(`Unknown notification event: ${eventKey}`);
+    if (process.env.NODE_ENV !== 'production') throw error;
+    console.error(error.message);
+    return { sent: 0 };
+  }
+  try {
+    const recipients = await resolveRecipients(event, payload);
+    const ref = event.ref?.(payload);
+    const results = await Promise.allSettled(
+      recipients.map((user) =>
+        createNotification({
+          user,
+          type: event.type,
+          event: eventKey,
+          title: clip(event.title(payload), 120),
+          message: clip(event.message(payload), 1000),
+          ref,
+        }),
+      ),
+    );
+    const failed = results.filter((result) => result.status === 'rejected');
+    if (failed.length) console.error(`notifyEvent(${eventKey}): ${failed.length} notification(s) failed`, failed[0].reason);
+    return { sent: results.length - failed.length };
+  } catch (err) {
+    console.error(`notifyEvent(${eventKey}) failed`, err);
+    return { sent: 0 };
+  }
+}
 
 // The logged-in user's own notifications, newest first. `unreadOnly` filters to the unread ones.
 export const listMyNotifications = async (userId, { page = 1, limit = 20, unreadOnly = false } = {}) => {
