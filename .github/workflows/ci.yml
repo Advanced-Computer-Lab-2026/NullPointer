@@ -18,8 +18,11 @@ jobs:
         run: |
           npm ci
           npm test
-      - name: Client build
+      - name: Client lint, UI kit check, tests and build
         working-directory: client
         run: |
           npm ci
+          npm run lint
+          npm run check:ui
+          npm test
           npm run build
