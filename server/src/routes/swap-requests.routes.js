@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import { ROLES } from '../config/constants.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { authorize } from '../middleware/authorize.js';
+import { validate } from '../middleware/validate.js';
+import {
+  createSwapRequestSchema,
+  currentSwapRequestQuerySchema,
+} from '../middleware/swapRequest.validation.js';
+import * as swapRequestController from '../controllers/swapRequest.controller.js';
+
+// Mounted automatically at /api/swap-requests (REQ-035 to 039, normal students). Owner: Youssef Rafik.
+const router = Router();
+
+router.get(
+  '/current',
+  authenticate,
+  authorize(ROLES.NORMAL_STUDENT),
+  validate(currentSwapRequestQuerySchema, 'query'),
+  swapRequestController.getCurrentSwapRequest,
+); // REQ-035
+
+router.post(
+  '/',
+  authenticate,
+  authorize(ROLES.NORMAL_STUDENT),
+  validate(createSwapRequestSchema),
+  swapRequestController.createSwapRequest,
+); // REQ-035
+
+export default router;
