@@ -40,6 +40,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
 | `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
 | `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
+| `CalendarConnection` (**built**) | A student's OAuth link to Google Calendar and the events the app made there (REQ-116). Never the calendar password. | `user` (-> User), `provider` (`CALENDAR_PROVIDERS`), `accountEmail`, `tokens` (`access`, `refresh` encrypted by `utils/tokenCrypto.js`, `expiresAt`, `scope`; `select: false`), `calendarId` (`primary`), `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil` (sync lock), `events[]` (`key` = `term:offering:slot:week`, `externalId`); unique on user + provider | 116 |
 | `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 
 ### Planned (Sprint 1): closed
@@ -218,6 +219,28 @@ Advising-student schedules are not stored here; they get their own model with a 
 - Features that move money (Sprint 2: wallet payment and refunds) must update `Wallet.balance` and insert the `WalletTransaction` together, with `balanceAfter` equal to the new balance, and should fill `related` with the request or payment that caused it.
 - Amounts are in EGP (the workbook prices extra hours in EGP). Demo data: `server/seeds/06-wallets.seed.js` (3 advising students).
 
+### Implemented calendar sync contract (REQ-116)
+
+`server/src/models/CalendarConnection.js` defines collection `calendarconnections`. Decided by the owner (Khalid): **Google Calendar** is the supported
+provider (`outlook` stays in `CALENDAR_PROVIDERS`; its endpoints answer 400 "not supported yet"). Setup: `docs/CALENDAR_SETUP.md`.
+
+- **OAuth only.** The student signs in on Google's page (authorization-code flow, scopes `openid email calendar.events`, offline access).
+  The `state` is a 10-minute JWT bound to the student and provider. Google returns to `CLIENT_URL/my-schedule`; the page posts
+  `{ code, state }` to `POST /api/calendar/google/connect`. No password is accepted (the body refuses any `pass*` field) or stored.
+- **Tokens** are AES-256-GCM encrypted with a key derived from `JWT_SECRET` and hidden by default. An expired access token is refreshed;
+  a refused refresh sets `needsReconnect` and the student connects again.
+- **Sync** (`POST /api/calendar/google/sync`) reads only the **processed** schedule (`getMyProcessedScheduleForExport`, REQ-049 rules; 409
+  otherwise). `calendarEvents.js` makes one recurring event per session in `UNIVERSITY_TIMEZONE` (`Africa/Cairo`): first occurrence on
+  the first matching weekday from `teachingStart`, `RRULE:FREQ=WEEKLY;INTERVAL=1` (`2` for week A/B, week A = teaching week 1),
+  `UNTIL` = end of the last teaching day. Summary = course code, name and slot type; location = room; description adds group, time,
+  instructors (when present) and term. A sync updates the events in `events[]`, recreates ones deleted in Google, creates new ones and
+  deletes the ones whose session is gone. Progress is saved even if Google fails half-way; `syncingUntil` stops two syncs at once.
+- **Disconnect** (`DELETE /api/calendar/google`) deletes the app's events, revokes the token and deletes the connection (also when Google
+  cannot be reached; the reply counts the events left).
+- `GET /api/calendar` gives the status per provider, including `changedSinceSync` (schedule `updatedAt` after `lastSyncedAt`).
+- Every endpoint: Normal and Advising Students only. No notification event and no workflow rule (syncing is not a workflow step).
+- No seed: tokens need a real Google sign-in.
+
 ### Sprint 2 design (contract)
 
 Every Sprint 2 model is created by its owner (slot from the Sprint 2 assignment) in their own PR. The field lists below
@@ -268,7 +291,7 @@ that file for Sprint 2 constants)
 | `GraduationPlan` | Zeiad | An advisor's plan for the remaining courses of an advising student. | `student`, `advisor` (-> User, the creator), `status`, `terms[]` (`order`, `season`, `courseCodes[]`, `creditHours`), `exitExamRequest` (-> ExitExamRequest, optional), `submittedAt`, decision fields, `history[]`. A draft is visible only to `advisor`; a rejection returns the plan to `draft` and is kept in `history[]` | 103-107, 110-114 |
 | `ExitExamRequest` | Zeiad | An advisor's request to cover the one remaining failed course with an exit exam. | `student`, `advisor` (-> User), `courseCode`, `reason`, `status`, decision fields, `history[]` | 108, 109, 115 |
 | `ScheduleActivity` | Omar Elhousseiny | Append-only log of processing and reopening an advising schedule. | `student`, `term`, `schedule` (-> AdvisingSchedule), `action`, `version`, `performedBy` (-> User), a snapshot of `staffName`, `staffEmail`, `staffRole` taken at the time, `reason` (required for `reopened`) | 081, 082, 123-126 |
-| `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. | `user`, `provider`, tokens (hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
+| `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. **Built** (see "Built" and "Implemented calendar sync contract"). | `user`, `provider`, `accountEmail`, tokens (encrypted, hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
 | `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique), `sentAt` | 118, 121 |
 
 **Changes to built models**
@@ -432,5 +455,4 @@ These are read by several features. Adding a field is fine; renaming, removing o
   approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
 - **"Graduating within one year" (REQ-083).** How the system decides it (remaining credit hours, a graduation plan, a flag).
 - **Two consecutive probation semesters (REQ-118).** Which data decides it (`AcademicRecord` per season, or a stored standing history).
-- **Calendar provider (REQ-116).** Google or Microsoft, and how the evaluation laptop gets credentials and internet.
 - **Blocking step values.** The workbook does not define them; the Sprint 2 proposal is in the workflow table above.
