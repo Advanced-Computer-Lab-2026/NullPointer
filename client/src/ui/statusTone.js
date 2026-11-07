@@ -8,7 +8,7 @@ const TONES = {
   warning: [
     'pending', 'pending approval', 'awaiting payment choice', 'change request pending', 'swap request open',
     'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'reopened',
-    'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting',
+    'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting', 'needs reconnect',
   ],
   error: [
     'rejected', 'declined', 'failed', 'expired', 'swap expired', 'cancelled', 'canceled', 'overdue', 'blocked',
