@@ -37,6 +37,8 @@ const calendarConnectionSchema = new mongoose.Schema(
     lastSyncedAt: { type: Date, default: null },
     // Set when the provider refuses our tokens (expired or access removed): the student must connect again.
     needsReconnect: { type: Boolean, default: false },
+    // While a sync runs, so a second sync at the same time cannot create copies of the events.
+    syncingUntil: { type: Date, default: null },
     events: { type: [eventSchema], default: [] },
   },
   { timestamps: true },
