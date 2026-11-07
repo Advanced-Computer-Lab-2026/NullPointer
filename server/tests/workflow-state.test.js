@@ -9,6 +9,10 @@ vi.mock('../src/models/Student.js', () => ({ default: { findById: vi.fn(), updat
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Schedule.js', () => ({ default: { exists: vi.fn() } }));
+// REQ-035: swap.rule.js also runs for normal students; with no swap requests it does not apply.
+vi.mock('../src/models/SwapRequest.js', () => ({
+  default: { find: () => ({ select: () => ({ sort: () => ({ lean: async () => [] }) }) }) },
+}));
 
 const leanOf = (value) => ({ lean: async () => value });
 const studentIs = (doc) => Student.findById.mockReturnValue(leanOf(doc));
