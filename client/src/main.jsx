@@ -3,18 +3,21 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import theme from './theme';
+import { NotifyProvider } from './ui';
 import AuthProvider from './context/AuthProvider';
 import App from './App';
 import './index.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={theme} defaultMode="light">
       <CssBaseline />
       <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        <NotifyProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </NotifyProvider>
       </BrowserRouter>
     </ThemeProvider>
   </StrictMode>,

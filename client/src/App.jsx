@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -31,6 +32,7 @@ import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudent
 import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
 import AdvisorManagementPanel from './components/AdvisorManagementPanel';
 import WalletPage from './pages/wallet/WalletPage';
+import { areaRoutes } from './areas';
 
 // Combine authenticated feature pages while retaining their separate role guards.
 export default function App() {
@@ -107,6 +109,14 @@ export default function App() {
             <Route path="/academic-history" element={<AcademicHistoryPage />} />
             <Route path="/academic-history/:ref" element={<AcademicHistoryPage />} />
           </Route>
+          {/* Pages registered by the area files in src/areas/ (Sprint 2). Add yours there, not here. */}
+          {areaRoutes.map(({ path, element, roles }) => (
+            <Fragment key={path}>
+              <Route element={<ProtectedRoute roles={roles} />}>
+                <Route path={path} element={element} />
+              </Route>
+            </Fragment>
+          ))}
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />

@@ -7,6 +7,7 @@ so the others notice.
 Status: **built** = exists in the repo now. **planned** = will be created by whoever implements the requirements listed.
 The planned field lists are a starting point, not a contract: change them when a requirement needs it, but check the
 "shared collections" below first, because other people read those fields.
+Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for those, the field lists are a contract.
 
 ## Conventions
 
@@ -16,6 +17,7 @@ The planned field lists are a starting point, not a contract: change them when a
 - Enum values (roles, majors, seasons, slot types...) live in `server/src/config/constants.js`, never typed inline in several places.
 - Timetable times are `"HH:mm"` strings, days are `Saturday` to `Thursday`. Academic-term dates and deadlines are full MongoDB `Date` instants, serialized as UTC ISO timestamps; they are not timetable time-of-day strings.
 - Seed data for your collections goes in `server/seeds/NN-name.seed.js`.
+- Sprint 2 request models (swap, slot change, extra hours, graduation plan and so on) follow the conventions in "Sprint 2 design (contract)".
 
 ## Collections
 
@@ -38,16 +40,13 @@ The planned field lists are a starting point, not a contract: change them when a
 | `Wallet` | One wallet per advising student. The balance changes only together with a `WalletTransaction` row. | `student` (-> Student, unique), `balance` (min 0) | 089; future writers 091, 102 |
 | `WalletTransaction` | One refund credit or payment debit on a student's wallet. Rows are never edited or deleted. | `student` (-> Student), `type` (credit/debit), `amount` (min 1), `balanceAfter` (min 0), `description`, `related` (optional `kind` + `id` of the request or payment); index on student + createdAt | 089; future writers 091, 102 |
 | `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
+| `CalendarConnection` (**built**) | A student's OAuth link to Google Calendar and the events the app made there (REQ-116). Never the calendar password. | `user` (-> User), `provider` (`CALENDAR_PROVIDERS`), `accountEmail`, `tokens` (`access`, `refresh` encrypted by `utils/tokenCrypto.js`, `expiresAt`, `scope`; `select: false`), `calendarId` (`primary`), `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil` (sync lock), `events[]` (`key` = `term:offering:slot:week`, `externalId`); unique on user + provider | 116 |
 | `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
 
-### Planned (Sprint 1)
+### Planned (Sprint 1): closed
 
-The remaining planning rows are team reference only. `Term`, `Offering`, `AcademicRecord`, `Wallet` and `WalletTransaction` are built; their current contracts are detailed below.
-
-| Model | Purpose | Key fields | REQ |
-|---|---|---|---|
-| `Preference` | A student's scheduling preferences for a term. | `student`, `term`, `preferredDays[]`, `avoidedDays[]`, `desiredDaysOff[]`, time ranges, `preferredGroups[]`, `priorityOrder[]`, `note`; unique on student + term | 057, 058 |
-| `PasswordResetOtp` | One-time password for password reset, stored hashed, expires automatically (TTL index on `expiresAt`). | `user`, `otpHash`, `expiresAt`, `attempts`, `usedAt` | 002 |
+All Sprint 1 models are built (see "Built"), including `Preference`. `PasswordResetOtp` is not built: the reset fields are on `User`
+(see its row). Delete this note if REQ-002 ever needs a separate collection.
 
 ### Implemented Term contract (REQ-016/017)
 
@@ -220,10 +219,118 @@ Advising-student schedules are not stored here; they get their own model with a 
 - Features that move money (Sprint 2: wallet payment and refunds) must update `Wallet.balance` and insert the `WalletTransaction` together, with `balanceAfter` equal to the new balance, and should fill `related` with the request or payment that caused it.
 - Amounts are in EGP (the workbook prices extra hours in EGP). Demo data: `server/seeds/06-wallets.seed.js` (3 advising students).
 
-### Planned (Sprint 2, sketch only)
+### Implemented calendar sync contract (REQ-116)
 
-`SwapRequest`, `SlotChangeRequest`, `MandatoryRemovalRequest`, `ExtraHoursRequest`, `FinancialRecord`, `GraduationPlan`,
-`ExitExamRequest`, `ScheduleActivity` (audit log of processing/reopening), `CalendarConnection`. Design them when Sprint 2 starts.
+`server/src/models/CalendarConnection.js` defines collection `calendarconnections`. Decided by the owner (Khalid): **Google Calendar** is the supported
+provider (`outlook` stays in `CALENDAR_PROVIDERS`; its endpoints answer 400 "not supported yet"). Setup: `docs/CALENDAR_SETUP.md`.
+
+- **OAuth only.** The student signs in on Google's page (authorization-code flow, scopes `openid email calendar.events`, offline access).
+  The `state` is a 10-minute JWT bound to the student and provider. Google returns to `CLIENT_URL/my-schedule`; the page posts
+  `{ code, state }` to `POST /api/calendar/google/connect`. No password is accepted (the body refuses any `pass*` field) or stored.
+- **Tokens** are AES-256-GCM encrypted with a key derived from `JWT_SECRET` and hidden by default. An expired access token is refreshed;
+  a refused refresh sets `needsReconnect` and the student connects again.
+- **Sync** (`POST /api/calendar/google/sync`) reads only the **processed** schedule (`getMyProcessedScheduleForExport`, REQ-049 rules; 409
+  otherwise). `calendarEvents.js` makes one recurring event per session in `UNIVERSITY_TIMEZONE` (`Africa/Cairo`): first occurrence on
+  the first matching weekday from `teachingStart`, `RRULE:FREQ=WEEKLY;INTERVAL=1` (`2` for week A/B, week A = teaching week 1),
+  `UNTIL` = end of the last teaching day. Summary = course code, name and slot type; location = room; description adds group, time,
+  instructors (when present) and term. A sync updates the events in `events[]`, recreates ones deleted in Google, creates new ones and
+  deletes the ones whose session is gone. Progress is saved even if Google fails half-way; `syncingUntil` stops two syncs at once.
+- **Disconnect** (`DELETE /api/calendar/google`) deletes the app's events, revokes the token and deletes the connection (also when Google
+  cannot be reached; the reply counts the events left).
+- `GET /api/calendar` gives the status per provider, including `changedSinceSync` (schedule `updatedAt` after `lastSyncedAt`).
+- Every endpoint: Normal and Advising Students only. No notification event and no workflow rule (syncing is not a workflow step).
+- No seed: tokens need a real Google sign-in.
+
+### Sprint 2 design (contract)
+
+Every Sprint 2 model is created by its owner (slot from the Sprint 2 assignment) in their own PR. The field lists below
+are the agreed contract for everything other people read: adding a field is fine, renaming or changing the meaning of
+one needs a message to the team first. Add the model's row to "Built" in the same PR that creates it.
+
+**Conventions for every Sprint 2 request model**
+
+- `status` is an enum from `constants.js` (table below). Only the transitions listed in the requirement are allowed.
+- Decision fields: `decidedBy` (-> User), `decidedAt`, `responseNote`.
+- `history[]` is append-only: `{ status, by (-> User), at, note }`. The "status and decision history" views
+  (REQ-038, 041, 095) read it. Never rewrite it.
+- A change that touches more than one document (seats, schedule, wallet) runs inside `runInTransaction()` (decision 14).
+- Money is whole EGP and hours are whole credit hours.
+- Anything a user must hear about calls `notifyEvent()` (decision 16) after the change is saved.
+
+**Shared constants** (Khalid adds all of these to `constants.js` in one PR before Sprint 2 work starts, so nobody else edits
+that file for Sprint 2 constants)
+
+| Constant | Values | Used by |
+|---|---|---|
+| `SWAP_REQUEST_STATUS` | `open`, `completed`, `withdrawn`, `expired` | 035-039 |
+| `SLOT_CHANGE_STATUS` | `pending`, `approved`, `rejected`, `withdrawn` | 040-048 |
+| `MANDATORY_REMOVAL_STATUS` | `pending`, `approved`, `rejected` | 064-069 |
+| `MANDATORY_REMOVAL_REASONS` | `makeup_eligibility`, `deferral_over_157_hours`, `restricted_course_pair` | 064 |
+| `EXTRA_HOURS_DECISION` | `pending`, `approved`, `rejected`, `withdrawn` | 083-087, 096 |
+| `SETTLEMENT_STATUS` | `awaiting_payment_choice`, `paid`, `deferred_to_next_installment`, `failed`, `cancelled`, `refunded` | 090-095, 102 |
+| `SETTLEMENT_OPTIONS` | `pay_now`, `next_installment` | 090 |
+| `PAYMENT_METHODS` | `wallet`, `gateway` | 091 |
+| `FINANCIAL_RECORD_STATUS` | `paid`, `deferred`, `failed`, `cancelled`, `refunded` | 091-102 |
+| `GRADUATION_PLAN_STATUS` | `draft`, `submitted`, `accepted` | 103-114 |
+| `EXIT_EXAM_STATUS` | `pending`, `approved`, `rejected` | 108, 109, 115 |
+| `SCHEDULE_ACTIVITY_ACTIONS` | `processed`, `reopened` | 081, 082, 123-126 |
+| `CALENDAR_PROVIDERS` | `google`, `outlook` | 116 |
+| `EXTRA_HOURS_RATES` | repeated course 1000 EGP per hour, new course 800 EGP per hour | 083 |
+| `CREDIT_HOUR_LIMITS` | allowance by semester (3-4: 34, 5-6: 30, 7: 28, 8 and later: 24), maximum 34, probation at GPA 3.70 or above (25% fewer hours, rounded up), extra hours above the allowance for a student not graduating within a year: at most 3 | 059, 063, 073, 079, 083 |
+| `NOTIFICATION_TYPES` (`constants.js`), `NOTIFICATION_EVENTS` (`config/notificationEvents.js`) | one catalogue entry per event, see decision 16 | 117, 119, 120 and every feature that notifies |
+
+**New collections**
+
+| Model | Owner | Purpose | Key fields | REQ |
+|---|---|---|---|---|
+| `SwapRequest` | Youssef Rafik | A normal student's whole-schedule swap request. | `student`, `term`, `schedule` (-> Schedule, the requester's processed schedule), `fromGroup`, `desiredGroups[]`, `courseCodes[]` (sorted: the exact set used for matching), `status`, `completedBy` (-> Student), `completedAt`, `history[]`; unique on student while `open` (one active request in any term, workbook REQ-035). Built for REQ-035: `POST /api/swap-requests`, `GET /api/swap-requests/current`; the desired groups must be REQ-034 destinations | 035-039 |
+| `SlotChangeRequest` | Youssef Rafik (student side), Aly (staff side) | An advising student's request to change one slot of a Ready for Student Review schedule. | `student`, `advisingSchedule`, `term`, `offering`, `courseCode`, `slotType`, `currentSlotId`, `preferenceNote`, `status`, `replacementSlotId` (set when approved), decision fields, `history[]`; index on status + createdAt | 040-048 |
+| `MandatoryRemovalRequest` | Abdelrahman Ossama | An advisor's request to remove a mandatory course. | `student`, `term`, `courseCode`, `reason`, `note`, `requestedBy` (-> User), `status`, decision fields, `history[]` | 064-069 |
+| `ExtraHoursRequest` | Eslam | An advisor's request for extra credit hours, then the Coordinator's decision, then the student's settlement. | `student`, `term`, `advisingSchedule`, `requestedBy` (-> User), `courses[]` (`courseCode`, `hours`, `isRepeat`, `rate`, `subtotal`), `totalHours`, `totalCost`, `eligibility` (each rule checked and its result), `status` (`EXTRA_HOURS_DECISION`), decision fields, `settlement` (`status`, `option`, `method`, `financialRecord` -> FinancialRecord; empty until approved), `history[]` | 083-088, 090-097 |
+| `FinancialRecord` | Omar Ahmed | One payment, deferred charge or reversal of an extra-hours request. | `student`, `request` (-> ExtraHoursRequest), `option`, `method`, `amount`, `status`, `transactionRef` (gateway or wallet reference, unique when set), `deferredChargeRef` (unique when set), `installment` (`label`, `dueDate`), `paidAt`, `reversal` (`by`, `at`, `reason`, `walletTransaction` -> WalletTransaction). Never card numbers, CVV or gateway passwords | 091-094, 097-102, 127 |
+| `GraduationPlan` | Zeiad | An advisor's plan for the remaining courses of an advising student. | `student`, `advisor` (-> User, the creator), `status`, `terms[]` (`order`, `season`, `courseCodes[]`, `creditHours`), `exitExamRequest` (-> ExitExamRequest, optional), `submittedAt`, decision fields, `history[]`. A draft is visible only to `advisor`; a rejection returns the plan to `draft` and is kept in `history[]` | 103-107, 110-114 |
+| `ExitExamRequest` | Zeiad | An advisor's request to cover the one remaining failed course with an exit exam. | `student`, `advisor` (-> User), `courseCode`, `reason`, `status`, decision fields, `history[]` | 108, 109, 115 |
+| `ScheduleActivity` | Omar Elhousseiny | Append-only log of processing and reopening an advising schedule. | `student`, `term`, `schedule` (-> AdvisingSchedule), `action`, `version`, `performedBy` (-> User), a snapshot of `staffName`, `staffEmail`, `staffRole` taken at the time, `reason` (required for `reopened`) | 081, 082, 123-126 |
+| `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. **Built** (see "Built" and "Implemented calendar sync contract"). | `user`, `provider`, `accountEmail`, tokens (encrypted, hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
+| `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique), `sentAt` | 118, 121 |
+
+**Changes to built models**
+
+- `AdvisingSchedule`: add `mandatoryCourses[]` (course codes chosen as mandatory in REQ-063; REQ-069 removes from it) and
+  `entries[].isMandatory`. Reopening (REQ-082) sets the status back to `draft`, increases `version` and writes a
+  `ScheduleActivity`. Processing (REQ-081) writes one too.
+- `Schedule`: a swap (REQ-037) exchanges `groupNumber` and `template` between the two students' schedules. Seat counts do
+  not change because each group loses one student and gains one.
+- `Notification`: `type` takes the values of `NOTIFICATION_TYPES`; add an `event` field with the event key. Created only
+  through `notifyEvent()`.
+- `Student`: `workflowStatus` and `blockingStep` gain the values below. Written only through
+  `recomputeWorkflowState()` (decision 17).
+- `Wallet` and `WalletTransaction`: `related.kind` also takes `ExtraHoursRequest` and `FinancialRecord`. The writers are
+  REQ-091 (debit) and REQ-102 (credit) and follow decision 15.
+
+**Workflow status and blocking step for Sprint 2.** Every value below already exists in `constants.js`
+(`NORMAL_WORKFLOW_STATUSES`, `ADVISING_WORKFLOW_STATUSES`, `BLOCKING_STEPS`), so Sprint 2 adds no new status. The only decision
+is when each one applies. Each area adds one rule file in `server/src/services/workflowRules/` (decision 17) and calls
+`recomputeWorkflowState(studentId)` after its action.
+
+| Student | `workflowStatus` | `blockingStep` | Rule file (owner) |
+|---|---|---|---|
+| Normal | `Schedule Assigned` | none | `normalSchedule.rule.js` (Wave 0, built) |
+| Normal | `Swap Request Open` | `Swap request awaiting review` | `swap.rule.js` (Youssef Rafik) |
+| Normal | `Swap Completed`, `Swap Withdrawn`, `Swap Expired` | none | `swap.rule.js` (Youssef Rafik) |
+| Advising | `Draft` | `Advisor to complete the draft` | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Ready for Student Review` | `Student review or slot-change request` | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Change Request Pending` | `Slot-change request decision` | `slotChange.rule.js` (Aly) |
+| Advising | `Pending Approval` | `Approval pending` (a mandatory-removal or extra-hours request waits for the Coordinator) | `approval.rule.js` (Eslam, with Abdelrahman Ossama's removal requests) |
+| Advising | `Awaiting Payment Choice` | `Student payment choice` | `settlement.rule.js` (Omar Ahmed) |
+| Advising | `Deferred to Next Installment` | `Awaiting settlement (next installment)` | `settlement.rule.js` (Omar Ahmed) |
+| Advising | `Ready to Process` | `Advisor to process the schedule` | `readyToProcess.rule.js` (Youssef Roshdy) |
+| Advising | `Processed` | none | `advisingSchedule.rule.js` (Wave 0, built) |
+| Advising | `Reopened` | `Advisor to update the reopened schedule` | `reopened.rule.js` (Youssef Roshdy) |
+
+Priorities: the base schedule rules have priority 10; a rule for an open request uses 50; "Reopened" uses 60. The highest priority
+that returns a result wins. The Sprint 1 code that writes these two fields directly (`recordWorkflow` in the advising schedule service,
+the schedule assignment service) stays as it is; new Sprint 2 actions call `recomputeWorkflowState` instead.
 
 ## Relationships
 
@@ -249,7 +356,21 @@ erDiagram
   Student ||--o{ WalletTransaction : "history"
   User ||--o{ Notification : "receives"
   User ||--o{ RevokedToken : "logged-out tokens"
-  User ||--o{ RevokedToken : "logged-out tokens"
+  Student ||--o{ SwapRequest : "requests"
+  Term ||--o{ SwapRequest : "for"
+  Student ||--o{ SlotChangeRequest : "requests"
+  AdvisingSchedule ||--o{ SlotChangeRequest : "changes a slot of"
+  Student ||--o{ MandatoryRemovalRequest : "subject of"
+  Student ||--o{ ExtraHoursRequest : "subject of"
+  ExtraHoursRequest ||--o{ FinancialRecord : "settled by"
+  Student ||--o{ FinancialRecord : "owes or paid"
+  FinancialRecord }o--o| WalletTransaction : "refund credit"
+  Student ||--o{ GraduationPlan : "has"
+  GraduationPlan }o--o| ExitExamRequest : "may use"
+  Student ||--o{ ExitExamRequest : "subject of"
+  AdvisingSchedule ||--o{ ScheduleActivity : "logs"
+  User ||--o{ CalendarConnection : "links"
+  User ||--o{ ReminderLog : "received"
 ```
 
 ## Shared collections: talk before changing
@@ -260,7 +381,11 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **Term, Course, Offering**: templates, schedules, swaps, advising. The owners of REQ-016/017, 018-021 and 022-027 should merge their models into `dev` early (first 1-2 days), because schedule work depends on them.
 - **Schedule**: REQ-030-034 and 049 now, the whole advising workflow in Sprint 2.
 - **AdvisingSchedule**: REQ-062/074/080/081 now; the rest of the advising workflow (063-082) adds courses, slots, review and processing to it.
-- **Wallet, WalletTransaction**: REQ-089 now; wallet payment and refunds in Sprint 2.
+- **Wallet, WalletTransaction**: REQ-089 now; wallet payment (091) and refunds (102) in Sprint 2.
+- **ExtraHoursRequest, FinancialRecord**: Eslam's decision flow, Omar Ahmed's settlement and refunds, Omar Elhousseiny's records list and Abdulrahman Mohamed's bachelor-project courses all read them. Agree changes in the team chat first.
+- **SlotChangeRequest**: written by Youssef Rafik (student side) and Aly (staff side); read by Youssef Roshdy's `processingBlockers()`.
+- **ScheduleActivity**: written by Youssef Roshdy's processing and reopening through `recordScheduleActivity()`, owned by Omar Elhousseiny.
+- **Notification, Student.workflowStatus / blockingStep, constants.js**: Khalid owns the helpers (`notifyEvent`, `recomputeWorkflowState`) and all Sprint 2 constants. Use them; do not write these values by hand.
 
 ## Design decisions
 
@@ -284,6 +409,38 @@ These are read by several features. Adding a field is fine; renaming, removing o
    - Only the picks and the draft/published status can change (term, major, semester and group are fixed), and only until a `Schedule` references the template through `Schedule.template`. After that `PATCH` answers 409, so REQ-030 must store `Schedule.template` as the template's ObjectId.
 12. **Wallet (REQ-089).** The balance is stored on `Wallet` and every change to it is recorded as one `WalletTransaction` with the resulting `balanceAfter`, so the history always explains the balance. Transactions are never edited or deleted; a mistake is corrected with a new transaction. A student without a wallet is shown balance 0 rather than creating an empty wallet on read.
 
+13. **Request models share one shape** (see "Conventions for every Sprint 2 request model"). A view never invents a
+    status; it shows the stored one. A swap request is `open` until its term's `swapDeadline` passes. After that it is
+    treated as `expired`: the swap service runs `expireIfDue()` before every read and every action, so no scheduled job is needed.
+14. **Several documents, one transaction.** `runInTransaction(fn)` (`server/src/utils/transaction.js`, built by Khalid) wraps
+    `session.withTransaction`; Atlas clusters are replica sets, so transactions work. Use it for swap completion (037),
+    slot-change approval (048), slot assign, change and remove (076-078), payments (091) and refunds (102). Keep the atomic
+    seat filters from decision 2 inside the transaction as well. Tests mock the helper so that it just calls `fn`.
+15. **Wallet money (extends decision 12).** Paying from the wallet is one transaction: conditional debit
+    (`balance >= amount`), one `WalletTransaction`, one `FinancialRecord`, and the `ExtraHoursRequest.settlement` update.
+    A refund is the same in reverse and is allowed only while the record is `paid`, so it cannot happen twice. Choosing
+    "next installment" (092) creates a `deferred` `FinancialRecord` and never touches the wallet. The gateway is a sandbox:
+    store only its reference and status, never card data.
+16. **Notifications.** `NOTIFICATION_EVENTS` (`server/src/config/notificationEvents.js`) is the one catalogue: each event key has a type,
+    recipients, a title and a message. Feature owners call `notifyEvent('swap.completed', { users: [...], requestId, actor, ... })`
+    from `notification.service.js` once their change is saved (never inside `runInTransaction`); the catalogue decides the rest. A failing
+    notification never rolls the change back, and the person who did the action (`actor`) is not notified. `Notification.event` stores the
+    key. Khalid checks REQ-117, 119 and 120 end to end at the end of the sprint. To add an event, ask Khalid.
+17. **Workflow status is derived.** `recomputeWorkflowState(studentId)` (`workflowState.service.js`, Khalid) reads the
+    student's schedule and open requests and writes `workflowStatus` and `blockingStep`. Each area adds one small rule file in
+    `server/src/services/workflowRules/` (loaded automatically, like routes) and calls the function after its action. Nobody
+    writes these two fields by hand.
+18. **Scheduled work** (REQ-118, 121) lives in `server/src/jobs/*.job.js`, started by one runner from `server.js`, and can
+    also be run once with `npm run jobs:run`: the evaluation allows no code or database edits, so every job must be
+    triggerable on demand and must work on real data. `ReminderLog` prevents duplicates.
+19. **Credit rules.** The numbers live in `CREDIT_HOUR_LIMITS`; the calculation is one pure function,
+    `allowedCreditHours(student)` (REQ-059, Abdulrahman Mohamed), used by 063, 073, 079 and 083.
+20. **Exports** (REQ-126, 127) use one helper, `server/src/utils/csvExport.js`, built by Omar Elhousseiny.
+21. **Seeds.** Every owner seeds each state the evaluator must see (for example an open swap request, a pending slot
+    change, an approved extra-hours request awaiting the payment choice, a submitted graduation plan). Sprint 2 seed files
+    use the numbers 10 to 19, one per slot: Khalid 10, Eslam 11, Omar Elhousseiny 12, Aly 13, Zeiad 14, Omar Ahmed 15,
+    Youssef Rafik 16, Youssef Roshdy 17, Abdulrahman Mohamed 18, Abdelrahman Ossama 19, named `NN-area-demo.seed.js`.
+
 ## Open questions (decide once, then update constants and this file)
 
 - Student ID format: the workbook says `XX-XXXX` but its example is `64-12345`. The code accepts 4 or 5 digits after the dash (`STUDENT_ID_REGEX`).
@@ -291,3 +448,11 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - Week days: `Saturday` to `Thursday` is assumed. Confirm against the university timetable.
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.
 - Swap destinations (REQ-034): the workbook only says groups "whose registered course-code set exactly matches the student's subjects". The code also excludes the student's own group and offers groups of another major or semester when the course set is identical. Both points are provisional until the PO confirms them and live in `isEligibleDestination` (`swapDestination.service.js`). No model change.
+- **Next installment (REQ-092).** The workbook talks about "the next university installment" but no installment data
+  exists. Omar Ahmed proposes a fixed label and due date derived from the term (`FinancialRecord.installment`); the PO must confirm.
+- **Gateway (REQ-091).** A real sandbox gateway or a built-in mock. Either way no card data is stored.
+- **Cancelled extra-hours request (REQ-102).** The refund needs an "eligible cancelled request", but no requirement says how an
+  approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
+- **"Graduating within one year" (REQ-083).** How the system decides it (remaining credit hours, a graduation plan, a flag).
+- **Two consecutive probation semesters (REQ-118).** Which data decides it (`AcademicRecord` per season, or a stored standing history).
+- **Blocking step values.** The workbook does not define them; the Sprint 2 proposal is in the workflow table above.

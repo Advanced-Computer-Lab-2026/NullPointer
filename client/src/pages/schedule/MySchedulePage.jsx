@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Box, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Stack } from '@mui/material';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
-import PageHeader from '../../components/PageHeader';
+import CalendarSyncButton from '../../components/calendar/CalendarSyncButton';
+import CalendarSyncDialog from '../../components/calendar/CalendarSyncDialog';
 import ScheduleHeader from '../../components/ScheduleHeader';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
 import RegisteredCoursesTable from '../../components/RegisteredCoursesTable';
@@ -9,89 +11,134 @@ import CourseDetailsDialog from '../../components/CourseDetailsDialog';
 import SchedulePdfButtons from '../../components/SchedulePdfButtons';
 import { getMyCourses, getMySchedule } from '../../api/schedules';
 import { getErrorMessage } from '../../api/http';
+import { EmptyState, ErrorState, LoadingState, PageContainer, PageHeader, SectionCard, useNotify } from '../../ui';
 
-function Section({ title, description, children }) {
-  return (
-    <Box component="section">
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
-        {title}
-      </Typography>
-      {description && (
-        <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
-          {description}
-        </Typography>
-      )}
-      {children}
-    </Box>
-  );
-}
+const TITLE = 'My schedule';
+const DESCRIPTION = 'Your weekly classes, registered courses and the downloads for your final schedule.';
 
 // REQ-031, REQ-032, REQ-033: a student's own weekly schedule, registered courses and course details.
-// REQ-049: download or print it once it is processed.
+// REQ-049: download or print it once it is processed. REQ-116: sync it to Google Calendar.
+// RECIPE: details page (docs/UI_GUIDE.md 4.2): loading skeleton, error with retry, then header + SectionCards.
+
+// Google sends the student back here after signing in: ?code=...&state=... on success, ?error=... when cancelled.
+function readGoogleReturn(params) {
+  const state = params.get('state');
+  if (!state) return null;
+  if (params.get('error')) return { error: params.get('error') };
+  const code = params.get('code');
+  return code ? { code, state } : null;
+}
+
 export default function MySchedulePage() {
-  const [state, setState] = useState({ loading: true, schedule: null, courses: null, error: '' });
+  const notify = useNotify();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [state, setState] = useState({ loading: true, schedule: null, courses: null, error: '', missing: false });
   const [selected, setSelected] = useState(null);
+  const [googleReturn] = useState(() => readGoogleReturn(searchParams));
+  const [calendar, setCalendar] = useState(() =>
+    googleReturn?.code ? { open: true, callback: googleReturn } : { open: false, callback: null },
+  );
+  const handledReturn = useRef(false);
+
+  // Take Google's answer out of the address bar once, so a reload or the Back button never sends the code again.
+  useEffect(() => {
+    if (!googleReturn || handledReturn.current) return;
+    handledReturn.current = true;
+    setSearchParams({}, { replace: true });
+    if (googleReturn.error === 'access_denied') notify.info('Google access was not given. Nothing was changed.');
+    else if (googleReturn.error) notify.error('Google sign-in did not finish. Try connecting again.');
+  }, [googleReturn, notify, setSearchParams]);
+
+  // Fetches the schedule and courses; isActive() is false once the page has closed.
+  const fetchAll = useCallback((isActive = () => true) => {
+    Promise.all([getMySchedule(), getMyCourses()])
+      .then(([schedule, courses]) => {
+        if (isActive()) setState({ loading: false, schedule, courses, error: '', missing: false });
+      })
+      .catch((err) => {
+        if (!isActive()) return;
+        setState({
+          loading: false,
+          schedule: null,
+          courses: null,
+          error: getErrorMessage(err),
+          // 404 = no schedule shared with the student yet: expected, not a failure.
+          missing: err?.response?.status === 404,
+        });
+      });
+  }, []);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getMySchedule(), getMyCourses()])
-      .then(
-        ([schedule, courses]) =>
-          active && setState({ loading: false, schedule, courses, error: '' }),
-      )
-      .catch(
-        (err) =>
-          active &&
-          setState({ loading: false, schedule: null, courses: null, error: getErrorMessage(err) }),
-      );
+    fetchAll(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchAll]);
 
-  const { loading, schedule, courses, error } = state;
+  const retry = () => {
+    setState((s) => ({ ...s, loading: true, error: '', missing: false }));
+    fetchAll();
+  };
+
+  const { loading, schedule, courses, error, missing } = state;
 
   if (loading) {
     return (
-      <Box sx={{ py: 8, textAlign: 'center' }}>
-        <CircularProgress />
-      </Box>
+      <PageContainer maxWidth="xl">
+        <LoadingState />
+      </PageContainer>
     );
   }
+
   if (error) {
     return (
-      <Stack spacing={3}>
-        <PageHeader title="My schedule" />
-        <Paper
-          variant="outlined"
-          sx={{ p: { xs: 3, sm: 5 }, borderRadius: 3, textAlign: 'center', borderStyle: 'dashed' }}
-        >
-          <EventNoteOutlinedIcon color="disabled" sx={{ fontSize: 48 }} />
-          <Typography variant="h6" component="p" sx={{ fontWeight: 700, mt: 1 }}>
-            {error}
-          </Typography>
-          <Typography color="textSecondary" sx={{ maxWidth: 480, mx: 'auto' }}>
-            Your weekly schedule appears here as soon as it is shared with you.
-          </Typography>
-        </Paper>
-      </Stack>
+      <PageContainer maxWidth="xl">
+        <PageHeader title={TITLE} description={DESCRIPTION} />
+        <SectionCard>
+          {missing ? (
+            <EmptyState
+              icon={EventNoteOutlinedIcon}
+              title={error}
+              description="Your weekly schedule appears here as soon as it is shared with you."
+            />
+          ) : (
+            <ErrorState title="Could not load your schedule" message={error} onRetry={retry} />
+          )}
+        </SectionCard>
+      </PageContainer>
     );
   }
 
   return (
-    <Stack spacing={4}>
+    <PageContainer maxWidth="xl">
       <ScheduleHeader
         schedule={schedule}
-        title="My schedule"
+        title={TITLE}
         creditHours={courses.totalCreditHours}
-        actions={<SchedulePdfButtons isFinal={schedule.isFinal} />}
+        actions={
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <CalendarSyncButton
+              isFinal={schedule.isFinal}
+              onClick={() => setCalendar({ open: true, callback: null })}
+            />
+            <SchedulePdfButtons isFinal={schedule.isFinal} />
+          </Stack>
+        }
       />
 
-      <Section title="This week">
-        <WeeklyCalendar days={schedule.days} />
-      </Section>
+      {calendar.open && (
+        <CalendarSyncDialog
+          callback={calendar.callback}
+          onClose={() => setCalendar({ open: false, callback: null })}
+        />
+      )}
 
-      <Section
+      <SectionCard title="This week" description="Your lectures, tutorials and labs from Saturday to Thursday.">
+        <WeeklyCalendar days={schedule.days} />
+      </SectionCard>
+
+      <SectionCard
         title="Registered courses"
         description="Select a course to see its lecture, tutorial and lab details."
       >
@@ -100,9 +147,9 @@ export default function MySchedulePage() {
           totalCreditHours={courses.totalCreditHours}
           onSelect={setSelected}
         />
-      </Section>
+      </SectionCard>
 
       <CourseDetailsDialog key={selected} offeringId={selected} onClose={() => setSelected(null)} />
-    </Stack>
+    </PageContainer>
   );
 }

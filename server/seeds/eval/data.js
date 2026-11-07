@@ -41,7 +41,12 @@ export const advisors = [
   'Salma Nabil',
   'Youssef Ramy',
   'Mona Sherif',
-].map((fullName, i) => ({ email: `advisor${i + 1}@guc.edu.eg`, fullName, role: ROLES.ADVISOR }));
+  'Hadwa Hassan',
+].map((fullName, i) => ({
+  email: fullName === 'Hadwa Hassan' ? 'hadwa.hassan@guc.edu.eg' : `advisor${i + 1}@guc.edu.eg`,
+  fullName,
+  role: ROLES.ADVISOR,
+}));
 export const staffAccounts = [administrator, coordinator, ...advisors];
 
 // ---------------------------------------------------------------------------------------------
@@ -315,7 +320,7 @@ export const templates = [
 export const SHEET_COUNTS = {
   administrators: 1,
   coordinators: 1,
-  advisors: 5,
+  advisors: 6,
   advisingStudents: 10,
   electives: 10,
 };
