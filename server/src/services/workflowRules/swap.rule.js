@@ -11,6 +11,7 @@ import {
 // their swap requests. An open request waits on "Swap request awaiting review". Otherwise the outcome of the latest
 // request (completed, withdrawn, expired) is shown while it belongs to the term of the student's latest schedule;
 // a request from an earlier term no longer applies, so the base schedule rule (priority 10) decides.
+// A request the student completed for someone else (REQ-037, completedBy) counts too: both students swapped.
 const OPEN_BLOCKING_STEP = BLOCKING_STEPS.find((step) => step === 'Swap request awaiting review');
 
 const OUTCOME_STATUS = Object.freeze({
@@ -25,7 +26,10 @@ export default {
   // Returns the status for a normal student with swap requests, or null when the rule does not apply.
   async evaluate({ student, role }) {
     if (role !== ROLES.NORMAL_STUDENT) return null;
-    const requests = await SwapRequest.find({ student: student._id })
+    // Completed requests are never open, so an open one is always the student's own.
+    const requests = await SwapRequest.find({
+      $or: [{ student: student._id }, { completedBy: student._id }],
+    })
       .select('status term updatedAt')
       .sort({ updatedAt: -1 })
       .lean();

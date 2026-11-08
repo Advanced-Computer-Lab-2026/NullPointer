@@ -18,7 +18,7 @@ import { getFieldErrors } from '../../utils/formErrors';
 import { getSwapDestinations, getSwapTerms } from '../../api/swapDestinations';
 import { createSwapRequest, getCurrentSwapRequest } from '../../api/swapRequests';
 import WeeklySchedule from '../../components/WeeklySchedule';
-import { SLOT_TYPE_LABELS } from '../../utils/constants';
+import { toScheduleSessions } from '../../utils/swapSessions';
 import {
   ConfirmDialog,
   DetailsList,
@@ -42,19 +42,6 @@ const formatDeadline = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:m
 
 // Lists group numbers as "2, 3".
 const groupList = (groups) => (groups ?? []).join(', ');
-
-// Maps API sessions to the shape WeeklySchedule expects (the same mapping as the swap destinations page).
-function toScheduleSessions(sessions) {
-  return (sessions ?? []).map((s) => ({
-    key: `${s.slotId}${s.week ?? ''}`,
-    day: s.day,
-    startTime: s.startTime,
-    endTime: s.endTime,
-    title: s.courseCode,
-    subtitle: `${SLOT_TYPE_LABELS[s.slotType] ?? s.slotType} - ${s.room}`,
-    week: s.week ?? undefined,
-  }));
-}
 
 // Loads the destinations and the open request of a term together; one result for the page.
 async function loadTermDetails(term) {
