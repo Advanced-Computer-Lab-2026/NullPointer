@@ -106,6 +106,40 @@ function requestView(request, term) {
   };
 }
 
+// REQ-039 (workbook): a normal student withdraws their own open swap request. "A completed, withdrawn or expired
+// request cannot be withdrawn." Overdue requests are marked expired first, so a request past its deadline cannot be
+// withdrawn either. Another student's request answers 404, so requesters stay anonymous (REQ-036). The update is
+// conditional on the request still being open, so a completion at the same moment either wins or loses cleanly.
+export async function withdrawSwapRequest(user, requestId) {
+  const student = await findStudentForUser(user._id);
+  await expireIfDue({ student: student._id });
+
+  const request = await SwapRequest.findById(requestId).select('student status').lean();
+  if (!request || String(request.student) !== String(student._id)) {
+    throw ApiError.notFound('Swap request not found');
+  }
+  if (request.status !== SWAP_REQUEST_STATUS.OPEN) {
+    throw ApiError.conflict(`This swap request is ${request.status} and cannot be withdrawn`);
+  }
+
+  const result = await SwapRequest.updateOne(
+    { _id: request._id, status: SWAP_REQUEST_STATUS.OPEN },
+    {
+      $set: { status: SWAP_REQUEST_STATUS.WITHDRAWN },
+      $push: {
+        history: { status: SWAP_REQUEST_STATUS.WITHDRAWN, by: user._id, at: new Date(), note: '' },
+      },
+    },
+  );
+  if (result.modifiedCount !== 1) {
+    throw ApiError.conflict('This swap request is no longer open and cannot be withdrawn');
+  }
+
+  // The student did this themselves, so no notification; the status becomes "Swap Withdrawn" (swap.rule.js).
+  await recomputeWorkflowState(student._id);
+  return { _id: request._id, status: SWAP_REQUEST_STATUS.WITHDRAWN };
+}
+
 // REQ-035: what the submit form needs for a term: the term and its swap deadline, whether the deadline has passed,
 // and the student's active (open) request, in any term, or null. A student may have only one active request, so an
 // open request in another term also blocks the form. Expired requests are marked first.

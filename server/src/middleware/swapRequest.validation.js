@@ -40,3 +40,11 @@ export const createSwapRequestSchema = Joi.object({
 
 // REQ-035: the term whose open request (if any) and swap deadline the form needs.
 export const currentSwapRequestQuerySchema = Joi.object({ term: termId });
+
+// REQ-037, REQ-039: the swap request to act on, from the URL.
+export const swapRequestIdParamsSchema = Joi.object({
+  id: Joi.string()
+    .pattern(/^[a-f\d]{24}$/i)
+    .required()
+    .messages({ '*': 'Swap request is not a valid id' }),
+});
