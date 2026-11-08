@@ -22,6 +22,27 @@ function query(value) {
   return result;
 }
 
+// A MongoDB transaction session cannot run two commands concurrently. This query double
+// makes a regression back to Promise.all fail in the same way the live server would.
+function exclusiveQuery(value, tracker) {
+  const result = { populate: () => result, session: () => result, lean: () => result };
+  result.then = (resolve, reject) => {
+    if (tracker.active) return Promise.reject(new Error('Concurrent transaction session use')).then(resolve, reject);
+    tracker.active = true;
+    return new Promise((done) => setTimeout(done, 0)).then(
+      () => {
+        tracker.active = false;
+        return value;
+      },
+      (error) => {
+        tracker.active = false;
+        throw error;
+      },
+    ).then(resolve, reject);
+  };
+  return result;
+}
+
 function offering({ _id, course, instructors = ['Dr Smith'], room = 'C1.101', startTime = '09:00' }) {
   return {
     _id,
@@ -51,6 +72,25 @@ function post(body, token = signToken(admin)) {
 }
 
 describe('REQ-024 POST /api/offering-duplication', () => {
+  it('serializes all database commands using the transaction session', async () => {
+    const tracker = { active: false };
+    const source = { _id: sourceTermId, termStart: new Date('2026-01-01') };
+    const target = { _id: targetTermId, termStart: new Date('2026-09-01') };
+    const copy = offering({ _id: 'source1', course: sourceCourse });
+    vi.spyOn(Term, 'findById').mockImplementation((id) => exclusiveQuery(
+      String(id) === sourceTermId ? source : target,
+      tracker,
+    ));
+    vi.spyOn(Offering, 'find').mockImplementation(({ term }) => exclusiveQuery(
+      term === sourceTermId ? [copy] : [],
+      tracker,
+    ));
+    vi.spyOn(Offering, 'insertMany').mockImplementation(async (drafts) =>
+      drafts.map((draft, index) => ({ _id: `created${index}`, ...draft })));
+
+    expect((await post({ sourceTermId, targetTermId })).status).toBe(201);
+  });
+
   it('copies only absent courses as unpublished drafts, resets assignments, and reports conflicts', async () => {
     const copy = offering({ _id: 'source1', course: sourceCourse });
     const skipped = offering({ _id: 'source2', course: existingCourse, room: 'C2.200' });

@@ -64,19 +64,23 @@ function findConflicts(source, targetOfferings) {
 // REQ-024: skip target duplicates, preserve course/group/slot structure, and reset student counts.
 export async function duplicateOfferings({ sourceTermId, targetTermId }) {
   return runInTransaction(async (session) => {
-    const [sourceTerm, targetTerm] = await Promise.all([
-      Term.findById(sourceTermId).session(session).lean(),
-      Term.findById(targetTermId).session(session).lean(),
-    ]);
+    // MongoDB permits only one in-flight operation per transaction session. Do not
+    // run these reads in Promise.all: concurrent session commands cause error 117.
+    const sourceTerm = await Term.findById(sourceTermId).session(session).lean();
+    const targetTerm = await Term.findById(targetTermId).session(session).lean();
     if (!sourceTerm) throw ApiError.notFound('Source academic term not found');
     if (!targetTerm) throw ApiError.notFound('Target academic term not found');
     if (sourceTerm.termStart >= targetTerm.termStart) {
       throw ApiError.badRequest('Source academic term must be earlier than the target term');
     }
-    const [sourceOfferings, targetOfferings] = await Promise.all([
-      Offering.find({ term: sourceTerm._id }).populate('course', 'code name').session(session).lean(),
-      Offering.find({ term: targetTerm._id }).populate('course', 'code name').session(session).lean(),
-    ]);
+    const sourceOfferings = await Offering.find({ term: sourceTerm._id })
+      .populate('course', 'code name')
+      .session(session)
+      .lean();
+    const targetOfferings = await Offering.find({ term: targetTerm._id })
+      .populate('course', 'code name')
+      .session(session)
+      .lean();
     const targetCourseIds = new Set(targetOfferings.map((offering) => String(courseId(offering.course))));
     const skipped = sourceOfferings
       .filter((offering) => targetCourseIds.has(String(courseId(offering.course))))
