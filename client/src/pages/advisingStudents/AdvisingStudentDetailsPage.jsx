@@ -1,11 +1,17 @@
 import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   MenuItem,
+  Snackbar,
   Stack,
   TextField,
   Typography,
@@ -18,9 +24,9 @@ import {
 } from '../../api/advisingStudents';
 import { requestExtraCredit } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
+import { getFieldErrors } from '../../utils/formErrors';
 import { AuthContext } from '../../context/AuthContext';
-import { PageContainer, PageHeader, SectionCard, FormDialog, FormActions, InlineAlert } from '../../ui';
-import { useNotify } from '../../hooks/useNotify';
+import { PageContainer, PageHeader, SectionCard, InlineAlert } from '../../ui';
 
 function Field({ label, value }) {
   return (
@@ -54,22 +60,23 @@ function describeItem(item) {
   return `${label}: ${item.day ?? '—'}`;
 }
 
+const emptyCourse = () => ({ courseId: '', hours: 3, isRepeated: false });
+
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useContext(AuthContext);
-  const notify = useNotify();
 
   const [result, setResult] = useState({ id: null, student: null, error: '' });
   const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
 
   const [extraCreditOpen, setExtraCreditOpen] = useState(false);
   const [ecRequestedHours, setEcRequestedHours] = useState(3);
-  const [ecCourses, setEcCourses] = useState([{ code: '', hours: 3, isRepeated: false }]);
+  const [ecCourses, setEcCourses] = useState([emptyCourse()]);
   const [ecLoading, setEcLoading] = useState(false);
   const [ecError, setEcError] = useState('');
-  const [message, setMessage] = useState(null);
+  const [toast, setToast] = useState(null);
   const [termId, setTermId] = useState('');
 
   useEffect(() => {
@@ -119,44 +126,58 @@ export default function AdvisingStudentDetailsPage() {
   const prefs = prefsLoading ? null : prefsResult.data;
   const prefsError = prefsLoading ? '' : prefsResult.error;
 
-  const isAssignedAdvisor = student?.advisor?.email && user?.email && student.advisor.email === user.email;
+  const isAssignedAdvisor =
+    student?.advisor?.email && user?.email && student.advisor.email === user.email;
+
+  const showToast = (severity, text) => setToast({ severity, text });
 
   const handleOpenExtraCredit = () => {
     if (student?.academicStanding?.toLowerCase().includes('probation')) {
-      setMessage({
-        severity: 'error',
-        text: 'Student is not eligible because they are on academic probation.',
-      });
-      setTimeout(() => setMessage(null), 3000);
+      showToast('error', 'Student is not eligible because they are on academic probation.');
       return;
     }
+    setEcError('');
     setExtraCreditOpen(true);
   };
 
+  const handleCloseExtraCredit = () => {
+    if (ecLoading) return;
+    setExtraCreditOpen(false);
+  };
+
   const handleEcCourseChange = (index, field, value) => {
-    const updated = [...ecCourses];
-    updated[index][field] = value;
-    setEcCourses(updated);
+    setEcCourses((prev) =>
+      prev.map((course, i) => (i === index ? { ...course, [field]: value } : course))
+    );
   };
 
   const addEcCourseRow = () => {
-    setEcCourses([...ecCourses, { code: '', hours: 3, isRepeated: false }]);
+    setEcCourses((prev) => [...prev, emptyCourse()]);
   };
 
   const removeEcCourseRow = (index) => {
-    setEcCourses(ecCourses.filter((_, i) => i !== index));
+    setEcCourses((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const calculateEcTotalCost = () => {
-    return ecCourses.reduce((sum, c) => {
+  const calculateEcTotalCost = () =>
+    ecCourses.reduce((sum, c) => {
       const rate = c.isRepeated ? 1000 : 800;
       return sum + (Number(c.hours) || 0) * rate;
     }, 0);
-  };
 
   const handleExtraCreditSubmit = async (e) => {
     e.preventDefault();
     setEcError('');
+
+    if (!ecRequestedHours || Number(ecRequestedHours) <= 0) {
+      setEcError('Requested extra hours must be greater than zero.');
+      return;
+    }
+    if (ecCourses.some((c) => !c.courseId.trim() || !(Number(c.hours) > 0))) {
+      setEcError('Every course needs a course ID and hours greater than zero.');
+      return;
+    }
+
     setEcLoading(true);
 
     try {
@@ -164,23 +185,31 @@ export default function AdvisingStudentDetailsPage() {
         ...(termId && { termId }),
         requestedHours: Number(ecRequestedHours),
         courses: ecCourses.map((c) => ({
-          code: c.code,
+          courseId: c.courseId.trim(),
           hours: Number(c.hours),
           isRepeated: Boolean(c.isRepeated),
         })),
       };
 
       const resultData = await requestExtraCredit(student.studentId, payload);
-      setEcLoading(false);
       setExtraCreditOpen(false);
-      notify.success(`Extra credit requested successfully. Total Cost: EGP ${resultData.totalCost}`);
+      setEcRequestedHours(3);
+      setEcCourses([emptyCourse()]);
+      showToast(
+        'success',
+        `Extra credit requested successfully. Total Cost: EGP ${resultData?.totalCost ?? calculateEcTotalCost()}`
+      );
     } catch (err) {
+      const details = Object.values(getFieldErrors(err) || {}).filter(Boolean).join(' • ');
+      const base = getErrorMessage(err);
+      setEcError(details && !base.includes(details) ? `${base}: ${details}` : base);
+    } finally {
       setEcLoading(false);
-      setEcError(getErrorMessage(err));
     }
   };
 
-  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/advising-students'));
+  const goBack = () =>
+    location.key !== 'default' ? navigate(-1) : navigate('/advising-students');
 
   return (
     <PageContainer maxWidth="md">
@@ -196,18 +225,16 @@ export default function AdvisingStudentDetailsPage() {
         }
       />
 
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+      <Stack direction="row" sx={{ mb: 2, justifyContent: 'space-between', alignItems: 'center' }}>
         <Button onClick={goBack}>← Back to advising students</Button>
       </Stack>
 
-      {message && (
-        <InlineAlert severity={message.severity} sx={{ mb: 3 }}>
-          {message.text}
+      {loading && <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />}
+      {error && (
+        <InlineAlert severity="error" sx={{ mb: 3 }}>
+          {error}
         </InlineAlert>
       )}
-
-      {loading && <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />}
-      {error && <InlineAlert severity="error" sx={{ mb: 3 }}>{error}</InlineAlert>}
 
       {student && (
         <SectionCard title="Student Information" sx={{ mb: 3 }}>
@@ -235,7 +262,7 @@ export default function AdvisingStudentDetailsPage() {
             <Field label="Blocking step" value={student.blockingStep} />
             <Field
               label="Last update"
-              value={dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm')}
+              value={student.lastUpdated ? dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm') : null}
             />
           </Stack>
         </SectionCard>
@@ -281,87 +308,117 @@ export default function AdvisingStudentDetailsPage() {
         </SectionCard>
       )}
 
-      <FormDialog
-        open={extraCreditOpen}
-        title="Request Extra Credit Hours"
-        onClose={() => setExtraCreditOpen(false)}
-        loading={ecLoading}
-        error={ecError}
-      >
+      <Dialog open={extraCreditOpen} onClose={handleCloseExtraCredit} fullWidth maxWidth="sm">
         <Box component="form" onSubmit={handleExtraCreditSubmit} noValidate>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            {ecError && <InlineAlert severity="error">{ecError}</InlineAlert>}
-            <TextField
-              label="Requested Extra Hours"
-              type="number"
-              fullWidth
-              required
-              inputProps={{ min: 1, max: 10 }}
-              value={ecRequestedHours}
-              onChange={(e) => setEcRequestedHours(e.target.value)}
-            />
+          <DialogTitle>Request Extra Credit Hours</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              {ecError && <Alert severity="error">{ecError}</Alert>}
 
-            <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 1 }}>
-              Associated Courses
-            </Typography>
+              <TextField
+                label="Requested Extra Hours"
+                type="number"
+                fullWidth
+                required
+                slotProps={{ htmlInput: { min: 1, max: 10 } }}
+                value={ecRequestedHours}
+                onChange={(e) => setEcRequestedHours(e.target.value)}
+              />
 
-            {ecCourses.map((course, index) => (
-              <Stack key={index} direction="row" spacing={1} alignItems="center">
-                <TextField
-                  label="Course Code"
-                  size="small"
-                  required
-                  fullWidth
-                  value={course.code}
-                  onChange={(e) => handleEcCourseChange(index, 'code', e.target.value)}
-                />
-                <TextField
-                  label="Hours"
-                  type="number"
-                  size="small"
-                  required
-                  sx={{ width: 90 }}
-                  inputProps={{ min: 1, max: 8 }}
-                  value={course.hours}
-                  onChange={(e) => handleEcCourseChange(index, 'hours', e.target.value)}
-                />
-                <TextField
-                  select
-                  label="Type"
-                  size="small"
-                  sx={{ width: 140 }}
-                  value={course.isRepeated ? 'repeated' : 'new'}
-                  onChange={(e) => handleEcCourseChange(index, 'isRepeated', e.target.value === 'repeated')}
-                >
-                  <MenuItem value="new">New (800 EGP)</MenuItem>
-                  <MenuItem value="repeated">Repeated (1k EGP)</MenuItem>
-                </TextField>
-                {ecCourses.length > 1 && (
-                  <IconButton color="error" onClick={() => removeEcCourseRow(index)}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                )}
-              </Stack>
-            ))}
-
-            <Button variant="outlined" size="small" onClick={addEcCourseRow} sx={{ alignSelf: 'flex-start', textTransform: 'none' }}>
-              + Add another course
-            </Button>
-
-            <Box sx={{ p: 2, bgcolor: 'background.default', borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
-              <Typography variant="body2">
-                <strong>Estimated Total Cost:</strong> {calculateEcTotalCost()} EGP
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 1 }}>
+                Associated Courses
               </Typography>
-            </Box>
 
-            <FormActions
-              onCancel={() => setExtraCreditOpen(false)}
-              submitLabel="Submit Request"
-              loading={ecLoading}
-            />
-          </Stack>
+              {ecCourses.map((course, index) => (
+                <Stack key={index} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <TextField
+                    label="Course ID"
+                    size="small"
+                    required
+                    fullWidth
+                    value={course.courseId}
+                    onChange={(e) => handleEcCourseChange(index, 'courseId', e.target.value)}
+                  />
+                  <TextField
+                    label="Hours"
+                    type="number"
+                    size="small"
+                    required
+                    sx={{ width: 90 }}
+                    slotProps={{ htmlInput: { min: 1, max: 8 } }}
+                    value={course.hours}
+                    onChange={(e) => handleEcCourseChange(index, 'hours', e.target.value)}
+                  />
+                  <TextField
+                    select
+                    label="Type"
+                    size="small"
+                    sx={{ width: 140 }}
+                    value={course.isRepeated ? 'repeated' : 'new'}
+                    onChange={(e) =>
+                      handleEcCourseChange(index, 'isRepeated', e.target.value === 'repeated')
+                    }
+                  >
+                    <MenuItem value="new">New (800 EGP)</MenuItem>
+                    <MenuItem value="repeated">Repeated (1k EGP)</MenuItem>
+                  </TextField>
+                  {ecCourses.length > 1 && (
+                    <IconButton color="error" onClick={() => removeEcCourseRow(index)}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  )}
+                </Stack>
+              ))}
+
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={addEcCourseRow}
+                sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
+              >
+                + Add another course
+              </Button>
+
+              <Box
+                sx={{
+                  p: 2,
+                  bgcolor: 'background.default',
+                  borderRadius: 1,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography variant="body2">
+                  <strong>Estimated Total Cost:</strong> {calculateEcTotalCost()} EGP
+                </Typography>
+              </Box>
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={handleCloseExtraCredit} disabled={ecLoading}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" disabled={ecLoading}>
+              {ecLoading ? <CircularProgress size={20} color="inherit" /> : 'Submit Request'}
+            </Button>
+          </DialogActions>
         </Box>
-      </FormDialog>
+      </Dialog>
+
+      <Snackbar
+        open={Boolean(toast)}
+        autoHideDuration={6000}
+        onClose={(_, reason) => {
+          if (reason !== 'clickaway') setToast(null);
+        }}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        {toast ? (
+          <Alert severity={toast.severity} variant="filled" onClose={() => setToast(null)}>
+            {toast.text}
+          </Alert>
+        ) : undefined}
+      </Snackbar>
     </PageContainer>
   );
 }

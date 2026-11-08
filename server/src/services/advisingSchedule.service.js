@@ -181,7 +181,14 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
   const [preference, existing] = await preferenceAndSchedule(student, term);
   const alreadyExists = () =>
     ApiError.conflict(`${studentId} already has a schedule for ${termLabel(term)}`);
-  if (existing) throw alreadyExists();
+  if (existing) {
+    // a schedule created only by an extra-credit request is still an empty draft: reuse it
+    if (existing.status === ADVISING_SCHEDULE_STATUS.DRAFT && !existing.entries?.length) {
+      await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
+      return present(student, term, preference, existing);
+    }
+    throw alreadyExists();
+  }
 
   let schedule;
   try {
@@ -410,9 +417,9 @@ const sessionsLabel = (n, kind, type) =>
   `${n} ${KIND_LABELS[kind]} ${TYPE_LABELS[type] ?? type}${n === 1 ? '' : 's'}`;
 
 /**
-- The picks of one course compared with the sessions the course needs: [{ code, message }].
-- A pick in week A or B counts as an every-other-week session, any other pick as a weekly one.
-- A course without hour fields falls back to "at least one of each type its offering has".
+ * The picks of one course compared with the sessions the course needs: [{ code, message }].
+ * A pick in week A or B counts as an every-other-week session, any other pick as a weekly one.
+ * A course without hour fields falls back to "at least one of each type its offering has".
  */
 export function slotCountIssues(code, course, offering, picks) {
   const slotsById = new Map((offering.slots ?? []).map((s) => [idOf(s), s]));
@@ -601,13 +608,13 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   return presentDraft(student, term, saved, catalogue);
 }
 
-// REQ-083: request extra credit hours for an advising student with cumulative history validation and deduplication
+// REQ-083: request extra credit hours for an advising student with cumulative history validation
 export async function requestExtraCredit(viewer, studentId, body) {
   const { termId, courses, requestedHours } = body;
   const student = await advisingStudentFor(viewer, studentId);
-  
-  const term = termId 
-    ? await findTermById(termId).catch(() => null) || await findOpenAdvisingTerm() 
+
+  const term = termId
+    ? (await findTermById(termId).catch(() => null)) || (await findOpenAdvisingTerm())
     : await findOpenAdvisingTerm();
   if (!term) throw ApiError.notFound('Academic term not found');
 
@@ -616,70 +623,84 @@ export async function requestExtraCredit(viewer, studentId, body) {
     throw ApiError.badRequest('Probation students cannot request extra credit hours.');
   }
 
-  // Automatic graduation check based on seed data structure (Semesters 7 and 8 are graduating)
-  const currentSem = Number(student.currentSemester || 0);
-  const isGraduating = currentSem >= 7;
-  
   const requestedNum = Number(requestedHours);
-  const termIdVal = term._id;
+  if (!Number.isFinite(requestedNum) || requestedNum <= 0) {
+    throw ApiError.badRequest('Requested hours must be greater than zero.');
+  }
+  if (!Array.isArray(courses) || !courses.length) {
+    throw ApiError.badRequest('At least one course is required.');
+  }
 
-  let schedule = await AdvisingSchedule.findOne({ student: student._id, term: termIdVal })
-    .populate('entries.offering');
+  // every course must exist, and the course hours must add up to the requested hours
+  const courseDocs = await Course.find({ _id: { $in: courses.map((c) => c.courseId) } }).lean();
+  const courseMap = new Map(courseDocs.map((c) => [String(c._id), c]));
+  const unknown = courses.find((c) => !courseMap.has(String(c.courseId)));
+  if (unknown) throw ApiError.badRequest(`Course ${unknown.courseId} was not found.`);
 
-  const currentExtraTotal = schedule ? (schedule.extraCreditHoursTotal || 0) : 0;
+  const addedCourseHours = courses.reduce((sum, c) => sum + Number(c.hours || 0), 0);
+  if (addedCourseHours !== requestedNum) {
+    throw ApiError.badRequest(
+      `Course hours (${addedCourseHours}h) must equal the requested extra hours (${requestedNum}h).`,
+    );
+  }
+
+  // Graduation check based on seed data (semesters 7 and 8 are graduating). Confirm this rule with your team.
+  const isGraduating = Number(student.currentSemester || 0) >= 7;
+
+  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id });
+  const currentExtraTotal = schedule?.extraCreditHoursTotal || 0;
   const newExtraTotal = currentExtraTotal + requestedNum;
 
   if (!isGraduating && newExtraTotal > 3) {
     throw ApiError.badRequest(
-      `Non-graduating students cannot exceed a total of 3 extra credit hours. Current extra total: ${currentExtraTotal}h.`
+      `Non-graduating students cannot exceed a total of 3 extra credit hours. Current extra total: ${currentExtraTotal}h.`,
     );
   }
 
-  let currentScheduleEntriesHours = 0;
-  if (schedule && schedule.entries) {
-    const offeringIds = [...new Set(schedule.entries.map(e => String(e.offering?._id || e.offering)))];
+  // hours of the courses already picked in the draft (each course counted once)
+  let scheduleHours = 0;
+  if (schedule?.entries?.length) {
+    const offeringIds = [...new Set(schedule.entries.map((e) => String(e.offering)))];
     const offerings = await Offering.find({ _id: { $in: offeringIds } }).populate('course').lean();
-    const offeringMap = new Map(offerings.map(o => [String(o._id), o]));
-
-    const countedCourses = new Set();
-    for (const entry of schedule.entries) {
-      const off = offeringMap.get(String(entry.offering?._id || entry.offering));
-      if (off && off.course) {
-        const courseId = String(off.course._id || off.course);
-        if (!countedCourses.has(courseId)) {
-          countedCourses.add(courseId);
-          currentScheduleEntriesHours += Number(off.course.creditHours || 0);
-        }
+    const counted = new Set();
+    for (const o of offerings) {
+      const cid = String(o.course?._id ?? o.course);
+      if (o.course && !counted.has(cid)) {
+        counted.add(cid);
+        scheduleHours += Number(o.course.creditHours || 0);
       }
     }
   }
 
-  const addedCourseHours = courses.reduce((sum, c) => sum + Number(c.hours || 0), 0);
-  const projectedTotalCredits = currentScheduleEntriesHours + addedCourseHours + newExtraTotal;
-
+  const projectedTotalCredits = scheduleHours + newExtraTotal;
   if (projectedTotalCredits > 34) {
     throw ApiError.badRequest(
-      `Total credit hours cannot exceed the absolute maximum of 34 hours (Projected: ${projectedTotalCredits}h).`
+      `Total credit hours cannot exceed the absolute maximum of 34 hours (Projected: ${projectedTotalCredits}h).`,
     );
   }
 
-  let requestCost = 0;
-  for (const course of courses) {
-    const rate = course.isRepeated ? 1000 : 800;
-    requestCost += Number(course.hours || 0) * rate;
-  }
-
+  const storedCourses = courses.map((c) => ({
+    courseId: String(c.courseId),
+    code: courseMap.get(String(c.courseId)).code,
+    hours: Number(c.hours),
+    isRepeated: Boolean(c.isRepeated),
+  }));
+  const requestCost = storedCourses.reduce(
+    (sum, c) => sum + c.hours * (c.isRepeated ? 1000 : 800),
+    0,
+  );
   const newRequest = {
     requestedHours: requestedNum,
-    courses,
+    courses: storedCourses,
     totalCost: requestCost,
     requestedAt: new Date(),
   };
 
+  let saved = schedule;
   if (!schedule) {
-    await AdvisingSchedule.create({
+    saved = await AdvisingSchedule.create({
       student: student._id,
-      term: termIdVal,
+      term: term._id,
       status: ADVISING_SCHEDULE_STATUS.DRAFT,
       extraCreditRequests: [newRequest],
       extraCreditHoursTotal: requestedNum,
@@ -702,9 +723,10 @@ export async function requestExtraCredit(viewer, studentId, body) {
 
   return {
     studentId,
-    termId: String(termIdVal),
+    termId: String(term._id),
     requestedHours: requestedNum,
     totalCreditHours: projectedTotalCredits,
-    totalCost: schedule ? schedule.totalCost : requestCost,
+    totalCost: requestCost, // cost of this request only (the UI shows this)
+    scheduleTotalCost: saved.totalCost, // cumulative cost for the term
   };
 }
