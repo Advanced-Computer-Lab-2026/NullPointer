@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError.js';
 import Preference from '../models/Preference.js';
 import { getCreditHourAllowance } from './creditRules.service.js';
+import { getBachelorProjectEligibility } from './bachelorProject.service.js';
 import { findOpenAdvisingTerm, findLatestTerm } from './termLookup.js';
 
 export const getAllAdvisingStudents = async () => {
@@ -181,7 +182,7 @@ export const getAdvisingStudentSummary = async (studentId) => {
     advisingReason: student.advisingReasons ?? []
     , creditHourAllowance: getCreditHourAllowance(student) ,
     scheduleStatus: student.workflowStatus || 'Not Started', 
-    bachelorProject: null
+    bachelorProject: await getBachelorProjectEligibility(student)
 
   }
 
