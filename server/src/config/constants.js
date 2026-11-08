@@ -100,6 +100,8 @@ export const ADVISING_REASONS = [
 // slots above (REQ-022), under the names the schedule and preference code uses.
 export const WEEK_DAYS = SLOT_DAYS;
 export const TIME_REGEX = SLOT_TIME_REGEX;
+// The university's time zone (IANA name). Timetable "HH:mm" times are local times in this zone (REQ-116 calendar sync).
+export const UNIVERSITY_TIMEZONE = 'Africa/Cairo';
 
 // REQ-057: kinds of scheduling preference an advising student can rank.
 export const PREFERENCE_TYPES = Object.freeze({
