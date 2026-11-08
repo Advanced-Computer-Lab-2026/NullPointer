@@ -4,6 +4,7 @@ import { ADVISING_BLOCKING_STEPS, BLOCKING_STEP_NONE, ROLES } from '../config/co
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError.js';
 import Preference from '../models/Preference.js';
+import { getCreditHourAllowance } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findLatestTerm } from './termLookup.js';
 
 export const getAllAdvisingStudents = async () => {
@@ -165,3 +166,23 @@ export const getAdvisingStudentPreferences = async (studentId) => {
       : null,
   };
 }
+
+export const getAdvisingStudentSummary = async (studentId) => {
+  
+  if(!mongoose.isValidObjectId(studentId)) 
+    throw ApiError.badRequest('Invalid student id');
+
+  const student = await Student.findById(studentId).populate('user', 'role').lean();
+
+  if(!student || student.user?.role !== ROLES.ADVISING_STUDENT) 
+    throw ApiError.notFound('Advising student not found');
+
+  return {
+    advisingReason: student.advisingReasons ?? []
+    , creditHourAllowance: getCreditHourAllowance(student) ,
+    scheduleStatus: student.workflowStatus || 'Not Started', 
+    bachelorProject: null
+
+  }
+
+};
