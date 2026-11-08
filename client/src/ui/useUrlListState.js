@@ -10,7 +10,9 @@ export default function useUrlListState(defaults = {}) {
 
   const values = useMemo(() => {
     const base = JSON.parse(defaultsKey);
-    return Object.fromEntries(Object.entries(base).map(([key, fallback]) => [key, params.get(key) ?? fallback]));
+    return Object.fromEntries(
+      Object.entries(base).map(([key, fallback]) => [key, params.get(key) ?? fallback]),
+    );
   }, [params, defaultsKey]);
 
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
@@ -34,13 +36,20 @@ export default function useUrlListState(defaults = {}) {
   );
 
   const setValue = useCallback((key, value) => update({ [key]: value }), [update]);
-  const setPage = useCallback((nextPage) => update({ page: nextPage > 1 ? nextPage : '' }, { resetPage: false }), [update]);
+  const setPage = useCallback(
+    (nextPage) => update({ page: nextPage > 1 ? nextPage : '' }, { resetPage: false }),
+    [update],
+  );
   const reset = useCallback(() => {
-    const cleared = Object.fromEntries(Object.keys(JSON.parse(defaultsKey)).map((key) => [key, '']));
+    const cleared = Object.fromEntries(
+      Object.keys(JSON.parse(defaultsKey)).map((key) => [key, '']),
+    );
     update(cleared);
   }, [update, defaultsKey]);
 
-  const hasFilters = Object.entries(values).some(([key, value]) => value !== JSON.parse(defaultsKey)[key]);
+  const hasFilters = Object.entries(values).some(
+    ([key, value]) => value !== JSON.parse(defaultsKey)[key],
+  );
 
   return { values, page, setValue, setPage, reset, hasFilters };
 }

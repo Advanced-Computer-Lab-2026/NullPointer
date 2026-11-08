@@ -9,7 +9,9 @@ describe('RevokedToken model', () => {
 
   it('expires rows automatically (TTL index on expiresAt) and keeps jti unique', () => {
     const indexes = RevokedToken.schema.indexes();
-    expect(indexes.some(([keys, opts]) => keys.expiresAt === 1 && opts.expireAfterSeconds === 0)).toBe(true);
+    expect(
+      indexes.some(([keys, opts]) => keys.expiresAt === 1 && opts.expireAfterSeconds === 0),
+    ).toBe(true);
     expect(indexes.some(([keys, opts]) => keys.jti === 1 && opts.unique === true)).toBe(true);
   });
 });

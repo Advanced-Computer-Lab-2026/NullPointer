@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Button,
-  InputAdornment,
-  MenuItem,
-  Stack,
-  TextField,
-} from '@mui/material';
+import { Button, InputAdornment, MenuItem, Stack, TextField } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 
@@ -54,7 +48,13 @@ export default function FilterBar({ search, filters = [], onReset, showReset = f
       spacing={1.5}
       sx={{ alignItems: { md: 'center' }, flexWrap: 'wrap', rowGap: 1.5 }}
     >
-      {search && <SearchBox value={search.value} onChange={search.onChange} placeholder={search.placeholder ?? 'Search'} />}
+      {search && (
+        <SearchBox
+          value={search.value}
+          onChange={search.onChange}
+          placeholder={search.placeholder ?? 'Search'}
+        />
+      )}
       {filters.map((filter) => (
         <TextField
           key={filter.name}
@@ -66,7 +66,8 @@ export default function FilterBar({ search, filters = [], onReset, showReset = f
         >
           <MenuItem value="">All</MenuItem>
           {filter.options.map((option) => {
-            const { value, label } = typeof option === 'string' ? { value: option, label: option } : option;
+            const { value, label } =
+              typeof option === 'string' ? { value: option, label: option } : option;
             return (
               <MenuItem key={value} value={value}>
                 {label}
@@ -80,7 +81,11 @@ export default function FilterBar({ search, filters = [], onReset, showReset = f
           Clear filters
         </Button>
       )}
-      {actions && <Stack direction="row" spacing={1} sx={{ ml: { md: 'auto' } }}>{actions}</Stack>}
+      {actions && (
+        <Stack direction="row" spacing={1} sx={{ ml: { md: 'auto' } }}>
+          {actions}
+        </Stack>
+      )}
     </Stack>
   );
 }

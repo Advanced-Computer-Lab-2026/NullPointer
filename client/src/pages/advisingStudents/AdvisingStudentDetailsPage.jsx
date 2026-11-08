@@ -149,7 +149,8 @@ export default function AdvisingStudentDetailsPage() {
 
           {!prefsLoading && !prefsError && prefs && !prefs.submitted && (
             <Alert severity="info">
-              This student has not submitted scheduling preferences. They can still receive a schedule.
+              This student has not submitted scheduling preferences. They can still receive a
+              schedule.
             </Alert>
           )}
 
@@ -173,9 +174,9 @@ export default function AdvisingStudentDetailsPage() {
                 value={dayjs(prefs.preferences.lastUpdated).format('YYYY-MM-DD HH:mm')}
               />
               <Typography variant="caption" color="text.secondary">
-                Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
-                published offerings, capacity, timetable-clash rules, credit-hour limits or approved
-                extra-hour rules.
+                Preferences are not guaranteed. They cannot override mandatory courses,
+                prerequisites, published offerings, capacity, timetable-clash rules, credit-hour
+                limits or approved extra-hour rules.
               </Typography>
             </Stack>
           )}

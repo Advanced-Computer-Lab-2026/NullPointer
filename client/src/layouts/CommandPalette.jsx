@@ -20,10 +20,15 @@ export default function CommandPalette({ open, onClose, items }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
 
-  const all = useMemo(() => [{ label: 'Home', path: '/', group: 'Overview', icon: HomeOutlinedIcon }, ...items], [items]);
+  const all = useMemo(
+    () => [{ label: 'Home', path: '/', group: 'Overview', icon: HomeOutlinedIcon }, ...items],
+    [items],
+  );
   const results = useMemo(() => {
     const text = query.trim().toLowerCase();
-    return text ? all.filter((item) => `${item.label} ${item.group ?? ''}`.toLowerCase().includes(text)) : all;
+    return text
+      ? all.filter((item) => `${item.label} ${item.group ?? ''}`.toLowerCase().includes(text))
+      : all;
   }, [all, query]);
 
   const go = (item) => {
@@ -46,7 +51,17 @@ export default function CommandPalette({ open, onClose, items }) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} onTransitionExited={() => { setQuery(''); setIndex(0); }} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { alignSelf: 'flex-start', mt: 10 } } }}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      onTransitionExited={() => {
+        setQuery('');
+        setIndex(0);
+      }}
+      fullWidth
+      maxWidth="sm"
+      slotProps={{ paper: { sx: { alignSelf: 'flex-start', mt: 10 } } }}
+    >
       <Box sx={{ p: 2 }}>
         <TextField
           autoFocus
@@ -73,7 +88,12 @@ export default function CommandPalette({ open, onClose, items }) {
         {results.map((item, position) => {
           const Icon = item.icon;
           return (
-            <ListItemButton key={item.path} selected={position === index} onClick={() => go(item)} sx={{ mx: 1, borderRadius: 2 }}>
+            <ListItemButton
+              key={item.path}
+              selected={position === index}
+              onClick={() => go(item)}
+              sx={{ mx: 1, borderRadius: 2 }}
+            >
               {Icon && (
                 <ListItemIcon sx={{ minWidth: 40 }}>
                   <Icon fontSize="small" />

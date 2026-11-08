@@ -24,7 +24,9 @@ const advisor = await User.create({
 });
 // Serve real application and real Atlas persistence for the isolated browser workflow.
 const server = app.listen(5000, '127.0.0.1', function announceLiveBrowserServer() {
-  console.log(`Live term browser QA database=${qaDatabase}; retained users=${admin._id},${advisor._id}`);
+  console.log(
+    `Live term browser QA database=${qaDatabase}; retained users=${admin._id},${advisor._id}`,
+  );
 });
 // Stop the local listener and connection while preserving every database record.
 async function stopLiveBrowserServer() {

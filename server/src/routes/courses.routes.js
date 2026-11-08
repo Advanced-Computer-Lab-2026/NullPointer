@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import Joi from 'joi';
-import { ROLES, COURSE_TYPES, SEASONS, MAJORSCODE, COURSE_CODE_REGEX } from '../config/constants.js';
+import {
+  ROLES,
+  COURSE_TYPES,
+  SEASONS,
+  MAJORSCODE,
+  COURSE_CODE_REGEX,
+} from '../config/constants.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
@@ -20,7 +26,9 @@ const code = Joi.string().trim().pattern(COURSE_CODE_REGEX).messages({
 });
 
 const semesterEntry = Joi.object({
-  major: Joi.string().valid(...MAJORSCODE).required(),
+  major: Joi.string()
+    .valid(...MAJORSCODE)
+    .required(),
   semester: Joi.number().integer().min(1).max(10).required(),
 });
 
@@ -31,14 +39,24 @@ const createCourseSchema = Joi.object({
   lectureHours: hours,
   tutorialHours: hours,
   labHours: hours,
-  type: Joi.string().valid(...COURSE_TYPES).required(),
-  majors: Joi.array().items(Joi.string().valid(...MAJORSCODE)).unique().min(1).required(),
+  type: Joi.string()
+    .valid(...COURSE_TYPES)
+    .required(),
+  majors: Joi.array()
+    .items(Joi.string().valid(...MAJORSCODE))
+    .unique()
+    .min(1)
+    .required(),
   recommendedSemesters: Joi.array()
     .items(semesterEntry)
     .unique('major') // one semester per major
     .min(1) // every course needs at least one recommended semester, whatever its type
     .required(),
-  offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique().min(1).required(),
+  offeringSeasons: Joi.array()
+    .items(Joi.string().valid(...SEASONS))
+    .unique()
+    .min(1)
+    .required(),
   prerequisites: Joi.array().items(code).unique().default([]),
 }).custom((value, helpers) => {
   // Fields that failed their own rule may be missing here, so default them to empty lists instead of crashing.
@@ -68,9 +86,15 @@ const updateCourseSchema = Joi.object({
   tutorialHours: Joi.number().min(0),
   labHours: Joi.number().min(0),
   type: Joi.string().valid(...COURSE_TYPES),
-  majors: Joi.array().items(Joi.string().valid(...MAJORSCODE)).unique().min(1),
+  majors: Joi.array()
+    .items(Joi.string().valid(...MAJORSCODE))
+    .unique()
+    .min(1),
   recommendedSemesters: Joi.array().items(semesterEntry).unique('major').min(1), // an empty list is never accepted
-  offeringSeasons: Joi.array().items(Joi.string().valid(...SEASONS)).unique().min(1),
+  offeringSeasons: Joi.array()
+    .items(Joi.string().valid(...SEASONS))
+    .unique()
+    .min(1),
   prerequisites: Joi.array().items(code).unique(),
 })
   .min(1)

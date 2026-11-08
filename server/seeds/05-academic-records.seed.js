@@ -90,7 +90,9 @@ export function recordsForStudent({ major, currentSemester }, studentIndex, cour
 export default async function seed() {
   // A record needs a valid course code (letters, a space, 3-4 digits). A catalogue course with an older code
   // (for example two digits) cannot be copied into a record, so it is left out instead of stopping the seed.
-  const courses = (await Course.find().sort({ code: 1 }).lean()).filter((course) => COURSE_CODE_REGEX.test(course.code));
+  const courses = (await Course.find().sort({ code: 1 }).lean()).filter((course) =>
+    COURSE_CODE_REGEX.test(course.code),
+  );
   if (courses.length === 0) {
     console.log('  academic records: no catalogue courses found (run 03-courses first)');
     return;

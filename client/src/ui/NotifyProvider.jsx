@@ -35,7 +35,12 @@ export default function NotifyProvider({ children }) {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
         {message ? (
-          <Alert severity={message.severity} variant="filled" onClose={close} sx={{ width: '100%' }}>
+          <Alert
+            severity={message.severity}
+            variant="filled"
+            onClose={close}
+            sx={{ width: '100%' }}
+          >
             {message.text}
           </Alert>
         ) : undefined}

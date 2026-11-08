@@ -6,7 +6,11 @@ import Student from '../src/models/Student.js';
 import AcademicRecord from '../src/models/AcademicRecord.js';
 import { COURSE_CODE_REGEX, STUDENT_ID_REGEX } from '../src/config/constants.js';
 import { computeEligibleCourses } from '../src/services/eligibleCourses.service.js';
-import { catalogueCourse, demoCourses, extraCohorts } from '../seeds/02-schedule-template-demo.seed.js';
+import {
+  catalogueCourse,
+  demoCourses,
+  extraCohorts,
+} from '../seeds/02-schedule-template-demo.seed.js';
 import { courses as catalogueSeedCourses } from '../seeds/03-courses.seed.js';
 import { studentAccounts } from '../seeds/01-users.seed.js';
 import { evalCourses } from '../seeds/eval/curriculum.js';
@@ -68,13 +72,18 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
     ['64-14007', ['CSEN 958', 'CSEN 959']],
   ])('%s sees the expected courses', (studentId, expected) => {
     const student = DEMO_STUDENTS.find((s) => s.studentId === studentId);
-    expect(eligible(recordRows(student), springOfferings(), student.currentSemester)).toEqual(expected);
+    expect(eligible(recordRows(student), springOfferings(), student.currentSemester)).toEqual(
+      expected,
+    );
     expect(student.expected).toEqual(expected);
   });
 
   it('the six scenario students see none and 64-14007 sees exactly CSEN 958 and CSEN 959', () => {
     const results = Object.fromEntries(
-      DEMO_STUDENTS.map((s) => [s.studentId, eligible(recordRows(s), springOfferings(), s.currentSemester)]),
+      DEMO_STUDENTS.map((s) => [
+        s.studentId,
+        eligible(recordRows(s), springOfferings(), s.currentSemester),
+      ]),
     );
     for (const id of ['64-14001', '64-14002', '64-14003', '64-14004', '64-14005', '64-14006']) {
       expect(results[id]).toEqual([]);
@@ -83,7 +92,9 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
   });
 
   it('no real Spring offering of seed 02 becomes eligible for a demo student', () => {
-    expect(realSpringOfferings.map((o) => o.course.code)).toEqual(springCohort.courses.map((row) => row[0]));
+    expect(realSpringOfferings.map((o) => o.course.code)).toEqual(
+      springCohort.courses.map((row) => row[0]),
+    );
     const all = [...springOfferings(), ...realSpringOfferings];
     for (const student of DEMO_STUDENTS) {
       expect(eligible(recordRows(student), all, student.currentSemester)).toEqual(student.expected);
@@ -93,34 +104,58 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
   it('each scenario is empty for its own single reason', () => {
     // Remove the reason and the courses of that group appear (the group needs only its key).
     const records = (studentId, drop) =>
-      recordRows(DEMO_STUDENTS.find((s) => s.studentId === studentId)).filter((r) => !drop.includes(r.courseCode));
+      recordRows(DEMO_STUDENTS.find((s) => s.studentId === studentId)).filter(
+        (r) => !drop.includes(r.courseCode),
+      );
     // 14001: forget the completed courses -> CSEN 931, 932 appear.
-    expect(eligible(records('64-14001', ['CSEN 931', 'CSEN 932']))).toEqual(['CSEN 931', 'CSEN 932']);
-    // 14002: give the student the key -> CSEN 933, 934 appear.
-    expect(eligible([...recordRows(DEMO_STUDENTS[1]), ...recordRows({ records: [[KEYS.B, 'passed']] })])).toEqual([
-      'CSEN 933',
-      'CSEN 934',
+    expect(eligible(records('64-14001', ['CSEN 931', 'CSEN 932']))).toEqual([
+      'CSEN 931',
+      'CSEN 932',
     ]);
+    // 14002: give the student the key -> CSEN 933, 934 appear.
+    expect(
+      eligible([...recordRows(DEMO_STUDENTS[1]), ...recordRows({ records: [[KEYS.B, 'passed']] })]),
+    ).toEqual(['CSEN 933', 'CSEN 934']);
     // 14004 and 14005: forget the failed, unattended or current attempts -> the courses appear.
-    expect(eligible(records('64-14004', ['CSEN 937', 'CSEN 938']))).toEqual(['CSEN 937', 'CSEN 938']);
-    expect(eligible(records('64-14005', ['CSEN 939', 'CSEN 940']))).toEqual(['CSEN 939', 'CSEN 940']);
+    expect(eligible(records('64-14004', ['CSEN 937', 'CSEN 938']))).toEqual([
+      'CSEN 937',
+      'CSEN 938',
+    ]);
+    expect(eligible(records('64-14005', ['CSEN 939', 'CSEN 940']))).toEqual([
+      'CSEN 939',
+      'CSEN 940',
+    ]);
     // 14003 stays empty for the offering, not for the records: both offerings are unpublished.
-    expect(springOfferings().filter((o) => ['CSEN 935', 'CSEN 936'].includes(o.course.code)).every((o) => !o.isPublished)).toBe(true);
+    expect(
+      springOfferings()
+        .filter((o) => ['CSEN 935', 'CSEN 936'].includes(o.course.code))
+        .every((o) => !o.isPublished),
+    ).toBe(true);
     // 14006 stays empty because group F is not offered this term at all (Winter-only courses get no Spring offering).
     const offered = springOfferings().map((o) => o.course.code);
     expect(offered).not.toContain('CSEN 941');
     expect(offered).not.toContain('CSEN 942');
-    expect(GROUP_COURSES.filter((c) => ['CSEN 941', 'CSEN 942'].includes(c.code)).map((c) => c.offeringSeasons)).toEqual([
-      ['Winter'],
-      ['Winter'],
-    ]);
+    expect(
+      GROUP_COURSES.filter((c) => ['CSEN 941', 'CSEN 942'].includes(c.code)).map(
+        (c) => c.offeringSeasons,
+      ),
+    ).toEqual([['Winter'], ['Winter']]);
   });
 
   it('64-14007 sees 8 group G offerings this term (no CSEN 957) and exactly CSEN 958 and 959 eligible', () => {
     const groupG = springOfferings()
       .map((o) => o.course.code)
       .filter((code) => /^CSEN 95/.test(code));
-    expect(groupG).toEqual(['CSEN 951', 'CSEN 952', 'CSEN 953', 'CSEN 954', 'CSEN 955', 'CSEN 956', 'CSEN 958', 'CSEN 959']);
+    expect(groupG).toEqual([
+      'CSEN 951',
+      'CSEN 952',
+      'CSEN 953',
+      'CSEN 954',
+      'CSEN 955',
+      'CSEN 956',
+      'CSEN 958',
+      'CSEN 959',
+    ]);
     const seven = DEMO_STUDENTS.find((s) => s.studentId === '64-14007');
     expect(eligible(recordRows(seven))).toEqual(['CSEN 958', 'CSEN 959']);
   });
@@ -177,7 +212,9 @@ describe('REQ-070 demo seed: data matches the design', () => {
     for (const key of Object.values(KEYS)) expect(offered).not.toContain(key);
     expect(NOT_OFFERED_IN_SPRING).toEqual(['CSEN 941', 'CSEN 942', 'CSEN 957']);
     for (const code of NOT_OFFERED_IN_SPRING) expect(offered).not.toContain(code);
-    expect(offered).toEqual(GROUP_COURSES.map((c) => c.code).filter((code) => !NOT_OFFERED_IN_SPRING.includes(code)));
+    expect(offered).toEqual(
+      GROUP_COURSES.map((c) => c.code).filter((code) => !NOT_OFFERED_IN_SPRING.includes(code)),
+    );
     for (const key of KEY_COURSES) expect(key.offeringSeasons).toEqual(['Winter']);
   });
 
@@ -193,10 +230,16 @@ describe('REQ-070 demo seed: data matches the design', () => {
       /CSEN 941 would be offered in Spring but the catalogue does not offer it in Spring/,
     );
     expect(() =>
-      assertOfferingsAllowSeason([{ code: 'CSEN 941' }, { code: 'CSEN 957' }, { code: 'CSEN 958' }]),
+      assertOfferingsAllowSeason([
+        { code: 'CSEN 941' },
+        { code: 'CSEN 957' },
+        { code: 'CSEN 958' },
+      ]),
     ).toThrow(/CSEN 941, CSEN 957 would be offered in Spring/);
     expect(() => assertOfferingsAllowSeason([{ code: 'CSEN 999' }])).toThrow(/CSEN 999/); // unknown course
-    expect(() => assertOfferingsAllowSeason([{ code: 'CSEN 941' }], DEMO_COURSES, 'Winter')).not.toThrow();
+    expect(() =>
+      assertOfferingsAllowSeason([{ code: 'CSEN 941' }], DEMO_COURSES, 'Winter'),
+    ).not.toThrow();
   });
 
   it('every group course needs its group key; only CSEN 952 also needs the key of group B', () => {
@@ -205,16 +248,21 @@ describe('REQ-070 demo seed: data matches the design', () => {
       expect(course.prerequisites[0]).toBe(KEYS[spec.group]);
       expect(course.prerequisites.length).toBe(spec.code === 'CSEN 952' ? 2 : 1);
     }
-    expect(GROUP_COURSES.find((c) => c.code === 'CSEN 952').prerequisites).toEqual([KEYS.G, KEYS.B]);
+    expect(GROUP_COURSES.find((c) => c.code === 'CSEN 952').prerequisites).toEqual([
+      KEYS.G,
+      KEYS.B,
+    ]);
   });
 
   it('only CSEN 935, 936 and 956 are unpublished; only CSEN 941, 942 and 957 are Winter-only (and not offered)', () => {
-    expect(SPRING_OFFERINGS.filter((o) => !o.isPublished).map((o) => o.code)).toEqual(['CSEN 935', 'CSEN 936', 'CSEN 956']);
-    expect(GROUP_COURSES.filter((c) => !c.offeringSeasons.includes('Spring')).map((c) => c.code)).toEqual([
-      'CSEN 941',
-      'CSEN 942',
-      'CSEN 957',
+    expect(SPRING_OFFERINGS.filter((o) => !o.isPublished).map((o) => o.code)).toEqual([
+      'CSEN 935',
+      'CSEN 936',
+      'CSEN 956',
     ]);
+    expect(
+      GROUP_COURSES.filter((c) => !c.offeringSeasons.includes('Spring')).map((c) => c.code),
+    ).toEqual(['CSEN 941', 'CSEN 942', 'CSEN 957']);
     for (const course of GROUP_COURSES.filter((c) => c.offeringSeasons.includes('Spring'))) {
       expect(course.offeringSeasons).toContain('Spring');
     }
@@ -226,7 +274,8 @@ describe('REQ-070 demo seed: data matches the design', () => {
     const others = new Set(
       [...catalogueSeedCourses, ...demoCourses, ...evalCourses].map((c) => c.code.toLowerCase()),
     );
-    for (const cohort of extraCohorts) for (const row of cohort.courses) others.add(row[0].toLowerCase());
+    for (const cohort of extraCohorts)
+      for (const row of cohort.courses) others.add(row[0].toLowerCase());
     for (const course of DEMO_COURSES) {
       expect(course.code).toMatch(COURSE_CODE_REGEX);
       expect(others.has(course.code.toLowerCase())).toBe(false);
@@ -294,8 +343,10 @@ describe('REQ-070 demo seed: data matches the design', () => {
       for (const row of rows) {
         await new AcademicRecord({ ...row, student: oid(), course: oid() }).validate();
         expect(['2024/2025', '2025/2026', '2026/2027']).toContain(row.academicYear);
-        if (row.status === 'failed') expect(row).toMatchObject({ grade: 'F', gradePoint: 5, sitting: 'regular' });
-        if (row.status === 'current') expect(row).toMatchObject({ academicYear: '2026/2027', season: 'Winter' });
+        if (row.status === 'failed')
+          expect(row).toMatchObject({ grade: 'F', gradePoint: 5, sitting: 'regular' });
+        if (row.status === 'current')
+          expect(row).toMatchObject({ academicYear: '2026/2027', season: 'Winter' });
       }
     }
   });

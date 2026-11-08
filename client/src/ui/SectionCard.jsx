@@ -9,7 +9,13 @@ export default function SectionCard({ title, description, actions, children, flu
         <>
           <Stack
             direction="row"
-            sx={{ px: 2.5, py: 1.75, justifyContent: 'space-between', alignItems: 'center', gap: 2 }}
+            sx={{
+              px: 2.5,
+              py: 1.75,
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 2,
+            }}
           >
             <Box sx={{ minWidth: 0 }}>
               {title && <Typography variant="h6">{title}</Typography>}
@@ -19,12 +25,18 @@ export default function SectionCard({ title, description, actions, children, flu
                 </Typography>
               )}
             </Box>
-            {actions && <Stack direction="row" spacing={1}>{actions}</Stack>}
+            {actions && (
+              <Stack direction="row" spacing={1}>
+                {actions}
+              </Stack>
+            )}
           </Stack>
           <Divider />
         </>
       )}
-      <CardContent sx={flush ? { p: 0, '&:last-child': { pb: 0 } } : { p: 2.5, '&:last-child': { pb: 2.5 } }}>
+      <CardContent
+        sx={flush ? { p: 0, '&:last-child': { pb: 0 } } : { p: 2.5, '&:last-child': { pb: 2.5 } }}
+      >
         {children}
       </CardContent>
     </Card>

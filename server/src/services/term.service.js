@@ -34,6 +34,7 @@ export async function updateTerm(termId, termChanges) {
     { $set: termChanges },
     { returnDocument: 'after', runValidators: true },
   );
-  if (!term) throw ApiError.conflict('This term was changed by someone else. Reload it and try again.');
+  if (!term)
+    throw ApiError.conflict('This term was changed by someone else. Reload it and try again.');
   return term;
 }

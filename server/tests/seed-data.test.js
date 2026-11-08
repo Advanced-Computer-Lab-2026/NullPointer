@@ -23,7 +23,12 @@ describe('seed data', () => {
         role: a.role,
         passwordHash: 'x',
       }).validate();
-      await new User({ email: a.email, fullName: a.fullName, role: a.role, passwordHash: 'x' }).validate();
+      await new User({
+        email: a.email,
+        fullName: a.fullName,
+        role: a.role,
+        passwordHash: 'x',
+      }).validate();
     }
   });
 
@@ -36,7 +41,13 @@ describe('seed data', () => {
         currentSemester: a.currentSemester,
         gpa: a.gpa,
       }).validate();
-      await new Student({ user: new mongoose.Types.ObjectId(), studentId: a.studentId, major: a.major, currentSemester: a.currentSemester, gpa: a.gpa }).validate();
+      await new Student({
+        user: new mongoose.Types.ObjectId(),
+        studentId: a.studentId,
+        major: a.major,
+        currentSemester: a.currentSemester,
+        gpa: a.gpa,
+      }).validate();
     }
     const all = [...staffAccounts, ...studentAccounts];
     expect(new Set(all.map((a) => a.email)).size).toBe(all.length);

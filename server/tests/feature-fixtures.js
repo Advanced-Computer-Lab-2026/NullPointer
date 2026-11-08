@@ -42,10 +42,17 @@ export const courseId = '64b000000000000000000018';
 // Supplies complete synthetic catalogue metadata without inventing curriculum rules.
 export function coursePayload() {
   return {
-    code: 'CHEMp 102', name: 'QA fixture course', creditHours: 3,
-    lectureHours: 2, tutorialHours: 2, labHours: 2, type: 'core',
-    majors: ['CSEN', 'DMET'], recommendedSemesters: [{ major: 'CSEN', semester: 3 }],
-    offeringSeasons: ['Winter'], prerequisites: [],
+    code: 'CHEMp 102',
+    name: 'QA fixture course',
+    creditHours: 3,
+    lectureHours: 2,
+    tutorialHours: 2,
+    labHours: 2,
+    type: 'core',
+    majors: ['CSEN', 'DMET'],
+    recommendedSemesters: [{ major: 'CSEN', semester: 3 }],
+    offeringSeasons: ['Winter'],
+    prerequisites: [],
   };
 }
 

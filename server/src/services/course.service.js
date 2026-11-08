@@ -84,18 +84,20 @@ export async function updateCourse(id, data) {
   const isRename = Boolean(newCode) && newCode !== oldCode; // the same code again is "no rename"
   if (isRename) {
     // Another course with this code, in any case. The course itself does not count: "csen 100" -> "CSEN 100" is allowed.
-    const taken = (await findCoursesByCodes([newCode])).find((other) => String(other._id) !== String(course._id));
+    const taken = (await findCoursesByCodes([newCode])).find(
+      (other) => String(other._id) !== String(course._id),
+    );
     if (taken) throw ApiError.conflict(codeTakenMessage(newCode, taken.code));
     changes.code = newCode;
   }
 
   course.set(changes);
- if (!course.majors.length) {
-  throw ApiError.badRequest('A course needs at least one major');
-}
-if (!course.offeringSeasons.length) {
-  throw ApiError.badRequest('A course needs at least one offering season');
-}
+  if (!course.majors.length) {
+    throw ApiError.badRequest('A course needs at least one major');
+  }
+  if (!course.offeringSeasons.length) {
+    throw ApiError.badRequest('A course needs at least one offering season');
+  }
   // The rules that depend on several fields are checked on the final result, not only on what was sent.
   if (!course.recommendedSemesters.length) {
     throw ApiError.badRequest('A course needs at least one recommended semester');
@@ -113,7 +115,8 @@ if (!course.offeringSeasons.length) {
   if (!courseHoursEqualCredits(course)) {
     throw ApiError.badRequest('Lecture, tutorial and lab hours must add up to credit hours');
   }
-  if (changes.prerequisites) course.set({ prerequisites: await resolvePrerequisites(course.prerequisites) });
+  if (changes.prerequisites)
+    course.set({ prerequisites: await resolvePrerequisites(course.prerequisites) });
 
   if (!isRename) return course.save(); // the schema validates enums and minimums again (errorHandler -> 400)
 
@@ -132,18 +135,25 @@ if (!course.offeringSeasons.length) {
 
 // Terms and records are listed by academic year, then by season in the order of the academic year.
 const byTermOrder = (a, b) =>
-  a.academicYear.localeCompare(b.academicYear) || TERM_SEASONS.indexOf(a.season) - TERM_SEASONS.indexOf(b.season);
+  a.academicYear.localeCompare(b.academicYear) ||
+  TERM_SEASONS.indexOf(a.season) - TERM_SEASONS.indexOf(b.season);
 
 // Everything that still uses a course. A course that is used anywhere cannot be deleted.
 // Teammates: when a new collection refers to a course, add your query HERE (and its reason in deleteCourse below).
 export async function findCourseDependencies(course) {
   // 1. Other courses that list this course's code as a prerequisite.
-  const prerequisiteOf = await Course.find({ prerequisites: course.code }, null, { collation: CODE_COLLATION })
+  const prerequisiteOf = await Course.find({ prerequisites: course.code }, null, {
+    collation: CODE_COLLATION,
+  })
     .select('code name')
     .sort('code');
 
   // 2. Offerings of this course, each with the year and season of its term.
-  const offerings = (await Offering.find({ course: course._id }).select('term').populate('term', 'academicYear season'))
+  const offerings = (
+    await Offering.find({ course: course._id })
+      .select('term')
+      .populate('term', 'academicYear season')
+  )
     .map((offering) => offering.term ?? { academicYear: 'unknown term', season: '' }) // still blocks the delete
     .sort(byTermOrder);
 
@@ -153,7 +163,9 @@ export async function findCourseDependencies(course) {
     await AcademicRecord.aggregate(
       [
         { $match: { courseCode: course.code } },
-        { $group: { _id: { academicYear: '$academicYear', season: '$season' }, count: { $sum: 1 } } },
+        {
+          $group: { _id: { academicYear: '$academicYear', season: '$season' }, count: { $sum: 1 } },
+        },
         { $sort: { '_id.academicYear': 1, '_id.season': 1 } },
       ],
       { collation: CODE_COLLATION },
@@ -167,14 +179,21 @@ export async function findCourseDependencies(course) {
 
 // "Cannot delete CSEN 102 because a, b and c." (one reason: "because a."; two: "because a and b.")
 export function cannotDeleteMessage(code, reasons) {
-  const list = reasons.length > 1 ? `${reasons.slice(0, -1).join(', ')} and ${reasons.at(-1)}` : reasons[0];
+  const list =
+    reasons.length > 1 ? `${reasons.slice(0, -1).join(', ')} and ${reasons.at(-1)}` : reasons[0];
   return `Cannot delete ${code} because ${list}.`;
 }
 
 // Every use of the course, one entry each, with no limit: [{ path, message }].
 const dependencyDetails = ({ prerequisiteOf, offerings, academicRecords }) => [
-  ...prerequisiteOf.map((other) => ({ path: 'prerequisites', message: `${other.code} (${other.name})` })),
-  ...offerings.map((term) => ({ path: 'offerings', message: `${term.academicYear} ${term.season}`.trim() })),
+  ...prerequisiteOf.map((other) => ({
+    path: 'prerequisites',
+    message: `${other.code} (${other.name})`,
+  })),
+  ...offerings.map((term) => ({
+    path: 'offerings',
+    message: `${term.academicYear} ${term.season}`.trim(),
+  })),
   ...academicRecords.map(({ academicYear, season, count }) => ({
     path: 'academicRecords',
     message: `${academicYear} ${season}: ${count} record(s)`,
@@ -190,9 +209,15 @@ export async function deleteCourse(id) {
   const reasons = [];
   if (dependencies.prerequisiteOf.length) reasons.push('it is a prerequisite of other courses');
   if (dependencies.offerings.length) reasons.push('it is used in course offerings');
-  if (dependencies.academicRecords.length) reasons.push('it appears in academic records (transcripts)');
+  if (dependencies.academicRecords.length)
+    reasons.push('it appears in academic records (transcripts)');
   // ApiError.conflict() takes no details, so the 409 is built with the constructor.
-  if (reasons.length) throw new ApiError(409, cannotDeleteMessage(course.code, reasons), dependencyDetails(dependencies));
+  if (reasons.length)
+    throw new ApiError(
+      409,
+      cannotDeleteMessage(course.code, reasons),
+      dependencyDetails(dependencies),
+    );
 
   await Course.deleteOne({ _id: course._id });
   return { _id: course._id, code: course.code, name: course.name };

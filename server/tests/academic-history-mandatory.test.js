@@ -94,7 +94,9 @@ describe('buildMandatoryCandidates (REQ-061)', () => {
   });
 
   it('returns an empty list and the student summary for a clean history', () => {
-    const result = buildMandatoryCandidates(student, [rec('CSEN 102', '2024/2025', 'Winter', 'passed', 'regular', 'A')]);
+    const result = buildMandatoryCandidates(student, [
+      rec('CSEN 102', '2024/2025', 'Winter', 'passed', 'regular', 'A'),
+    ]);
     expect(result.courses).toEqual([]);
     expect(result.student).toMatchObject({ studentId: '64-10001', fullName: 'Mariam Khaled' });
   });

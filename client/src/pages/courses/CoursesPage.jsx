@@ -112,10 +112,18 @@ export default function CoursesPage() {
           Course Catalogue
         </Typography>
         <Stack direction="row" spacing={1}>
-          <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportOpen(true)}>
+          <Button
+            variant="outlined"
+            startIcon={<UploadFileIcon />}
+            onClick={() => setImportOpen(true)}
+          >
             Import CSV
           </Button>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setForm({ courseId: null })}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setForm({ courseId: null })}
+          >
             Add course
           </Button>
         </Stack>
@@ -183,17 +191,26 @@ export default function CoursesPage() {
                     <TableCell>{course.offeringSeasons.join(', ')}</TableCell>
                     <TableCell align="right">
                       <Tooltip title="View details">
-                        <IconButton aria-label={`View ${course.code}`} onClick={() => setDetailsId(course._id)}>
+                        <IconButton
+                          aria-label={`View ${course.code}`}
+                          onClick={() => setDetailsId(course._id)}
+                        >
                           <VisibilityIcon />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Edit">
-                        <IconButton aria-label={`Edit ${course.code}`} onClick={() => openEdit(course._id)}>
+                        <IconButton
+                          aria-label={`Edit ${course.code}`}
+                          onClick={() => openEdit(course._id)}
+                        >
                           <EditIcon />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Delete">
-                        <IconButton aria-label={`Delete ${course.code}`} onClick={() => setDeleteTarget(course)}>
+                        <IconButton
+                          aria-label={`Delete ${course.code}`}
+                          onClick={() => setDeleteTarget(course)}
+                        >
                           <DeleteIcon />
                         </IconButton>
                       </Tooltip>
@@ -232,15 +249,28 @@ export default function CoursesPage() {
           onDelete={setDeleteTarget}
         />
       )}
-      {importOpen && <ImportCoursesDialog onClose={() => setImportOpen(false)} onImported={handleImported} />}
+      {importOpen && (
+        <ImportCoursesDialog onClose={() => setImportOpen(false)} onImported={handleImported} />
+      )}
       <CourseDeleteDialog
         open={Boolean(deleteTarget)}
         course={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onDeleted={handleDeleted}
       />
-      {form && <CourseFormDialog courseId={form.courseId} onClose={() => setForm(null)} onSaved={handleSaved} />}
-      <Snackbar open={Boolean(message)} autoHideDuration={4000} onClose={() => setMessage('')} message={message} />
+      {form && (
+        <CourseFormDialog
+          courseId={form.courseId}
+          onClose={() => setForm(null)}
+          onSaved={handleSaved}
+        />
+      )}
+      <Snackbar
+        open={Boolean(message)}
+        autoHideDuration={4000}
+        onClose={() => setMessage('')}
+        message={message}
+      />
     </>
   );
 }

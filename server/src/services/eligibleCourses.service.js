@@ -80,12 +80,14 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
 
 // GET: `studentId` is a student ID such as 64-10001; `termId` is optional (default: the term open for advising).
 export async function getEligibleCourses(viewer, studentId, { termId, ...pageQuery } = {}) {
- if (![ROLES.ADVISOR, ROLES.COORDINATOR].includes(viewer.role)) throw ApiError.forbidden();
+  if (![ROLES.ADVISOR, ROLES.COORDINATOR].includes(viewer.role)) throw ApiError.forbidden();
 
   const student = await findViewableStudent(viewer, studentId);
   // An advisor sees only the advising students assigned to them; a coordinator sees any (like REQ-062).
   if (viewer.role === ROLES.ADVISOR && idOf(student.advisor) !== idOf(viewer._id)) {
-    throw ApiError.forbidden('You can only view eligible courses of advising students assigned to you');
+    throw ApiError.forbidden(
+      'You can only view eligible courses of advising students assigned to you',
+    );
   }
   const term = termId ? await findTermById(termId) : await findOpenAdvisingTerm();
   if (!term) {

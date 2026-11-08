@@ -6,19 +6,19 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 
 ## 1. The rubric, and what guarantees each line
 
-| Rubric line | Marks | What gets the marks | Who provides it |
-| --- | --- | --- | --- |
-| Information architecture | 20 | Sidebar grouped into sections (Scheduling, Students, Catalogue, Finance, Administration, Account); every page is header + cards, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page with quick links. | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
-| Feedback and responsiveness | 5 | Success and error messages for every action (`useNotify`), button spinners (`loading`), skeleton loaders, inline field errors. | `useNotify`, `LoadingState`, `DataTable` |
-| Navigation is reversible | 5 | Breadcrumbs and an on-screen Back button on every page; Cancel in every form and dialog; filters and page numbers kept in the URL. 1 mark per page without it, so this is automatic in the layout. | `AppLayout`, `FormActions`, `useUrlListState` |
-| Learnability | 5 | Same layout and recipes everywhere, a one-line description under every title, helper text on non-obvious fields, empty states that say what to do. | `PageHeader`, `EmptyState` |
-| Visibility | 5 | Status chips everywhere, a stepper on every request or schedule flow, the "blocking step" visible, the unread bell, the user and role always shown. | `StatusChip`, `WorkflowStepper` |
-| Efficiency | 5 | Ctrl+K page search, search and filters on every list, sensible defaults, row click opens details, quick-link home page. | `CommandPalette`, `FilterBar` |
-| Design for errors | 10 | Confirm before destructive actions with consequences stated; validation before sending; plain-language errors with a way forward; retry on failed loads; expired session returns to login with a message; 404 page. | `ConfirmDialog`, `ErrorState`, `InlineAlert` |
-| Satisfaction | 5 | Polished theme, consistent spacing, dark mode, smooth states, no dead ends. | `theme.js` |
-| UI elements | 10 | Menus, buttons, tables, dialogs look and behave the same on every page. | the kit, enforced by `npm run check:ui` |
-| UI looks professional | 10 | One palette, one font (Inter), rounded cards, aligned grids, no raw MUI defaults. | `theme.js` |
-| Smooth app flow | 20 | Nothing from Sprint 1 breaks: the smoke checklist (section 7) is run before every merge to `main`. | everyone |
+| Rubric line                 | Marks | What gets the marks                                                                                                                                                                                                                                | Who provides it                                         |
+| --------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Information architecture    | 20    | Sidebar grouped into sections (Scheduling, Students, Catalogue, Finance, Administration, Account); every page is header + cards, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page with quick links. | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
+| Feedback and responsiveness | 5     | Success and error messages for every action (`useNotify`), button spinners (`loading`), skeleton loaders, inline field errors.                                                                                                                     | `useNotify`, `LoadingState`, `DataTable`                |
+| Navigation is reversible    | 5     | Breadcrumbs and an on-screen Back button on every page; Cancel in every form and dialog; filters and page numbers kept in the URL. 1 mark per page without it, so this is automatic in the layout.                                                 | `AppLayout`, `FormActions`, `useUrlListState`           |
+| Learnability                | 5     | Same layout and recipes everywhere, a one-line description under every title, helper text on non-obvious fields, empty states that say what to do.                                                                                                 | `PageHeader`, `EmptyState`                              |
+| Visibility                  | 5     | Status chips everywhere, a stepper on every request or schedule flow, the "blocking step" visible, the unread bell, the user and role always shown.                                                                                                | `StatusChip`, `WorkflowStepper`                         |
+| Efficiency                  | 5     | Ctrl+K page search, search and filters on every list, sensible defaults, row click opens details, quick-link home page.                                                                                                                            | `CommandPalette`, `FilterBar`                           |
+| Design for errors           | 10    | Confirm before destructive actions with consequences stated; validation before sending; plain-language errors with a way forward; retry on failed loads; expired session returns to login with a message; 404 page.                                | `ConfirmDialog`, `ErrorState`, `InlineAlert`            |
+| Satisfaction                | 5     | Polished theme, consistent spacing, dark mode, smooth states, no dead ends.                                                                                                                                                                        | `theme.js`                                              |
+| UI elements                 | 10    | Menus, buttons, tables, dialogs look and behave the same on every page.                                                                                                                                                                            | the kit, enforced by `npm run check:ui`                 |
+| UI looks professional       | 10    | One palette, one font (Inter), rounded cards, aligned grids, no raw MUI defaults.                                                                                                                                                                  | `theme.js`                                              |
+| Smooth app flow             | 20    | Nothing from Sprint 1 breaks: the smoke checklist (section 7) is run before every merge to `main`.                                                                                                                                                 | everyone                                                |
 
 ## 2. Design language (already in `theme.js`)
 
@@ -30,24 +30,24 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 
 ## 3. The kit (`src/ui`, shown live at `/ui-kit`)
 
-| Component | Use it for |
-| --- | --- |
-| `PageContainer` | Wraps every page. `maxWidth`: `md` forms, `lg` default, `xl` wide tables or calendars. |
-| `PageHeader` | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right). |
-| `SectionCard` | A titled block: `title`, `description`, `actions`, `flush` (no padding, for a table that touches the edges). |
-| `DetailsList` | Read-only label and value pairs: `items=[{ label, value }]`, `columns`. |
-| `StatCard` | A number on a dashboard: `label`, `value`, `hint`, `icon`, `tone`, `to`. |
-| `WorkflowStepper` | Where a request is: `steps`, `activeStep`, `failed`. |
-| `DataTable` | The only table: `columns`, `rows`, `loading`, `error`, `onRetry`, `meta`, `onPageChange`, `onRowClick`, `emptyTitle`, `emptyDescription`, `emptyAction`. |
-| `FilterBar` | Search (waits while you type) and select filters: `search`, `filters`, `showReset`, `onReset`, `actions`. |
-| `useUrlListState` | Search, filters and page in the URL: `{ values, page, setValue, setPage, reset, hasFilters }`. |
-| `StatusChip` | Every status. Unknown statuses get a neutral chip; add new ones to `src/ui/statusTone.js` (Scrum Master). |
-| `useNotify` | `notify.success('...')`, `notify.error('...')`, `notify.info`, `notify.warning`. |
-| `ConfirmDialog` | `open`, `title`, `description`, `confirmLabel`, `tone`, `loading`, `onConfirm`, `onClose`. |
-| `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `loading`, `error`. |
-| `FormActions` | Cancel and Save buttons, same place everywhere. |
-| `InlineAlert` | A message that stays on the page (`severity`, `title`). |
-| `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view. |
+| Component                                  | Use it for                                                                                                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PageContainer`                            | Wraps every page. `maxWidth`: `md` forms, `lg` default, `xl` wide tables or calendars.                                                                   |
+| `PageHeader`                               | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right).                                                        |
+| `SectionCard`                              | A titled block: `title`, `description`, `actions`, `flush` (no padding, for a table that touches the edges).                                             |
+| `DetailsList`                              | Read-only label and value pairs: `items=[{ label, value }]`, `columns`.                                                                                  |
+| `StatCard`                                 | A number on a dashboard: `label`, `value`, `hint`, `icon`, `tone`, `to`.                                                                                 |
+| `WorkflowStepper`                          | Where a request is: `steps`, `activeStep`, `failed`.                                                                                                     |
+| `DataTable`                                | The only table: `columns`, `rows`, `loading`, `error`, `onRetry`, `meta`, `onPageChange`, `onRowClick`, `emptyTitle`, `emptyDescription`, `emptyAction`. |
+| `FilterBar`                                | Search (waits while you type) and select filters: `search`, `filters`, `showReset`, `onReset`, `actions`.                                                |
+| `useUrlListState`                          | Search, filters and page in the URL: `{ values, page, setValue, setPage, reset, hasFilters }`.                                                           |
+| `StatusChip`                               | Every status. Unknown statuses get a neutral chip; add new ones to `src/ui/statusTone.js` (Scrum Master).                                                |
+| `useNotify`                                | `notify.success('...')`, `notify.error('...')`, `notify.info`, `notify.warning`.                                                                         |
+| `ConfirmDialog`                            | `open`, `title`, `description`, `confirmLabel`, `tone`, `loading`, `onConfirm`, `onClose`.                                                               |
+| `FormDialog`                               | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `loading`, `error`.                                                         |
+| `FormActions`                              | Cancel and Save buttons, same place everywhere.                                                                                                          |
+| `InlineAlert`                              | A message that stays on the page (`severity`, `title`).                                                                                                  |
+| `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view.                                                                                                                       |
 
 Page-level text fields, selects and date pickers are plain MUI (`TextField`, `MenuItem`); the theme sets their size and radius.
 
@@ -64,21 +64,34 @@ import { Button, Stack } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { getErrorMessage } from '../../api/http';
 import { listThings } from '../../api/things';
-import { DataTable, FilterBar, PageContainer, PageHeader, SectionCard, StatusChip, useUrlListState } from '../../ui';
+import {
+  DataTable,
+  FilterBar,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useUrlListState,
+} from '../../ui';
 
 const STATUSES = ['Draft', 'Pending Approval', 'Processed'];
 
 // RECIPE: list page. Search + filters in the URL, one DataTable, loading/empty/error handled by the table.
 export default function ThingsPage() {
   const navigate = useNavigate();
-  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ q: '', status: '' });
+  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({
+    q: '',
+    status: '',
+  });
   const [state, setState] = useState({ items: [], meta: null, loading: true, error: '' });
 
   const load = useCallback(() => {
     setState((s) => ({ ...s, loading: true, error: '' }));
     listThings({ q: values.q, status: values.status, page })
       .then(({ items, meta }) => setState({ items, meta, loading: false, error: '' }))
-      .catch((err) => setState({ items: [], meta: null, loading: false, error: getErrorMessage(err) }));
+      .catch((err) =>
+        setState({ items: [], meta: null, loading: false, error: getErrorMessage(err) }),
+      );
   }, [values.q, values.status, page]);
 
   useEffect(() => {
@@ -95,28 +108,48 @@ export default function ThingsPage() {
       <PageHeader
         title="Things"
         description="One sentence that says what this page is for."
-        actions={<Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate('/things/new')}>New thing</Button>}
+        actions={
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => navigate('/things/new')}
+          >
+            New thing
+          </Button>
+        }
       />
       <SectionCard>
         <Stack spacing={2}>
-        <FilterBar
-          search={{ value: values.q, onChange: (v) => setValue('q', v), placeholder: 'Search by name' }}
-          filters={[{ name: 'status', label: 'Status', value: values.status, onChange: (v) => setValue('status', v), options: STATUSES }]}
-          showReset={hasFilters}
-          onReset={reset}
-        />
-        <DataTable
-          columns={columns}
-          rows={state.items}
-          loading={state.loading}
-          error={state.error}
-          onRetry={load}
-          meta={state.meta}
-          onPageChange={setPage}
-          onRowClick={(row) => navigate(`/things/${row._id}`)}
-          emptyTitle="No things yet"
-          emptyDescription="Create the first one to see it here."
-        />
+          <FilterBar
+            search={{
+              value: values.q,
+              onChange: (v) => setValue('q', v),
+              placeholder: 'Search by name',
+            }}
+            filters={[
+              {
+                name: 'status',
+                label: 'Status',
+                value: values.status,
+                onChange: (v) => setValue('status', v),
+                options: STATUSES,
+              },
+            ]}
+            showReset={hasFilters}
+            onReset={reset}
+          />
+          <DataTable
+            columns={columns}
+            rows={state.items}
+            loading={state.loading}
+            error={state.error}
+            onRetry={load}
+            meta={state.meta}
+            onPageChange={setPage}
+            onRowClick={(row) => navigate(`/things/${row._id}`)}
+            emptyTitle="No things yet"
+            emptyDescription="Create the first one to see it here."
+          />
         </Stack>
       </SectionCard>
     </PageContainer>
@@ -132,7 +165,17 @@ import { useParams } from 'react-router-dom';
 import { Button } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { getThing, deleteThing } from '../../api/things';
-import { ConfirmDialog, DetailsList, ErrorState, LoadingState, PageContainer, PageHeader, SectionCard, StatusChip, useNotify } from '../../ui';
+import {
+  ConfirmDialog,
+  DetailsList,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+} from '../../ui';
 
 // RECIPE: details page. Loading skeleton, error with retry, then header + SectionCards. Destructive actions confirm.
 export default function ThingDetailsPage() {
@@ -145,7 +188,9 @@ export default function ThingDetailsPage() {
 
   const load = useCallback(() => {
     setError('');
-    getThing(id).then(setThing).catch((err) => setError(getErrorMessage(err)));
+    getThing(id)
+      .then(setThing)
+      .catch((err) => setError(getErrorMessage(err)));
   }, [id]);
 
   useEffect(() => {
@@ -174,10 +219,19 @@ export default function ThingDetailsPage() {
         title={thing.name}
         description="What this record is."
         meta={<StatusChip status={thing.status} />}
-        actions={<Button color="error" variant="outlined" onClick={() => setConfirmOpen(true)}>Delete</Button>}
+        actions={
+          <Button color="error" variant="outlined" onClick={() => setConfirmOpen(true)}>
+            Delete
+          </Button>
+        }
       />
       <SectionCard title="Details">
-        <DetailsList items={[{ label: 'Term', value: thing.term }, { label: 'Created', value: thing.createdAt }]} />
+        <DetailsList
+          items={[
+            { label: 'Term', value: thing.term },
+            { label: 'Created', value: thing.createdAt },
+          ]}
+        />
       </SectionCard>
       <ConfirmDialog
         open={confirmOpen}
@@ -203,7 +257,14 @@ import { Stack, TextField } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { getFieldErrors } from '../../utils/formErrors';
 import { createThing } from '../../api/things';
-import { FormActions, InlineAlert, PageContainer, PageHeader, SectionCard, useNotify } from '../../ui';
+import {
+  FormActions,
+  InlineAlert,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  useNotify,
+} from '../../ui';
 
 // RECIPE: form page. Field errors under each field (from the server's details), a general error on top,
 // Save/Cancel via FormActions, a success message, then go to the list. Cancel never loses the user.
@@ -252,7 +313,11 @@ export default function NewThingPage() {
               error={!!fieldErrors.name}
               helperText={fieldErrors.name ?? 'Shown in lists.'}
             />
-            <FormActions onCancel={() => navigate('/things')} submitLabel="Create" loading={saving} />
+            <FormActions
+              onCancel={() => navigate('/things')}
+              submitLabel="Create"
+              loading={saving}
+            />
           </Stack>
         </form>
       </SectionCard>
@@ -268,7 +333,17 @@ import { useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { decideRequest } from '../../api/things';
-import { ConfirmDialog, DetailsList, FormDialog, PageContainer, PageHeader, SectionCard, StatusChip, WorkflowStepper, useNotify } from '../../ui';
+import {
+  ConfirmDialog,
+  DetailsList,
+  FormDialog,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  WorkflowStepper,
+  useNotify,
+} from '../../ui';
 
 const STEPS = ['Submitted', 'Under review', 'Decided'];
 
@@ -306,17 +381,30 @@ export default function RequestDecisionPage({ request, onChanged }) {
         actions={
           pending && (
             <>
-              <Button color="error" variant="outlined" onClick={() => setRejectOpen(true)}>Reject</Button>
-              <Button variant="contained" onClick={() => setApproveOpen(true)}>Approve</Button>
+              <Button color="error" variant="outlined" onClick={() => setRejectOpen(true)}>
+                Reject
+              </Button>
+              <Button variant="contained" onClick={() => setApproveOpen(true)}>
+                Approve
+              </Button>
             </>
           )
         }
       />
       <SectionCard title="Progress">
-        <WorkflowStepper steps={STEPS} activeStep={activeStep} failed={request.status === 'rejected'} />
+        <WorkflowStepper
+          steps={STEPS}
+          activeStep={activeStep}
+          failed={request.status === 'rejected'}
+        />
       </SectionCard>
       <SectionCard title="Request">
-        <DetailsList items={[{ label: 'Student', value: request.studentName }, { label: 'Reason', value: request.reason }]} />
+        <DetailsList
+          items={[
+            { label: 'Student', value: request.studentName },
+            { label: 'Reason', value: request.reason },
+          ]}
+        />
       </SectionCard>
       <ConfirmDialog
         open={approveOpen}
@@ -336,7 +424,14 @@ export default function RequestDecisionPage({ request, onChanged }) {
         onSubmit={() => decide('reject', { reason })}
       >
         <Stack>
-          <TextField label="Reason" required multiline minRows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <TextField
+            label="Reason"
+            required
+            multiline
+            minRows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
         </Stack>
       </FormDialog>
     </PageContainer>
@@ -353,7 +448,9 @@ A widget is a `SectionCard` with `StatCard`s or a short `DataTable`. Register it
 import { ROLES } from '../utils/constants';
 import PendingWorkWidget from '../pages/dashboard/PendingWorkWidget';
 
-export const homeWidgets = [{ key: 'pending-work', roles: [ROLES.COORDINATOR, ROLES.ADVISOR], component: PendingWorkWidget }];
+export const homeWidgets = [
+  { key: 'pending-work', roles: [ROLES.COORDINATOR, ROLES.ADVISOR], component: PendingWorkWidget },
+];
 ```
 
 ### 4.6 Registering your pages
@@ -364,9 +461,17 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import { ROLES } from '../utils/constants';
 import SwapRequestsPage from '../pages/swapRequests/SwapRequestsPage';
 
-export const routes = [{ path: '/swap-requests', element: <SwapRequestsPage />, roles: [ROLES.NORMAL_STUDENT] }];
+export const routes = [
+  { path: '/swap-requests', element: <SwapRequestsPage />, roles: [ROLES.NORMAL_STUDENT] },
+];
 export const navItems = [
-  { label: 'Swap requests', path: '/swap-requests', roles: [ROLES.NORMAL_STUDENT], group: 'Scheduling', icon: SwapHorizIcon },
+  {
+    label: 'Swap requests',
+    path: '/swap-requests',
+    roles: [ROLES.NORMAL_STUDENT],
+    group: 'Scheduling',
+    icon: SwapHorizIcon,
+  },
 ];
 ```
 

@@ -6,7 +6,6 @@ export const getAllAdvisingStudents = asyncHandler(async (req, res) => {
   res.json({ success: true, data: students });
 });
 
-
 export const searchAdvisingStudent = asyncHandler(async (req, res) => {
   const { search } = req.query;
   const students = await advisingStudentsService.searchAdvisingStudent(search);

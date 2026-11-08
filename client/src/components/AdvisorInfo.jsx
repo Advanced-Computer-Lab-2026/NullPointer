@@ -21,7 +21,12 @@ export default function AdvisorInfo() {
   }, []);
 
   if (loading) return <CircularProgress sx={{ mt: 2 }} />;
-  if (error) return <Alert severity="error" sx={{ mt: 2 }}>Error: {error}</Alert>;
+  if (error)
+    return (
+      <Alert severity="error" sx={{ mt: 2 }}>
+        Error: {error}
+      </Alert>
+    );
 
   return (
     <Paper sx={{ p: 2, mt: 2 }}>
@@ -30,8 +35,12 @@ export default function AdvisorInfo() {
       </Typography>
       {advisor ? (
         <div>
-          <Typography variant="body1"><strong>Name:</strong> {advisor.fullName}</Typography>
-          <Typography variant="body1"><strong>Email:</strong> {advisor.email}</Typography>
+          <Typography variant="body1">
+            <strong>Name:</strong> {advisor.fullName}
+          </Typography>
+          <Typography variant="body1">
+            <strong>Email:</strong> {advisor.email}
+          </Typography>
         </div>
       ) : (
         <Typography variant="body2">No advisor assigned.</Typography>

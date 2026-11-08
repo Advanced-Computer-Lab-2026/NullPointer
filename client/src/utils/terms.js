@@ -30,19 +30,46 @@ export function toLocalTermDate(value) {
 // Convert a local picker value to UTC, rejecting calendar rollover and missing DST times.
 export function toIsoTermDate(value, originalValue) {
   if (!value) return '';
-  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(value);
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(
+    value,
+  );
   if (!parts) throw new Error('Choose a valid local date and time.');
   const [, year, month, day, hour, minute, second = '0', fraction = '0'] = parts;
-  const expected = [Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), Number(fraction.padEnd(3, '0'))];
+  const expected = [
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second),
+    Number(fraction.padEnd(3, '0')),
+  ];
   if (originalValue) {
     const original = new Date(originalValue);
-    const originalParts = [original.getFullYear(), original.getMonth(), original.getDate(), original.getHours(), original.getMinutes(), original.getSeconds(), original.getMilliseconds()];
-    if (originalParts.every((part, index) => part === expected[index])) return original.toISOString();
+    const originalParts = [
+      original.getFullYear(),
+      original.getMonth(),
+      original.getDate(),
+      original.getHours(),
+      original.getMinutes(),
+      original.getSeconds(),
+      original.getMilliseconds(),
+    ];
+    if (originalParts.every((part, index) => part === expected[index]))
+      return original.toISOString();
   }
   const date = new Date(0);
   date.setFullYear(expected[0], expected[1], expected[2]);
   date.setHours(expected[3], expected[4], expected[5], expected[6]);
-  const actual = [date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()];
+  const actual = [
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    date.getHours(),
+    date.getMinutes(),
+    date.getSeconds(),
+    date.getMilliseconds(),
+  ];
   if (actual.some((part, index) => part !== expected[index])) {
     throw new Error('This date and time does not exist in your timezone. Choose another time.');
   }
@@ -58,8 +85,13 @@ export function isValidTermTimestamp(value) {
   const day = Number(dateParts[3]);
   const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const monthDays = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return month >= 1 && month <= 12 && day >= 1 && day <= monthDays[month - 1]
-    && Number.isFinite(Date.parse(value));
+  return (
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= monthDays[month - 1] &&
+    Number.isFinite(Date.parse(value))
+  );
 }
 
 // Returns [{ path, message }] for every broken date-order rule.
@@ -74,16 +106,25 @@ export function termDateIssues(values = {}) {
     issues.push({ path: 'teachingEnd', message: 'Teaching end must be after teaching start' });
   }
   if (known('teachingStart', 'termStart') && time('teachingStart') < time('termStart')) {
-    issues.push({ path: 'teachingStart', message: 'Teaching must not start before the term starts' });
+    issues.push({
+      path: 'teachingStart',
+      message: 'Teaching must not start before the term starts',
+    });
   }
   if (known('teachingEnd', 'termEnd') && time('teachingEnd') > time('termEnd')) {
     issues.push({ path: 'teachingEnd', message: 'Teaching must not end after the term ends' });
   }
   if (known('advisingDeadline', 'teachingEnd') && time('advisingDeadline') > time('teachingEnd')) {
-    issues.push({ path: 'advisingDeadline', message: 'The advising deadline must not be after teaching ends' });
+    issues.push({
+      path: 'advisingDeadline',
+      message: 'The advising deadline must not be after teaching ends',
+    });
   }
   if (known('swapDeadline', 'teachingEnd') && time('swapDeadline') > time('teachingEnd')) {
-    issues.push({ path: 'swapDeadline', message: 'The swap deadline must not be after teaching ends' });
+    issues.push({
+      path: 'swapDeadline',
+      message: 'The swap deadline must not be after teaching ends',
+    });
   }
   return issues;
 }

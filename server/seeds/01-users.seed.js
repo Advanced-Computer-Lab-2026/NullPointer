@@ -9,17 +9,25 @@ import Student from '../src/models/Student.js';
 export const staffAccounts = [
   { email: 'admin@guc.edu.eg', fullName: 'Amira Administrator', role: ROLES.ADMINISTRATOR },
   { email: 'coordinator@guc.edu.eg', fullName: 'Karim Coordinator', role: ROLES.COORDINATOR },
-  ...['Hana Adel', 'Omar Fathy', 'Salma Nabil', 'Youssef Ramy', 'Mona Sherif'].map((fullName, i) => ({
-    email: `advisor${i + 1}@guc.edu.eg`,
-    fullName,
-    role: ROLES.ADVISOR,
-  })),
+  ...['Hana Adel', 'Omar Fathy', 'Salma Nabil', 'Youssef Ramy', 'Mona Sherif'].map(
+    (fullName, i) => ({
+      email: `advisor${i + 1}@guc.edu.eg`,
+      fullName,
+      role: ROLES.ADVISOR,
+    }),
+  ),
 ];
 
 const advising = [
-  ['Ahmed Hassan', 'CS', 3, 2.1], ['Nour Ibrahim', 'DMET', 4, 3.8], ['Mariam Khaled', 'CS', 5, 1.9],
-  ['Mostafa Adel', 'DMET', 3, 2.7], ['Farida Samir', 'CS', 6, 3.9], ['Tarek Wael', 'DMET', 5, 2.4],
-  ['Layla Magdy', 'CS', 4, 2.2], ['Kareem Tamer', 'DMET', 7, 2.9], ['Jana Osama', 'CS', 8, 3.75],
+  ['Ahmed Hassan', 'CS', 3, 2.1],
+  ['Nour Ibrahim', 'DMET', 4, 3.8],
+  ['Mariam Khaled', 'CS', 5, 1.9],
+  ['Mostafa Adel', 'DMET', 3, 2.7],
+  ['Farida Samir', 'CS', 6, 3.9],
+  ['Tarek Wael', 'DMET', 5, 2.4],
+  ['Layla Magdy', 'CS', 4, 2.2],
+  ['Kareem Tamer', 'DMET', 7, 2.9],
+  ['Jana Osama', 'CS', 8, 3.75],
   ['Ziad Emad', 'DMET', 6, 2.5],
 ];
 const normal = [
@@ -28,15 +36,17 @@ const normal = [
   ['Khalid Khedr', 'CS', 1, 2.0],
 ];
 
-const toStudent = (role, idPrefix) => ([fullName, major, currentSemester, gpa], i) => ({
-  email: `${fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
-  fullName,
-  role,
-  studentId: `${idPrefix}-${idPrefix === '64' ? 10001 + i : 20001 + i}`,
-  major,
-  currentSemester,
-  gpa,
-});
+const toStudent =
+  (role, idPrefix) =>
+  ([fullName, major, currentSemester, gpa], i) => ({
+    email: `${fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
+    fullName,
+    role,
+    studentId: `${idPrefix}-${idPrefix === '64' ? 10001 + i : 20001 + i}`,
+    major,
+    currentSemester,
+    gpa,
+  });
 
 export const studentAccounts = [
   ...advising.map(toStudent(ROLES.ADVISING_STUDENT, '64')),
@@ -50,7 +60,12 @@ async function createUserIfMissing(account, seedPassword) {
     await existing.save();
     return existing;
   }
-  return User.create({ email: account.email, fullName: account.fullName, role: account.role, password: seedPassword });
+  return User.create({
+    email: account.email,
+    fullName: account.fullName,
+    role: account.role,
+    password: seedPassword,
+  });
 }
 
 export default async function seed() {
@@ -73,5 +88,7 @@ export default async function seed() {
       advisor: undefined,
     });
   }
-  console.log(`  ${staffAccounts.length} staff and ${studentAccounts.length} students ensured (password: SEED_PASSWORD)`);
+  console.log(
+    `  ${staffAccounts.length} staff and ${studentAccounts.length} students ensured (password: SEED_PASSWORD)`,
+  );
 }

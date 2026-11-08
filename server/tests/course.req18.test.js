@@ -25,11 +25,15 @@ const IGNORE_CASE = { collation: { locale: 'en', strength: 2 } };
 // Makes Course.find answer like the database: only the stored courses whose code was asked for, in any case.
 const storedCourses = (...codes) =>
   Course.find.mockImplementation((filter) => ({
-    select: vi.fn().mockResolvedValue(
-      codes
-        .filter((code) => filter.code.$in.some((asked) => asked.toLowerCase() === code.toLowerCase()))
-        .map((code) => ({ _id: code, code })),
-    ),
+    select: vi
+      .fn()
+      .mockResolvedValue(
+        codes
+          .filter((code) =>
+            filter.code.$in.some((asked) => asked.toLowerCase() === code.toLowerCase()),
+          )
+          .map((code) => ({ _id: code, code })),
+      ),
   }));
 
 const makeUser = (role, isActive = true) => ({ _id: '64b000000000000000000001', role, isActive });
@@ -162,7 +166,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('11. trims spaces around the code and the name before saving', async () => {
-      const res = await post({ ...validCourse, code: ' CSEN 9001 ', name: '  Spaced Name  ' }, admin);
+      const res = await post(
+        { ...validCourse, code: ' CSEN 9001 ', name: '  Spaced Name  ' },
+        admin,
+      );
       expect(res.status).toBe(201);
       const saved = Course.create.mock.calls[0][0];
       expect(saved.code).toBe('CSEN 9001');
@@ -172,7 +179,12 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
     it('12. converts numeric strings to numbers', async () => {
       const res = await post(
-        { ...validCourse, creditHours: '4', lectureHours: '2', recommendedSemesters: [{ major, semester: '5' }] },
+        {
+          ...validCourse,
+          creditHours: '4',
+          lectureHours: '2',
+          recommendedSemesters: [{ major, semester: '5' }],
+        },
         admin,
       );
       expect(res.status).toBe(201);
@@ -218,7 +230,9 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
   describe('duplicate code', () => {
     it('16. rejects a duplicate course code with 409', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]) });
+      Course.find.mockReturnValue({
+        select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]),
+      });
       const res = await post(validCourse, admin);
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
@@ -259,9 +273,15 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
       const res = await post({}, admin);
       expectRejected(res);
       const text = JSON.stringify(res.body.details);
-      ['code', 'name', 'creditHours', 'type', 'majors', 'recommendedSemesters', 'offeringSeasons'].forEach((field) =>
-        expect(text).toContain(field),
-      );
+      [
+        'code',
+        'name',
+        'creditHours',
+        'type',
+        'majors',
+        'recommendedSemesters',
+        'offeringSeasons',
+      ].forEach((field) => expect(text).toContain(field));
     });
   });
 
@@ -308,7 +328,11 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
     it('34. rejects a course with two majors but only one recommended semester', async () => {
       const res = await post(
-        { ...validCourse, majors: [major, otherMajor], recommendedSemesters: [{ major, semester: 5 }] },
+        {
+          ...validCourse,
+          majors: [major, otherMajor],
+          recommendedSemesters: [{ major, semester: 5 }],
+        },
         admin,
       );
       expectRejected(res, 'Every selected major needs a recommended semester');
@@ -327,7 +351,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('38. rejects a core course with an empty recommendedSemesters list', async () => {
-      expectRejected(await post({ ...validCourse, type: 'core', recommendedSemesters: [] }, admin), 'recommendedSemesters');
+      expectRejected(
+        await post({ ...validCourse, type: 'core', recommendedSemesters: [] }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('39. rejects an elective with an empty recommendedSemesters list (every type needs one)', async () => {
@@ -338,15 +365,24 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('40. rejects a huma course with no recommendedSemesters (every type needs one)', async () => {
-      expectRejected(await post({ ...without('recommendedSemesters'), type: 'huma' }, admin), 'recommendedSemesters');
+      expectRejected(
+        await post({ ...without('recommendedSemesters'), type: 'huma' }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('41. rejects semester 0', async () => {
-      expectRejected(await post({ ...validCourse, recommendedSemesters: [{ major, semester: 0 }] }, admin), 'recommendedSemesters');
+      expectRejected(
+        await post({ ...validCourse, recommendedSemesters: [{ major, semester: 0 }] }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('42. rejects a recommended semester greater than 10', async () => {
-      expectRejected(await post({ ...validCourse, recommendedSemesters: [{ major, semester: 11 }] }, admin), 'recommendedSemesters');
+      expectRejected(
+        await post({ ...validCourse, recommendedSemesters: [{ major, semester: 11 }] }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('43. rejects the same major twice in recommendedSemesters', async () => {
@@ -365,18 +401,28 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
 
     it('44. rejects a recommended semester that uses an unselected major', async () => {
       const res = await post(
-        { ...validCourse, majors: [major], recommendedSemesters: [{ major: otherMajor, semester: 5 }] },
+        {
+          ...validCourse,
+          majors: [major],
+          recommendedSemesters: [{ major: otherMajor, semester: 5 }],
+        },
         admin,
       );
       expectRejected(res, 'selected majors');
     });
 
     it('45. rejects duplicate offering seasons', async () => {
-      expectRejected(await post({ ...validCourse, offeringSeasons: [season, season] }, admin), 'offeringSeasons');
+      expectRejected(
+        await post({ ...validCourse, offeringSeasons: [season, season] }, admin),
+        'offeringSeasons',
+      );
     });
 
     it('46. rejects an invalid offering season', async () => {
-      expectRejected(await post({ ...validCourse, offeringSeasons: ['Fall'] }, admin), 'offeringSeasons');
+      expectRejected(
+        await post({ ...validCourse, offeringSeasons: ['Fall'] }, admin),
+        'offeringSeasons',
+      );
     });
 
     it('47. rejects an empty offeringSeasons list', async () => {
@@ -384,7 +430,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('48. rejects a course that uses itself as a prerequisite', async () => {
-      expectRejected(await post({ ...validCourse, prerequisites: [validCourse.code] }, admin), 'own prerequisite');
+      expectRejected(
+        await post({ ...validCourse, prerequisites: [validCourse.code] }, admin),
+        'own prerequisite',
+      );
     });
 
     it('49. rejects a prerequisite that does not exist', async () => {
@@ -394,7 +443,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('50. rejects duplicate prerequisites', async () => {
-      expectRejected(await post({ ...validCourse, prerequisites: ['CSEN 9002', 'CSEN 9002'] }, admin), 'prerequisites');
+      expectRejected(
+        await post({ ...validCourse, prerequisites: ['CSEN 9002', 'CSEN 9002'] }, admin),
+        'prerequisites',
+      );
     });
   });
 
@@ -405,7 +457,9 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('52. rejects a code that differs from an existing one only in case (409)', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]) });
+      Course.find.mockReturnValue({
+        select: vi.fn().mockResolvedValue([{ _id: 'x', code: 'CSEN 9001' }]),
+      });
       const res = await post({ ...validCourse, code: 'csen 9001' }, admin);
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
@@ -428,7 +482,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('55. rejects a course that is its own prerequisite written in another case', async () => {
-      expectRejected(await post({ ...validCourse, prerequisites: ['csen 9001'] }, admin), 'own prerequisite');
+      expectRejected(
+        await post({ ...validCourse, prerequisites: ['csen 9001'] }, admin),
+        'own prerequisite',
+      );
     });
 
     it('56. names the prerequisite as typed when it exists in no case', async () => {
@@ -447,7 +504,10 @@ describe('REQ-18 - POST /api/courses (create a course)', () => {
     });
 
     it('59. accepts credit hours of exactly 1', async () => {
-      const res = await post({ ...validCourse, creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 }, admin);
+      const res = await post(
+        { ...validCourse, creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 },
+        admin,
+      );
       expect(res.status).toBe(201);
       expect(Course.create.mock.calls[0][0].creditHours).toBe(1);
     });

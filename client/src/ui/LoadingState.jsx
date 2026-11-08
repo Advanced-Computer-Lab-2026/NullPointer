@@ -4,7 +4,13 @@ import { Box, Skeleton, Stack } from '@mui/material';
 export default function LoadingState({ variant = 'page', rows = 5 }) {
   if (variant === 'cards') {
     return (
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+        }}
+      >
         {Array.from({ length: rows }, (_, i) => (
           <Skeleton key={i} variant="rounded" height={120} />
         ))}

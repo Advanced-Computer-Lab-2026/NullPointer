@@ -34,7 +34,9 @@ describe('runInTransaction', () => {
   });
 
   it('explains the replica-set requirement', async () => {
-    session.withTransaction.mockRejectedValue(new Error('Transaction numbers are only allowed on a replica set member or mongos'));
+    session.withTransaction.mockRejectedValue(
+      new Error('Transaction numbers are only allowed on a replica set member or mongos'),
+    );
     await expect(runInTransaction(async () => 1)).rejects.toThrow(/replica set/);
   });
 });

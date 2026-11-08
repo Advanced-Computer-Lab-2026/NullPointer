@@ -8,7 +8,13 @@ import { ROLES } from '../src/config/constants.js';
 
 // The models are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({
-  default: { findOne: vi.fn(), findById: vi.fn(), find: vi.fn(), countDocuments: vi.fn(), updateOne: vi.fn() },
+  default: {
+    findOne: vi.fn(),
+    findById: vi.fn(),
+    find: vi.fn(),
+    countDocuments: vi.fn(),
+    updateOne: vi.fn(),
+  },
 }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(), create: vi.fn() } }));
 
@@ -35,7 +41,9 @@ const makeTarget = (overrides = {}) => ({
 });
 
 const call = (method, url, user = makeUser()) =>
-  request(app)[method](url).set('Authorization', `Bearer ${signToken(user)}`);
+  request(app)
+    [method](url)
+    .set('Authorization', `Bearer ${signToken(user)}`);
 
 // User.find(...).sort().skip().limit().lean() resolves to `docs`.
 const findReturns = (docs) => {
@@ -73,7 +81,9 @@ describe('REQ-010 user accounts: access', () => {
       const user = makeUser({ role });
       User.findById.mockResolvedValue(user);
       const list = await call('get', '/api/users', user);
-      const patch = await call('patch', `/api/users/${TARGET_ID}/status`, user).send({ isActive: false });
+      const patch = await call('patch', `/api/users/${TARGET_ID}/status`, user).send({
+        isActive: false,
+      });
       expect(list.status).toBe(403);
       expect(patch.status).toBe(403);
       expect(User.find).not.toHaveBeenCalled();
@@ -84,7 +94,14 @@ describe('REQ-010 user accounts: access', () => {
 describe('GET /api/users', () => {
   it('lists accounts with paging info and never returns password hashes', async () => {
     const chain = findReturns([
-      { _id: TARGET_ID, email: 'advisor1@guc.edu.eg', fullName: 'Hana Adel', role: 'advisor', isActive: true, passwordHash: 'secret' },
+      {
+        _id: TARGET_ID,
+        email: 'advisor1@guc.edu.eg',
+        fullName: 'Hana Adel',
+        role: 'advisor',
+        isActive: true,
+        passwordHash: 'secret',
+      },
     ]);
     User.countDocuments.mockResolvedValue(21);
 
@@ -201,7 +218,9 @@ describe('PATCH /api/users/:id/status', () => {
   it('rejects a bad id or a body without a true/false isActive with 400', async () => {
     const badId = await call('patch', '/api/users/not-an-id/status').send({ isActive: false });
     const noBody = await call('patch', `/api/users/${TARGET_ID}/status`).send({});
-    const badValue = await call('patch', `/api/users/${TARGET_ID}/status`).send({ isActive: 'maybe' });
+    const badValue = await call('patch', `/api/users/${TARGET_ID}/status`).send({
+      isActive: 'maybe',
+    });
     expect(badId.status).toBe(400);
     expect(noBody.status).toBe(400);
     expect(badValue.status).toBe(400);

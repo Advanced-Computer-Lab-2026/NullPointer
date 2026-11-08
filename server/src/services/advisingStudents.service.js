@@ -33,15 +33,16 @@ export const searchAdvisingStudent = async (search = '') => {
 
   const matchingUsers = await User.find({
     _id: { $in: userIds },
-    $or: [{ fullName: regex }, { email: regex }]
+    $or: [{ fullName: regex }, { email: regex }],
   });
 
-  const matchingUserIds = matchingUsers.map(u => u._id);
+  const matchingUserIds = matchingUsers.map((u) => u._id);
 
   const matchingStudent = await Student.find({
     user: { $in: userIds },
-    $or: [{ studentId: regex }, { user: { $in: matchingUserIds } }]
-  }).populate('user', 'fullName email')
+    $or: [{ studentId: regex }, { user: { $in: matchingUserIds } }],
+  })
+    .populate('user', 'fullName email')
     .populate('advisor', 'fullName email')
     .lean();
 
@@ -51,20 +52,14 @@ export const searchAdvisingStudent = async (search = '') => {
     blockingStep: s.blockingStep ?? null,
     lastUpdated: s.updatedAt,
   }));
-
-
-
-
-}
+};
 
 //filter advising students by Advisor, major, advising reason, schedule status and pending-request type (the student's blocking step)
 //Filters may be combined and cleared. An Advisor can choose themselves in the Advisor filter to display 'My assigned students', but may also view students assigned to other Advisors.
 
 const asText = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
-
 export const filterAdvisingStudents = async (filters = {}) => {
-
   const userIds = await User.find({ role: ROLES.ADVISING_STUDENT }).distinct('_id');
 
   const query = { user: { $in: userIds } };
@@ -87,7 +82,8 @@ export const filterAdvisingStudents = async (filters = {}) => {
 
   const scheduleStatus = asText(filters.scheduleStatus);
   if (scheduleStatus) {
-    query.workflowStatus = scheduleStatus === 'Not Started' ? { $in: ['Not Started', null] } : scheduleStatus;
+    query.workflowStatus =
+      scheduleStatus === 'Not Started' ? { $in: ['Not Started', null] } : scheduleStatus;
   }
 
   const blockingStep = asText(filters.blockingStep);
@@ -101,8 +97,8 @@ export const filterAdvisingStudents = async (filters = {}) => {
     }
   }
 
-
-  const students = await Student.find(query).populate('user', 'fullName email')
+  const students = await Student.find(query)
+    .populate('user', 'fullName email')
     .populate('advisor', 'fullName email')
     .lean();
 
@@ -112,9 +108,7 @@ export const filterAdvisingStudents = async (filters = {}) => {
     blockingStep: s.blockingStep ?? null,
     lastUpdated: s.updatedAt,
   }));
-
-}
-
+};
 
 //view and select an advising student from the displayed search or filter results to open the student's advising details
 
@@ -126,7 +120,8 @@ export const getAdvisingStudentDetailsById = async (studentId) => {
     .populate('advisor', 'fullName email')
     .lean();
 
-  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) throw ApiError.notFound('Advising student not found');
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT)
+    throw ApiError.notFound('Advising student not found');
 
   return {
     ...student,
@@ -135,23 +130,24 @@ export const getAdvisingStudentDetailsById = async (studentId) => {
     blockingStep: student.blockingStep ?? null,
     lastUpdated: student.updatedAt,
   };
-}
+};
 
 //view an advising student's submitted scheduling preferences while creating or updating the draft schedule
 
 export const getAdvisingStudentPreferences = async (studentId) => {
-  if(!mongoose.isValidObjectId(studentId)) throw ApiError.badRequest('Invalid student id');
+  if (!mongoose.isValidObjectId(studentId)) throw ApiError.badRequest('Invalid student id');
 
   const student = await Student.findById(studentId).populate('user', 'role').lean();
-    if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) throw ApiError.notFound('Advising student not found');
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT)
+    throw ApiError.notFound('Advising student not found');
 
-    const term = await findOpenAdvisingTerm() || await findLatestTerm();
-    if (!term) return {term: null, submitted: false, preferences: null}; // No term found
+  const term = (await findOpenAdvisingTerm()) || (await findLatestTerm());
+  if (!term) return { term: null, submitted: false, preferences: null }; // No term found
 
-    //    student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
-    const doc = await Preference.findOne({student: studentId, term: term._id}).lean();
+  //    student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+  const doc = await Preference.findOne({ student: studentId, term: term._id }).lean();
 
-    return {
+  return {
     term: { id: term._id, academicYear: term.academicYear, season: term.season },
     submitted: Boolean(doc),
     // A student who submitted nothing still gets a schedule, so this is an empty state, not an error
@@ -164,4 +160,4 @@ export const getAdvisingStudentPreferences = async (studentId) => {
         }
       : null,
   };
-}
+};

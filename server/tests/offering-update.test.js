@@ -60,25 +60,66 @@ function load(id) {
 // T1 (group 1) picks the CSEN 801 lab and the MATH 203 lecture; T2 (group 2) picks the CSEN 202 lab in week B.
 function addTemplates({ ownWeek = null } = {}) {
   templates = [
-    { _id: 't1', term: TERM, major: 'CS', semester: 9, groupNumber: 1, status: 'draft', courses: [
-      { offering: O, slots: [{ slotId: S, week: ownWeek }] },
-      { offering: M, slots: [{ slotId: M1, week: null }] },
-    ] },
-    { _id: 't2', term: TERM, major: 'CS', semester: 9, groupNumber: 2, status: 'draft', courses: [
-      { offering: C, slots: [{ slotId: C1, week: 'B' }] },
-    ] },
+    {
+      _id: 't1',
+      term: TERM,
+      major: 'CS',
+      semester: 9,
+      groupNumber: 1,
+      status: 'draft',
+      courses: [
+        { offering: O, slots: [{ slotId: S, week: ownWeek }] },
+        { offering: M, slots: [{ slotId: M1, week: null }] },
+      ],
+    },
+    {
+      _id: 't2',
+      term: TERM,
+      major: 'CS',
+      semester: 9,
+      groupNumber: 2,
+      status: 'draft',
+      courses: [{ offering: C, slots: [{ slotId: C1, week: 'B' }] }],
+    },
   ];
 }
 
 beforeEach(() => {
   vi.restoreAllMocks();
   store = {
-    [O]: offering(O, 'CSEN 801', { _id: S, type: 'lab', groupNumber: 1, day: 'Saturday',
-      startTime: '21:00', endTime: '22:00', room: '205', maxCapacity: 30, assignedCount: 0 }),
-    [M]: offering(M, 'MATH 203', { _id: M1, type: 'lecture', groupNumber: 1, day: 'Saturday',
-      startTime: '10:45', endTime: '12:45', room: 'H1', maxCapacity: 100, assignedCount: 0 }),
-    [C]: offering(C, 'CSEN 202', { _id: C1, type: 'lab', groupNumber: 2, day: 'Wednesday',
-      startTime: '08:30', endTime: '10:30', room: 'C6.12', maxCapacity: 25, assignedCount: 0 }),
+    [O]: offering(O, 'CSEN 801', {
+      _id: S,
+      type: 'lab',
+      groupNumber: 1,
+      day: 'Saturday',
+      startTime: '21:00',
+      endTime: '22:00',
+      room: '205',
+      maxCapacity: 30,
+      assignedCount: 0,
+    }),
+    [M]: offering(M, 'MATH 203', {
+      _id: M1,
+      type: 'lecture',
+      groupNumber: 1,
+      day: 'Saturday',
+      startTime: '10:45',
+      endTime: '12:45',
+      room: 'H1',
+      maxCapacity: 100,
+      assignedCount: 0,
+    }),
+    [C]: offering(C, 'CSEN 202', {
+      _id: C1,
+      type: 'lab',
+      groupNumber: 2,
+      day: 'Wednesday',
+      startTime: '08:30',
+      endTime: '10:30',
+      room: 'C6.12',
+      maxCapacity: 25,
+      assignedCount: 0,
+    }),
   };
   templates = [];
 
@@ -86,28 +127,42 @@ beforeEach(() => {
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Offering, 'findById').mockImplementation((id) => query(load(id)));
   vi.spyOn(Offering, 'find').mockImplementation((filter) =>
-    query(filter._id.$in.map(load).filter(Boolean)));
+    query(filter._id.$in.map(load).filter(Boolean)),
+  );
   vi.spyOn(ScheduleTemplate, 'find').mockImplementation(() => query(structuredClone(templates)));
   // Applies the $set to the stored slot when the filter's capacity condition holds, like MongoDB would.
   vi.spyOn(Offering, 'updateOne').mockImplementation(async (filter, update) => {
     const saved = store[String(filter._id)];
     const { _id: slotId, assignedCount } = filter.slots.$elemMatch;
     const slot = saved?.slots.find((s) => String(s._id) === String(slotId));
-    if (!slot || slot.assignedCount > assignedCount.$lte) return { matchedCount: 0, modifiedCount: 0 };
-    for (const [path, value] of Object.entries(update.$set)) slot[path.replace('slots.$.', '')] = value;
+    if (!slot || slot.assignedCount > assignedCount.$lte)
+      return { matchedCount: 0, modifiedCount: 0 };
+    for (const [path, value] of Object.entries(update.$set))
+      slot[path.replace('slots.$.', '')] = value;
     return { matchedCount: 1, modifiedCount: 1 };
   });
 });
 
 function patch(url, body, token = signToken(admin)) {
-  return request(app).patch(`/api/offerings${url}`).set('Authorization', `Bearer ${token}`).send(body);
+  return request(app)
+    .patch(`/api/offerings${url}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send(body);
 }
 const slotOf = (res) => res.body.data.offering.slots[0];
 
 describe('REQ-025 access', () => {
   it('requires a login and the administrator role for both endpoints', async () => {
-    expect((await request(app).patch(`/api/offerings/${O}`).send({ instructors: ['X'] })).status).toBe(401);
-    expect((await request(app).patch(`/api/offerings/${O}/slots/${S}`).send({ room: 'X' })).status).toBe(401);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/offerings/${O}`)
+          .send({ instructors: ['X'] })
+      ).status,
+    ).toBe(401);
+    expect(
+      (await request(app).patch(`/api/offerings/${O}/slots/${S}`).send({ room: 'X' })).status,
+    ).toBe(401);
     for (const role of ['coordinator', 'advisor', 'normal_student', 'advising_student']) {
       User.findById.mockResolvedValue({ ...admin, role });
       expect((await patch(`/${O}`, { instructors: ['X'] })).status).toBe(403);
@@ -140,7 +195,9 @@ describe('REQ-025 PATCH /api/offerings/:offeringId', () => {
   });
 
   it('#2 names the missing offering', async () => {
-    expect((await patch(`/${MISSING}`, { instructors: ['X'] })).body.message).toBe('Course offering not found');
+    expect((await patch(`/${MISSING}`, { instructors: ['X'] })).body.message).toBe(
+      'Course offering not found',
+    );
   });
 
   it('#7 and #8 change only the fields sent', async () => {
@@ -184,7 +241,9 @@ describe('REQ-025 PATCH /api/offerings/:offeringId/slots/:slotId', () => {
   });
 
   it('#10 names the missing slot', async () => {
-    expect((await patch(`/${O}/slots/${MISSING}`, { room: 'X' })).body.message).toBe('Slot not found');
+    expect((await patch(`/${O}/slots/${MISSING}`, { room: 'X' })).body.message).toBe(
+      'Slot not found',
+    );
   });
 
   it('#14 checks start before end after merging with the saved times', async () => {
@@ -200,8 +259,16 @@ describe('REQ-025 PATCH /api/offerings/:offeringId/slots/:slotId', () => {
     expect(Offering.updateOne.mock.calls[0][1]).toEqual({
       $set: { 'slots.$.room': 'C7.01', 'slots.$.maxCapacity': 25 },
     });
-    expect(slotOf(res)).toMatchObject({ type: 'lab', groupNumber: 1, day: 'Saturday', startTime: '21:00',
-      endTime: '22:00', room: 'C7.01', maxCapacity: 25, assignedCount: 0 });
+    expect(slotOf(res)).toMatchObject({
+      type: 'lab',
+      groupNumber: 1,
+      day: 'Saturday',
+      startTime: '21:00',
+      endTime: '22:00',
+      room: 'C7.01',
+      maxCapacity: 25,
+      assignedCount: 0,
+    });
   });
 
   it('#16 and #17 never lower capacity below the assigned students', async () => {
@@ -214,7 +281,8 @@ describe('REQ-025 PATCH /api/offerings/:offeringId/slots/:slotId', () => {
     expect(slotOf(res).maxCapacity).toBe(20);
     // The capacity rule is repeated in the update filter.
     expect(Offering.updateOne.mock.calls[0][0]).toEqual({
-      _id: O, slots: { $elemMatch: { _id: S, assignedCount: { $lte: 20 } } },
+      _id: O,
+      slots: { $elemMatch: { _id: S, assignedCount: { $lte: 20 } } },
     });
   });
 
@@ -232,15 +300,19 @@ describe('REQ-025 PATCH /api/offerings/:offeringId/slots/:slotId', () => {
     expect(Offering.find).not.toHaveBeenCalled();
   });
 
-  it('lets an unused slot move onto a picked slot\'s room and time (like create)', async () => {
+  it("lets an unused slot move onto a picked slot's room and time (like create)", async () => {
     addTemplates();
     templates = templates.slice(1); // only T2, which does not pick S
-    const res = await patch(`/${O}/slots/${S}`,
-      { day: 'Wednesday', startTime: '09:00', endTime: '10:00', room: 'C6.12' });
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Wednesday',
+      startTime: '09:00',
+      endTime: '10:00',
+      room: 'C6.12',
+    });
     expect(res.status).toBe(200);
   });
 
-  it('only reads the templates of the offering\'s term', async () => {
+  it("only reads the templates of the offering's term", async () => {
     await patch(`/${O}/slots/${S}`, { room: 'X1' });
     expect(ScheduleTemplate.find).toHaveBeenCalledWith({ term: TERM });
   });
@@ -262,27 +334,47 @@ describe('REQ-025 slots picked by schedule templates', () => {
   it('#20 refuses a time that clashes with another session of the template', async () => {
     const res = await patch(`/${O}/slots/${S}`, { startTime: '11:00', endTime: '12:00' });
     expect(res.status).toBe(409);
-    expect(res.body.message).toBe('This time clashes with MATH 203 lecture group 1 (Saturday 10:45-12:45) '
-      + 'in the schedule template of CS semester 9 group 1');
+    expect(res.body.message).toBe(
+      'This time clashes with MATH 203 lecture group 1 (Saturday 10:45-12:45) ' +
+        'in the schedule template of CS semester 9 group 1',
+    );
   });
 
   it('allows touching times (ending when the other starts)', async () => {
-    expect((await patch(`/${O}/slots/${S}`, { startTime: '09:45', endTime: '10:45' })).status).toBe(200);
+    expect((await patch(`/${O}/slots/${S}`, { startTime: '09:45', endTime: '10:45' })).status).toBe(
+      200,
+    );
   });
 
-  it.each([['#21', 'C6.12'], ['#22 room normalisation', 'c6. 12']])(
-    '%s refuses a room another template uses at that time', async (_name, room) => {
-      const res = await patch(`/${O}/slots/${S}`,
-        { day: 'Wednesday', startTime: '09:00', endTime: '10:00', room });
-      expect(res.status).toBe(409);
-      expect(res.body.message).toBe(`Room ${room} is already used by CSEN 202 lab group 2 (Wednesday 08:30-10:30)`);
-    },
-  );
+  it.each([
+    ['#21', 'C6.12'],
+    ['#22 room normalisation', 'c6. 12'],
+  ])('%s refuses a room another template uses at that time', async (_name, room) => {
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Wednesday',
+      startTime: '09:00',
+      endTime: '10:00',
+      room,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(
+      `Room ${room} is already used by CSEN 202 lab group 2 (Wednesday 08:30-10:30)`,
+    );
+  });
 
   it('#23 allows a move that clashes with nothing', async () => {
-    const res = await patch(`/${O}/slots/${S}`, { day: 'Sunday', startTime: '17:30', endTime: '18:30' });
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Sunday',
+      startTime: '17:30',
+      endTime: '18:30',
+    });
     expect(res.status).toBe(200);
-    expect(slotOf(res)).toMatchObject({ day: 'Sunday', startTime: '17:30', endTime: '18:30', room: '205' });
+    expect(slotOf(res)).toMatchObject({
+      day: 'Sunday',
+      startTime: '17:30',
+      endTime: '18:30',
+      room: '205',
+    });
   });
 
   it('#24 runs no clash check for a capacity-only change', async () => {
@@ -292,8 +384,12 @@ describe('REQ-025 slots picked by schedule templates', () => {
 
   it('#25 allows sharing a room in opposite weeks (A vs B)', async () => {
     addTemplates({ ownWeek: 'A' });
-    const res = await patch(`/${O}/slots/${S}`,
-      { day: 'Wednesday', startTime: '09:00', endTime: '10:00', room: 'C6.12' });
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Wednesday',
+      startTime: '09:00',
+      endTime: '10:00',
+      room: 'C6.12',
+    });
     expect(res.status).toBe(200);
   });
 
@@ -306,7 +402,11 @@ describe('REQ-025 slots picked by schedule templates', () => {
 
   it('refuses the same overlap when one of the two is weekly', async () => {
     templates[0].courses.push({ offering: C, slots: [{ slotId: C1, week: 'B' }] });
-    const res = await patch(`/${O}/slots/${S}`, { day: 'Wednesday', startTime: '09:00', endTime: '10:00' });
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Wednesday',
+      startTime: '09:00',
+      endTime: '10:00',
+    });
     expect(res.status).toBe(409);
     expect(res.body.message).toMatch(/clashes with CSEN 202 lab group 2/);
   });
@@ -314,31 +414,55 @@ describe('REQ-025 slots picked by schedule templates', () => {
   it('checks every template that picked the slot, including published ones', async () => {
     // T1 no longer clashes; a second, published template that also picks S has MATH 203 in it.
     templates[0].courses = templates[0].courses.slice(0, 1);
-    templates.push({ _id: 't3', term: TERM, major: 'DMET', semester: 9, groupNumber: 1, status: 'published',
-      courses: [{ offering: O, slots: [{ slotId: S, week: null }] },
-        { offering: M, slots: [{ slotId: M1, week: null }] }] });
+    templates.push({
+      _id: 't3',
+      term: TERM,
+      major: 'DMET',
+      semester: 9,
+      groupNumber: 1,
+      status: 'published',
+      courses: [
+        { offering: O, slots: [{ slotId: S, week: null }] },
+        { offering: M, slots: [{ slotId: M1, week: null }] },
+      ],
+    });
     const res = await patch(`/${O}/slots/${S}`, { startTime: '11:00', endTime: '12:00' });
     expect(res.status).toBe(409);
     expect(res.body.message).toMatch(/template of DMET semester 9 group 1$/);
   });
 
   it('checks a move that changes only endTime', async () => {
-    const res = await patch(`/${O}/slots/${S}`, { day: 'Saturday', startTime: '09:00', endTime: '10:00' });
+    const res = await patch(`/${O}/slots/${S}`, {
+      day: 'Saturday',
+      startTime: '09:00',
+      endTime: '10:00',
+    });
     expect(res.status).toBe(200);
     expect((await patch(`/${O}/slots/${S}`, { endTime: '11:00' })).status).toBe(409);
   });
 
   it('accepts the current values unchanged (type and group sent as they are)', async () => {
-    const res = await patch(`/${O}/slots/${S}`, { type: 'lab', groupNumber: 1, day: 'Saturday',
-      startTime: '21:00', endTime: '22:00', room: '205', maxCapacity: 30 });
+    const res = await patch(`/${O}/slots/${S}`, {
+      type: 'lab',
+      groupNumber: 1,
+      day: 'Saturday',
+      startTime: '21:00',
+      endTime: '22:00',
+      room: '205',
+      maxCapacity: 30,
+    });
     expect(res.status).toBe(200);
     expect(Offering.find).not.toHaveBeenCalled();
   });
 
   it('reads old templates that only stored slotIds as weekly picks', async () => {
-    templates[0].courses = templates[0].courses.map(({ offering: id, slots }) =>
-      ({ offering: id, slotIds: slots.map((pick) => pick.slotId) }));
+    templates[0].courses = templates[0].courses.map(({ offering: id, slots }) => ({
+      offering: id,
+      slotIds: slots.map((pick) => pick.slotId),
+    }));
     expect((await patch(`/${O}/slots/${S}`, { type: 'tutorial' })).status).toBe(409);
-    expect((await patch(`/${O}/slots/${S}`, { startTime: '11:00', endTime: '12:00' })).status).toBe(409);
+    expect((await patch(`/${O}/slots/${S}`, { startTime: '11:00', endTime: '12:00' })).status).toBe(
+      409,
+    );
   });
 });

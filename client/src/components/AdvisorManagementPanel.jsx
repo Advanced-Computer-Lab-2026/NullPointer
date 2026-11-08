@@ -53,7 +53,10 @@ export default function AdvisorManagementPanel() {
       setStudents(data.students || data.data?.students || []);
       setAdvisors(data.advisors || data.data?.advisors || []);
     } catch (error) {
-      setFeedback({ severity: 'error', text: getApiMessage(error, 'Unable to load advisor data.') });
+      setFeedback({
+        severity: 'error',
+        text: getApiMessage(error, 'Unable to load advisor data.'),
+      });
     } finally {
       setLoading(false);
     }
@@ -72,7 +75,10 @@ export default function AdvisorManagementPanel() {
       await fetchData();
       return result;
     } catch (error) {
-      setFeedback({ severity: 'error', text: getApiMessage(error, 'The request could not be completed.') });
+      setFeedback({
+        severity: 'error',
+        text: getApiMessage(error, 'The request could not be completed.'),
+      });
       return null;
     } finally {
       setSubmitting('');
@@ -104,7 +110,10 @@ export default function AdvisorManagementPanel() {
       setAdvisorPreview(await lookupAdvisor(addAdvisorEmailInput.trim()));
       setFeedback(null);
     } catch (error) {
-      setFeedback({ severity: 'error', text: getApiMessage(error, 'No available advisor was found for that email.') });
+      setFeedback({
+        severity: 'error',
+        text: getApiMessage(error, 'No available advisor was found for that email.'),
+      });
     } finally {
       setSubmitting('');
     }
@@ -148,7 +157,9 @@ export default function AdvisorManagementPanel() {
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
       <Stack spacing={1} sx={{ mb: 3 }}>
-        <Typography variant="h4" component="h1">Advisor management</Typography>
+        <Typography variant="h4" component="h1">
+          Advisor management
+        </Typography>
         <Typography color="text.secondary">
           Add advisors to the system, manage student assignments, and preserve assignment history.
         </Typography>
@@ -163,7 +174,9 @@ export default function AdvisorManagementPanel() {
       {loading ? (
         <Stack alignItems="center" sx={{ py: 8 }}>
           <CircularProgress />
-          <Typography color="text.secondary" sx={{ mt: 2 }}>Loading advisor data...</Typography>
+          <Typography color="text.secondary" sx={{ mt: 2 }}>
+            Loading advisor data...
+          </Typography>
         </Stack>
       ) : (
         <Stack spacing={3}>
@@ -190,7 +203,8 @@ export default function AdvisorManagementPanel() {
                   />
                   {advisorPreview && (
                     <Alert severity="info">
-                      Advisor found: <strong>{advisorPreview.fullName}</strong> ({advisorPreview.email})
+                      Advisor found: <strong>{advisorPreview.fullName}</strong> (
+                      {advisorPreview.email})
                     </Alert>
                   )}
                   <Button type="submit" variant="contained" disabled={Boolean(submitting)}>
@@ -204,7 +218,8 @@ export default function AdvisorManagementPanel() {
               <CardContent>
                 <Typography variant="h6">Remove an advisor</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  The advisor will be removed from active service while previous assignment history remains available.
+                  The advisor will be removed from active service while previous assignment history
+                  remains available.
                 </Typography>
                 <Stack spacing={2}>
                   <TextField
@@ -216,7 +231,12 @@ export default function AdvisorManagementPanel() {
                     required
                     fullWidth
                   />
-                  <Button type="submit" color="error" variant="contained" disabled={Boolean(submitting)}>
+                  <Button
+                    type="submit"
+                    color="error"
+                    variant="contained"
+                    disabled={Boolean(submitting)}
+                  >
                     {submitting === 'remove' ? 'Removing...' : 'Remove advisor'}
                   </Button>
                 </Stack>
@@ -228,9 +248,14 @@ export default function AdvisorManagementPanel() {
             <CardContent>
               <Typography variant="h6">Assign or reassign a student</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Reassignment changes the current advisor only. The student’s schedule and previous assignment history are preserved.
+                Reassignment changes the current advisor only. The student’s schedule and previous
+                assignment history are preserved.
               </Typography>
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'flex-start' }}>
+              <Stack
+                direction={{ xs: 'column', md: 'row' }}
+                spacing={2}
+                alignItems={{ md: 'flex-start' }}
+              >
                 <FormControl fullWidth>
                   <InputLabel id="advising-student-label">Advising student</InputLabel>
                   <Select
@@ -240,11 +265,11 @@ export default function AdvisorManagementPanel() {
                     onChange={(event) => setSelectedStudentEmail(event.target.value)}
                   >
                     <MenuItem value="">Select a student</MenuItem>
-                  {students.map((student) => (
-                    <MenuItem key={student._id} value={student.email}>
-                      {student.fullName} ({student.email})
-                    </MenuItem>
-                  ))}
+                    {students.map((student) => (
+                      <MenuItem key={student._id} value={student.email}>
+                        {student.fullName} ({student.email})
+                      </MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
                 <FormControl fullWidth>
@@ -256,14 +281,19 @@ export default function AdvisorManagementPanel() {
                     onChange={(event) => setSelectedAdvisorEmail(event.target.value)}
                   >
                     <MenuItem value="">Select an advisor</MenuItem>
-                  {advisors.map((advisor) => (
-                    <MenuItem key={advisor._id} value={advisor.email}>
-                      {advisor.fullName} ({advisor.email})
-                    </MenuItem>
-                  ))}
+                    {advisors.map((advisor) => (
+                      <MenuItem key={advisor._id} value={advisor.email}>
+                        {advisor.fullName} ({advisor.email})
+                      </MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
-                <Button type="submit" variant="contained" sx={{ minWidth: 180, height: 56 }} disabled={Boolean(submitting)}>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  sx={{ minWidth: 180, height: 56 }}
+                  disabled={Boolean(submitting)}
+                >
                   {submitting === 'assign' ? 'Saving...' : 'Save assignment'}
                 </Button>
               </Stack>
@@ -296,7 +326,9 @@ export default function AdvisorManagementPanel() {
                       <TableRow key={student._id} hover>
                         <TableCell>{student.fullName}</TableCell>
                         <TableCell>{student.email}</TableCell>
-                        <TableCell>{advisor ? `${advisor.fullName} (${advisor.email})` : 'Unassigned'}</TableCell>
+                        <TableCell>
+                          {advisor ? `${advisor.fullName} (${advisor.email})` : 'Unassigned'}
+                        </TableCell>
                         <TableCell align="right">
                           {advisor && (
                             <Button
@@ -314,7 +346,9 @@ export default function AdvisorManagementPanel() {
                   })}
                   {!students.length && (
                     <TableRow>
-                      <TableCell colSpan={4} align="center">No advising students found.</TableCell>
+                      <TableCell colSpan={4} align="center">
+                        No advising students found.
+                      </TableCell>
                     </TableRow>
                   )}
                 </TableBody>

@@ -22,8 +22,10 @@ let connected = false;
 
 // Refuses any fixture write or cleanup against a different database.
 function assertIsolatedDatabase() {
-  if (!/^uss_qa_20261003_[a-f0-9]{16}$/.test(isolatedName)
-    || mongoose.connection.name !== isolatedName) {
+  if (
+    !/^uss_qa_20261003_[a-f0-9]{16}$/.test(isolatedName) ||
+    mongoose.connection.name !== isolatedName
+  ) {
     throw new Error('QA database isolation guard failed');
   }
 }
@@ -40,8 +42,11 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
     try {
       await Promise.race([
         mongoose.connect(env.mongoUri, {
-          dbName: isolatedName, autoIndex: false, autoCreate: false,
-          serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000,
+          dbName: isolatedName,
+          autoIndex: false,
+          autoCreate: false,
+          serverSelectionTimeoutMS: 5000,
+          connectTimeoutMS: 5000,
         }),
         // Bounds DNS as well as driver connection selection.
         new Promise((_resolve, reject) => {
@@ -52,14 +57,20 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
       await mongoose.connection.db.command({ ping: 1 });
       assertIsolatedDatabase();
       await Promise.all([
-        User.createIndexes(), Term.createIndexes(), Course.createIndexes(), Offering.createIndexes(),
+        User.createIndexes(),
+        Term.createIndexes(),
+        Course.createIndexes(),
+        Offering.createIndexes(),
       ]);
       await User.create({
-        email: 'qa.admin@guc.edu.eg', fullName: 'QA administrator', role: 'administrator',
+        email: 'qa.admin@guc.edu.eg',
+        fullName: 'QA administrator',
+        role: 'administrator',
         passwordHash: await hashPassword('QaFixturePassword123!'),
       });
       const login = await request(app).post('/api/auth/login').send({
-        email: 'qa.admin@guc.edu.eg', password: 'QaFixturePassword123!',
+        email: 'qa.admin@guc.edu.eg',
+        password: 'QaFixturePassword123!',
       });
       expect(login.status).toBe(200);
       expect(login.body.data.user.passwordHash).toBeUndefined();
@@ -105,20 +116,23 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
     const future = new Date(Date.now() + 60000).toISOString();
     const original = await Term.findById(termId);
     expect(() => assertDeadlineOpen(original.advisingDeadline)).toThrow();
-    const changed = await authenticated('patch', `/api/terms/${termId}`)
-      .send({ advisingDeadline: future });
+    const changed = await authenticated('patch', `/api/terms/${termId}`).send({
+      advisingDeadline: future,
+    });
     expect(changed.status).toBe(200);
     const stored = await Term.findById(termId);
     expect(stored.advisingDeadline.toISOString()).toBe(future);
     expect(stored.swapDeadline.toISOString()).toBe(original.swapDeadline.toISOString());
     expect(() => assertDeadlineOpen(stored.advisingDeadline)).not.toThrow();
-    const invalid = await authenticated('patch', `/api/terms/${termId}`)
-      .send({ academicYear: '2026/2028' });
+    const invalid = await authenticated('patch', `/api/terms/${termId}`).send({
+      academicYear: '2026/2028',
+    });
     expect(invalid.status).toBe(400);
     expect((await Term.findById(termId)).academicYear).toBe('2026/2027');
     const other = await authenticated('post', '/api/terms').send(termPayload({ season: 'Spring' }));
-    const conflict = await authenticated('patch', `/api/terms/${other.body.data.term._id}`)
-      .send({ season: 'Winter' });
+    const conflict = await authenticated('patch', `/api/terms/${other.body.data.term._id}`).send({
+      season: 'Winter',
+    });
     expect(conflict.status).toBe(409);
     expect((await Term.findById(other.body.data.term._id)).season).toBe('Spring');
   });
@@ -127,13 +141,20 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
   it('REQ-022 persists all four approved slot combinations with server assignments', async () => {
     assertIsolatedDatabase();
     const combinations = [
-      ['lecture'], ['lecture', 'tutorial'], ['lecture', 'lab'], ['lecture', 'tutorial', 'lab'],
+      ['lecture'],
+      ['lecture', 'tutorial'],
+      ['lecture', 'lab'],
+      ['lecture', 'tutorial', 'lab'],
     ];
     for (const [index, types] of combinations.entries()) {
-      const created = await authenticated('post', '/api/offerings').send(offeringPayload({
-        term: termId, course: { code: `QA ${index}`, name: `QA fixture ${index}` },
-        isPublished: index % 2 === 0, slots: types.map((type) => slotPayload(type)),
-      }));
+      const created = await authenticated('post', '/api/offerings').send(
+        offeringPayload({
+          term: termId,
+          course: { code: `QA ${index}`, name: `QA fixture ${index}` },
+          isPublished: index % 2 === 0,
+          slots: types.map((type) => slotPayload(type)),
+        }),
+      );
       expect(created.status).toBe(201);
       const stored = await Offering.findById(created.body.data.offering._id);
       expect(stored.slots).toHaveLength(types.length);
@@ -151,7 +172,8 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
   it('REQ-022 concurrent creation yields one offering and catalogue stub', async () => {
     assertIsolatedDatabase();
     const payload = offeringPayload({
-      term: termId, course: { code: 'QA RACE', name: 'QA race course' },
+      term: termId,
+      course: { code: 'QA RACE', name: 'QA race course' },
     });
     const responses = await Promise.all([
       authenticated('post', '/api/offerings').send(payload),
@@ -162,7 +184,8 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
     expect(courses).toHaveLength(1);
     expect(await Offering.countDocuments({ course: courses[0]._id, term: termId })).toBe(1);
     const conflict = await authenticated('post', '/api/offerings').send({
-      ...payload, course: { code: 'QA RACE', name: 'Wrong name' },
+      ...payload,
+      course: { code: 'QA RACE', name: 'Wrong name' },
     });
     expect(conflict.status).toBe(409);
     expect((await Course.findById(courses[0]._id)).name).toBe('QA race course');
@@ -181,12 +204,17 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
     expect(detail.status).toBe(200);
     expect(detail.body.data.offering).toMatchObject({
       course: { code: 'QA 3', name: 'QA fixture 3' },
-      term: { academicYear: '2026/2027', season: 'Winter' }, isPublished: false,
+      term: { academicYear: '2026/2027', season: 'Winter' },
+      isPublished: false,
     });
-    expect(detail.body.data.offering.slots.map((slot) => slot.type))
-      .toEqual(['lecture', 'tutorial', 'lab']);
+    expect(detail.body.data.offering.slots.map((slot) => slot.type)).toEqual([
+      'lecture',
+      'tutorial',
+      'lab',
+    ]);
     expect(detail.body.data.offering.slots[0]).toMatchObject({
-      assignedCount: 7, remainingCapacity: 73,
+      assignedCount: 7,
+      remainingCapacity: 73,
     });
     const spring = await Term.findOne({ season: 'Spring' });
     const empty = await authenticated('get', `/api/offerings?term=${spring._id}`);
@@ -198,13 +226,16 @@ liveDescribe('Live isolated MongoDB REQ-016/017/022/023 integration', () => {
 
   // Scheduling guards use stored publication state and exact selected term.
   it('REQ-022 guards stored publication and selected term', async () => {
-    await expect(getPublishedOfferingForTerm(offeringId, termId))
-      .rejects.toMatchObject({ statusCode: 403 });
+    await expect(getPublishedOfferingForTerm(offeringId, termId)).rejects.toMatchObject({
+      statusCode: 403,
+    });
     const published = await Offering.findOne({ term: termId, isPublished: true });
-    await expect(getPublishedOfferingForTerm(String(published._id), termId))
-      .resolves.toMatchObject({ isPublished: true });
+    await expect(getPublishedOfferingForTerm(String(published._id), termId)).resolves.toMatchObject(
+      { isPublished: true },
+    );
     const spring = await Term.findOne({ season: 'Spring' });
-    await expect(getPublishedOfferingForTerm(String(published._id), String(spring._id)))
-      .rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      getPublishedOfferingForTerm(String(published._id), String(spring._id)),
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 });

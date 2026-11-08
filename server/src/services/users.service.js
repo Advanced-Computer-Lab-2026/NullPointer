@@ -34,7 +34,10 @@ export const listUsers = async ({ search, role, status, page = 1, limit = 10 } =
     User.countDocuments(filter),
   ]);
 
-  return { items: users.map(toAccount), meta: { page, limit, total, pages: Math.ceil(total / limit) } };
+  return {
+    items: users.map(toAccount),
+    meta: { page, limit, total, pages: Math.ceil(total / limit) },
+  };
 };
 
 // REQ-010: activate or deactivate an account. Nothing is deleted: only `isActive` and the audit fields change.

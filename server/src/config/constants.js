@@ -125,7 +125,16 @@ export const ADVISING_SCHEDULE_STATUS = Object.freeze({
 export const ADVISING_SCHEDULE_STATUS_VALUES = Object.values(ADVISING_SCHEDULE_STATUS);
 
 // REQ-005: kinds of in-app notification. Add a value here when your feature sends a new kind.
-export const NOTIFICATION_TYPES = ['general', 'account', 'advising', 'schedule', 'swap', 'request', 'payment', 'graduation'];
+export const NOTIFICATION_TYPES = [
+  'general',
+  'account',
+  'advising',
+  'schedule',
+  'swap',
+  'request',
+  'payment',
+  'graduation',
+];
 
 // REQ-028: standard schedule templates for normal students.
 export const TEMPLATE_STATUSES = Object.freeze({ DRAFT: 'draft', PUBLISHED: 'published' });
@@ -202,7 +211,10 @@ export const SETTLEMENT_STATUS = Object.freeze({
   REFUNDED: 'refunded',
 });
 export const SETTLEMENT_STATUS_VALUES = Object.values(SETTLEMENT_STATUS);
-export const SETTLEMENT_OPTIONS = Object.freeze({ PAY_NOW: 'pay_now', NEXT_INSTALLMENT: 'next_installment' });
+export const SETTLEMENT_OPTIONS = Object.freeze({
+  PAY_NOW: 'pay_now',
+  NEXT_INSTALLMENT: 'next_installment',
+});
 export const SETTLEMENT_OPTION_VALUES = Object.values(SETTLEMENT_OPTIONS);
 export const PAYMENT_METHODS = Object.freeze({ WALLET: 'wallet', GATEWAY: 'gateway' });
 export const PAYMENT_METHOD_VALUES = Object.values(PAYMENT_METHODS);
@@ -218,13 +230,24 @@ export const FINANCIAL_RECORD_STATUS = Object.freeze({
 export const FINANCIAL_RECORD_STATUS_VALUES = Object.values(FINANCIAL_RECORD_STATUS);
 
 // REQ-103 to 114: graduation plans and exit exams.
-export const GRADUATION_PLAN_STATUS = Object.freeze({ DRAFT: 'draft', SUBMITTED: 'submitted', ACCEPTED: 'accepted' });
+export const GRADUATION_PLAN_STATUS = Object.freeze({
+  DRAFT: 'draft',
+  SUBMITTED: 'submitted',
+  ACCEPTED: 'accepted',
+});
 export const GRADUATION_PLAN_STATUS_VALUES = Object.values(GRADUATION_PLAN_STATUS);
-export const EXIT_EXAM_STATUS = Object.freeze({ PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' });
+export const EXIT_EXAM_STATUS = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+});
 export const EXIT_EXAM_STATUS_VALUES = Object.values(EXIT_EXAM_STATUS);
 
 // REQ-081, 082, 123 to 126: the log of processing and reopening an advising schedule.
-export const SCHEDULE_ACTIVITY_ACTIONS = Object.freeze({ PROCESSED: 'processed', REOPENED: 'reopened' });
+export const SCHEDULE_ACTIVITY_ACTIONS = Object.freeze({
+  PROCESSED: 'processed',
+  REOPENED: 'reopened',
+});
 export const SCHEDULE_ACTIVITY_ACTION_VALUES = Object.values(SCHEDULE_ACTIVITY_ACTIONS);
 
 // REQ-116: supported calendar providers.
@@ -232,11 +255,17 @@ export const CALENDAR_PROVIDERS = Object.freeze({ GOOGLE: 'google', OUTLOOK: 'ou
 export const CALENDAR_PROVIDER_VALUES = Object.values(CALENDAR_PROVIDERS);
 
 // REQ-118, 121: what a ReminderLog row remembers.
-export const REMINDER_KINDS = Object.freeze({ ADVISING_DEADLINE: 'advising_deadline', PROBATION_WARNING: 'probation_warning' });
+export const REMINDER_KINDS = Object.freeze({
+  ADVISING_DEADLINE: 'advising_deadline',
+  PROBATION_WARNING: 'probation_warning',
+});
 export const REMINDER_KIND_VALUES = Object.values(REMINDER_KINDS);
 
 // REQ-083: price of extra credit hours, in whole EGP per hour.
-export const EXTRA_HOURS_RATES = Object.freeze({ REPEATED_COURSE_PER_HOUR: 1000, NEW_COURSE_PER_HOUR: 800 });
+export const EXTRA_HOURS_RATES = Object.freeze({
+  REPEATED_COURSE_PER_HOUR: 1000,
+  NEW_COURSE_PER_HOUR: 800,
+});
 
 // REQ-059, 063, 073, 079, 083: credit-hour limits. The one calculation that uses them is allowedCreditHours(student)
 // (REQ-059). Semesters below 3 are not given in the workbook table: the REQ-059 owner decides them with the PM.

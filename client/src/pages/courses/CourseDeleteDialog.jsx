@@ -63,7 +63,11 @@ export default function CourseDeleteDialog({ open, course, onClose, onDeleted })
           </Alert>
         )}
         {uses && (
-          <Box role="region" aria-label="What uses this course" sx={{ maxHeight: 300, overflow: 'auto' }}>
+          <Box
+            role="region"
+            aria-label="What uses this course"
+            sx={{ maxHeight: 300, overflow: 'auto' }}
+          >
             {USES.map(({ path, title }) => {
               const entries = uses.filter((detail) => detail.path === path);
               if (!entries.length) return null;

@@ -15,28 +15,48 @@ const admin = { _id: courseId, role: 'administrator', isActive: true };
 // Build a full catalogue dependency with explicitly synthetic credit data.
 function catalogueData() {
   return {
-    code: 'DMET 502', name: 'Computer Graphics', creditHours: 6, type: 'core',
-    lectureHours: 2, tutorialHours: 2, labHours: 2, majors: ['CSEN', 'DMET'],
-    recommendedSemesters: [{ major: 'DMET', semester: 5 }, { major: 'CSEN', semester: 7 }],
-    offeringSeasons: ['Winter', 'Spring', 'Summer'], prerequisites: ['CSEN 202', 'CSEN 301'],
+    code: 'DMET 502',
+    name: 'Computer Graphics',
+    creditHours: 6,
+    type: 'core',
+    lectureHours: 2,
+    tutorialHours: 2,
+    labHours: 2,
+    majors: ['CSEN', 'DMET'],
+    recommendedSemesters: [
+      { major: 'DMET', semester: 5 },
+      { major: 'CSEN', semester: 7 },
+    ],
+    offeringSeasons: ['Winter', 'Spring', 'Summer'],
+    prerequisites: ['CSEN 202', 'CSEN 301'],
   };
 }
 
 // Build a writable offering referencing existing catalogue and term identities.
 function offeringData(types = ['lab']) {
   return {
-    course: courseId, term: termId, instructors: ['QA instructor'],
-    eligibleGroups: [{ major: 'CS', semester: 7 }], isPublished: false,
+    course: courseId,
+    term: termId,
+    instructors: ['QA instructor'],
+    eligibleGroups: [{ major: 'CS', semester: 7 }],
+    isPublished: false,
     // Each selected teaching type is an independent group in the payload.
     slots: types.map((type) => ({
-      type, groupNumber: 1, day: 'Saturday', startTime: '08:00', endTime: '10:00',
-      room: 'QA room', maxCapacity: 20,
+      type,
+      groupNumber: 1,
+      day: 'Saturday',
+      startTime: '08:00',
+      endTime: '10:00',
+      room: 'QA room',
+      maxCapacity: 20,
     })),
   };
 }
 
 // Restore isolated persistence boundaries before each case.
-beforeEach(() => { vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
 
 // Group schema compatibility checks at the offering's catalogue dependency boundary.
 describe('REQ022 complete catalogue dependency', () => {
@@ -50,26 +70,46 @@ describe('REQ022 complete catalogue dependency', () => {
 
   // Exercise boundary failures that would make the catalogue reference invalid.
   it.each([
-    ['creditHours', undefined], ['creditHours', -1], ['type', undefined], ['type', 'unknown'],
-    ['lectureHours', -1], ['tutorialHours', -1], ['labHours', -1],
-    ['majors', ['MET']], ['offeringSeasons', ['Autumn']],
+    ['creditHours', undefined],
+    ['creditHours', -1],
+    ['type', undefined],
+    ['type', 'unknown'],
+    ['lectureHours', -1],
+    ['tutorialHours', -1],
+    ['labHours', -1],
+    ['majors', ['MET']],
+    ['offeringSeasons', ['Autumn']],
     ['recommendedSemesters', [{ major: 'DMET', semester: 0 }]],
     ['recommendedSemesters', [{ major: 'CSEN', semester: 11 }]],
     ['recommendedSemesters', [{ major: 'MET', semester: 7 }]],
-  // Mutate one catalogue dependency field per case.
+    // Mutate one catalogue dependency field per case.
   ])('rejects invalid catalogue %s %j', (field, value) => {
     expect(new Course({ ...catalogueData(), [field]: value }).validateSync()).toBeDefined();
   });
 
   // Teaching-hour fields are required and must account for all credit hours.
   it('requires a complete teaching-hour breakdown', () => {
-    const course = new Course({ code: ' CSEN 102 ', name: ' Catalogue fixture ', creditHours: 3,
-      lectureHours: 1, tutorialHours: 1, labHours: 1, type: 'elective',
-      recommendedSemesters: [{ major: 'CSEN', semester: 1 }] });
+    const course = new Course({
+      code: ' CSEN 102 ',
+      name: ' Catalogue fixture ',
+      creditHours: 3,
+      lectureHours: 1,
+      tutorialHours: 1,
+      labHours: 1,
+      type: 'elective',
+      recommendedSemesters: [{ major: 'CSEN', semester: 1 }],
+    });
     expect(course.validateSync()).toBeUndefined();
-    expect(course.toObject()).toMatchObject({ code: 'CSEN 102', name: 'Catalogue fixture',
-      creditHours: 3, lectureHours: 1, tutorialHours: 1, labHours: 1,
-      recommendedSemesters: [{ major: 'CSEN', semester: 1 }], prerequisites: [] });
+    expect(course.toObject()).toMatchObject({
+      code: 'CSEN 102',
+      name: 'Catalogue fixture',
+      creditHours: 3,
+      lectureHours: 1,
+      tutorialHours: 1,
+      labHours: 1,
+      recommendedSemesters: [{ major: 'CSEN', semester: 1 }],
+      prerequisites: [],
+    });
   });
 });
 
@@ -80,7 +120,9 @@ describe('REQ022 exact creation scope after catalogue integration', () => {
     vi.spyOn(User, 'findById').mockResolvedValue(admin);
     vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
     vi.spyOn(Term, 'findById').mockResolvedValue({ _id: termId });
-    vi.spyOn(Course, 'findById').mockResolvedValue(new Course({ _id: courseId, ...catalogueData() }));
+    vi.spyOn(Course, 'findById').mockResolvedValue(
+      new Course({ _id: courseId, ...catalogueData() }),
+    );
     // Preserve real document validation and response virtuals behind the mocked database write.
     vi.spyOn(Offering, 'create').mockImplementation(async (data) => {
       const offering = new Offering(data);
@@ -91,14 +133,22 @@ describe('REQ022 exact creation scope after catalogue integration', () => {
 
   // Send through real HTTP, authentication, authorization, validation and controller layers.
   async function post(data = offeringData()) {
-    return request(app).post('/api/offerings').set('Authorization', `Bearer ${signToken(admin)}`).send(data);
+    return request(app)
+      .post('/api/offerings')
+      .set('Authorization', `Bearer ${signToken(admin)}`)
+      .send(data);
   }
 
   // Curriculum permits lab-only courses; no undocumented teaching-type prerequisite is imposed.
   it.each([
-    [['lab']], [['tutorial']], [['lecture']], [['lab', 'tutorial']],
-    [['lecture', 'lab']], [['lecture', 'tutorial']], [['lecture', 'tutorial', 'lab']],
-  // Verify every nonempty combination using actual model and HTTP validation.
+    [['lab']],
+    [['tutorial']],
+    [['lecture']],
+    [['lab', 'tutorial']],
+    [['lecture', 'lab']],
+    [['lecture', 'tutorial']],
+    [['lecture', 'tutorial', 'lab']],
+    // Verify every nonempty combination using actual model and HTTP validation.
   ])('creates an offering with only the selected groups %j', async (types) => {
     const createCourse = vi.spyOn(Course, 'create');
     const updateCourse = vi.spyOn(Course, 'findOneAndUpdate');

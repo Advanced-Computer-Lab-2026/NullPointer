@@ -1,10 +1,5 @@
 import Joi from 'joi';
-import {
-  MAJORS,
-  SLOT_DAYS,
-  SLOT_TIME_REGEX,
-  SLOT_TYPE_VALUES,
-} from '../config/constants.js';
+import { MAJORS, SLOT_DAYS, SLOT_TIME_REGEX, SLOT_TYPE_VALUES } from '../config/constants.js';
 
 // Checks that a slot ends later on its stated day using the shared HH:mm convention.
 function validateSlotTimes(slot, helpers) {
@@ -37,9 +32,13 @@ function validateDistinctSlots(slots, helpers) {
 }
 
 const slotSchema = Joi.object({
-  type: Joi.string().valid(...SLOT_TYPE_VALUES).required(),
+  type: Joi.string()
+    .valid(...SLOT_TYPE_VALUES)
+    .required(),
   groupNumber: Joi.number().integer().min(1).required(),
-  day: Joi.string().valid(...SLOT_DAYS).required(),
+  day: Joi.string()
+    .valid(...SLOT_DAYS)
+    .required(),
   startTime: Joi.string().pattern(SLOT_TIME_REGEX).required(),
   endTime: Joi.string().pattern(SLOT_TIME_REGEX).required(),
   room: Joi.string().trim().required(),
@@ -49,7 +48,9 @@ const slotSchema = Joi.object({
 }).custom(validateSlotTimes);
 
 const eligibleGroupSchema = Joi.object({
-  major: Joi.string().valid(...MAJORS).required(),
+  major: Joi.string()
+    .valid(...MAJORS)
+    .required(),
   semester: Joi.number().integer().min(1).max(12).required(),
 });
 
@@ -70,7 +71,11 @@ export const createOfferingSchema = Joi.object({
 export const listOfferingsQuerySchema = Joi.object({
   term: Joi.string().hex().length(24).required(),
   // Bound page so the offset remains a safe integer even with the maximum supported limit.
-  page: Joi.number().integer().min(1).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(1),
+  page: Joi.number()
+    .integer()
+    .min(1)
+    .max(Math.floor(Number.MAX_SAFE_INTEGER / 100))
+    .default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
 }).required();
 
@@ -94,7 +99,10 @@ export const publicationSchema = Joi.object({
 export const updateOfferingSchema = Joi.object({
   // #TODO: change name validation when the instructor reference contract is defined.
   instructors: Joi.array().items(Joi.string().trim().required()).min(1),
-  eligibleGroups: Joi.array().items(eligibleGroupSchema).min(1).custom(validateDistinctEligibleGroups),
+  eligibleGroups: Joi.array()
+    .items(eligibleGroupSchema)
+    .min(1)
+    .custom(validateDistinctEligibleGroups),
   course: Joi.forbidden(),
   term: Joi.forbidden(),
   isPublished: Joi.forbidden(),

@@ -38,7 +38,7 @@ export const login = asyncHandler(async (req, res) => {
   const token = jwt.sign(
     { sub: user._id, role: user.role, email: user.email, jti },
     env.jwtSecret || 'test-secret',
-    { expiresIn: '1d' }
+    { expiresIn: '1d' },
   );
 
   res.json({
@@ -52,8 +52,8 @@ export const login = asyncHandler(async (req, res) => {
         fullName: user.fullName,
         role: user.role,
         isActive: user.isActive !== undefined ? user.isActive : true,
-      }
-    }
+      },
+    },
   });
 });
 
@@ -66,8 +66,8 @@ export const me = asyncHandler(async (req, res) => {
         fullName: req.user.fullName,
         email: req.user.email,
         role: req.user.role,
-      }
-    }
+      },
+    },
   });
 });
 
@@ -112,7 +112,9 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   const cleanEmail = email.toLowerCase().trim();
   const query = User.findOne({ email: cleanEmail });
   const user =
-    typeof query.select === 'function' ? await query.select('+passwordHash +password') : await query;
+    typeof query.select === 'function'
+      ? await query.select('+passwordHash +password')
+      : await query;
 
   if (!user) {
     return res.json({ success: true, message: 'If that email exists, an OTP has been sent.' });

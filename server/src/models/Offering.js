@@ -1,10 +1,5 @@
 import mongoose from 'mongoose';
-import {
-  MAJORS,
-  SLOT_DAYS,
-  SLOT_TIME_REGEX,
-  SLOT_TYPE_VALUES,
-} from '../config/constants.js';
+import { MAJORS, SLOT_DAYS, SLOT_TIME_REGEX, SLOT_TYPE_VALUES } from '../config/constants.js';
 
 // Requires at least one value for offering metadata arrays.
 function hasValues(values) {

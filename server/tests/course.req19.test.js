@@ -152,10 +152,24 @@ describe('REQ-19 - GET /api/courses and GET /api/courses/:id (view the catalogue
     it('11. keeps every field of every course, electives included', async () => {
       const res = await get('/api/courses', admin);
       const fields = [
-        '_id', 'code', 'name', 'creditHours', 'lectureHours', 'tutorialHours', 'labHours',
-        'type', 'majors', 'recommendedSemesters', 'offeringSeasons', 'prerequisites', 'createdAt', 'updatedAt',
+        '_id',
+        'code',
+        'name',
+        'creditHours',
+        'lectureHours',
+        'tutorialHours',
+        'labHours',
+        'type',
+        'majors',
+        'recommendedSemesters',
+        'offeringSeasons',
+        'prerequisites',
+        'createdAt',
+        'updatedAt',
       ];
-      res.body.data.forEach((course) => fields.forEach((field) => expect(course).toHaveProperty(field)));
+      res.body.data.forEach((course) =>
+        fields.forEach((field) => expect(course).toHaveProperty(field)),
+      );
       expect(res.body.data.some((c) => c.type === 'elective')).toBe(true);
     });
 
@@ -359,7 +373,9 @@ describe('REQ-19 - GET /api/courses and GET /api/courses/:id (view the catalogue
     });
 
     it('43. a malformed id returns 400 (the database reports a cast error)', async () => {
-      Course.findById.mockRejectedValue(Object.assign(new Error('Cast to ObjectId failed'), { name: 'CastError', path: '_id' }));
+      Course.findById.mockRejectedValue(
+        Object.assign(new Error('Cast to ObjectId failed'), { name: 'CastError', path: '_id' }),
+      );
       const res = await get('/api/courses/abc', admin);
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);

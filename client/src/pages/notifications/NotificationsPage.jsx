@@ -83,7 +83,13 @@ export default function NotificationsPage() {
         </Button>
       </Stack>
 
-      <ToggleButtonGroup size="small" exclusive value={filter} onChange={handleFilter} sx={{ mb: 2 }}>
+      <ToggleButtonGroup
+        size="small"
+        exclusive
+        value={filter}
+        onChange={handleFilter}
+        sx={{ mb: 2 }}
+      >
         <ToggleButton value="all">All</ToggleButton>
         <ToggleButton value="unread">Unread</ToggleButton>
       </ToggleButtonGroup>
@@ -131,12 +137,7 @@ export default function NotificationsPage() {
       )}
 
       {meta.pages > 1 && (
-        <Pagination
-          sx={{ mt: 2 }}
-          count={meta.pages}
-          page={page}
-          onChange={handlePage}
-        />
+        <Pagination sx={{ mt: 2 }} count={meta.pages} page={page} onChange={handlePage} />
       )}
     </>
   );

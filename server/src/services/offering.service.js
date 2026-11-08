@@ -114,7 +114,9 @@ export async function deleteOffering(offeringId) {
     'slots.assignedCount': { $not: { $gt: 0 } },
   });
   if (deletedCount === 0) {
-    throw ApiError.conflict('Students were assigned to this offering meanwhile. Reload and try again');
+    throw ApiError.conflict(
+      'Students were assigned to this offering meanwhile. Reload and try again',
+    );
   }
   return { offeringId: offering._id };
 }
@@ -133,7 +135,9 @@ export async function deleteSlot(offeringId, slotId) {
     );
   }
   if (offering.slots.length === 1) {
-    throw ApiError.badRequest('An offering needs at least one slot. Delete the whole offering instead');
+    throw ApiError.badRequest(
+      'An offering needs at least one slot. Delete the whole offering instead',
+    );
   }
 
   // A template that picked this slot would point at a slot that no longer exists.
@@ -177,7 +181,9 @@ export async function setPublication(offeringId, isPublished) {
     : { _id: offering._id, 'slots.assignedCount': { $not: { $gt: 0 } } };
   const { matchedCount } = await Offering.updateOne(filter, { $set: { isPublished: isPublished } });
   if (matchedCount === 0) {
-    throw ApiError.conflict('Students were assigned to this offering meanwhile. Reload and try again');
+    throw ApiError.conflict(
+      'Students were assigned to this offering meanwhile. Reload and try again',
+    );
   }
   return getOffering(offering._id);
 }
@@ -297,7 +303,8 @@ export async function updateSlot(offeringId, slotId, changes) {
   if (
     offering.slots.some(
       (other) =>
-        String(other._id) !== String(slotId) && slotStructureKey(other) === slotStructureKey(updated),
+        String(other._id) !== String(slotId) &&
+        slotStructureKey(other) === slotStructureKey(updated),
     )
   ) {
     throw ApiError.badRequest('Slots must be distinct');
@@ -319,7 +326,9 @@ export async function updateSlot(offeringId, slotId, changes) {
     }
 
     // 6. Moving it (day, time or room) must not create a clash. Written in part 3.
-    const moved = ['day', 'startTime', 'endTime', 'room'].some((field) => updated[field] !== slot[field]);
+    const moved = ['day', 'startTime', 'endTime', 'room'].some(
+      (field) => updated[field] !== slot[field],
+    );
     if (moved) await checkPickedSlotMove(templates, usingTemplates, slotId, updated);
   }
 

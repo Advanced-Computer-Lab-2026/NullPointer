@@ -35,18 +35,25 @@ export default function DataTable({
   dense = false,
   caption,
 }) {
-  if (error) return <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
+  if (error)
+    return <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
 
   const showEmpty = !loading && rows.length === 0;
   return (
     <Box>
       <TableContainer sx={{ maxHeight: { md: '65vh' } }}>
         <Table stickyHeader size={dense ? 'small' : 'medium'} aria-busy={loading}>
-          {caption && <caption style={{ captionSide: 'top', textAlign: 'left' }}>{caption}</caption>}
+          {caption && (
+            <caption style={{ captionSide: 'top', textAlign: 'left' }}>{caption}</caption>
+          )}
           <TableHead>
             <TableRow>
               {columns.map((column) => (
-                <TableCell key={column.key} align={column.align ?? 'left'} sx={{ width: column.width }}>
+                <TableCell
+                  key={column.key}
+                  align={column.align ?? 'left'}
+                  sx={{ width: column.width }}
+                >
                   {column.header}
                 </TableCell>
               ))}
@@ -81,11 +88,20 @@ export default function DataTable({
           </TableBody>
         </Table>
       </TableContainer>
-      {showEmpty && <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />}
+      {showEmpty && (
+        <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />
+      )}
       {meta && meta.pages > 1 && (
         <Stack
           direction="row"
-          sx={{ justifyContent: 'space-between', alignItems: 'center', px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}
+          sx={{
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            px: 2,
+            py: 1.5,
+            borderTop: 1,
+            borderColor: 'divider',
+          }}
         >
           <Typography variant="body2" color="text.secondary">
             {meta.total} total

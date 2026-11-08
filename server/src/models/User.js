@@ -1,59 +1,67 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
-import { ROLE_VALUES, STUDENT_ROLES, STUDENT_EMAIL_DOMAIN, STAFF_EMAIL_DOMAIN } from '../config/constants.js';
+import {
+  ROLE_VALUES,
+  STUDENT_ROLES,
+  STUDENT_EMAIL_DOMAIN,
+  STAFF_EMAIL_DOMAIN,
+} from '../config/constants.js';
 
-const userSchema = new mongoose.Schema({
-  fullName: {
-    type: String,
-    required: true,
-    trim: true,
+const userSchema = new mongoose.Schema(
+  {
+    fullName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
+    password: {
+      type: String,
+      select: false,
+    },
+    passwordHash: {
+      type: String,
+      select: false,
+    },
+    role: {
+      type: String,
+      required: true,
+      enum: ROLE_VALUES,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    statusChangedAt: {
+      type: Date,
+      default: null,
+    },
+    statusChangedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    resetToken: {
+      type: String,
+      default: null,
+    },
+    resetTokenExpires: {
+      type: Date,
+      default: null,
+    },
   },
-  email: {
-    type: String,
-    required: true,
-    unique: true,
-    lowercase: true,
-    trim: true,
+  {
+    timestamps: true,
   },
-  password: {
-    type: String,
-    select: false,
-  },
-  passwordHash: {
-    type: String,
-    select: false,
-  },
-  role: {
-    type: String,
-    required: true,
-    enum: ROLE_VALUES,
-  },
-  isActive: {
-    type: Boolean,
-    default: true,
-  },
-  statusChangedAt: {
-    type: Date,
-    default: null,
-  },
-  statusChangedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    default: null,
-  },
-  resetToken: {
-    type: String,
-    default: null,
-  },
-  resetTokenExpires: {
-    type: Date,
-    default: null,
-  },
-}, {
-  timestamps: true,
-});
+);
 
-userSchema.pre('validate', function() {
+userSchema.pre('validate', function () {
   if (!this.password && !this.passwordHash) {
     this.invalidate('password', 'A password or password hash is required');
   }
@@ -71,7 +79,7 @@ userSchema.pre('validate', function() {
   }
 });
 
-userSchema.pre('save', async function() {
+userSchema.pre('save', async function () {
   if (this.isModified('password')) {
     this.passwordHash = await bcrypt.hash(this.password, 10);
     this.password = undefined;
@@ -85,7 +93,7 @@ userSchema.pre('save', async function() {
   }
 });
 
-userSchema.methods.comparePassword = async function(candidatePassword) {
+userSchema.methods.comparePassword = async function (candidatePassword) {
   const pwd = this.passwordHash || this.password;
   if (!pwd) return false;
   try {

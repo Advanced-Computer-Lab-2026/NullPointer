@@ -9,25 +9,25 @@ import { sendEmail } from '../utils/sendEmail.js';
 
 export const getAdvisorDropdownData = asyncHandler(async (req, res) => {
   const studentUsers = await User.find({
-    role: ROLES.ADVISING_STUDENT
+    role: ROLES.ADVISING_STUDENT,
   }).select('_id fullName email role');
 
-  const userIds = studentUsers.map(u => u._id);
+  const userIds = studentUsers.map((u) => u._id);
 
   const students = await Student.find({ user: { $in: userIds } })
     .populate({
       path: 'user',
-      select: 'fullName email role'
+      select: 'fullName email role',
     })
     .populate('advisor', 'fullName email role');
 
-  const formattedStudents = students.map(s => ({
+  const formattedStudents = students.map((s) => ({
     _id: s.user?._id || s._id,
     studentDocId: s._id,
     fullName: s.user?.fullName || 'Unknown',
     email: s.user?.email || '',
     advisor: s.advisor ? s.advisor._id : null,
-    advisorObj: s.advisor || null
+    advisorObj: s.advisor || null,
   }));
 
   const advisorRecords = await Advisor.find({ status: 'active' }).populate({
@@ -42,7 +42,10 @@ export const getAdvisorDropdownData = asyncHandler(async (req, res) => {
 });
 
 export const getMyAdvisor = asyncHandler(async (req, res) => {
-  let studentDoc = await Student.findOne({ user: req.user._id }).populate('advisor', 'fullName email role');
+  let studentDoc = await Student.findOne({ user: req.user._id }).populate(
+    'advisor',
+    'fullName email role',
+  );
   if (!studentDoc) {
     studentDoc = await User.findById(req.user._id).populate('advisor', 'fullName email role');
   }
@@ -53,7 +56,9 @@ export const getMyAdvisor = asyncHandler(async (req, res) => {
 });
 
 export const lookupAdvisor = asyncHandler(async (req, res) => {
-  const advisorEmail = String(req.query.email || '').trim().toLowerCase();
+  const advisorEmail = String(req.query.email || '')
+    .trim()
+    .toLowerCase();
   if (!advisorEmail) throw ApiError.badRequest('Advisor GUC email is required');
   if (!advisorEmail.endsWith(STAFF_EMAIL_DOMAIN)) {
     throw ApiError.badRequest(`Advisor email must end with ${STAFF_EMAIL_DOMAIN}`);
@@ -76,7 +81,9 @@ export const lookupAdvisor = asyncHandler(async (req, res) => {
 
 // REQ-011: Add/Activate advisor using GUC email
 export const addAdvisorSystem = asyncHandler(async (req, res) => {
-  const advisorEmail = String(req.body.advisorEmail || '').trim().toLowerCase();
+  const advisorEmail = String(req.body.advisorEmail || '')
+    .trim()
+    .toLowerCase();
 
   if (!advisorEmail) throw ApiError.badRequest('Advisor GUC email is required');
   if (!advisorEmail.endsWith(STAFF_EMAIL_DOMAIN)) {
@@ -85,7 +92,7 @@ export const addAdvisorSystem = asyncHandler(async (req, res) => {
 
   const advisor = await User.findOne({
     email: advisorEmail,
-    role: ROLES.ADVISOR
+    role: ROLES.ADVISOR,
   });
 
   if (!advisor) {
@@ -139,13 +146,22 @@ export const assignAdvisor = asyncHandler(async (req, res) => {
   const student = await Student.findOne({ user: studentUser._id });
   if (!student) throw ApiError.notFound('Student record not found');
 
-  const advisorUser = await User.findOne({ email: advisorEmail.toLowerCase().trim(), role: ROLES.ADVISOR });
+  const advisorUser = await User.findOne({
+    email: advisorEmail.toLowerCase().trim(),
+    role: ROLES.ADVISOR,
+  });
   if (!advisorUser) throw ApiError.notFound('Advisor not found with this GUC email');
   const advisorRecord = await Advisor.findOne({ user: advisorUser._id, status: 'active' });
   if (!advisorRecord) throw ApiError.notFound('Active advisor not found with this GUC email');
 
-  if (String(student.advisor) === String(advisorUser._id) ||
-      await AdvisorAssignment.exists({ student: student._id, advisor: advisorRecord._id, unassignedAt: null })) {
+  if (
+    String(student.advisor) === String(advisorUser._id) ||
+    (await AdvisorAssignment.exists({
+      student: student._id,
+      advisor: advisorRecord._id,
+      unassignedAt: null,
+    }))
+  ) {
     throw ApiError.conflict('This student is already assigned to that advisor');
   }
 
@@ -162,7 +178,11 @@ export const assignAdvisor = asyncHandler(async (req, res) => {
   student.advisor = advisorUser._id;
   await student.save();
 
-  res.json({ success: true, message: `Advisor ${advisorUser.fullName} assigned successfully`, student });
+  res.json({
+    success: true,
+    message: `Advisor ${advisorUser.fullName} assigned successfully`,
+    student,
+  });
 });
 
 export const removeAdvisor = asyncHandler(async (req, res) => {
@@ -198,7 +218,9 @@ export const removeAdvisor = asyncHandler(async (req, res) => {
 
 // REQ-012: Remove advisor from advising system using GUC email
 export const removeAdvisorSystem = asyncHandler(async (req, res) => {
-  const advisorEmail = String(req.body.advisorEmail || '').trim().toLowerCase();
+  const advisorEmail = String(req.body.advisorEmail || '')
+    .trim()
+    .toLowerCase();
 
   if (!advisorEmail) throw ApiError.badRequest('Advisor GUC email is required');
   if (!advisorEmail.endsWith(STAFF_EMAIL_DOMAIN)) {

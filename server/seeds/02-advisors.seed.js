@@ -14,7 +14,8 @@ export default async function seed() {
   const advisorUsers = [];
   for (const account of staffAccounts.filter(({ role }) => role === ROLES.ADVISOR)) {
     const user = await User.findOne({ email: account.email });
-    if (!user) throw new Error(`Advisor account is required before advisor seeding: ${account.email}`);
+    if (!user)
+      throw new Error(`Advisor account is required before advisor seeding: ${account.email}`);
 
     const advisor = await Advisor.findOneAndUpdate(
       { user: user._id },

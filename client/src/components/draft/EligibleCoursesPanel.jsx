@@ -54,12 +54,24 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
     getEligibleCourses(studentId, { termId, page })
       .then((data) => {
         if (!ignore) {
-          setResult({ key: requestKey, items: data.items, meta: data.meta, term: data.term, error: '' });
+          setResult({
+            key: requestKey,
+            items: data.items,
+            meta: data.meta,
+            term: data.term,
+            error: '',
+          });
         }
       })
       .catch((err) => {
         if (!ignore) {
-          setResult({ key: requestKey, items: [], meta: null, term: null, error: getErrorMessage(err) });
+          setResult({
+            key: requestKey,
+            items: [],
+            meta: null,
+            term: null,
+            error: getErrorMessage(err),
+          });
         }
       });
     return () => {

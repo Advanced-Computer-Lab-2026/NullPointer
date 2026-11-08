@@ -39,7 +39,9 @@ const studentFindReturns = (doc) =>
   });
 
 const getProfile = (user) =>
-  request(app).get('/api/profile').set('Authorization', `Bearer ${signToken(user)}`);
+  request(app)
+    .get('/api/profile')
+    .set('Authorization', `Bearer ${signToken(user)}`);
 
 beforeEach(() => {
   vi.clearAllMocks();

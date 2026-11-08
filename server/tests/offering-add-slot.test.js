@@ -14,12 +14,24 @@ const S = '64b000000000000000000102';
 const MISSING = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 
 const existing = {
-  _id: S, type: 'lab', groupNumber: 1, day: 'Saturday',
-  startTime: '21:00', endTime: '22:00', room: '205', maxCapacity: 30, assignedCount: 0,
+  _id: S,
+  type: 'lab',
+  groupNumber: 1,
+  day: 'Saturday',
+  startTime: '21:00',
+  endTime: '22:00',
+  room: '205',
+  maxCapacity: 30,
+  assignedCount: 0,
 };
 const newSlot = {
-  type: 'tutorial', groupNumber: 4, day: 'Monday',
-  startTime: '10:00', endTime: '11:30', room: 'C3.201', maxCapacity: 25,
+  type: 'tutorial',
+  groupNumber: 4,
+  day: 'Monday',
+  startTime: '10:00',
+  endTime: '11:30',
+  room: 'C3.201',
+  maxCapacity: 25,
 };
 
 let store;
@@ -38,25 +50,39 @@ const sameSlot = (a, b) =>
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  store = { [O]: { _id: O, term: 't', instructors: ['X'], eligibleGroups: [], isPublished: false, slots: [existing] } };
+  store = {
+    [O]: {
+      _id: O,
+      term: 't',
+      instructors: ['X'],
+      eligibleGroups: [],
+      isPublished: false,
+      slots: [existing],
+    },
+  };
 
   vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
   vi.spyOn(User, 'findById').mockResolvedValue(admin);
   vi.spyOn(Offering, 'findById').mockImplementation((id) =>
-    query(store[String(id)] ? structuredClone(store[String(id)]) : null));
+    query(store[String(id)] ? structuredClone(store[String(id)]) : null),
+  );
   vi.spyOn(Offering, 'exists').mockImplementation(async ({ _id }) => Boolean(store[String(_id)]));
   // Applies the $push only when no stored slot matches the $not $elemMatch filter, like MongoDB would.
   vi.spyOn(Offering, 'updateOne').mockImplementation(async (filter, update) => {
     const saved = store[String(filter._id)];
     const forbidden = filter.slots.$not.$elemMatch;
-    if (!saved || saved.slots.some((s) => sameSlot(s, forbidden))) return { matchedCount: 0, modifiedCount: 0 };
+    if (!saved || saved.slots.some((s) => sameSlot(s, forbidden)))
+      return { matchedCount: 0, modifiedCount: 0 };
     saved.slots.push({ _id: `new${saved.slots.length}`, ...update.$push.slots });
     return { matchedCount: 1, modifiedCount: 1 };
   });
 });
 
 function post(url, body, token = signToken(admin)) {
-  return request(app).post(`/api/offerings${url}`).set('Authorization', `Bearer ${token}`).send(body);
+  return request(app)
+    .post(`/api/offerings${url}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send(body);
 }
 
 describe('REQ-025 POST /api/offerings/:offeringId/slots', () => {

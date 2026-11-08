@@ -81,18 +81,14 @@ describe('POST /api/auth/login (REQ-001)', () => {
 
   it('treats regex characters in the email literally', async () => {
     findOneReturns(null);
-    const res = await request(app)
-      .post('/api/auth/login')
-      .send({ email: '(', password: 'x' });
+    const res = await request(app).post('/api/auth/login').send({ email: '(', password: 'x' });
     expect(res.status).toBe(401);
     expect(User.findOne).toHaveBeenCalledWith({ email: '(' });
   });
 
   it('does not let a pattern match another account', async () => {
     findOneReturns(null);
-    const res = await request(app)
-      .post('/api/auth/login')
-      .send({ email: '.*', password: 'x' });
+    const res = await request(app).post('/api/auth/login').send({ email: '.*', password: 'x' });
     expect(res.status).toBe(401);
     expect(User.findOne).toHaveBeenCalledWith({ email: '.*' });
   });
@@ -149,7 +145,9 @@ describe('GET /api/auth/me and the authenticate middleware', () => {
     const user = makeUser();
     User.findById.mockResolvedValue(user);
     RevokedToken.exists.mockResolvedValue({ _id: 'revoked' });
-    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${signToken(user)}`);
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${signToken(user)}`);
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('This session has been logged out');
   });
@@ -183,8 +181,12 @@ describe('POST /api/auth/logout (REQ-003)', () => {
     const { default: jwt } = await import('jsonwebtoken');
     const user = makeUser();
     User.findById.mockResolvedValue(user);
-    const oldToken = jwt.sign({ sub: user._id, role: user.role }, env.jwtSecret, { expiresIn: '1h' });
-    const res = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${oldToken}`);
+    const oldToken = jwt.sign({ sub: user._id, role: user.role }, env.jwtSecret, {
+      expiresIn: '1h',
+    });
+    const res = await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${oldToken}`);
     expect(res.status).toBe(200);
     expect(RevokedToken.create).not.toHaveBeenCalled();
   });
@@ -193,7 +195,9 @@ describe('POST /api/auth/logout (REQ-003)', () => {
     const user = makeUser();
     User.findById.mockResolvedValue(user);
     RevokedToken.exists.mockResolvedValue({ _id: 'revoked' });
-    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${signToken(user)}`);
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${signToken(user)}`);
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('This session has been logged out');
   });

@@ -220,8 +220,8 @@ export async function getAcademicHistory(viewer, ref) {
 export async function getTranscript(viewer, ref, academicYear) {
   const student = await findViewableStudent(viewer, ref);
   const records = await AcademicRecord.find({ student: student._id, academicYear })
-  .populate('course', 'code name')
-  .lean();
+    .populate('course', 'code name')
+    .lean();
   if (records.length === 0) {
     throw ApiError.notFound(`No results found for the academic year ${academicYear}`);
   }
@@ -232,7 +232,7 @@ export async function getTranscript(viewer, ref, academicYear) {
 export async function getMandatoryCandidates(viewer, ref) {
   const student = await findViewableStudent(viewer, ref);
   const records = await AcademicRecord.find({ student: student._id })
-  .populate('course', 'code name')
-  .lean();
+    .populate('course', 'code name')
+    .lean();
   return buildMandatoryCandidates(student, records);
 }

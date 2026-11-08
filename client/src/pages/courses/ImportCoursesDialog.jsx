@@ -25,7 +25,10 @@ import { getErrorMessage } from '../../api/http';
 
 const TEMPLATE_URL = '/course-import-template.csv';
 
-const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const formatSize = (bytes) =>
+  bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(1)} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 // REQ-128: import many courses from a CSV file. onImported({ created, updated, total }) is called on success.
 // The page mounts this dialog each time it opens, so the file and the errors always start empty.
@@ -58,7 +61,10 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;
-      setError({ message: getErrorMessage(e), details: Array.isArray(details) && details.length ? details : null });
+      setError({
+        message: getErrorMessage(e),
+        details: Array.isArray(details) && details.length ? details : null,
+      });
     } finally {
       setLoading(false);
     }
@@ -75,24 +81,42 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
         <Stack spacing={2}>
           <Box>
             <Typography variant="body2">
-              <strong>Required columns:</strong> code, name, creditHours, type, majors, recommendedSemesters,
-              offeringSeasons, prerequisites. <strong>Optional columns:</strong> lectureHours, tutorialHours, labHours.
+              <strong>Required columns:</strong> code, name, creditHours, type, majors,
+              recommendedSemesters, offeringSeasons, prerequisites.{' '}
+              <strong>Optional columns:</strong> lectureHours, tutorialHours, labHours.
             </Typography>
             <Typography variant="body2" sx={{ mt: 1 }}>
-              Separate several values in one cell with &quot;|&quot;, for example majors <em>CSEN|DMET</em>. Write
-              recommended semesters as MAJOR:number, for example <em>CSEN:1|DMET:2</em>. The prerequisites column must
-              exist, but its cells may be empty. Every row must be complete: if any row is invalid, nothing is imported.
+              Separate several values in one cell with &quot;|&quot;, for example majors{' '}
+              <em>CSEN|DMET</em>. Write recommended semesters as MAJOR:number, for example{' '}
+              <em>CSEN:1|DMET:2</em>. The prerequisites column must exist, but its cells may be
+              empty. Every row must be complete: if any row is invalid, nothing is imported.
             </Typography>
-            <Link href={TEMPLATE_URL} download variant="body2" sx={{ display: 'inline-block', mt: 1 }}>
+            <Link
+              href={TEMPLATE_URL}
+              download
+              variant="body2"
+              sx={{ display: 'inline-block', mt: 1 }}
+            >
               Download template
             </Link>
           </Box>
 
           <Box>
             <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-              <Button component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={loading}>
+              <Button
+                component="label"
+                variant="outlined"
+                startIcon={<UploadFileIcon />}
+                disabled={loading}
+              >
                 Choose CSV file
-                <input type="file" hidden accept=".csv,text/csv" aria-label="CSV file" onChange={handleFileChange} />
+                <input
+                  type="file"
+                  hidden
+                  accept=".csv,text/csv"
+                  aria-label="CSV file"
+                  onChange={handleFileChange}
+                />
               </Button>
               {file && (
                 <Typography variant="body2">

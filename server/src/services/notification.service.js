@@ -16,7 +16,9 @@ async function resolveRecipients(event, payload) {
   if (event.recipients === USERS) {
     ids = (payload.users ?? []).map((user) => user?._id ?? user);
   } else {
-    const found = await User.find({ role: event.recipients.role, isActive: true }).select('_id').lean();
+    const found = await User.find({ role: event.recipients.role, isActive: true })
+      .select('_id')
+      .lean();
     ids = found.map((user) => user._id);
   }
   const skip = payload.actor ? String(payload.actor?._id ?? payload.actor) : null;
@@ -60,7 +62,11 @@ export async function notifyEvent(eventKey, payload = {}) {
       ),
     );
     const failed = results.filter((result) => result.status === 'rejected');
-    if (failed.length) console.error(`notifyEvent(${eventKey}): ${failed.length} notification(s) failed`, failed[0].reason);
+    if (failed.length)
+      console.error(
+        `notifyEvent(${eventKey}): ${failed.length} notification(s) failed`,
+        failed[0].reason,
+      );
     return { sent: results.length - failed.length };
   } catch (err) {
     console.error(`notifyEvent(${eventKey}) failed`, err);
@@ -69,7 +75,10 @@ export async function notifyEvent(eventKey, payload = {}) {
 }
 
 // The logged-in user's own notifications, newest first. `unreadOnly` filters to the unread ones.
-export const listMyNotifications = async (userId, { page = 1, limit = 20, unreadOnly = false } = {}) => {
+export const listMyNotifications = async (
+  userId,
+  { page = 1, limit = 20, unreadOnly = false } = {},
+) => {
   const filter = { user: userId };
   if (unreadOnly) filter.isRead = false;
 
@@ -85,7 +94,8 @@ export const listMyNotifications = async (userId, { page = 1, limit = 20, unread
   return { items, meta: { page, limit, total, pages: Math.ceil(total / limit) } };
 };
 
-export const countMyUnread = (userId) => Notification.countDocuments({ user: userId, isRead: false });
+export const countMyUnread = (userId) =>
+  Notification.countDocuments({ user: userId, isRead: false });
 
 // Marks one notification as read. The filter includes the user, so nobody can touch someone else's notification
 // (it answers 404, the same as a missing one).

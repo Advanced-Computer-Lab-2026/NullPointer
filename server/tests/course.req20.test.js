@@ -11,7 +11,13 @@ import { signToken } from '../src/utils/jwt.js';
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Course.js', () => ({
-  default: { find: vi.fn(), findById: vi.fn(), exists: vi.fn(), updateMany: vi.fn(), startSession: vi.fn() },
+  default: {
+    find: vi.fn(),
+    findById: vi.fn(),
+    exists: vi.fn(),
+    updateMany: vi.fn(),
+    startSession: vi.fn(),
+  },
 }));
 
 const { ROLES, SEASONS } = constants;
@@ -126,7 +132,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('6. changes the credit hours and matching hours', async () => {
-      const res = await patch({ creditHours: 6, lectureHours: 2, tutorialHours: 2, labHours: 2 }, admin);
+      const res = await patch(
+        { creditHours: 6, lectureHours: 2, tutorialHours: 2, labHours: 2 },
+        admin,
+      );
       expect(res.status).toBe(200);
       expect(res.body.data.creditHours).toBe(6);
     });
@@ -141,9 +150,17 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('8. changes the lecture hours when the complete hour breakdown is sent', async () => {
-      const res = await patch({ creditHours: 4, lectureHours: 3, tutorialHours: 1, labHours: 0 }, admin);
+      const res = await patch(
+        { creditHours: 4, lectureHours: 3, tutorialHours: 1, labHours: 0 },
+        admin,
+      );
       expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ creditHours: 4, lectureHours: 3, tutorialHours: 1, labHours: 0 });
+      expect(doc.set).toHaveBeenCalledWith({
+        creditHours: 4,
+        lectureHours: 3,
+        tutorialHours: 1,
+        labHours: 0,
+      });
       expect(res.body.data.tutorialHours).toBe(1);
       expect(res.body.data.labHours).toBe(0);
     });
@@ -165,7 +182,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('11. changes the majors and the semesters together', async () => {
-      const res = await patch({ majors: [major], recommendedSemesters: [{ major, semester: 7 }] }, admin);
+      const res = await patch(
+        { majors: [major], recommendedSemesters: [{ major, semester: 7 }] },
+        admin,
+      );
       expect(res.status).toBe(200);
       expect(res.body.data.majors).toEqual([major]);
       expect(res.body.data.recommendedSemesters).toEqual([{ major, semester: 7 }]);
@@ -227,7 +247,14 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
 
     it('18. changes several fields at once', async () => {
       const res = await patch(
-        { name: 'Several', creditHours: 5, lectureHours: 2, tutorialHours: 2, labHours: 1, offeringSeasons: [SEASONS[1]] },
+        {
+          name: 'Several',
+          creditHours: 5,
+          lectureHours: 2,
+          tutorialHours: 2,
+          labHours: 1,
+          offeringSeasons: [SEASONS[1]],
+        },
         admin,
       );
       expect(res.status).toBe(200);
@@ -237,9 +264,17 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('19. converts numeric strings to numbers', async () => {
-      const res = await patch({ creditHours: '6', lectureHours: '2', tutorialHours: '2', labHours: '2' }, admin);
+      const res = await patch(
+        { creditHours: '6', lectureHours: '2', tutorialHours: '2', labHours: '2' },
+        admin,
+      );
       expect(res.status).toBe(200);
-      expect(doc.set).toHaveBeenCalledWith({ creditHours: 6, lectureHours: 2, tutorialHours: 2, labHours: 2 });
+      expect(doc.set).toHaveBeenCalledWith({
+        creditHours: 6,
+        lectureHours: 2,
+        tutorialHours: 2,
+        labHours: 2,
+      });
     });
 
     it('20. rejects a new code with an invalid format', async () => {
@@ -305,7 +340,9 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('25. rejects a new code that another course already has (409)', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'other', code: 'CSEN 9005' }]) });
+      Course.find.mockReturnValue({
+        select: vi.fn().mockResolvedValue([{ _id: 'other', code: 'CSEN 9005' }]),
+      });
       const res = await patch({ code: 'CSEN 9005' }, admin);
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
@@ -374,11 +411,17 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('39. rejects semester 0', async () => {
-      expectRejected(await patch({ recommendedSemesters: [{ major, semester: 0 }] }, admin), 'recommendedSemesters');
+      expectRejected(
+        await patch({ recommendedSemesters: [{ major, semester: 0 }] }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('40. rejects a recommended semester greater than 10', async () => {
-      expectRejected(await patch({ recommendedSemesters: [{ major, semester: 11 }] }, admin), 'recommendedSemesters');
+      expectRejected(
+        await patch({ recommendedSemesters: [{ major, semester: 11 }] }, admin),
+        'recommendedSemesters',
+      );
     });
 
     it('41. rejects the same major twice in recommendedSemesters', async () => {
@@ -402,7 +445,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     it('43. rejects a semester entry for a major that is not selected', async () => {
       doc = makeDoc({ majors: [major], recommendedSemesters: [{ major, semester: 5 }] });
       Course.findById.mockResolvedValue(doc);
-      const res = await patch({ recommendedSemesters: [{ major: otherMajor, semester: 5 }] }, admin);
+      const res = await patch(
+        { recommendedSemesters: [{ major: otherMajor, semester: 5 }] },
+        admin,
+      );
       expectRejected(res, 'selected majors');
     });
 
@@ -422,7 +468,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('47. rejects duplicate prerequisites', async () => {
-      expectRejected(await patch({ prerequisites: ['CSEN 9002', 'CSEN 9002'] }, admin), 'prerequisites');
+      expectRejected(
+        await patch({ prerequisites: ['CSEN 9002', 'CSEN 9002'] }, admin),
+        'prerequisites',
+      );
     });
   });
 
@@ -436,7 +485,9 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('49. a malformed id returns 400 (the database reports a cast error)', async () => {
-      Course.findById.mockRejectedValue(Object.assign(new Error('Cast to ObjectId failed'), { name: 'CastError', path: '_id' }));
+      Course.findById.mockRejectedValue(
+        Object.assign(new Error('Cast to ObjectId failed'), { name: 'CastError', path: '_id' }),
+      );
       const res = await patch({ name: 'Ghost' }, admin, 'abc');
       expect(res.status).toBe(400);
       expect(res.body.message).toBe('Invalid _id');
@@ -448,16 +499,18 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
       expect(Course.findById).not.toHaveBeenCalled();
     });
     it('51. rejects a name change on a course that already has no offering season', async () => {
-  doc = makeDoc({ offeringSeasons: [] });
-  Course.findById.mockResolvedValue(doc);
-  const res = await patch({ name: 'New Name' }, admin);
-  expectRejected(res, 'offering season');
-});
+      doc = makeDoc({ offeringSeasons: [] });
+      Course.findById.mockResolvedValue(doc);
+      const res = await patch({ name: 'New Name' }, admin);
+      expectRejected(res, 'offering season');
+    });
   });
 
   describe('codes are compared without regard to case', () => {
     it('52. rejects a new code that differs from another course only in case (409)', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: 'other', code: 'CSEN 9005' }]) });
+      Course.find.mockReturnValue({
+        select: vi.fn().mockResolvedValue([{ _id: 'other', code: 'CSEN 9005' }]),
+      });
       const res = await patch({ code: 'csen 9005' }, admin);
       expect(res.status).toBe(409);
       expect(res.body.message).toBe('A course with code csen 9005 already exists (as CSEN 9005)');
@@ -466,7 +519,9 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('53. lets a course change only the case of its own code', async () => {
-      Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue([{ _id: COURSE_ID, code: 'CSEN 9001' }]) });
+      Course.find.mockReturnValue({
+        select: vi.fn().mockResolvedValue([{ _id: COURSE_ID, code: 'CSEN 9001' }]),
+      });
       const res = await patch({ code: 'csen 9001' }, admin);
       expect(res.status).toBe(200);
       expect(res.body.data.code).toBe('csen 9001');
@@ -501,7 +556,10 @@ describe('REQ-20 - PATCH /api/courses/:id (update a course)', () => {
     });
 
     it('59. accepts credit hours of exactly 1 with a matching breakdown', async () => {
-      const res = await patch({ creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 }, admin);
+      const res = await patch(
+        { creditHours: 1, lectureHours: 1, tutorialHours: 0, labHours: 0 },
+        admin,
+      );
       expect(res.status).toBe(200);
       expect(res.body.data.creditHours).toBe(1);
     });

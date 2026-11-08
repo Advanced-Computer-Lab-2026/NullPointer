@@ -17,7 +17,8 @@ http.interceptors.response.use(
   (res) => res,
   (error) => {
     const isLoginRequest = error.config?.url?.includes('/auth/login');
-    if (error.response?.status === 401 && !isLoginRequest) window.dispatchEvent(new Event('auth:expired'));
+    if (error.response?.status === 401 && !isLoginRequest)
+      window.dispatchEvent(new Event('auth:expired'));
     return Promise.reject(error);
   },
 );

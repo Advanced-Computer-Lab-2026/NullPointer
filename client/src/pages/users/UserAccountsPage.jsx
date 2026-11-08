@@ -155,7 +155,9 @@ export default function UserAccountsPage() {
         </Alert>
       )}
       {loading && <CircularProgress sx={{ display: 'block', my: 2 }} />}
-      {!loading && !error && items.length === 0 && <Alert severity="info">No accounts match your search.</Alert>}
+      {!loading && !error && items.length === 0 && (
+        <Alert severity="info">No accounts match your search.</Alert>
+      )}
 
       {!loading && items.length > 0 && (
         <TableContainer component={Paper}>
@@ -188,11 +190,20 @@ export default function UserAccountsPage() {
                         This is you
                       </Typography>
                     ) : account.isActive ? (
-                      <Button size="small" color="error" disabled={saving} onClick={() => setConfirmUser(account)}>
+                      <Button
+                        size="small"
+                        color="error"
+                        disabled={saving}
+                        onClick={() => setConfirmUser(account)}
+                      >
                         Deactivate
                       </Button>
                     ) : (
-                      <Button size="small" disabled={saving} onClick={() => applyStatus(account, true)}>
+                      <Button
+                        size="small"
+                        disabled={saving}
+                        onClick={() => applyStatus(account, true)}
+                      >
                         Activate
                       </Button>
                     )}
@@ -204,14 +215,17 @@ export default function UserAccountsPage() {
         </TableContainer>
       )}
 
-      {meta.pages > 1 && <Pagination sx={{ mt: 2 }} count={meta.pages} page={page} onChange={handlePage} />}
+      {meta.pages > 1 && (
+        <Pagination sx={{ mt: 2 }} count={meta.pages} page={page} onChange={handlePage} />
+      )}
 
       <Dialog open={Boolean(confirmUser)} onClose={() => !saving && setConfirmUser(null)}>
         <DialogTitle>Deactivate this account?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {confirmUser?.fullName} ({confirmUser?.email}) will not be able to log in. Their academic, scheduling and
-            audit history is kept, and you can activate the account again at any time.
+            {confirmUser?.fullName} ({confirmUser?.email}) will not be able to log in. Their
+            academic, scheduling and audit history is kept, and you can activate the account again
+            at any time.
           </DialogContentText>
         </DialogContent>
         <DialogActions>

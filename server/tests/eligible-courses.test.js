@@ -46,12 +46,24 @@ const rec = (courseCode, academicYear, season, status, sitting = 'regular') => (
 });
 
 // An offering as returned by Offering.find().populate('course').lean().
-const offering = (code, { published = true, seasons = ['Winter'], prerequisites = [], n = 1 } = {}) => ({
+const offering = (
+  code,
+  { published = true, seasons = ['Winter'], prerequisites = [], n = 1 } = {},
+) => ({
   _id: id(100 + n),
   isPublished: published,
   instructors: ['Dr. Sami'],
   slots: [
-    { _id: id(200 + n), type: 'lecture', groupNumber: 1, day: 'Sunday', startTime: '08:30', endTime: '10:00', maxCapacity: 30, assignedCount: 12 },
+    {
+      _id: id(200 + n),
+      type: 'lecture',
+      groupNumber: 1,
+      day: 'Sunday',
+      startTime: '08:30',
+      endTime: '10:00',
+      maxCapacity: 30,
+      assignedCount: 12,
+    },
   ],
   course: {
     _id: id(300 + n),
@@ -65,7 +77,10 @@ const offering = (code, { published = true, seasons = ['Winter'], prerequisites 
     majors: ['CSEN', 'DMET'],
     offeringSeasons: seasons,
     prerequisites,
-    recommendedSemesters: [{ major: 'CSEN', semester: 6 }, { major: 'DMET', semester: 4 }],
+    recommendedSemesters: [
+      { major: 'CSEN', semester: 6 },
+      { major: 'DMET', semester: 4 },
+    ],
   },
 });
 
@@ -100,7 +115,9 @@ describe('computeEligibleCourses (REQ-070)', () => {
 
   it('excludes completed courses', () => {
     const records = [rec('CSEN 601', '2024/2025', 'Winter', 'passed')];
-    expect(compute([offering('CSEN 601'), offering('CSEN 602', { n: 2 })], records)).toHaveLength(1);
+    expect(compute([offering('CSEN 601'), offering('CSEN 602', { n: 2 })], records)).toHaveLength(
+      1,
+    );
   });
 
   it('counts a course failed and then passed in a makeup as completed', () => {
@@ -121,7 +138,11 @@ describe('computeEligibleCourses (REQ-070)', () => {
       rec('MATH 203', '2024/2025', 'Spring', 'failed'),
       rec('PHYSp 301', '2025/2026', 'Winter', 'unattended'),
     ];
-    const offerings = [offering('MATH 203'), offering('PHYSp 301', { n: 2 }), offering('CSEN 601', { n: 3 })];
+    const offerings = [
+      offering('MATH 203'),
+      offering('PHYSp 301', { n: 2 }),
+      offering('CSEN 601', { n: 3 }),
+    ];
     expect(codesOf(compute(offerings, records))).toEqual(['CSEN 601']);
   });
 
@@ -196,7 +217,9 @@ const administrator = { _id: id(5), role: 'administrator', isActive: true };
 
 const get = (user, url) => {
   User.findById.mockResolvedValue(user);
-  return request(app).get(url).set('Authorization', `Bearer ${signToken(user)}`);
+  return request(app)
+    .get(url)
+    .set('Authorization', `Bearer ${signToken(user)}`);
 };
 const URL = '/api/eligible-courses/students/64-10001';
 
@@ -244,7 +267,11 @@ describe('GET /api/eligible-courses/students/:studentId (REQ-070)', () => {
       major: 'CS',
       currentSemester: 5,
     });
-    expect(res.body.data.term).toEqual({ id: term._id, academicYear: '2026/2027', season: 'Winter' });
+    expect(res.body.data.term).toEqual({
+      id: term._id,
+      academicYear: '2026/2027',
+      season: 'Winter',
+    });
     // CSEN 601 is passed, so only CSEN 602 is left
     expect(codesOf(res.body.data.items)).toEqual(['CSEN 602']);
     expect(res.body.data.meta).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
@@ -399,11 +426,29 @@ describe('REQ-070 fallbacks for missing course, offering and student data', () =
   it('treats a slot without assignedCount as empty: the whole capacity remains', () => {
     const withSlot = {
       ...offering('CSEN 651', { n: 51 }),
-      slots: [{ _id: id(251), type: 'lab', groupNumber: 2, day: 'Monday', startTime: '13:00', endTime: '15:00', maxCapacity: 20 }],
+      slots: [
+        {
+          _id: id(251),
+          type: 'lab',
+          groupNumber: 2,
+          day: 'Monday',
+          startTime: '13:00',
+          endTime: '15:00',
+          maxCapacity: 20,
+        },
+      ],
     };
     const [item] = compute([withSlot]);
     expect(item.slots).toEqual([
-      { id: id(251), type: 'lab', groupNumber: 2, day: 'Monday', startTime: '13:00', endTime: '15:00', remainingCapacity: 20 },
+      {
+        id: id(251),
+        type: 'lab',
+        groupNumber: 2,
+        day: 'Monday',
+        startTime: '13:00',
+        endTime: '15:00',
+        remainingCapacity: 20,
+      },
     ]);
   });
 
@@ -430,7 +475,9 @@ describe('getEligibleCourses service called directly (its own role check, behind
     ['an advising student', { _id: id(1), role: 'advising_student' }],
     ['a normal student', { _id: id(4), role: 'normal_student' }],
   ])('refuses %s with 403 before reading anything', async (_label, viewer) => {
-    await expect(getEligibleCoursesService(viewer, '64-10001')).rejects.toMatchObject({ statusCode: 403 });
+    await expect(getEligibleCoursesService(viewer, '64-10001')).rejects.toMatchObject({
+      statusCode: 403,
+    });
     expect(Student.findOne).not.toHaveBeenCalled();
     expect(Offering.find).not.toHaveBeenCalled();
   });

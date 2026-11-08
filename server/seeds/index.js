@@ -21,7 +21,10 @@ if (process.argv.includes('--reset')) {
   await mongoose.connection.dropDatabase();
 }
 
-const files = fs.readdirSync(dir).filter((f) => f.endsWith('.seed.js')).sort();
+const files = fs
+  .readdirSync(dir)
+  .filter((f) => f.endsWith('.seed.js'))
+  .sort();
 for (const file of files) {
   const { default: seed } = await import(pathToFileURL(path.join(dir, file)).href);
   console.log(`Seeding ${file} ...`);

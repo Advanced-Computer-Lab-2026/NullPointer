@@ -23,7 +23,9 @@ beforeEach(() => {
 describe('loadRules', () => {
   it('loads the rule files, highest priority first', async () => {
     const rules = await loadRules();
-    expect(rules.map((rule) => rule.name)).toEqual(expect.arrayContaining(['advisingSchedule', 'normalSchedule']));
+    expect(rules.map((rule) => rule.name)).toEqual(
+      expect.arrayContaining(['advisingSchedule', 'normalSchedule']),
+    );
     const priorities = rules.map((rule) => rule.priority);
     expect([...priorities].sort((a, b) => b - a)).toEqual(priorities);
   });
@@ -31,7 +33,12 @@ describe('loadRules', () => {
 
 describe('recomputeWorkflowState: advising students', () => {
   it('maps the latest schedule status and saves a change', async () => {
-    studentIs({ _id: 's1', user: 'u1', workflowStatus: 'Draft', blockingStep: 'Advisor to complete the draft' });
+    studentIs({
+      _id: 's1',
+      user: 'u1',
+      workflowStatus: 'Draft',
+      blockingStep: 'Advisor to complete the draft',
+    });
     roleIs('advising_student');
     latestAdvisingScheduleIs({ status: 'ready_for_review' });
 
@@ -45,18 +52,31 @@ describe('recomputeWorkflowState: advising students', () => {
     });
     expect(Student.updateOne).toHaveBeenCalledWith(
       { _id: 's1' },
-      { $set: { workflowStatus: 'Ready for Student Review', blockingStep: 'Student review or slot-change request' } },
+      {
+        $set: {
+          workflowStatus: 'Ready for Student Review',
+          blockingStep: 'Student review or slot-change request',
+        },
+      },
     );
   });
 
   it('removes the blocking step when nothing is left to wait on', async () => {
-    studentIs({ _id: 's1', user: 'u1', workflowStatus: 'Ready for Student Review', blockingStep: 'Student review or slot-change request' });
+    studentIs({
+      _id: 's1',
+      user: 'u1',
+      workflowStatus: 'Ready for Student Review',
+      blockingStep: 'Student review or slot-change request',
+    });
     roleIs('advising_student');
     latestAdvisingScheduleIs({ status: 'processed' });
 
     await recomputeWorkflowState('s1');
 
-    expect(Student.updateOne).toHaveBeenCalledWith({ _id: 's1' }, { $set: { workflowStatus: 'Processed' }, $unset: { blockingStep: '' } });
+    expect(Student.updateOne).toHaveBeenCalledWith(
+      { _id: 's1' },
+      { $set: { workflowStatus: 'Processed' }, $unset: { blockingStep: '' } },
+    );
   });
 
   it('does not write when nothing changed', async () => {
@@ -83,17 +103,35 @@ describe('recomputeWorkflowState: normal students', () => {
     roleIs('normal_student');
     Schedule.exists.mockResolvedValue({ _id: 'x' });
     const result = await recomputeWorkflowState('s2');
-    expect(result).toMatchObject({ workflowStatus: 'Schedule Assigned', blockingStep: null, changed: true });
+    expect(result).toMatchObject({
+      workflowStatus: 'Schedule Assigned',
+      blockingStep: null,
+      changed: true,
+    });
   });
 });
 
 describe('recomputeWorkflowState: priorities and checks', () => {
-  const base = { name: 'base', priority: 10, evaluate: async () => ({ workflowStatus: 'Draft', blockingStep: 'Advisor to complete the draft' }) };
+  const base = {
+    name: 'base',
+    priority: 10,
+    evaluate: async () => ({
+      workflowStatus: 'Draft',
+      blockingStep: 'Advisor to complete the draft',
+    }),
+  };
 
   it('lets a higher-priority rule win', async () => {
     studentIs({ _id: 's1', user: 'u1' });
     roleIs('advising_student');
-    const high = { name: 'pending', priority: 50, evaluate: async () => ({ workflowStatus: 'Pending Approval', blockingStep: 'Approval pending' }) };
+    const high = {
+      name: 'pending',
+      priority: 50,
+      evaluate: async () => ({
+        workflowStatus: 'Pending Approval',
+        blockingStep: 'Approval pending',
+      }),
+    };
     const result = await recomputeWorkflowState('s1', { rules: [high, base] });
     expect(result).toMatchObject({ workflowStatus: 'Pending Approval', rule: 'pending' });
   });
@@ -109,10 +147,22 @@ describe('recomputeWorkflowState: priorities and checks', () => {
   it('rejects a rule that returns an unknown status or blocking step', async () => {
     studentIs({ _id: 's1', user: 'u1' });
     roleIs('advising_student');
-    const badStatus = { name: 'bad', priority: 1, evaluate: async () => ({ workflowStatus: 'Whatever', blockingStep: null }) };
-    await expect(recomputeWorkflowState('s1', { rules: [badStatus] })).rejects.toThrow(/unknown workflowStatus/);
-    const badStep = { name: 'bad2', priority: 1, evaluate: async () => ({ workflowStatus: 'Draft', blockingStep: 'Typo step' }) };
-    await expect(recomputeWorkflowState('s1', { rules: [badStep] })).rejects.toThrow(/unknown blockingStep/);
+    const badStatus = {
+      name: 'bad',
+      priority: 1,
+      evaluate: async () => ({ workflowStatus: 'Whatever', blockingStep: null }),
+    };
+    await expect(recomputeWorkflowState('s1', { rules: [badStatus] })).rejects.toThrow(
+      /unknown workflowStatus/,
+    );
+    const badStep = {
+      name: 'bad2',
+      priority: 1,
+      evaluate: async () => ({ workflowStatus: 'Draft', blockingStep: 'Typo step' }),
+    };
+    await expect(recomputeWorkflowState('s1', { rules: [badStep] })).rejects.toThrow(
+      /unknown blockingStep/,
+    );
   });
 
   it('answers 404 for an unknown student', async () => {

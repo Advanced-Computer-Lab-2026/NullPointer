@@ -13,7 +13,7 @@ const academicRecordSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
     // The catalogue course this attempt belongs to. courseCode/courseName stay as a snapshot and as a
-// fallback for records created before this field existed; readers prefer the live Course data.
+    // fallback for records created before this field existed; readers prefer the live Course data.
     course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course' },
     courseCode: { type: String, required: true, trim: true, match: COURSE_CODE_REGEX },
     courseName: { type: String, required: true, trim: true },

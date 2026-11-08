@@ -21,7 +21,11 @@ function check(name, assertion) {
 
 try {
   // Disable automatic collection/index creation so this harness performs reads only.
-  await mongoose.connect(env.mongoUri, { serverSelectionTimeoutMS: 15000, autoIndex: false, autoCreate: false });
+  await mongoose.connect(env.mongoUri, {
+    serverSelectionTimeoutMS: 15000,
+    autoIndex: false,
+    autoCreate: false,
+  });
   phase = 'fixtures';
   const admin = await User.findOne({ role: 'administrator', isActive: true });
   assert.ok(admin, 'Existing active administrator required');
@@ -73,7 +77,9 @@ try {
           assert.ok(await getPublishedOfferingForTerm(record._id, term._id));
         } else {
           unpublished++;
-          await assert.rejects(getPublishedOfferingForTerm(record._id, term._id), { statusCode: 403 });
+          await assert.rejects(getPublishedOfferingForTerm(record._id, term._id), {
+            statusCode: 403,
+          });
         }
         details++;
       }
@@ -82,17 +88,40 @@ try {
     assert.deepEqual(seen.sort(), expected.map((record) => String(record._id)).sort());
     if (!expected.length) emptyTerms++;
   }
-  check('Every term paginates to exactly its stored offerings', () => assert.equal(details, before.length));
-  check('Every detail matches its populated list entry and every stored slot', () => assert.ok(details > 0));
-  check('Every remaining capacity equals maximum minus assigned', () => assert.ok(slotTypes.size > 0));
-  check('Publication guard accepts published and rejects unpublished', () => assert.ok(published && unpublished));
+  check('Every term paginates to exactly its stored offerings', () =>
+    assert.equal(details, before.length),
+  );
+  check('Every detail matches its populated list entry and every stored slot', () =>
+    assert.ok(details > 0),
+  );
+  check('Every remaining capacity equals maximum minus assigned', () =>
+    assert.ok(slotTypes.size > 0),
+  );
+  check('Publication guard accepts published and rejects unpublished', () =>
+    assert.ok(published && unpublished),
+  );
   const missing = new mongoose.Types.ObjectId();
   const notFound = await get(`/api/offerings/${missing}`);
   check('Unknown offering returns 404', () => assert.equal(notFound.status, 404));
   const after = await Offering.collection.find().sort({ _id: 1 }).toArray();
-  check('All persisted offering records remain unchanged after reads', () => assert.deepEqual(after, before));
-  const summary = { status: 'OK', checks, details, terms: terms.length, emptyTerms, published, unpublished, slotTypes: [...slotTypes], writes: 0 };
-  await writeFile('../codex-agent-notes/test-logs/req23-live-results.json', JSON.stringify(summary, null, 2));
+  check('All persisted offering records remain unchanged after reads', () =>
+    assert.deepEqual(after, before),
+  );
+  const summary = {
+    status: 'OK',
+    checks,
+    details,
+    terms: terms.length,
+    emptyTerms,
+    published,
+    unpublished,
+    slotTypes: [...slotTypes],
+    writes: 0,
+  };
+  await writeFile(
+    '../codex-agent-notes/test-logs/req23-live-results.json',
+    JSON.stringify(summary, null, 2),
+  );
   console.log(JSON.stringify(summary));
 } catch (error) {
   // Print only bounded safe diagnostics; never expose connection strings or tokens.

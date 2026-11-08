@@ -56,7 +56,9 @@ let doc;
 // What uses the course. Course.find answers the prerequisite lookup, Offering.find the offerings (with their term
 // populated) and AcademicRecord.aggregate the records already grouped per term.
 const usedAsPrerequisiteBy = (courses) =>
-  Course.find.mockReturnValue({ select: vi.fn(() => ({ sort: vi.fn().mockResolvedValue(courses) })) });
+  Course.find.mockReturnValue({
+    select: vi.fn(() => ({ sort: vi.fn().mockResolvedValue(courses) })),
+  });
 const offeredIn = (terms) =>
   Offering.find.mockReturnValue({
     select: vi.fn(() => ({ populate: vi.fn().mockResolvedValue(terms.map((term) => ({ term }))) })),
@@ -87,7 +89,8 @@ const expectNothingTouched = () => {
   expect(Course.deleteOne).not.toHaveBeenCalled();
 };
 
-const detailsOf = (res, path) => res.body.details.filter((detail) => detail.path === path).map((detail) => detail.message);
+const detailsOf = (res, path) =>
+  res.body.details.filter((detail) => detail.path === path).map((detail) => detail.message);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -109,7 +112,9 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
     });
 
     it('2. rejects a garbage token', async () => {
-      const res = await request(app).delete(`/api/courses/${COURSE_ID}`).set('Authorization', 'Bearer not-a-token');
+      const res = await request(app)
+        .delete(`/api/courses/${COURSE_ID}`)
+        .set('Authorization', 'Bearer not-a-token');
       expect(res.status).toBe(401);
       expectNothingTouched();
     });
@@ -179,7 +184,10 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
       expect(Offering.find).toHaveBeenCalledWith({ course: COURSE_ID });
       const { select } = Offering.find.mock.results[0].value;
       expect(select).toHaveBeenCalledWith('term');
-      expect(select.mock.results[0].value.populate).toHaveBeenCalledWith('term', 'academicYear season');
+      expect(select.mock.results[0].value.populate).toHaveBeenCalledWith(
+        'term',
+        'academicYear season',
+      );
     });
 
     it('14. counts the academic records per term with an aggregation, without loading them', async () => {
@@ -203,7 +211,9 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
       const res = await del(COURSE_ID, admin);
       expect(res.body.data.code).toBe('CHEMp 102');
       expect(Course.find).toHaveBeenCalledWith({ prerequisites: 'CHEMp 102' }, null, IGNORE_CASE);
-      expect(AcademicRecord.aggregate.mock.calls[0][0][0]).toEqual({ $match: { courseCode: 'CHEMp 102' } });
+      expect(AcademicRecord.aggregate.mock.calls[0][0][0]).toEqual({
+        $match: { courseCode: 'CHEMp 102' },
+      });
     });
 
     it('17. no longer removes the code from other courses and has no removedFromPrerequisites', async () => {
@@ -240,14 +250,18 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
       usedAsPrerequisiteBy([other(1)]);
       offeredIn([term('2026/2027', 'Winter')]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.message).toBe(`Cannot delete ${CODE} because ${PREREQUISITE} and ${OFFERINGS}.`);
+      expect(res.body.message).toBe(
+        `Cannot delete ${CODE} because ${PREREQUISITE} and ${OFFERINGS}.`,
+      );
     });
 
     it('22. words the prerequisite + records pair', async () => {
       usedAsPrerequisiteBy([other(1)]);
       recordedIn([['2026/2027', 'Winter', 1]]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.message).toBe(`Cannot delete ${CODE} because ${PREREQUISITE} and ${RECORDS}.`);
+      expect(res.body.message).toBe(
+        `Cannot delete ${CODE} because ${PREREQUISITE} and ${RECORDS}.`,
+      );
     });
 
     it('23. words the offering + records pair', async () => {
@@ -262,7 +276,9 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
       offeredIn([term('2026/2027', 'Winter')]);
       recordedIn([['2026/2027', 'Winter', 1]]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.message).toBe(`Cannot delete ${CODE} because ${PREREQUISITE}, ${OFFERINGS} and ${RECORDS}.`);
+      expect(res.body.message).toBe(
+        `Cannot delete ${CODE} because ${PREREQUISITE}, ${OFFERINGS} and ${RECORDS}.`,
+      );
     });
 
     it('25. never deletes a course that is in use', async () => {
@@ -289,7 +305,9 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
     it('27. lists a course that uses it as "<CODE> (<name>)" under prerequisites', async () => {
       usedAsPrerequisiteBy([other(1)]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.details).toEqual([{ path: 'prerequisites', message: 'CSEN 9101 (Course 1)' }]);
+      expect(res.body.details).toEqual([
+        { path: 'prerequisites', message: 'CSEN 9101 (Course 1)' },
+      ]);
     });
 
     it('28. lists an offering as "<academicYear> <season>" under offerings', async () => {
@@ -301,14 +319,19 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
     it('29. lists academic records per term with their count under academicRecords', async () => {
       recordedIn([['2026/2027', 'Winter', 3]]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.details).toEqual([{ path: 'academicRecords', message: '2026/2027 Winter: 3 record(s)' }]);
+      expect(res.body.details).toEqual([
+        { path: 'academicRecords', message: '2026/2027 Winter: 3 record(s)' },
+      ]);
     });
 
     it('30. lists only the sections that apply', async () => {
       offeredIn([term('2026/2027', 'Winter')]);
       recordedIn([['2026/2027', 'Winter', 1]]);
       const res = await del(COURSE_ID, admin);
-      expect([...new Set(res.body.details.map((detail) => detail.path))]).toEqual(['offerings', 'academicRecords']);
+      expect([...new Set(res.body.details.map((detail) => detail.path))]).toEqual([
+        'offerings',
+        'academicRecords',
+      ]);
     });
 
     it('31. lists all three sections together', async () => {
@@ -316,7 +339,11 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
       offeredIn([term('2026/2027', 'Winter')]);
       recordedIn([['2026/2027', 'Winter', 1]]);
       const res = await del(COURSE_ID, admin);
-      expect(res.body.details.map((detail) => detail.path)).toEqual(['prerequisites', 'offerings', 'academicRecords']);
+      expect(res.body.details.map((detail) => detail.path)).toEqual([
+        'prerequisites',
+        'offerings',
+        'academicRecords',
+      ]);
     });
 
     it('32. lists all 25 courses that use it as a prerequisite, none dropped', async () => {
@@ -344,9 +371,17 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
     });
 
     it('34. shows the year and season of every offering, oldest first', async () => {
-      offeredIn([term('2026/2027', 'Summer'), term('2025/2026', 'Spring'), term('2026/2027', 'Winter')]);
+      offeredIn([
+        term('2026/2027', 'Summer'),
+        term('2025/2026', 'Spring'),
+        term('2026/2027', 'Winter'),
+      ]);
       const res = await del(COURSE_ID, admin);
-      expect(detailsOf(res, 'offerings')).toEqual(['2025/2026 Spring', '2026/2027 Winter', '2026/2027 Summer']);
+      expect(detailsOf(res, 'offerings')).toEqual([
+        '2025/2026 Spring',
+        '2026/2027 Winter',
+        '2026/2027 Summer',
+      ]);
     });
 
     it('35. an offering whose term no longer exists still blocks the delete', async () => {
@@ -357,7 +392,11 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
     });
 
     it('36. lists 150 offerings without a limit', async () => {
-      offeredIn(Array.from({ length: 150 }, (_, index) => term(`${2000 + index}/${2001 + index}`, 'Winter')));
+      offeredIn(
+        Array.from({ length: 150 }, (_, index) =>
+          term(`${2000 + index}/${2001 + index}`, 'Winter'),
+        ),
+      );
       const res = await del(COURSE_ID, admin);
       expect(detailsOf(res, 'offerings')).toHaveLength(150);
     });
@@ -473,8 +512,12 @@ describe('REQ-21 - DELETE /api/courses/:id (delete a course that is not in use)'
 
     it('50. cannotDeleteMessage words one, two and three reasons', () => {
       expect(cannotDeleteMessage('CSEN 1', ['a'])).toBe('Cannot delete CSEN 1 because a.');
-      expect(cannotDeleteMessage('CSEN 1', ['a', 'b'])).toBe('Cannot delete CSEN 1 because a and b.');
-      expect(cannotDeleteMessage('CSEN 1', ['a', 'b', 'c'])).toBe('Cannot delete CSEN 1 because a, b and c.');
+      expect(cannotDeleteMessage('CSEN 1', ['a', 'b'])).toBe(
+        'Cannot delete CSEN 1 because a and b.',
+      );
+      expect(cannotDeleteMessage('CSEN 1', ['a', 'b', 'c'])).toBe(
+        'Cannot delete CSEN 1 because a, b and c.',
+      );
     });
   });
 

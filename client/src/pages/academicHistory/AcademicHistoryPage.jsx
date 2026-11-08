@@ -199,9 +199,13 @@ export default function AcademicHistoryPage() {
             </>
           )}
           {tab === 3 && !isStudent && (
-          <MandatoryCandidates key={`mandatory-${target}`} target={target} />
-          )}    
-          <TranscriptSection key={`transcript-${target}`} target={target} years={history.attendedYears} />
+            <MandatoryCandidates key={`mandatory-${target}`} target={target} />
+          )}
+          <TranscriptSection
+            key={`transcript-${target}`}
+            target={target}
+            years={history.attendedYears}
+          />
         </>
       )}
     </>

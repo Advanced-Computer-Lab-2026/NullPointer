@@ -14,22 +14,52 @@ const wallets = [
   {
     email: 'ahmed.hassan@student.guc.edu.eg',
     history: [
-      { date: '2026-09-01T10:00:00Z', type: CREDIT, amount: 2400, description: 'Refund for cancelled extra-hours request (3 new-course hours)' },
-      { date: '2026-09-15T12:30:00Z', type: DEBIT, amount: 1600, description: 'Payment for extra-hours request (2 new-course hours)' },
-      { date: '2026-10-01T09:00:00Z', type: CREDIT, amount: 1000, description: 'Refund for cancelled extra-hours request (1 repeated-course hour)' },
+      {
+        date: '2026-09-01T10:00:00Z',
+        type: CREDIT,
+        amount: 2400,
+        description: 'Refund for cancelled extra-hours request (3 new-course hours)',
+      },
+      {
+        date: '2026-09-15T12:30:00Z',
+        type: DEBIT,
+        amount: 1600,
+        description: 'Payment for extra-hours request (2 new-course hours)',
+      },
+      {
+        date: '2026-10-01T09:00:00Z',
+        type: CREDIT,
+        amount: 1000,
+        description: 'Refund for cancelled extra-hours request (1 repeated-course hour)',
+      },
     ],
   },
   {
     email: 'mostafa.adel@student.guc.edu.eg',
     history: [
-      { date: '2026-09-05T11:00:00Z', type: CREDIT, amount: 2000, description: 'Refund for cancelled extra-hours request (2 repeated-course hours)' },
-      { date: '2026-09-20T14:00:00Z', type: DEBIT, amount: 2000, description: 'Payment for extra-hours request (2 repeated-course hours)' },
+      {
+        date: '2026-09-05T11:00:00Z',
+        type: CREDIT,
+        amount: 2000,
+        description: 'Refund for cancelled extra-hours request (2 repeated-course hours)',
+      },
+      {
+        date: '2026-09-20T14:00:00Z',
+        type: DEBIT,
+        amount: 2000,
+        description: 'Payment for extra-hours request (2 repeated-course hours)',
+      },
     ],
   },
   {
     email: 'mariam.khaled@student.guc.edu.eg',
     history: [
-      { date: '2026-09-25T08:45:00Z', type: CREDIT, amount: 800, description: 'Refund for cancelled extra-hours request (1 new-course hour)' },
+      {
+        date: '2026-09-25T08:45:00Z',
+        type: CREDIT,
+        amount: 800,
+        description: 'Refund for cancelled extra-hours request (1 new-course hour)',
+      },
     ],
   },
 ];
@@ -56,7 +86,14 @@ export default async function seed() {
     const rows = history.map(({ date, type, amount, description }) => {
       balance += type === CREDIT ? amount : -amount;
       if (balance < 0) throw new Error(`Wallet seed for ${email} goes below zero`);
-      return { student: student._id, type, amount, balanceAfter: balance, description, createdAt: new Date(date) };
+      return {
+        student: student._id,
+        type,
+        amount,
+        balanceAfter: balance,
+        description,
+        createdAt: new Date(date),
+      };
     });
 
     await WalletTransaction.insertMany(rows);
@@ -64,5 +101,7 @@ export default async function seed() {
     created += 1;
   }
 
-  console.log(`  ${created} wallets created (${wallets.length - created} already existed or skipped)`);
+  console.log(
+    `  ${created} wallets created (${wallets.length - created} already existed or skipped)`,
+  );
 }

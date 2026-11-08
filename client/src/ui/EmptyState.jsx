@@ -2,7 +2,12 @@ import { Box, Typography } from '@mui/material';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 
 // Shown when a list or section has no data. Always say what the area is for and, when possible, what to do next.
-export default function EmptyState({ title = 'Nothing here yet', description, action, icon: Icon = InboxOutlinedIcon }) {
+export default function EmptyState({
+  title = 'Nothing here yet',
+  description,
+  action,
+  icon: Icon = InboxOutlinedIcon,
+}) {
   return (
     <Box
       sx={{

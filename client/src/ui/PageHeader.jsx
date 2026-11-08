@@ -11,7 +11,11 @@ export default function PageHeader({ title, description, actions, meta, headingC
       sx={{ justifyContent: 'space-between', alignItems: { md: 'flex-end' } }}
     >
       <Box sx={{ minWidth: 0 }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}
+        >
           <Typography
             variant={headingComponent === 'h1' ? 'h4' : 'h5'}
             component={headingComponent}

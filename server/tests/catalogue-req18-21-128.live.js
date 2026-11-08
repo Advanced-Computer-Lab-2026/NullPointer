@@ -41,25 +41,27 @@ const coursePayload = (code, name) => ({
 });
 
 // Serializes rows in the CSV contract used by the importer.
-const csv = (...rows) => [
-  'code,name,creditHours,type,majors,recommendedSemesters,offeringSeasons,prerequisites,lectureHours,tutorialHours,labHours',
-  ...rows,
-].join('\n');
+const csv = (...rows) =>
+  [
+    'code,name,creditHours,type,majors,recommendedSemesters,offeringSeasons,prerequisites,lectureHours,tutorialHours,labHours',
+    ...rows,
+  ].join('\n');
 
 // Converts a payload into one RFC-4180-safe, comma-delimited row for the test values used here.
-const csvRow = (course) => [
-  course.code,
-  course.name,
-  course.creditHours,
-  course.type,
-  course.majors.join('|'),
-  course.recommendedSemesters.map(({ major, semester }) => `${major}:${semester}`).join('|'),
-  course.offeringSeasons.join('|'),
-  course.prerequisites.join('|'),
-  course.lectureHours,
-  course.tutorialHours,
-  course.labHours,
-].join(',');
+const csvRow = (course) =>
+  [
+    course.code,
+    course.name,
+    course.creditHours,
+    course.type,
+    course.majors.join('|'),
+    course.recommendedSemesters.map(({ major, semester }) => `${major}:${semester}`).join('|'),
+    course.offeringSeasons.join('|'),
+    course.prerequisites.join('|'),
+    course.lectureHours,
+    course.tutorialHours,
+    course.labHours,
+  ].join(',');
 
 const suffix = String(Date.now()).slice(-4);
 const primaryCode = `QA ${suffix}`;
@@ -97,7 +99,9 @@ try {
   assert.deepEqual(details.body.data.offeringSeasons, ['Winter', 'Spring']);
 
   // Updates fields without replacing the retained record's identifier.
-  const updated = await api.patch(`/api/courses/${primaryId}`).send({ name: 'QA live updated', type: 'huma' });
+  const updated = await api
+    .patch(`/api/courses/${primaryId}`)
+    .send({ name: 'QA live updated', type: 'huma' });
   assert.equal(updated.status, 200, `Course update failed: ${updated.body.message}`);
   assert.equal(updated.body.data.name, 'QA live updated');
   assert.equal(updated.body.data.type, 'huma');
@@ -107,7 +111,11 @@ try {
   assert.equal(emptyUpdate.status, 400);
 
   // Imports one update and one new course from an in-memory CSV file.
-  const importUpdate = { ...coursePayload(primaryCode, 'QA import updated'), type: 'core', lectureHours: 3 };
+  const importUpdate = {
+    ...coursePayload(primaryCode, 'QA import updated'),
+    type: 'core',
+    lectureHours: 3,
+  };
   const importNew = coursePayload(importedCode, 'QA import created');
   const imported = await api
     .post('/api/courses/import')
@@ -125,13 +133,22 @@ try {
     .post('/api/courses/import')
     .attach(
       'file',
-      Buffer.from(csv(csvRow(coursePayload(atomicCode, 'Must not persist')), csvRow({ ...coursePayload(`QD ${suffix}`, 'Bad row'), type: 'invalid' }))),
+      Buffer.from(
+        csv(
+          csvRow(coursePayload(atomicCode, 'Must not persist')),
+          csvRow({ ...coursePayload(`QD ${suffix}`, 'Bad row'), type: 'invalid' }),
+        ),
+      ),
       'qa-invalid.csv',
     );
   assert.equal(invalidImport.status, 400);
   assert.equal(invalidImport.body.success, false);
   assert.ok(invalidImport.body.details.some((detail) => detail.path === 'row 3: type'));
-  assert.equal(await Course.exists({ code: atomicCode }), null, 'Invalid import partially persisted a valid row');
+  assert.equal(
+    await Course.exists({ code: atomicCode }),
+    null,
+    'Invalid import partially persisted a valid row',
+  );
 
   // Rejects a missing multipart file before it reaches the importer.
   const missingFile = await api.post('/api/courses/import');

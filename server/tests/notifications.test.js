@@ -33,7 +33,9 @@ const makeUser = (overrides = {}) => ({
 });
 
 const call = (method, url, user = makeUser()) =>
-  request(app)[method](url).set('Authorization', `Bearer ${signToken(user)}`);
+  request(app)
+    [method](url)
+    .set('Authorization', `Bearer ${signToken(user)}`);
 
 // Notification.find(...).sort().skip().limit().lean() resolves to `docs`.
 const findReturns = (docs) => {
@@ -66,7 +68,7 @@ describe('REQ-005 notifications: authentication', () => {
 });
 
 describe('GET /api/notifications', () => {
-  it('lists only the logged-in user\'s notifications with paging info', async () => {
+  it("lists only the logged-in user's notifications with paging info", async () => {
     const docs = [{ _id: NOTIFICATION_ID, title: 'Hello', message: 'Hi', isRead: false }];
     const chain = findReturns(docs);
     Notification.countDocuments.mockResolvedValue(25);

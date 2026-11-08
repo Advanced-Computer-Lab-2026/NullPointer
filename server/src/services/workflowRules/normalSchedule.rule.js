@@ -9,6 +9,8 @@ export default {
   async evaluate({ student, role }) {
     if (role !== ROLES.NORMAL_STUDENT) return null;
     const schedule = await Schedule.exists({ student: student._id });
-    return schedule ? { workflowStatus: NORMAL_WORKFLOW_STATUSES.SCHEDULE_ASSIGNED, blockingStep: null } : null;
+    return schedule
+      ? { workflowStatus: NORMAL_WORKFLOW_STATUSES.SCHEDULE_ASSIGNED, blockingStep: null }
+      : null;
   },
 };

@@ -8,7 +8,10 @@ import Term from '../src/models/Term.js';
 import { getPublishedOfferingForTerm } from '../src/services/offering.service.js';
 
 // Read independently persisted browser results; never mutate or remove database fixtures.
-const fixturePath = new URL('../../codex-agent-notes/test-logs/req022-browser-fixtures.json', import.meta.url);
+const fixturePath = new URL(
+  '../../codex-agent-notes/test-logs/req022-browser-fixtures.json',
+  import.meta.url,
+);
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
 const checks = [];
 
@@ -28,7 +31,10 @@ try {
     assert.equal(String(desktop.term), fixture.termId);
     assert.equal(String(desktop.course), fixture.courses[0].id);
     assert.equal(desktop.isPublished, true);
-    assert.deepEqual(desktop.slots.map((slot) => slot.type), ['lecture', 'tutorial', 'lab']);
+    assert.deepEqual(
+      desktop.slots.map((slot) => slot.type),
+      ['lecture', 'tutorial', 'lab'],
+    );
     assert.deepEqual(desktop.instructors, ['REQ022 Browser Instructor']);
   });
   // Compare values observed in the UI to independently loaded persisted capacities and times.
@@ -72,7 +78,9 @@ try {
   // Guard behavior must match each browser-selected publication status.
   await check('published and unpublished scheduling guard boundaries', async () => {
     assert.equal((await getPublishedOfferingForTerm(desktop._id, fixture.termId)).id, desktop.id);
-    await assert.rejects(getPublishedOfferingForTerm(mobile._id, fixture.termId), { statusCode: 403 });
+    await assert.rejects(getPublishedOfferingForTerm(mobile._id, fixture.termId), {
+      statusCode: 403,
+    });
   });
   // Fresh manual fixture pairs remain unused for the user's first successful submissions.
   await check('catalogue records intact and manual fixtures still unused', async () => {
@@ -86,14 +94,33 @@ try {
     const ids = fixture.courses.slice(2).map((course) => course.id);
     assert.equal(await Offering.countDocuments({ course: { $in: ids }, term: fixture.termId }), 0);
   });
-  const result = { status: 'OK', checks: checks.length, cases: checks, runId: fixture.runId,
-    offeringIds: [desktop.id, mobile.id], termId: fixture.termId };
-  await writeFile(new URL('../../codex-agent-notes/test-logs/req022-browser-readback-results.json', import.meta.url), JSON.stringify(result, null, 2));
+  const result = {
+    status: 'OK',
+    checks: checks.length,
+    cases: checks,
+    runId: fixture.runId,
+    offeringIds: [desktop.id, mobile.id],
+    termId: fixture.termId,
+  };
+  await writeFile(
+    new URL(
+      '../../codex-agent-notes/test-logs/req022-browser-readback-results.json',
+      import.meta.url,
+    ),
+    JSON.stringify(result, null, 2),
+  );
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {
   // Avoid exposing private database infrastructure in diagnostic output.
-  console.error(JSON.stringify({ status: 'X', errorName: error.name, errorCode: error.code,
-    completedChecks: checks, assertion: error.code === 'ERR_ASSERTION' ? error.message : 'Database readback failed' }));
+  console.error(
+    JSON.stringify({
+      status: 'X',
+      errorName: error.name,
+      errorCode: error.code,
+      completedChecks: checks,
+      assertion: error.code === 'ERR_ASSERTION' ? error.message : 'Database readback failed',
+    }),
+  );
   process.exitCode = 1;
 } finally {
   await mongoose.disconnect();

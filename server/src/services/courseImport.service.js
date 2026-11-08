@@ -23,7 +23,9 @@ const REQUIRED_COLUMNS = [
 const OPTIONAL_COLUMNS = [];
 const HOUR_FIELDS = ['lectureHours', 'tutorialHours', 'labHours'];
 // Header names are matched without regard to case or surrounding spaces.
-const COLUMN_BY_LOWERCASE = new Map([...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS].map((name) => [name.toLowerCase(), name]));
+const COLUMN_BY_LOWERCASE = new Map(
+  [...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS].map((name) => [name.toLowerCase(), name]),
+);
 
 // Reads the file. A file that cannot be parsed, has no header, misses a required column or has too many rows is a 400.
 function readCsv(buffer) {
@@ -46,12 +48,17 @@ function readCsv(buffer) {
 
   if (!header) throw ApiError.badRequest('The CSV file is empty');
   const missing = REQUIRED_COLUMNS.filter((name) => !header.includes(name));
-  if (missing.length) throw ApiError.badRequest(`The CSV file is missing the required column(s): ${missing.join(', ')}`);
+  if (missing.length)
+    throw ApiError.badRequest(
+      `The CSV file is missing the required column(s): ${missing.join(', ')}`,
+    );
 
   // A row whose cells are all blank (a spreadsheet's empty row is saved as ",,,,,") is skipped, not reported as an error.
   // The row numbers of the other rows do not change.
   const rows = records
-    .filter(({ record }) => Object.values(record).some((value) => String(value ?? '').trim() !== ''))
+    .filter(({ record }) =>
+      Object.values(record).some((value) => String(value ?? '').trim() !== ''),
+    )
     .map(({ info, record }) => ({ row: info.lines, record }));
   if (!rows.length) throw ApiError.badRequest('The CSV file has a header but no course rows');
 
@@ -61,7 +68,13 @@ function readCsv(buffer) {
 const cell = (record, name) => String(record[name] ?? '').trim();
 const blankToUndefined = (text) => (text === '' ? undefined : text);
 // "CSEN|DMET" -> ['CSEN', 'DMET']; a blank cell is "not given".
-const splitList = (text) => (text === '' ? undefined : text.split('|').map((part) => part.trim()).filter(Boolean));
+const splitList = (text) =>
+  text === ''
+    ? undefined
+    : text
+        .split('|')
+        .map((part) => part.trim())
+        .filter(Boolean);
 
 // Enum values may be written in any case in the file: "winter" -> "Winter", "csen" -> "CSEN", "Core" -> "core".
 // The value is saved as the official spelling. A value that matches nothing is left as it is, for the rules to reject.
@@ -92,14 +105,20 @@ function toRawCourse(record) {
     type: toEnumValue(cell(record, 'type'), COURSE_TYPES) || undefined,
     majors: splitList(cell(record, 'majors'))?.map((major) => toEnumValue(major, MAJORSCODE)),
     recommendedSemesters: semesters.entries,
-    offeringSeasons: splitList(cell(record, 'offeringSeasons'))?.map((season) => toEnumValue(season, SEASONS)),
+    offeringSeasons: splitList(cell(record, 'offeringSeasons'))?.map((season) =>
+      toEnumValue(season, SEASONS),
+    ),
     prerequisites: splitList(cell(record, 'prerequisites')) ?? [], // the column is required, its cell may be blank
   };
   for (const field of HOUR_FIELDS) raw[field] = blankToUndefined(cell(record, field));
   return { raw, semesterError: semesters.error };
 }
 
-const errorAt = (row, field, message) => ({ row, path: field ? `row ${row}: ${field}` : `row ${row}`, message });
+const errorAt = (row, field, message) => ({
+  row,
+  path: field ? `row ${row}: ${field}` : `row ${row}`,
+  message,
+});
 
 // Runs every row through the create rules and collects ALL the problems (it never stops at the first one).
 async function checkRows(rows) {
@@ -109,13 +128,17 @@ async function checkRows(rows) {
 
   for (const { row, record } of rows) {
     const { raw, semesterError } = toRawCourse(record);
-    const { error, value } = createCourseSchema.validate(raw, { abortEarly: false, stripUnknown: true });
+    const { error, value } = createCourseSchema.validate(raw, {
+      abortEarly: false,
+      stripUnknown: true,
+    });
     checked.push({ row, raw, value });
 
     if (semesterError) errors.push(errorAt(row, 'recommendedSemesters', semesterError));
     for (const detail of error?.details ?? []) {
       // A semester cell that could not be read is already reported, so its follow-up complaints are left out.
-      const aboutSemesters = detail.path[0] === 'recommendedSemesters' || /recommended semester/.test(detail.message);
+      const aboutSemesters =
+        detail.path[0] === 'recommendedSemesters' || /recommended semester/.test(detail.message);
       if (semesterError && aboutSemesters) continue;
       // The position inside a list ("majors.0", "prerequisites.1") is left out: the field name is what matters.
       const field = detail.path.filter((part) => typeof part !== 'number').join('.');
@@ -126,14 +149,18 @@ async function checkRows(rows) {
     // Codes are compared without regard to case: "csen 100" repeats "CSEN 100".
     if (raw.code) {
       const first = firstRowOfCode.get(codeKey(raw.code));
-      if (first) errors.push(errorAt(row, 'code', `Duplicate code ${raw.code}: it is already in row ${first.row}`));
+      if (first)
+        errors.push(
+          errorAt(row, 'code', `Duplicate code ${raw.code}: it is already in row ${first.row}`),
+        );
       else firstRowOfCode.set(codeKey(raw.code), { row, code: raw.code });
     }
   }
 
   // One database read for everything: the codes of the file (to tell new from existing) and every prerequisite.
   const wanted = new Set([...firstRowOfCode.values()].map(({ code }) => code));
-  for (const { raw } of checked) for (const prerequisite of raw.prerequisites ?? []) wanted.add(prerequisite);
+  for (const { raw } of checked)
+    for (const prerequisite of raw.prerequisites ?? []) wanted.add(prerequisite);
   const found = await findCoursesByCodes([...wanted]);
   const stored = new Map(found.map((course) => [codeKey(course.code), course.code])); // codes already in the database
   // The spelling a course is known by: the database's, or the file's for a course that is new.
@@ -141,9 +168,10 @@ async function checkRows(rows) {
 
   for (const { row, raw } of checked) {
     const missing = (raw.prerequisites ?? []).filter((code) => canonical(code) === undefined);
-    if (missing.length) errors.push(errorAt(row, 'prerequisites', `Prerequisite course(s) not found: ${missing.join(', ')}`));
-  
-    
+    if (missing.length)
+      errors.push(
+        errorAt(row, 'prerequisites', `Prerequisite course(s) not found: ${missing.join(', ')}`),
+      );
   }
 
   errors.sort((a, b) => a.row - b.row);
@@ -160,7 +188,10 @@ export async function importCourses(file) {
   if (errors.length) {
     const invalidRows = new Set(errors.map((error) => error.row)).size;
     const details = errors.map(({ path, message }) => ({ path, message })); // every problem is listed, none is left out
-    throw ApiError.badRequest(`Import failed: ${invalidRows} invalid row(s), nothing was imported`, details);
+    throw ApiError.badRequest(
+      `Import failed: ${invalidRows} invalid row(s), nothing was imported`,
+      details,
+    );
   }
 
   let created = 0;
@@ -180,7 +211,8 @@ export async function importCourses(file) {
       offeringSeasons: value.offeringSeasons,
       prerequisites: [...new Set(value.prerequisites.map(canonical))], // stored spelling, no repeats
     };
-    for (const field of HOUR_FIELDS) if (isNew || raw[field] !== undefined) fields[field] = value[field];
+    for (const field of HOUR_FIELDS)
+      if (isNew || raw[field] !== undefined) fields[field] = value[field];
     return { updateOne: { filter: { code }, update: { $set: fields }, upsert: true } };
   });
 

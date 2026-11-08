@@ -20,7 +20,9 @@ export async function runInTransaction(fn) {
     return result;
   } catch (err) {
     if (/replica set|Transaction numbers/i.test(err?.message ?? '')) {
-      throw new Error('Transactions need a MongoDB replica set (an Atlas cluster). See docs/ATLAS_SETUP.md.');
+      throw new Error(
+        'Transactions need a MongoDB replica set (an Atlas cluster). See docs/ATLAS_SETUP.md.',
+      );
     }
     throw err;
   } finally {

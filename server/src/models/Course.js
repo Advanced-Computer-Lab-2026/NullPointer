@@ -44,6 +44,9 @@ courseSchema.path('labHours').validate({
 
 // "CSEN 100" and "csen 100" are the same course, so the unique index compares codes without regard to case.
 // The collation is the same as CODE_COLLATION in utils/courseCode.js (not imported here: that file imports this model).
-courseSchema.index({ code: 1 }, { name: 'code_unique_ignore_case', unique: true, collation: { locale: 'en', strength: 2 } });
+courseSchema.index(
+  { code: 1 },
+  { name: 'code_unique_ignore_case', unique: true, collation: { locale: 'en', strength: 2 } },
+);
 
 export default mongoose.model('Course', courseSchema);

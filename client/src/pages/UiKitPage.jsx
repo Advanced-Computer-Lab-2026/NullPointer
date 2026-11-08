@@ -46,13 +46,25 @@ export default function UiKitPage() {
         description="Every shared component once. Build pages from these; do not restyle them."
         meta={<StatusChip status="Draft" />}
         actions={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => notify.success('Saved successfully')}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => notify.success('Saved successfully')}
+          >
             Primary action
           </Button>
         }
       />
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}>
-        <StatCard label="Pending requests" value="12" hint="3 need your decision" tone="warning" to="/" />
+      <Box
+        sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}
+      >
+        <StatCard
+          label="Pending requests"
+          value="12"
+          hint="3 need your decision"
+          tone="warning"
+          to="/"
+        />
         <StatCard label="Processed schedules" value="148" tone="success" />
         <StatCard label="Open swaps" value="5" tone="info" />
       </Box>
@@ -60,7 +72,15 @@ export default function UiKitPage() {
         <Stack spacing={2}>
           <FilterBar
             search={{ value: search, onChange: setSearch, placeholder: 'Search students' }}
-            filters={[{ name: 'status', label: 'Status', value: status, onChange: setStatus, options: ['Draft', 'Processed'] }]}
+            filters={[
+              {
+                name: 'status',
+                label: 'Status',
+                value: status,
+                onChange: setStatus,
+                options: ['Draft', 'Processed'],
+              },
+            ]}
             showReset={!!(search || status)}
             onReset={() => {
               setSearch('');
@@ -72,17 +92,29 @@ export default function UiKitPage() {
       </SectionCard>
       <SectionCard title="Details and workflow">
         <Stack spacing={3}>
-          <DetailsList items={[{ label: 'Student', value: 'Layla Hassan' }, { label: 'Term', value: 'Winter 2026/2027' }, { label: 'Notes', value: '' }]} />
+          <DetailsList
+            items={[
+              { label: 'Student', value: 'Layla Hassan' },
+              { label: 'Term', value: 'Winter 2026/2027' },
+              { label: 'Notes', value: '' },
+            ]}
+          />
           <WorkflowStepper steps={['Submitted', 'Under review', 'Decided']} activeStep={1} />
         </Stack>
       </SectionCard>
       <SectionCard title="Messages, dialogs and states">
         <Stack spacing={2}>
-          <InlineAlert severity="warning" title="Read-only">This schedule was processed and can no longer be edited.</InlineAlert>
+          <InlineAlert severity="warning" title="Read-only">
+            This schedule was processed and can no longer be edited.
+          </InlineAlert>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             <Button onClick={() => notify.success('Saved successfully')}>Success message</Button>
-            <Button onClick={() => notify.error('Could not save. Try again.')}>Error message</Button>
-            <Button color="error" onClick={() => setConfirmOpen(true)}>Confirm dialog</Button>
+            <Button onClick={() => notify.error('Could not save. Try again.')}>
+              Error message
+            </Button>
+            <Button color="error" onClick={() => setConfirmOpen(true)}>
+              Confirm dialog
+            </Button>
             <Button onClick={() => setFormOpen(true)}>Form dialog</Button>
           </Stack>
           <Typography variant="subtitle2">Empty, error and loading</Typography>

@@ -36,7 +36,7 @@ export default async function seed() {
     for (const record of sortedRecords) {
       latestByCourse.set(record.courseCode, record);
     }
-    
+
     // Evaluate only the most recent attempt for each course
     const latestRecords = [...latestByCourse.values()];
 
@@ -57,11 +57,8 @@ export default async function seed() {
       reasons.push(TRANSFER);
     }
 
-    await Student.updateOne(
-      { _id: student._id },
-      { $set: { advisingReasons: reasons } }
-    );
-    
+    await Student.updateOne({ _id: student._id }, { $set: { advisingReasons: reasons } });
+
     updated++;
   }
 

@@ -16,7 +16,12 @@ describe('parsePage', () => {
 
 describe('buildMeta', () => {
   it('counts pages', () => {
-    expect(buildMeta({ page: 1, limit: 20, total: 41 })).toEqual({ page: 1, limit: 20, total: 41, pages: 3 });
+    expect(buildMeta({ page: 1, limit: 20, total: 41 })).toEqual({
+      page: 1,
+      limit: 20,
+      total: 41,
+      pages: 3,
+    });
     expect(buildMeta({ page: 1, limit: 20, total: 0 }).pages).toBe(0);
   });
 });
@@ -24,16 +29,27 @@ describe('buildMeta', () => {
 describe('paginate', () => {
   it('runs the page query and the count', async () => {
     const chain = {};
-    for (const name of ['sort', 'select', 'populate', 'skip', 'limit']) chain[name] = vi.fn().mockReturnValue(chain);
+    for (const name of ['sort', 'select', 'populate', 'skip', 'limit'])
+      chain[name] = vi.fn().mockReturnValue(chain);
     chain.lean = vi.fn().mockResolvedValue([{ _id: 1 }]);
-    const Model = { find: vi.fn().mockReturnValue(chain), countDocuments: vi.fn().mockResolvedValue(21) };
+    const Model = {
+      find: vi.fn().mockReturnValue(chain),
+      countDocuments: vi.fn().mockResolvedValue(21),
+    };
 
-    const result = await paginate(Model, { status: 'open' }, { page: 2, limit: 10, sort: { createdAt: -1 } });
+    const result = await paginate(
+      Model,
+      { status: 'open' },
+      { page: 2, limit: 10, sort: { createdAt: -1 } },
+    );
 
     expect(Model.find).toHaveBeenCalledWith({ status: 'open' });
     expect(chain.skip).toHaveBeenCalledWith(10);
     expect(chain.limit).toHaveBeenCalledWith(10);
     expect(Model.countDocuments).toHaveBeenCalledWith({ status: 'open' });
-    expect(result).toEqual({ items: [{ _id: 1 }], meta: { page: 2, limit: 10, total: 21, pages: 3 } });
+    expect(result).toEqual({
+      items: [{ _id: 1 }],
+      meta: { page: 2, limit: 10, total: 21, pages: 3 },
+    });
   });
 });

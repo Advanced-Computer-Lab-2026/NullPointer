@@ -14,43 +14,78 @@ const id = '64b000000000000000000001';
 const user = { _id: id, role: 'administrator', isActive: true };
 // Produce a fresh valid writable payload for each test.
 function payload() {
-  return { course: id, term: id,
-    instructors: ['Instructor'], eligibleGroups: [{ major: 'CS', semester: 7 }],
-    isPublished: false, slots: [{ type: 'lecture', groupNumber: 1, day: 'Saturday',
-      startTime: '08:00', endTime: '10:00', room: 'C1', maxCapacity: 30 }] };
+  return {
+    course: id,
+    term: id,
+    instructors: ['Instructor'],
+    eligibleGroups: [{ major: 'CS', semester: 7 }],
+    isPublished: false,
+    slots: [
+      {
+        type: 'lecture',
+        groupNumber: 1,
+        day: 'Saturday',
+        startTime: '08:00',
+        endTime: '10:00',
+        room: 'C1',
+        maxCapacity: 30,
+      },
+    ],
+  };
 }
 // Restore mocks so each assertion is independent and no database is needed.
-beforeEach(() => { vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
 
 // Group checks at this feature integration boundary.
 describe('REQ022 validation and model invariants', () => {
   // Exercise the four approved teaching configurations without invented requirements.
-  it.each([[[]], [['tutorial']], [['lab']], [['tutorial', 'lab']]])('accepts lecture plus %j', (types) => {
-    const data = payload();
-    // Keep this callback scoped to the current test fixture.
-    data.slots.push(...types.map((type) => ({ ...data.slots[0], type })));
-    expect(createOfferingSchema.validate(data).error).toBeUndefined();
-  });
+  it.each([[[]], [['tutorial']], [['lab']], [['tutorial', 'lab']]])(
+    'accepts lecture plus %j',
+    (types) => {
+      const data = payload();
+      // Keep this callback scoped to the current test fixture.
+      data.slots.push(...types.map((type) => ({ ...data.slots[0], type })));
+      expect(createOfferingSchema.validate(data).error).toBeUndefined();
+    },
+  );
   // Every invalid mutation targets one documented rule or a server-owned field.
   it.each([
-    ['term', 'not-id'], ['instructors', []], ['eligibleGroups', []], ['isPublished', 'true'],
-    ['course', { code: ' ', name: 'X' }], ['slots', []],
+    ['term', 'not-id'],
+    ['instructors', []],
+    ['eligibleGroups', []],
+    ['isPublished', 'true'],
+    ['course', { code: ' ', name: 'X' }],
+    ['slots', []],
     ['eligibleGroups', [{ major: 'MET', semester: 7 }]],
     ['eligibleGroups', [{ major: 'CS', semester: 13 }]],
-  // Keep this callback scoped to the current test fixture.
+    // Keep this callback scoped to the current test fixture.
   ])('rejects invalid %s %j', (field, value) => {
-    const data = payload(); data[field] = value;
+    const data = payload();
+    data[field] = value;
     expect(createOfferingSchema.validate(data).error).toBeDefined();
   });
   // Slots enforce positive integers, enums, same-day time ordering and protected counts.
   it.each([
-    ['type', 'invalid'], ['groupNumber', 0], ['groupNumber', 1.5], ['day', 'Friday'],
-    ['startTime', '24:00'], ['startTime', '8:00'], ['endTime', '08:00'],
-    ['endTime', '07:00'], ['room', ' '], ['maxCapacity', 0], ['maxCapacity', 1.5],
-    ['assignedCount', 1], ['remainingCapacity', 1], ['extra', true],
-  // Keep this callback scoped to the current test fixture.
+    ['type', 'invalid'],
+    ['groupNumber', 0],
+    ['groupNumber', 1.5],
+    ['day', 'Friday'],
+    ['startTime', '24:00'],
+    ['startTime', '8:00'],
+    ['endTime', '08:00'],
+    ['endTime', '07:00'],
+    ['room', ' '],
+    ['maxCapacity', 0],
+    ['maxCapacity', 1.5],
+    ['assignedCount', 1],
+    ['remainingCapacity', 1],
+    ['extra', true],
+    // Keep this callback scoped to the current test fixture.
   ])('rejects invalid slot %s %j', (field, value) => {
-    const data = payload(); data.slots[0][field] = value;
+    const data = payload();
+    data.slots[0][field] = value;
     expect(createOfferingSchema.validate(data).error).toBeDefined();
   });
   // Direct model validation independently protects storage even outside the route.
@@ -64,9 +99,17 @@ describe('REQ022 validation and model invariants', () => {
     for (const patch of [{ instructors: [] }, { eligibleGroups: [] }, { slots: [] }]) {
       expect(new Offering({ ...data, ...patch }).validateSync()).toBeDefined();
     }
-    for (const patch of [{ assignedCount: -1 }, { assignedCount: 31 }, { assignedCount: 0.5 },
-      { endTime: '08:00' }, { groupNumber: 1.5 }, { maxCapacity: 1.5 }]) {
-      expect(new Offering({ ...data, slots: [{ ...data.slots[0], ...patch }] }).validateSync()).toBeDefined();
+    for (const patch of [
+      { assignedCount: -1 },
+      { assignedCount: 31 },
+      { assignedCount: 0.5 },
+      { endTime: '08:00' },
+      { groupNumber: 1.5 },
+      { maxCapacity: 1.5 },
+    ]) {
+      expect(
+        new Offering({ ...data, slots: [{ ...data.slots[0], ...patch }] }).validateSync(),
+      ).toBeDefined();
     }
   });
 });
@@ -88,12 +131,15 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
   }
   // Verify the stated behavior with an independent input scenario.
   it('creates a complete offering with authoritative IDs/counts and 201 envelope', async () => {
-    const data = payload(); data.slots.push({ ...data.slots[0], type: 'lab' }, { ...data.slots[0], type: 'tutorial' });
+    const data = payload();
+    data.slots.push({ ...data.slots[0], type: 'lab' }, { ...data.slots[0], type: 'tutorial' });
     const res = await post(data);
-    expect(res.status).toBe(201); expect(res.body.success).toBe(true);
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
     expect(res.body.data.offering.slots).toHaveLength(3);
     for (const slot of res.body.data.offering.slots) {
-      expect(slot._id).toMatch(/^[a-f\d]{24}$/); expect(slot.assignedCount).toBe(0);
+      expect(slot._id).toMatch(/^[a-f\d]{24}$/);
+      expect(slot.assignedCount).toBe(0);
       expect(slot.remainingCapacity).toBe(30);
     }
   });
@@ -104,25 +150,34 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
     expect(Offering.create).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
-  it.each(['coordinator', 'advisor', 'normal_student', 'advising_student'])('forbids %s', async (role) => {
-    User.findById.mockResolvedValue({ ...user, role });
-    expect((await post()).status).toBe(403); expect(Offering.create).not.toHaveBeenCalled();
-  });
+  it.each(['coordinator', 'advisor', 'normal_student', 'advising_student'])(
+    'forbids %s',
+    async (role) => {
+      User.findById.mockResolvedValue({ ...user, role });
+      expect((await post()).status).toBe(403);
+      expect(Offering.create).not.toHaveBeenCalled();
+    },
+  );
   // Verify the stated behavior with an independent input scenario.
   it('rejects inactive or missing accounts', async () => {
-    User.findById.mockResolvedValue({ ...user, isActive: false }); expect((await post()).status).toBe(401);
-    User.findById.mockResolvedValue(null); expect((await post()).status).toBe(401);
+    User.findById.mockResolvedValue({ ...user, isActive: false });
+    expect((await post()).status).toBe(401);
+    User.findById.mockResolvedValue(null);
+    expect((await post()).status).toBe(401);
   });
   // Verify the stated behavior with an independent input scenario.
   it('reports Joi paths without writing when protected counts are supplied', async () => {
-    const data = payload(); data.slots[0].assignedCount = 9;
-    const res = await post(data); expect(res.status).toBe(400);
+    const data = payload();
+    data.slots[0].assignedCount = 9;
+    const res = await post(data);
+    expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('slots.0.assignedCount');
     expect(Offering.create).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
   it('rejects an absent term before reading the catalogue course', async () => {
-    Term.findById.mockResolvedValue(null); expect((await post()).status).toBe(404);
+    Term.findById.mockResolvedValue(null);
+    expect((await post()).status).toBe(404);
     expect(Course.findById).not.toHaveBeenCalled();
   });
   // Verify the stated behavior with an independent input scenario.
@@ -130,12 +185,15 @@ describe('REQ022 real HTTP middleware/controller with isolated database boundary
     Offering.create.mockRejectedValue({ code: 11000, keyValue: { course: id, term: id } });
     expect((await post()).status).toBe(409);
     Offering.create.mockRejectedValue(new Error('Database unavailable'));
-    const res = await post(); expect(res.status).toBe(500); expect(res.body.success).toBe(false);
+    const res = await post();
+    expect(res.status).toBe(500);
+    expect(res.body.success).toBe(false);
     expect(res.body.stack).toBeUndefined();
   });
   // Verify the stated behavior with an independent input scenario.
   it('zeros untrusted assignment counts when called directly', async () => {
-    const data = payload(); data.slots[0].assignedCount = 20;
+    const data = payload();
+    data.slots[0].assignedCount = 20;
     expect((await createOffering(data)).slots[0].assignedCount).toBe(0);
   });
 });

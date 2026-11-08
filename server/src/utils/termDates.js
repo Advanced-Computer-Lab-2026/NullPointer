@@ -1,5 +1,12 @@
 // Note: client/src/utils/terms.js contains a copy of these rules; both must be changed together.
-const FIELDS = ['termStart', 'termEnd', 'teachingStart', 'teachingEnd', 'advisingDeadline', 'swapDeadline'];
+const FIELDS = [
+  'termStart',
+  'termEnd',
+  'teachingStart',
+  'teachingEnd',
+  'advisingDeadline',
+  'swapDeadline',
+];
 
 const toTime = (value) => {
   const time = value instanceof Date ? value.getTime() : Date.parse(value);
@@ -19,16 +26,25 @@ export function termDateIssues(values = {}) {
     issues.push({ path: 'teachingEnd', message: 'Teaching end must be after teaching start' });
   }
   if (known('teachingStart', 'termStart') && t.teachingStart < t.termStart) {
-    issues.push({ path: 'teachingStart', message: 'Teaching must not start before the term starts' });
+    issues.push({
+      path: 'teachingStart',
+      message: 'Teaching must not start before the term starts',
+    });
   }
   if (known('teachingEnd', 'termEnd') && t.teachingEnd > t.termEnd) {
     issues.push({ path: 'teachingEnd', message: 'Teaching must not end after the term ends' });
   }
   if (known('advisingDeadline', 'teachingEnd') && t.advisingDeadline > t.teachingEnd) {
-    issues.push({ path: 'advisingDeadline', message: 'The advising deadline must not be after teaching ends' });
+    issues.push({
+      path: 'advisingDeadline',
+      message: 'The advising deadline must not be after teaching ends',
+    });
   }
   if (known('swapDeadline', 'teachingEnd') && t.swapDeadline > t.teachingEnd) {
-    issues.push({ path: 'swapDeadline', message: 'The swap deadline must not be after teaching ends' });
+    issues.push({
+      path: 'swapDeadline',
+      message: 'The swap deadline must not be after teaching ends',
+    });
   }
 
   return issues;

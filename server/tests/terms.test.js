@@ -59,10 +59,14 @@ function mutation(method, body, id = termId) {
 describe('administrator term selection list', () => {
   // The browser receives complete term fields and IDs in the existing list envelope.
   it('lists stored terms with default pagination and stable ordering', async () => {
-    const response = await request(app).get('/api/terms')
+    const response = await request(app)
+      .get('/api/terms')
       .set('Authorization', `Bearer ${signToken(admin)}`);
     expect(response.status).toBe(200);
-    expect(response.body.data[0]).toMatchObject({ _id: termId, academicYear: payload.academicYear });
+    expect(response.body.data[0]).toMatchObject({
+      _id: termId,
+      academicYear: payload.academicYear,
+    });
     expect(response.body.meta).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
     const query = Term.find.mock.results[0].value;
     expect(query.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
@@ -75,7 +79,8 @@ describe('administrator term selection list', () => {
     const query = Term.find();
     Term.find.mockClear();
     query.limit.mockResolvedValue([]);
-    const response = await request(app).get('/api/terms?page=2&limit=100')
+    const response = await request(app)
+      .get('/api/terms?page=2&limit=100')
       .set('Authorization', `Bearer ${signToken(admin)}`);
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual([]);
@@ -84,8 +89,10 @@ describe('administrator term selection list', () => {
   });
   // Invalid or unsafe pagination is rejected before database reads.
   it.each(['page=0', 'page=1.5', 'limit=101', 'limit=0', 'page=9007199254740991'])(
-    'rejects invalid pagination %s', async (query) => {
-      const response = await request(app).get(`/api/terms?${query}`)
+    'rejects invalid pagination %s',
+    async (query) => {
+      const response = await request(app)
+        .get(`/api/terms?${query}`)
         .set('Authorization', `Bearer ${signToken(admin)}`);
       expect(response.status).toBe(400);
       expect(Term.find).not.toHaveBeenCalled();
@@ -96,7 +103,8 @@ describe('administrator term selection list', () => {
     expect((await request(app).get('/api/terms')).status).toBe(401);
     for (const role of ['advisor', 'coordinator', 'normal_student', 'advising_student']) {
       User.findById.mockResolvedValue({ ...admin, role });
-      const response = await request(app).get('/api/terms')
+      const response = await request(app)
+        .get('/api/terms')
         .set('Authorization', `Bearer ${signToken(admin)}`);
       expect(response.status).toBe(403);
     }
@@ -112,7 +120,8 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
   });
   // Re-evaluate complete and identity-only updates without adding fields or chronology rules.
   it.each([{ ...payload, season: 'Spring' }, { season: 'Summer' }])(
-    'updates recognized identity and dates %j', async (changes) => {
+    'updates recognized identity and dates %j',
+    async (changes) => {
       expect((await mutation('patch', changes)).status).toBe(200);
       expect(Term.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: termId, updatedAt: expect.any(Date) },
@@ -260,7 +269,9 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
     Term.findOneAndUpdate.mockResolvedValue(null);
     const response = await mutation('patch', { season: 'Summer' });
     expect(response.status).toBe(409);
-    expect(response.body.message).toBe('This term was changed by someone else. Reload it and try again.');
+    expect(response.body.message).toBe(
+      'This term was changed by someone else. Reload it and try again.',
+    );
   });
   // Check duplicate-key translation for both mutations without claiming a live index write.
   it.each(['post', 'patch'])('maps %s database duplicate error to 409', async (method) => {
@@ -272,11 +283,14 @@ describe('academic term HTTP contracts (mocked database IO)', () => {
 
 describe('Term schema and exact deadline boundaries', () => {
   // Keep timezone-qualified ISO leap-year dates accepted by the existing backend contract.
-  it.each(['2024-02-29T12:00:00Z', '2000-02-29T12:00:00Z', '+002026-02-28T12:00:00Z', '-000004-02-29T12:00:00Z'])(
-    'accepts valid calendar date %s', async (termStart) => {
-      expect((await mutation('post', { ...payload, termStart })).status).toBe(201);
-    },
-  );
+  it.each([
+    '2024-02-29T12:00:00Z',
+    '2000-02-29T12:00:00Z',
+    '+002026-02-28T12:00:00Z',
+    '-000004-02-29T12:00:00Z',
+  ])('accepts valid calendar date %s', async (termStart) => {
+    expect((await mutation('post', { ...payload, termStart })).status).toBe(201);
+  });
   // Direct model validation enforces year semantics not delegated to HTTP regex validation.
   it.each(['2026/2028', 'bad'])('rejects nonconsecutive academic year %s', (academicYear) => {
     expect(new Term({ ...payload, academicYear }).validateSync().errors.academicYear).toBeDefined();

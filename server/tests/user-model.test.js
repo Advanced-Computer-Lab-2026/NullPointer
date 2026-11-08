@@ -32,7 +32,7 @@ describe('User model', () => {
   });
 
   it('rejects staff roles with a non-staff email (e.g. gmail or student domain)', async () => {
-    const staffRoles = ROLE_VALUES.filter(r => !STUDENT_ROLES.includes(r));
+    const staffRoles = ROLE_VALUES.filter((r) => !STUDENT_ROLES.includes(r));
     for (const role of staffRoles) {
       // Gmail
       await expect(
@@ -115,11 +115,13 @@ describe('User model', () => {
   });
 
   it('rejects a user without a password or password hash', async () => {
-    await expect(new User({
-      email: 'a@guc.edu.eg',
-      fullName: 'A',
-      role: 'advisor',
-    }).validate()).rejects.toThrow(/password/i);
+    await expect(
+      new User({
+        email: 'a@guc.edu.eg',
+        fullName: 'A',
+        role: 'advisor',
+      }).validate(),
+    ).rejects.toThrow(/password/i);
   });
 
   it('does not authenticate a plaintext or malformed stored password', async () => {

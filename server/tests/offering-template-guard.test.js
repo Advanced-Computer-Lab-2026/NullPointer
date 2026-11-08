@@ -19,8 +19,15 @@ let store;
 let templates; // what ScheduleTemplate.find returns
 
 const slot = (_id, assignedCount = 0) => ({
-  _id, type: 'lab', groupNumber: 1, day: 'Saturday', startTime: '08:30', endTime: '10:30',
-  room: 'C6.1', maxCapacity: 20, assignedCount,
+  _id,
+  type: 'lab',
+  groupNumber: 1,
+  day: 'Saturday',
+  startTime: '08:30',
+  endTime: '10:30',
+  room: 'C6.1',
+  maxCapacity: 20,
+  assignedCount,
 });
 
 // A query stand-in: chainable populate/select/lean, awaitable like a Mongoose query.
@@ -47,8 +54,15 @@ const template = (status) => ({ major: 'CS', semester: 6, groupNumber: 1, status
 beforeEach(() => {
   vi.restoreAllMocks();
   store = {
-    [O]: { _id: O, course: { code: 'CSEN 603' }, term: 't', instructors: ['X'], eligibleGroups: [],
-      isPublished: true, slots: [slot(S1), slot(S2)] },
+    [O]: {
+      _id: O,
+      course: { code: 'CSEN 603' },
+      term: 't',
+      instructors: ['X'],
+      eligibleGroups: [],
+      isPublished: true,
+      slots: [slot(S1), slot(S2)],
+    },
   };
   templates = [];
   vi.spyOn(RevokedToken, 'exists').mockResolvedValue(null);
@@ -58,7 +72,8 @@ beforeEach(() => {
   vi.spyOn(Offering, 'updateOne').mockImplementation(async (filter, update) => {
     const saved = store[String(filter._id)];
     if (update.$set) Object.assign(saved, update.$set);
-    if (update.$pull) saved.slots = saved.slots.filter((s) => String(s._id) !== String(update.$pull.slots._id));
+    if (update.$pull)
+      saved.slots = saved.slots.filter((s) => String(s._id) !== String(update.$pull.slots._id));
     return { matchedCount: 1, modifiedCount: 1 };
   });
   vi.spyOn(Offering, 'deleteOne').mockImplementation(async ({ _id }) => {
@@ -117,7 +132,9 @@ describe('REQ-026 deleting what a schedule template uses', () => {
     templates = [template('draft')];
     const refused = await auth(request(app).delete(`/api/offerings/${O}/slots/${S1}`));
     expect(refused.status).toBe(409);
-    expect(refused.body.message).toMatch(/^This slot is used by schedule template CS semester 6 group 1 \(draft\)/);
+    expect(refused.body.message).toMatch(
+      /^This slot is used by schedule template CS semester 6 group 1 \(draft\)/,
+    );
     expect(store[O].slots).toHaveLength(2);
 
     templates = [];

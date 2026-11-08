@@ -20,8 +20,12 @@ const greeting = () => {
 // to every page this role may open (the same links as the sidebar, grouped the same way).
 export default function HomePage() {
   const { user } = useAuth();
-  const items = navItems.filter((item) => item.group !== 'Account' && (!item.roles || item.roles.includes(user.role)));
-  const widgets = areaHomeWidgets.filter((widget) => !widget.roles || widget.roles.includes(user.role));
+  const items = navItems.filter(
+    (item) => item.group !== 'Account' && (!item.roles || item.roles.includes(user.role)),
+  );
+  const widgets = areaHomeWidgets.filter(
+    (widget) => !widget.roles || widget.roles.includes(user.role),
+  );
   const firstName = user.fullName?.split(' ')[0] ?? '';
 
   return (
@@ -31,7 +35,8 @@ export default function HomePage() {
           p: { xs: 3, md: 4 },
           borderRadius: 4,
           color: 'primary.contrastText',
-          background: (t) => `linear-gradient(135deg, ${palette(t).primary.dark}, ${palette(t).primary.main})`,
+          background: (t) =>
+            `linear-gradient(135deg, ${palette(t).primary.dark}, ${palette(t).primary.main})`,
         }}
       >
         <Typography variant="overline" sx={{ opacity: 0.85 }}>
@@ -40,13 +45,19 @@ export default function HomePage() {
         <Typography variant="h4" component="h1" sx={{ color: 'inherit' }}>
           Welcome, {user.fullName}
         </Typography>
-        <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ mt: 1.5, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}
+        >
           <Chip
             size="small"
             label={ROLE_LABELS[user.role] ?? user.role}
             sx={{ bgcolor: 'rgba(255,255,255,0.18)', color: 'inherit', fontWeight: 700 }}
           />
-          <Typography sx={{ opacity: 0.9 }}>Everything you can do in the scheduling system, in one place.</Typography>
+          <Typography sx={{ opacity: 0.9 }}>
+            Everything you can do in the scheduling system, in one place.
+          </Typography>
         </Stack>
       </Box>
 
@@ -61,7 +72,13 @@ export default function HomePage() {
         if (groupItems.length === 0) return null;
         return (
           <SectionCard key={group} title={group}>
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))' }}>
+            <Box
+              sx={{
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+              }}
+            >
               {groupItems.map(({ label, path, icon: Icon }) => (
                 <Card key={path}>
                   <CardActionArea component={RouterLink} to={path} sx={{ p: 2 }}>

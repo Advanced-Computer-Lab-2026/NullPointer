@@ -33,7 +33,9 @@ afterEach(() => vi.restoreAllMocks());
 
 // Sends a request through genuine JWT authentication.
 function authenticated(method, path) {
-  return request(app)[method](path).set('Authorization', `Bearer ${signToken(admin)}`);
+  return request(app)
+    [method](path)
+    .set('Authorization', `Bearer ${signToken(admin)}`);
 }
 
 describe('REQ-016 academic term creation', () => {
@@ -43,7 +45,9 @@ describe('REQ-016 academic term creation', () => {
     expect(response.status).toBe(201);
     expect(response.body.success).toBe(true);
     expect(response.body.data.term).toMatchObject({
-      academicYear: '2026/2027', season, termStart: '2026-08-31T21:00:00.000Z',
+      academicYear: '2026/2027',
+      season,
+      termStart: '2026-08-31T21:00:00.000Z',
     });
     expect(response.body.data.term._id).toMatch(/^[a-f0-9]{24}$/);
     expect(response.body.data.term.createdAt).toBeDefined();
@@ -65,7 +69,8 @@ describe('REQ-016 academic term creation', () => {
 
   // Every other existing stakeholder is excluded from administrator writes.
   it.each(['advisor', 'coordinator', 'normal_student', 'advising_student'])(
-    'rejects role %s', async (role) => {
+    'rejects role %s',
+    async (role) => {
       User.findById.mockResolvedValue({ ...admin, role });
       const response = await authenticated('post', '/api/terms').send(termPayload());
       expect(response.status).toBe(403);
@@ -91,9 +96,13 @@ describe('REQ-016 academic term creation', () => {
 
   // Unknown fields are still stripped while invalid chronology is rejected.
   it('rejects reversed date chronology and strips unknown fields', async () => {
-    const response = await authenticated('post', '/api/terms').send(termPayload({
-      termStart: '2029-01-01T00:00:00Z', termEnd: '2020-01-01T00:00:00Z', injected: true,
-    }));
+    const response = await authenticated('post', '/api/terms').send(
+      termPayload({
+        termStart: '2029-01-01T00:00:00Z',
+        termEnd: '2020-01-01T00:00:00Z',
+        injected: true,
+      }),
+    );
     expect(response.status).toBe(400);
     expect(response.body.details).toContainEqual(expect.objectContaining({ path: 'termEnd' }));
     expect(Term.create).not.toHaveBeenCalled();
@@ -102,7 +111,8 @@ describe('REQ-016 academic term creation', () => {
   // MongoDB uniqueness errors must expose the documented conflict status.
   it('maps duplicate year/season to 409', async () => {
     Term.create.mockRejectedValue({
-      code: 11000, keyValue: { academicYear: '2026/2027', season: 'Winter' },
+      code: 11000,
+      keyValue: { academicYear: '2026/2027', season: 'Winter' },
     });
     const response = await authenticated('post', '/api/terms').send(termPayload());
     expect(response.status).toBe(409);
@@ -113,15 +123,17 @@ describe('REQ-016 academic term creation', () => {
 describe('REQ-017 academic term update', () => {
   // A partial patch must preserve all unspecified fields and return the final record.
   it('updates only the selected fields with atomic validated persistence', async () => {
-    const response = await authenticated('patch', `/api/terms/${termId}`)
-      .send({ season: 'Spring' });
+    const response = await authenticated('patch', `/api/terms/${termId}`).send({
+      season: 'Spring',
+    });
     expect(response.status).toBe(200);
     expect(response.body.data.term).toMatchObject({ season: 'Spring', academicYear: '2026/2027' });
     expect(response.body.data.term.swapDeadline).toBe('2026-09-20T20:59:59.000Z');
     expect(Term.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: termId, updatedAt: expect.any(Date) },
       { $set: { season: 'Spring' } },
-      { returnDocument: 'after', runValidators: true });
+      { returnDocument: 'after', runValidators: true },
+    );
   });
 
   // Administration is permitted to extend an expired deadline without workflow mutation.
@@ -139,16 +151,20 @@ describe('REQ-017 academic term update', () => {
 
   // All documented term fields remain administratively editable.
   it('updates identity and all dates together', async () => {
-    const response = await authenticated('patch', `/api/terms/${termId}`).send(termPayload({
-      academicYear: '2027/2028', season: 'Summer',
-    }));
+    const response = await authenticated('patch', `/api/terms/${termId}`).send(
+      termPayload({
+        academicYear: '2027/2028',
+        season: 'Summer',
+      }),
+    );
     expect(response.status).toBe(200);
     expect(response.body.data.term.academicYear).toBe('2027/2028');
   });
 
   // Empty or invalid patches must not become silent successful no-ops.
   it.each([
-    ['empty', {}], ['unknown only', { injected: true }],
+    ['empty', {}],
+    ['unknown only', { injected: true }],
     ['timezone missing', { swapDeadline: '2026-10-03T12:00:00' }],
     ['nonconsecutive', { academicYear: '2027/2029' }],
   ])('rejects %s patch', async (_name, changes) => {
@@ -167,8 +183,9 @@ describe('REQ-017 academic term update', () => {
   // A deleted or unavailable term must return the documented not-found envelope.
   it('returns 404 for a missing term', async () => {
     Term.findById.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
-    const response = await authenticated('patch', `/api/terms/${termId}`)
-      .send({ season: 'Spring' });
+    const response = await authenticated('patch', `/api/terms/${termId}`).send({
+      season: 'Spring',
+    });
     expect(response.status).toBe(404);
     expect(response.body.success).toBe(false);
   });
@@ -176,10 +193,12 @@ describe('REQ-017 academic term update', () => {
   // Database conflicts remain distinguishable from other server failures.
   it('returns 409 for duplicate updated identity', async () => {
     Term.findOneAndUpdate.mockRejectedValue({
-      code: 11000, keyValue: { academicYear: '2026/2027' },
+      code: 11000,
+      keyValue: { academicYear: '2026/2027' },
     });
-    const response = await authenticated('patch', `/api/terms/${termId}`)
-      .send({ season: 'Spring' });
+    const response = await authenticated('patch', `/api/terms/${termId}`).send({
+      season: 'Spring',
+    });
     expect(response.status).toBe(409);
   });
 
@@ -202,8 +221,9 @@ describe('REQ-016 strict deadline boundary', () => {
     const deadline = new Date('2026-10-03T12:00:00Z');
     vi.spyOn(Date, 'now').mockReturnValue(deadline.getTime() + offset);
     if (offset > 0) {
-      expect(() => assertDeadlineOpen(deadline))
-        .toThrow(expect.objectContaining({ statusCode: 403 }));
+      expect(() => assertDeadlineOpen(deadline)).toThrow(
+        expect.objectContaining({ statusCode: 403 }),
+      );
     } else {
       expect(() => assertDeadlineOpen(deadline)).not.toThrow();
     }

@@ -12,10 +12,10 @@ import { notifyEvent } from './notification.service.js';
 
 // after the change is saved (not inside runInTransaction):
 await notifyEvent('slotChange.decided', {
-  users: [student.user],      // user ids for events sent to named people (a Student's `user` field)
-  actor: viewer._id,          // optional: never notified about their own action
-  requestId: request._id,     // optional: what the notification links to
-  decision: 'approved',       // details the event message uses
+  users: [student.user], // user ids for events sent to named people (a Student's `user` field)
+  actor: viewer._id, // optional: never notified about their own action
+  requestId: request._id, // optional: what the notification links to
+  decision: 'approved', // details the event message uses
   courseCode: 'CSEN 601',
   note: responseNote,
 });
@@ -40,7 +40,11 @@ File: `server/src/utils/transaction.js`. Use it when one action changes more tha
 import { runInTransaction } from '../utils/transaction.js';
 
 const result = await runInTransaction(async (session) => {
-  const seat = await Offering.updateOne(filter, { $inc: { 'slots.$.assignedCount': 1 } }, { session });
+  const seat = await Offering.updateOne(
+    filter,
+    { $inc: { 'slots.$.assignedCount': 1 } },
+    { session },
+  );
   if (seat.modifiedCount !== 1) throw ApiError.conflict('No seats left');
   await Schedule.updateOne({ _id: schedule._id }, update, { session });
   return schedule._id;
@@ -63,12 +67,18 @@ import { ADVISING_WORKFLOW_STATUSES, ROLES, SLOT_CHANGE_STATUS } from '../../con
 
 export default {
   name: 'slotChange',
-  priority: 50,                                    // base schedule rules are 10; the highest result wins
+  priority: 50, // base schedule rules are 10; the highest result wins
   async evaluate({ student, role }) {
     if (role !== ROLES.ADVISING_STUDENT) return null;
-    const pending = await SlotChangeRequest.exists({ student: student._id, status: SLOT_CHANGE_STATUS.PENDING });
-    if (!pending) return null;                     // null = this rule does not apply
-    return { workflowStatus: ADVISING_WORKFLOW_STATUSES.CHANGE_REQUEST_PENDING, blockingStep: 'Slot-change request decision' };
+    const pending = await SlotChangeRequest.exists({
+      student: student._id,
+      status: SLOT_CHANGE_STATUS.PENDING,
+    });
+    if (!pending) return null; // null = this rule does not apply
+    return {
+      workflowStatus: ADVISING_WORKFLOW_STATUSES.CHANGE_REQUEST_PENDING,
+      blockingStep: 'Slot-change request decision',
+    };
   },
 };
 ```
@@ -82,9 +92,14 @@ export default {
 ```js
 import { paginate, parsePage } from '../utils/pagination.js';
 
-const { page, limit } = parsePage(req.query);                       // ?page=2&limit=20, safe defaults, limit at most 100
-const { items, meta } = await paginate(SwapRequest, filter, { page, limit, sort: { createdAt: -1 }, populate: 'student' });
-res.json({ success: true, data: { items, meta } });                  // meta = { page, limit, total, pages }
+const { page, limit } = parsePage(req.query); // ?page=2&limit=20, safe defaults, limit at most 100
+const { items, meta } = await paginate(SwapRequest, filter, {
+  page,
+  limit,
+  sort: { createdAt: -1 },
+  populate: 'student',
+});
+res.json({ success: true, data: { items, meta } }); // meta = { page, limit, total, pages }
 ```
 
 ## 5. Constants

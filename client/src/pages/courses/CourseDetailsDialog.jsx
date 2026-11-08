@@ -118,7 +118,12 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
         )}
       </DialogContent>
       <DialogActions>
-        <Button color="error" disabled={!course} onClick={() => onDelete(course)} sx={{ mr: 'auto' }}>
+        <Button
+          color="error"
+          disabled={!course}
+          onClick={() => onDelete(course)}
+          sx={{ mr: 'auto' }}
+        >
           Delete
         </Button>
         <Button onClick={onClose}>Close</Button>

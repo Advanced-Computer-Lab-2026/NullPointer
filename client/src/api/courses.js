@@ -2,7 +2,9 @@ import http from './http';
 
 // GET /api/courses?page=1&limit=20 -> { courses, meta: { page, limit, total, pages } }
 export const getCourses = ({ page = 1, limit = 20 } = {}) =>
-  http.get('/courses', { params: { page, limit } }).then((res) => ({ courses: res.data.data, meta: res.data.meta }));
+  http
+    .get('/courses', { params: { page, limit } })
+    .then((res) => ({ courses: res.data.data, meta: res.data.meta }));
 
 // GET /api/courses/:id -> one course
 export const getCourse = (id) => http.get(`/courses/${id}`).then((res) => res.data.data);
@@ -11,7 +13,8 @@ export const getCourse = (id) => http.get(`/courses/${id}`).then((res) => res.da
 export const createCourse = (body) => http.post('/courses', body).then((res) => res.data.data);
 
 // PATCH /api/courses/:id -> the updated course; send only the fields that changed (REQ-20)
-export const updateCourse = (id, changes) => http.patch(`/courses/${id}`, changes).then((res) => res.data.data);
+export const updateCourse = (id, changes) =>
+  http.patch(`/courses/${id}`, changes).then((res) => res.data.data);
 
 // DELETE /api/courses/:id -> { _id, code, name, removedFromPrerequisites } (REQ-21)
 export const deleteCourse = (id) => http.delete(`/courses/${id}`).then((res) => res.data.data);

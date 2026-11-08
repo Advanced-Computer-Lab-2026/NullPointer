@@ -15,7 +15,11 @@ beforeEach(() => {
 
 describe('notifyEvent', () => {
   it('notifies the named users once each, with the event type, title and reference', async () => {
-    const result = await notifyEvent('swap.completed', { users: ['u1', 'u2', 'u1'], newGroup: 4, requestId: 'r1' });
+    const result = await notifyEvent('swap.completed', {
+      users: ['u1', 'u2', 'u1'],
+      newGroup: 4,
+      requestId: 'r1',
+    });
     expect(result).toEqual({ sent: 2 });
     expect(Notification.create).toHaveBeenCalledTimes(2);
     expect(Notification.create).toHaveBeenCalledWith(
@@ -37,8 +41,13 @@ describe('notifyEvent', () => {
   });
 
   it('sends role events to every active user of that role', async () => {
-    User.find.mockReturnValue({ select: () => ({ lean: async () => [{ _id: 'c1' }, { _id: 'c2' }] }) });
-    const result = await notifyEvent('graduationPlan.submitted', { advisorName: 'Dr Mona', studentName: 'Layla' });
+    User.find.mockReturnValue({
+      select: () => ({ lean: async () => [{ _id: 'c1' }, { _id: 'c2' }] }),
+    });
+    const result = await notifyEvent('graduationPlan.submitted', {
+      advisorName: 'Dr Mona',
+      studentName: 'Layla',
+    });
     expect(User.find).toHaveBeenCalledWith({ role: 'coordinator', isActive: true });
     expect(result.sent).toBe(2);
     expect(Notification.create.mock.calls[0][0].message).toContain('Dr Mona');
@@ -51,11 +60,17 @@ describe('notifyEvent', () => {
   });
 
   it('throws for an unknown event key outside production, so a typo is caught', async () => {
-    await expect(notifyEvent('swap.complete', { users: ['u1'] })).rejects.toThrow(/Unknown notification event/);
+    await expect(notifyEvent('swap.complete', { users: ['u1'] })).rejects.toThrow(
+      /Unknown notification event/,
+    );
   });
 
   it('keeps titles and messages inside the model limits', async () => {
-    await notifyEvent('slotChange.decided', { users: ['u1'], decision: 'approved', note: 'x'.repeat(2000) });
+    await notifyEvent('slotChange.decided', {
+      users: ['u1'],
+      decision: 'approved',
+      note: 'x'.repeat(2000),
+    });
     const saved = Notification.create.mock.calls[0][0];
     expect(saved.title.length).toBeLessThanOrEqual(120);
     expect(saved.message.length).toBeLessThanOrEqual(1000);
@@ -63,7 +78,9 @@ describe('notifyEvent', () => {
 
   it('has a recipients rule on every catalogue entry', () => {
     for (const [key, event] of Object.entries(NOTIFICATION_EVENTS)) {
-      expect(event.recipients === 'users' || typeof event.recipients?.role === 'string', key).toBe(true);
+      expect(event.recipients === 'users' || typeof event.recipients?.role === 'string', key).toBe(
+        true,
+      );
     }
   });
 });

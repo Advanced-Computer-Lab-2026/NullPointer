@@ -64,16 +64,23 @@ const send = (user, text, { filename = 'courses.csv', field = 'file' } = {}) => 
     User.findById.mockResolvedValue(user);
     req.set('Authorization', `Bearer ${signToken(user)}`);
   }
-  if (text !== undefined) req.attach(field, Buffer.isBuffer(text) ? text : Buffer.from(text), filename);
+  if (text !== undefined)
+    req.attach(field, Buffer.isBuffer(text) ? text : Buffer.from(text), filename);
   return req;
 };
 
 const existingCodes = (...codes) =>
-  Course.find.mockReturnValue({ select: vi.fn().mockResolvedValue(codes.map((code) => ({ code }))) });
+  Course.find.mockReturnValue({
+    select: vi.fn().mockResolvedValue(codes.map((code) => ({ code }))),
+  });
 
 let session;
 // The operations that were sent to bulkWrite, as { filter, $set, upsert } for easy checks.
-const operations = () => Course.bulkWrite.mock.calls[0][0].map((op) => ({ ...op.updateOne, $set: op.updateOne.update.$set }));
+const operations = () =>
+  Course.bulkWrite.mock.calls[0][0].map((op) => ({
+    ...op.updateOne,
+    $set: op.updateOne.update.$set,
+  }));
 const detailPaths = (res) => res.body.details.map((detail) => detail.path);
 
 beforeEach(() => {
@@ -158,7 +165,14 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('11. names every missing required column in one error', async () => {
       const res = await send(admin, 'code,name\nCSEN 9001,Imported Course');
       expect(res.status).toBe(400);
-      for (const column of ['creditHours', 'type', 'majors', 'recommendedSemesters', 'offeringSeasons', 'prerequisites']) {
+      for (const column of [
+        'creditHours',
+        'type',
+        'majors',
+        'recommendedSemesters',
+        'offeringSeasons',
+        'prerequisites',
+      ]) {
         expect(res.body.message).toContain(column);
       }
     });
@@ -176,7 +190,9 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('14. has no limit on the number of course rows', async () => {
-      const lines = Array.from({ length: 1001 }, (_, index) => row({ code: `CSEN ${1000 + index}` }));
+      const lines = Array.from({ length: 1001 }, (_, index) =>
+        row({ code: `CSEN ${1000 + index}` }),
+      );
       const res = await send(admin, csv(...lines));
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(1001);
@@ -218,7 +234,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('18. skips blank lines and still reports the row number of the file line', async () => {
-      const res = await send(admin, `${HEADER}\n\n${row()}\n\n${row({ code: 'CSEN 9002', type: 'invalid' })}\n`);
+      const res = await send(
+        admin,
+        `${HEADER}\n\n${row()}\n\n${row({ code: 'CSEN 9002', type: 'invalid' })}\n`,
+      );
       expect(res.status).toBe(400);
       expect(detailPaths(res)).toEqual(['row 5: type']);
     });
@@ -248,7 +267,12 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('20. reads MAJOR:number pairs into recommended semesters with numbers', async () => {
       const res = await send(
         admin,
-        csv(row({ majors: `${major}|${otherMajor}`, recommendedSemesters: `${major}:3|${otherMajor}:10` })),
+        csv(
+          row({
+            majors: `${major}|${otherMajor}`,
+            recommendedSemesters: `${major}:3|${otherMajor}:10`,
+          }),
+        ),
       );
       expect(res.status).toBe(200);
       expect(operations()[0].$set.recommendedSemesters).toEqual([
@@ -279,7 +303,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('24. rejects an invalid major', async () => {
-      const res = await send(admin, csv(row({ majors: 'INVALID', recommendedSemesters: 'INVALID:3' })));
+      const res = await send(
+        admin,
+        csv(row({ majors: 'INVALID', recommendedSemesters: 'INVALID:3' })),
+      );
       expect(res.status).toBe(400);
       expect(res.body.details.length).toBeGreaterThan(0);
       expect(detailPaths(res).every((path) => path.startsWith('row 2'))).toBe(true);
@@ -312,7 +339,9 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('29. rejects a selected major that has no recommended semester', async () => {
       const res = await send(admin, csv(row({ majors: `${major}|${otherMajor}` })));
       expect(res.status).toBe(400);
-      expect(JSON.stringify(res.body.details)).toContain('Every selected major needs a recommended semester');
+      expect(JSON.stringify(res.body.details)).toContain(
+        'Every selected major needs a recommended semester',
+      );
     });
 
     it('30. rejects the same code twice and says which row it repeats', async () => {
@@ -331,7 +360,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('32. accepts a prerequisite that is a course in the same file', async () => {
-      const res = await send(admin, csv(row({ code: 'CSEN 9002', prerequisites: 'CSEN 9001' }), row()));
+      const res = await send(
+        admin,
+        csv(row({ code: 'CSEN 9002', prerequisites: 'CSEN 9001' }), row()),
+      );
       expect(res.status).toBe(200);
       expect(res.body.data.created).toBe(2);
     });
@@ -351,7 +383,13 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
 
     it('35. reads the database once for the whole file', async () => {
       existingCodes('CSEN 9100');
-      await send(admin, csv(row({ prerequisites: 'CSEN 9100' }), row({ code: 'CSEN 9002', prerequisites: 'CSEN 9100' })));
+      await send(
+        admin,
+        csv(
+          row({ prerequisites: 'CSEN 9100' }),
+          row({ code: 'CSEN 9002', prerequisites: 'CSEN 9100' }),
+        ),
+      );
       expect(Course.find).toHaveBeenCalledTimes(1);
     });
   });
@@ -378,7 +416,11 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('38. reports the errors of all the rows, not only the first', async () => {
       const res = await send(
         admin,
-        csv(row({ type: 'a' }), row({ code: 'CSEN 9002', creditHours: 'x' }), row({ code: 'CSEN 9003', name: '' })),
+        csv(
+          row({ type: 'a' }),
+          row({ code: 'CSEN 9002', creditHours: 'x' }),
+          row({ code: 'CSEN 9003', name: '' }),
+        ),
       );
       expect(res.status).toBe(400);
       expect(res.body.message).toBe('Import failed: 3 invalid row(s), nothing was imported');
@@ -386,7 +428,9 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('39. lists every error, with no limit', async () => {
-      const lines = Array.from({ length: 150 }, (_, index) => row({ code: `CSEN ${1000 + index}`, type: 'invalid' }));
+      const lines = Array.from({ length: 150 }, (_, index) =>
+        row({ code: `CSEN ${1000 + index}`, type: 'invalid' }),
+      );
       const res = await send(admin, csv(...lines));
       expect(res.status).toBe(400);
       expect(res.body.details).toHaveLength(150);
@@ -430,7 +474,11 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
 
     it('43. sets the hours given in the file', async () => {
       await send(admin, csv(row({ lectureHours: '3', tutorialHours: '2', labHours: '1' })));
-      expect(operations()[0].$set).toMatchObject({ lectureHours: 3, tutorialHours: 2, labHours: 1 });
+      expect(operations()[0].$set).toMatchObject({
+        lectureHours: 3,
+        tutorialHours: 2,
+        labHours: 1,
+      });
     });
 
     it('44. rejects a file without a prerequisites column and names it', async () => {
@@ -512,7 +560,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('54. accepts a prerequisite that is a course of the same file written in another case', async () => {
-      const res = await send(admin, csv(row({ code: 'CSEN 9002', prerequisites: 'csen 9001' }), row()));
+      const res = await send(
+        admin,
+        csv(row({ code: 'CSEN 9002', prerequisites: 'csen 9001' }), row()),
+      );
       expect(res.status).toBe(200);
       expect(operations()[0].$set.prerequisites).toEqual(['CSEN 9001']);
     });
@@ -536,7 +587,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('57. keeps the row numbers of the rows after an empty row', async () => {
-      const res = await send(admin, csv(row(), emptyRow, row({ code: 'CSEN 9002', type: 'invalid' })));
+      const res = await send(
+        admin,
+        csv(row(), emptyRow, row({ code: 'CSEN 9002', type: 'invalid' })),
+      );
       expect(res.status).toBe(400);
       expect(detailPaths(res)).toEqual(['row 4: type']);
     });
@@ -583,7 +637,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('64. accepts credit hours of exactly 1', async () => {
-      const res = await send(admin, csv(row({ creditHours: '1', lectureHours: '1', tutorialHours: '0', labHours: '0' })));
+      const res = await send(
+        admin,
+        csv(row({ creditHours: '1', lectureHours: '1', tutorialHours: '0', labHours: '0' })),
+      );
       expect(res.status).toBe(200);
       expect(operations()[0].$set.creditHours).toBe(1);
     });
@@ -591,7 +648,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
 
   describe('error paths have no list positions', () => {
     it('65. names the field without ".0" for an invalid major', async () => {
-      const res = await send(admin, csv(row({ majors: 'INVALID', recommendedSemesters: `${major}:3` })));
+      const res = await send(
+        admin,
+        csv(row({ majors: 'INVALID', recommendedSemesters: `${major}:3` })),
+      );
       expect(res.status).toBe(400);
       expect(detailPaths(res)).toContain('row 2: majors');
       expect(detailPaths(res).some((path) => /\.\d+/.test(path))).toBe(false);
@@ -614,7 +674,10 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
       const res = await send(admin, csv(row({ offeringSeasons: 'Fall' })));
       expect(res.status).toBe(400);
       expect(res.body.details).toEqual([
-        { path: 'row 2: offeringSeasons', message: 'offeringSeasons must be one of [Winter, Spring, Summer]' },
+        {
+          path: 'row 2: offeringSeasons',
+          message: 'offeringSeasons must be one of [Winter, Spring, Summer]',
+        },
       ]);
     });
 
@@ -622,14 +685,23 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
       const res = await send(admin, csv(row({ recommendedSemesters: 'XXXX:3' })));
       expect(res.status).toBe(400);
       const messages = res.body.details.map((detail) => detail.message);
-      expect(messages.some((message) => message.startsWith('recommendedSemesters.major must be one of'))).toBe(true);
+      expect(
+        messages.some((message) => message.startsWith('recommendedSemesters.major must be one of')),
+      ).toBe(true);
       expect(messages.some((message) => /\[\d+\]/.test(message))).toBe(false);
     });
 
     it('70. leaves the list position out of every message, for every field', async () => {
       const res = await send(
         admin,
-        csv(row({ majors: 'XXXX', offeringSeasons: 'Fall', prerequisites: 'bad', recommendedSemesters: 'XXXX:3' })),
+        csv(
+          row({
+            majors: 'XXXX',
+            offeringSeasons: 'Fall',
+            prerequisites: 'bad',
+            recommendedSemesters: 'XXXX:3',
+          }),
+        ),
       );
       expect(res.status).toBe(400);
       const everything = JSON.stringify(res.body.details);
@@ -647,7 +719,12 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('72. saves majors written in small letters as the official majors', async () => {
       await send(
         admin,
-        csv(row({ majors: `${major.toLowerCase()}|${otherMajor.toLowerCase()}`, recommendedSemesters: `${major}:3|${otherMajor}:4` })),
+        csv(
+          row({
+            majors: `${major.toLowerCase()}|${otherMajor.toLowerCase()}`,
+            recommendedSemesters: `${major}:3|${otherMajor}:4`,
+          }),
+        ),
       );
       expect(operations()[0].$set.majors).toEqual([major, otherMajor]);
     });
@@ -655,7 +732,12 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     it('73. saves the majors of the recommended semesters with the official spelling', async () => {
       await send(
         admin,
-        csv(row({ majors: `${major}|${otherMajor}`, recommendedSemesters: `${major.toLowerCase()}:3|${otherMajor.toLowerCase()}:4` })),
+        csv(
+          row({
+            majors: `${major}|${otherMajor}`,
+            recommendedSemesters: `${major.toLowerCase()}:3|${otherMajor.toLowerCase()}:4`,
+          }),
+        ),
       );
       expect(operations()[0].$set.recommendedSemesters).toEqual([
         { major, semester: 3 },
@@ -669,13 +751,19 @@ describe('REQ-128 - POST /api/courses/import (import courses from a CSV file)', 
     });
 
     it('75. accepts the official spelling as before', async () => {
-      const res = await send(admin, csv(row({ type: 'huma', offeringSeasons: `${season}|${otherSeason}` })));
+      const res = await send(
+        admin,
+        csv(row({ type: 'huma', offeringSeasons: `${season}|${otherSeason}` })),
+      );
       expect(res.status).toBe(200);
       expect(operations()[0].$set.offeringSeasons).toEqual([season, otherSeason]);
     });
 
     it('76. still rejects a value that is not an official one, in any case', async () => {
-      const res = await send(admin, csv(row({ offeringSeasons: 'autumn', type: 'mandatory', majors: 'xxxx' })));
+      const res = await send(
+        admin,
+        csv(row({ offeringSeasons: 'autumn', type: 'mandatory', majors: 'xxxx' })),
+      );
       expect(res.status).toBe(400);
       const paths = new Set(detailPaths(res));
       expect(paths.has('row 2: offeringSeasons')).toBe(true);

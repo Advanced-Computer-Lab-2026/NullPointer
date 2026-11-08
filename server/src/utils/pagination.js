@@ -16,10 +16,19 @@ export function parsePage(query = {}, { defaultLimit = DEFAULT_LIMIT, maxLimit =
   return { page, limit, skip: (page - 1) * limit };
 }
 
-export const buildMeta = ({ page, limit, total }) => ({ page, limit, total, pages: Math.ceil(total / limit) });
+export const buildMeta = ({ page, limit, total }) => ({
+  page,
+  limit,
+  total,
+  pages: Math.ceil(total / limit),
+});
 
 // Runs the page query and the count together. `options`: page, limit, sort, select, populate, lean (default true).
-export async function paginate(Model, filter = {}, { page = 1, limit = DEFAULT_LIMIT, sort, select, populate, lean = true } = {}) {
+export async function paginate(
+  Model,
+  filter = {},
+  { page = 1, limit = DEFAULT_LIMIT, sort, select, populate, lean = true } = {},
+) {
   let query = Model.find(filter);
   if (sort) query = query.sort(sort);
   if (select) query = query.select(select);

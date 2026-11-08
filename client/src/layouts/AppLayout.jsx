@@ -49,14 +49,18 @@ export default function AppLayout() {
   );
   const sections = useMemo(
     () =>
-      NAV_GROUPS.map((group) => ({ group, items: visibleItems.filter((item) => item.group === group) })).filter(
-        (section) => section.items.length > 0,
-      ),
+      NAV_GROUPS.map((group) => ({
+        group,
+        items: visibleItems.filter((item) => item.group === group),
+      })).filter((section) => section.items.length > 0),
     [visibleItems],
   );
   const ungrouped = visibleItems.filter((item) => !NAV_GROUPS.includes(item.group));
 
-  const trail = useMemo(() => buildTrail(location.pathname, visibleItems), [location.pathname, visibleItems]);
+  const trail = useMemo(
+    () => buildTrail(location.pathname, visibleItems),
+    [location.pathname, visibleItems],
+  );
   const back = backTarget(trail);
 
   // Ctrl+K / Cmd+K opens the page search.
@@ -81,7 +85,10 @@ export default function AppLayout() {
     borderRadius: 2,
     color: (t) => palette(t).sidebar?.muted,
     '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 38 },
-    '&:hover': { bgcolor: (t) => palette(t).sidebar?.active, color: (t) => palette(t).sidebar?.contrastText },
+    '&:hover': {
+      bgcolor: (t) => palette(t).sidebar?.active,
+      color: (t) => palette(t).sidebar?.contrastText,
+    },
     '&.active': {
       bgcolor: (t) => palette(t).sidebar?.active,
       color: (t) => palette(t).sidebar?.contrastText,
@@ -92,9 +99,19 @@ export default function AppLayout() {
   const renderLink = (item, props = {}) => {
     const Icon = item.icon;
     return (
-      <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={closeNavigation} sx={linkSx} {...props}>
+      <ListItemButton
+        key={item.path}
+        component={NavLink}
+        to={item.path}
+        onClick={closeNavigation}
+        sx={linkSx}
+        {...props}
+      >
         <ListItemIcon>{Icon ? <Icon fontSize="small" /> : null}</ListItemIcon>
-        <ListItemText primary={item.label} slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }} />
+        <ListItemText
+          primary={item.label}
+          slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }}
+        />
       </ListItemButton>
     );
   };
@@ -111,7 +128,16 @@ export default function AppLayout() {
       }}
     >
       <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 3, py: 2.5 }}>
-        <Box sx={{ display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 2.5, bgcolor: 'primary.main' }}>
+        <Box
+          sx={{
+            display: 'grid',
+            placeItems: 'center',
+            width: 36,
+            height: 36,
+            borderRadius: 2.5,
+            bgcolor: 'primary.main',
+          }}
+        >
           <EventAvailableIcon fontSize="small" sx={{ color: 'primary.contrastText' }} />
         </Box>
         <Box>
@@ -127,14 +153,21 @@ export default function AppLayout() {
           <Box key={group} sx={{ mt: 1.5 }}>
             <Typography
               variant="overline"
-              sx={{ px: 3.5, display: 'block', color: (t) => palette(t).sidebar?.muted, opacity: 0.8 }}
+              sx={{
+                px: 3.5,
+                display: 'block',
+                color: (t) => palette(t).sidebar?.muted,
+                opacity: 0.8,
+              }}
             >
               {group}
             </Typography>
             {items.map((item) => renderLink(item))}
           </Box>
         ))}
-        {ungrouped.length > 0 && <Box sx={{ mt: 1.5 }}>{ungrouped.map((item) => renderLink(item))}</Box>}
+        {ungrouped.length > 0 && (
+          <Box sx={{ mt: 1.5 }}>{ungrouped.map((item) => renderLink(item))}</Box>
+        )}
       </List>
     </Box>
   );
@@ -145,7 +178,12 @@ export default function AppLayout() {
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
       <Drawer
         variant="permanent"
-        sx={{ display: { xs: 'none', md: 'block' }, width: DRAWER_WIDTH, flexShrink: 0, '& .MuiDrawer-paper': paperSx }}
+        sx={{
+          display: { xs: 'none', md: 'block' },
+          width: DRAWER_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': paperSx,
+        }}
       >
         {navigation}
       </Drawer>
@@ -163,7 +201,12 @@ export default function AppLayout() {
           position="sticky"
           color="inherit"
           elevation={0}
-          sx={{ bgcolor: 'background.paper', color: 'text.primary', borderBottom: 1, borderColor: 'divider' }}
+          sx={{
+            bgcolor: 'background.paper',
+            color: 'text.primary',
+            borderBottom: 1,
+            borderColor: 'divider',
+          }}
         >
           <Toolbar sx={{ gap: 1 }}>
             <IconButton
@@ -186,7 +229,10 @@ export default function AppLayout() {
                 fontWeight: 500,
               }}
             >
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, flexGrow: 1, textAlign: 'left' }}>
+              <Box
+                component="span"
+                sx={{ display: { xs: 'none', sm: 'inline' }, flexGrow: 1, textAlign: 'left' }}
+              >
                 Search pages
               </Box>
               <Box
@@ -236,11 +282,22 @@ export default function AppLayout() {
               <Breadcrumbs aria-label="Breadcrumb" sx={{ minWidth: 0 }}>
                 {trail.map((crumb, position) =>
                   position === trail.length - 1 ? (
-                    <Typography key={crumb.to} color="text.primary" aria-current="page" sx={{ fontWeight: 600 }}>
+                    <Typography
+                      key={crumb.to}
+                      color="text.primary"
+                      aria-current="page"
+                      sx={{ fontWeight: 600 }}
+                    >
                       {crumb.label}
                     </Typography>
                   ) : (
-                    <Link key={crumb.to} component={RouterLink} to={crumb.to} underline="hover" color="text.secondary">
+                    <Link
+                      key={crumb.to}
+                      component={RouterLink}
+                      to={crumb.to}
+                      underline="hover"
+                      color="text.secondary"
+                    >
                       {crumb.label}
                     </Link>
                   ),
@@ -252,7 +309,11 @@ export default function AppLayout() {
         </Box>
       </Box>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={visibleItems} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={visibleItems}
+      />
     </Box>
   );
 }

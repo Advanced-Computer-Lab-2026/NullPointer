@@ -62,7 +62,9 @@ const toForm = (course) => ({
   labHours: String(course.labHours),
   type: course.type,
   majors: course.majors,
-  semesters: Object.fromEntries(course.recommendedSemesters.map((s) => [s.major, String(s.semester)])),
+  semesters: Object.fromEntries(
+    course.recommendedSemesters.map((s) => [s.major, String(s.semester)]),
+  ),
   offeringSeasons: course.offeringSeasons,
   prerequisites: course.prerequisites,
 });
@@ -87,8 +89,10 @@ function getChanges(form, original) {
     if (Number(form[key] || 0) !== original[key]) changes[key] = Number(form[key] || 0);
   }
   if (form.type !== original.type) changes.type = form.type;
-  if (!sameSet(form.offeringSeasons, original.offeringSeasons)) changes.offeringSeasons = form.offeringSeasons;
-  if (!sameSet(form.prerequisites, original.prerequisites)) changes.prerequisites = form.prerequisites;
+  if (!sameSet(form.offeringSeasons, original.offeringSeasons))
+    changes.offeringSeasons = form.offeringSeasons;
+  if (!sameSet(form.prerequisites, original.prerequisites))
+    changes.prerequisites = form.prerequisites;
 
   const semesters = toSemesterList(form);
   const originalSemesters = original.recommendedSemesters.map((s) => `${s.major}:${s.semester}`);
@@ -134,7 +138,9 @@ function getMissingErrors(form) {
   if (
     !errors.creditHours &&
     HOUR_KEYS.every((key) => !errors[key]) &&
-    Math.abs(Number(form.creditHours) - HOUR_KEYS.reduce((total, key) => total + Number(form[key]), 0)) >= 1e-9
+    Math.abs(
+      Number(form.creditHours) - HOUR_KEYS.reduce((total, key) => total + Number(form[key]), 0),
+    ) >= 1e-9
   ) {
     errors.creditHours = 'Credit hours must equal lecture + tutorial + lab hours';
   }
@@ -142,7 +148,8 @@ function getMissingErrors(form) {
   if (!form.majors.length) errors.majors = 'Select at least one major';
   if (!form.offeringSeasons.length) errors.offeringSeasons = 'Select at least one season';
   const semesters = toSemesterList(form);
-  if (!semesters.length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  if (!semesters.length)
+    errors.recommendedSemesters = 'At least one recommended semester is required';
   else if (form.majors.some((major) => !semesters.some((entry) => entry.major === major))) {
     errors.recommendedSemesters = 'Every selected major needs a recommended semester';
   }
@@ -227,21 +234,28 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
     if (/^\d*\.?\d*$/.test(value)) setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const setField = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const setField = (key) => (event) =>
+    setForm((current) => ({ ...current, [key]: event.target.value }));
 
   const setMajors = (event) => {
-    const value = typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
+    const value =
+      typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
     const majors = MAJOR_CODES.filter((m) => value.includes(m));
     // A semester row belongs to a selected major: deselecting the major removes its row.
     setForm((current) => ({
       ...current,
       majors,
-      semesters: Object.fromEntries(Object.entries(current.semesters).filter(([major]) => majors.includes(major))),
+      semesters: Object.fromEntries(
+        Object.entries(current.semesters).filter(([major]) => majors.includes(major)),
+      ),
     }));
   };
 
   const setSemester = (major) => (event) =>
-    setForm((current) => ({ ...current, semesters: { ...current.semesters, [major]: event.target.value } }));
+    setForm((current) => ({
+      ...current,
+      semesters: { ...current.semesters, [major]: event.target.value },
+    }));
 
   const showServerError = (error) => {
     const fieldErrors = getFieldErrors(error);
@@ -276,7 +290,8 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
   // Without the prerequisite list nothing can be picked: creating is blocked, editing is allowed only while the
   // prerequisites are untouched (so a course is never saved with a list built from a missing catalogue).
   const prerequisitesBlocked = Boolean(optionsError) && (!isEdit || Boolean(changes.prerequisites));
-  const canSave = !loading && !submitting && !prerequisitesBlocked && (!isEdit || (original && hasChanges));
+  const canSave =
+    !loading && !submitting && !prerequisitesBlocked && (!isEdit || (original && hasChanges));
 
   return (
     <Dialog open onClose={submitting ? undefined : onClose} fullWidth maxWidth="md">
@@ -403,7 +418,8 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
                   </Stack>
                 )}
                 <FormHelperText error={Boolean(errors.recommendedSemesters)}>
-                  {errors.recommendedSemesters || 'Every course needs at least one recommended semester.'}
+                  {errors.recommendedSemesters ||
+                    'Every course needs at least one recommended semester.'}
                 </FormHelperText>
               </Box>
 
@@ -414,8 +430,13 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
                 value={form.offeringSeasons}
                 onChange={(event) => {
                   const value =
-                    typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
-                  setForm((current) => ({ ...current, offeringSeasons: SEASONS.filter((s) => value.includes(s)) }));
+                    typeof event.target.value === 'string'
+                      ? event.target.value.split(',')
+                      : event.target.value;
+                  setForm((current) => ({
+                    ...current,
+                    offeringSeasons: SEASONS.filter((s) => value.includes(s)),
+                  }));
                 }}
                 slotProps={{ select: { multiple: true, renderValue: renderChips } }}
                 error={Boolean(errors.offeringSeasons)}
@@ -434,7 +455,9 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
                 loading={optionsLoading}
                 disabled={optionsLoading || Boolean(optionsError)}
                 value={form.prerequisites}
-                onChange={(_event, value) => setForm((current) => ({ ...current, prerequisites: value }))}
+                onChange={(_event, value) =>
+                  setForm((current) => ({ ...current, prerequisites: value }))
+                }
                 renderValue={(value, getItemProps) =>
                   value.map((code, index) => {
                     const { key, ...itemProps } = getItemProps({ index });

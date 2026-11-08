@@ -55,7 +55,9 @@ export default function ForgotPassword() {
             required
             style={{ display: 'block', margin: '1rem 0', padding: '0.5rem', width: '300px' }}
           />
-          <button type="submit" style={{ padding: '0.5rem 1rem' }}>Send OTP</button>
+          <button type="submit" style={{ padding: '0.5rem 1rem' }}>
+            Send OTP
+          </button>
         </form>
       ) : (
         <form onSubmit={handleResetPassword}>
@@ -75,7 +77,9 @@ export default function ForgotPassword() {
             required
             style={{ display: 'block', margin: '1rem 0', padding: '0.5rem', width: '300px' }}
           />
-          <button type="submit" style={{ padding: '0.5rem 1rem' }}>Reset Password</button>
+          <button type="submit" style={{ padding: '0.5rem 1rem' }}>
+            Reset Password
+          </button>
         </form>
       )}
     </div>

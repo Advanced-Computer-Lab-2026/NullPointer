@@ -49,7 +49,11 @@ export default function ProfilePage() {
             <Field label="Full name">{profile.fullName}</Field>
             <Field label="GUC email">{profile.email}</Field>
             <Field label="Role">
-              <Chip label={ROLE_LABELS[profile.role] ?? profile.role} size="small" color="primary" />
+              <Chip
+                label={ROLE_LABELS[profile.role] ?? profile.role}
+                size="small"
+                color="primary"
+              />
             </Field>
           </Box>
 

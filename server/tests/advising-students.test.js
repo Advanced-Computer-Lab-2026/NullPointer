@@ -51,9 +51,7 @@ const chain = (result) => {
 beforeEach(() => {
   vi.clearAllMocks();
   RevokedToken.exists.mockResolvedValue(null);
-  studentRows = [
-    { _id: STUDENT_ID, studentId: '64-10001', updatedAt: '2026-01-01T00:00:00.000Z' },
-  ];
+  studentRows = [{ _id: STUDENT_ID, studentId: '64-10001', updatedAt: '2026-01-01T00:00:00.000Z' }];
   User.find.mockImplementation((q) => {
     if (q && q.role) return { distinct: vi.fn().mockResolvedValue(ADVISING_USER_IDS) };
     return Promise.resolve([{ _id: ADVISING_USER_IDS[0] }]);
@@ -290,7 +288,9 @@ describe('REQ-052 GET /api/advising-students/filter', () => {
     });
 
     it("answers 400 for 'Swap request awaiting review'", async () => {
-      const res = await filter(`?blockingStep=${encodeURIComponent('Swap request awaiting review')}`);
+      const res = await filter(
+        `?blockingStep=${encodeURIComponent('Swap request awaiting review')}`,
+      );
 
       expect(res.status).toBe(400);
       expect(Student.find).not.toHaveBeenCalled();
@@ -496,4 +496,3 @@ describe('REQ-058 GET /api/advising-students/:id/preferences', () => {
     expect(Preference.findOne).not.toHaveBeenCalled();
   });
 });
-

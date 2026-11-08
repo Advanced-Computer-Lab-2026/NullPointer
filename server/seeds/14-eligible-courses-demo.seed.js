@@ -93,13 +93,23 @@ const KEY_NAMES = {
   G: 'Advanced Data Structures',
 };
 export const KEY_COURSES = Object.keys(KEYS).map((group) =>
-  toCourse({ code: KEYS[group], name: KEY_NAMES[group], prerequisites: [], offeringSeasons: ['Winter'] }),
+  toCourse({
+    code: KEYS[group],
+    name: KEY_NAMES[group],
+    prerequisites: [],
+    offeringSeasons: ['Winter'],
+  }),
 );
 
 // The group courses. Each needs its group's KEY (`extra` adds more prerequisites). `seasons` says when the catalogue
 // offers the course; `offered` false = no Spring 2026/2027 offering at all (used for the Winter-only courses);
 // `published` false = the Spring offering exists but is unpublished.
-const spec = (group, code, name, { extra = [], seasons = WINTER_SPRING, published = true, offered = true } = {}) => ({
+const spec = (
+  group,
+  code,
+  name,
+  { extra = [], seasons = WINTER_SPRING, published = true, offered = true } = {},
+) => ({
   group,
   code,
   name,
@@ -156,7 +166,11 @@ export const NOT_OFFERED_IN_SPRING = GROUP_SPECS.filter((s) => !s.offered).map((
 
 // Throws when an offering's course does not allow the term's season, so the seed never creates contradictory data
 // (an offering the draft editor shows while the catalogue says the course is not given in that season).
-export function assertOfferingsAllowSeason(offerings = SPRING_OFFERINGS, courses = DEMO_COURSES, season = SPRING_TERM.season) {
+export function assertOfferingsAllowSeason(
+  offerings = SPRING_OFFERINGS,
+  courses = DEMO_COURSES,
+  season = SPRING_TERM.season,
+) {
   const wrong = offerings
     .filter(({ code }) => {
       const course = courses.find((c) => c.code === code);
@@ -339,7 +353,10 @@ async function removeStaleSpringOfferings(term) {
   for (const course of stale) {
     const filter = { term: term._id, course: course._id };
     if (!(await Offering.exists(filter))) continue;
-    const result = await Offering.deleteOne({ ...filter, 'slots.assignedCount': { $not: { $gt: 0 } } });
+    const result = await Offering.deleteOne({
+      ...filter,
+      'slots.assignedCount': { $not: { $gt: 0 } },
+    });
     if (result.deletedCount) removed.push(course.code);
     else console.log(`  kept the Spring offering of ${course.code}: students are assigned to it`);
   }
@@ -374,7 +391,12 @@ async function ensureStudent({ studentId, fullName, email, currentSemester }) {
   }
   const user =
     (await User.findOne({ email })) ??
-    (await User.create({ email, fullName, role: ROLES.ADVISING_STUDENT, password: env.seedPassword }));
+    (await User.create({
+      email,
+      fullName,
+      role: ROLES.ADVISING_STUDENT,
+      password: env.seedPassword,
+    }));
   return Student.create({ user: user._id, studentId, major: 'CS', currentSemester, gpa: 2.5 });
 }
 
@@ -394,7 +416,13 @@ async function ensureAdvisor(student, coordinator) {
     { student: student._id, unassignedAt: null, advisor: { $ne: advisor._id } },
     { $set: { unassignedAt: new Date() } },
   );
-  if (!(await AdvisorAssignment.exists({ student: student._id, advisor: advisor._id, unassignedAt: null }))) {
+  if (
+    !(await AdvisorAssignment.exists({
+      student: student._id,
+      advisor: advisor._id,
+      unassignedAt: null,
+    }))
+  ) {
     await AdvisorAssignment.create({
       student: student._id,
       advisor: advisor._id,
@@ -429,7 +457,10 @@ export default async function seed() {
   for (const account of DEMO_STUDENTS) {
     const student = await ensureStudent(account);
     const advised = await ensureAdvisor(student, coordinator);
-    if (!advised) console.log(`  no advisor assigned to ${account.studentId}: run 01-users and 02-advisors first`);
+    if (!advised)
+      console.log(
+        `  no advisor assigned to ${account.studentId}: run 01-users and 02-advisors first`,
+      );
 
     const rows = recordRows(account);
     for (const row of rows) {
@@ -451,12 +482,18 @@ export default async function seed() {
   console.log(
     `  eligible-courses demo: ${offeringsCreated} offerings and ${recordsCreated} records created in ${SPRING_TERM.academicYear} ${SPRING_TERM.season}`,
   );
-  console.log('  Open each student in the draft editor (log in as advisor1@guc.edu.eg), or use the URL path:');
+  console.log(
+    '  Open each student in the draft editor (log in as advisor1@guc.edu.eg), or use the URL path:',
+  );
   for (const account of DEMO_STUDENTS) {
     console.log(`    ${account.studentId}  ${account.fullName}  -  ${account.scenario}`);
-    console.log(`        expected: ${account.expected.length ? account.expected.join(', ') : 'none'}`);
+    console.log(
+      `        expected: ${account.expected.length ? account.expected.join(', ') : 'none'}`,
+    );
     if (account.note) console.log(`        note: ${account.note}`);
     console.log(`        /api/eligible-courses/students/${account.studentId}`);
   }
-  console.log(`  Not offered in Spring (Winter-only, catalogue only): ${NOT_OFFERED_IN_SPRING.join(', ')}`);
+  console.log(
+    `  Not offered in Spring (Winter-only, catalogue only): ${NOT_OFFERED_IN_SPRING.join(', ')}`,
+  );
 }
