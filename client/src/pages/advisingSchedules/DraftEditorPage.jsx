@@ -194,18 +194,14 @@ function ProcessCard({ readiness, busy, onProcess }) {
   );
 }
 
-// REQ-074: an Advisor or Coordinator opens a saved draft, keeps editing it and saves it again,
-// even while it is still incomplete. Seats are not taken yet (REQ-076).
-// REQ-080: when the saved draft is complete and valid, it can be marked ready for the student's review.
-// REQ-081: after the review, the schedule is processed and becomes final.
 export default function DraftEditorPage() {
   const { studentId } = useParams();
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
   const [picks, setPicks] = useState([]);
   const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState(null); // { severity, text }
-  const [confirmOpen, setConfirmOpen] = useState(null); // 'ready' | 'process' | null
+  const [message, setMessage] = useState(null);
+  const [confirmOpen, setConfirmOpen] = useState(null);
   const [marking, setMarking] = useState(false);
 
   useEffect(() => {
@@ -230,7 +226,6 @@ export default function DraftEditorPage() {
   const days = useMemo(() => buildDays(sessions), [sessions]);
   const dirty = data ? hasChanges(data.schedule.entries, picks) : false;
 
-  // Warn before leaving the page with unsaved changes.
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (e) => e.preventDefault();
@@ -285,7 +280,6 @@ export default function DraftEditorPage() {
     }
   }
 
-  // REQ-080 (mark ready) and REQ-081 (process): both move the saved schedule one status forward.
   const STEPS = {
     ready: {
       call: markReady,
@@ -410,6 +404,7 @@ export default function DraftEditorPage() {
           </>
         )}
       </Dialog>
+
       {clashes && (
         <Alert severity="warning" variant="outlined">
           Some picked slots clash. You can still save the draft, but it cannot be processed like

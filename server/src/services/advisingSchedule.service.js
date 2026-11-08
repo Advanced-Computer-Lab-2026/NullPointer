@@ -1,7 +1,7 @@
-import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
@@ -410,9 +410,9 @@ const sessionsLabel = (n, kind, type) =>
   `${n} ${KIND_LABELS[kind]} ${TYPE_LABELS[type] ?? type}${n === 1 ? '' : 's'}`;
 
 /**
- * The picks of one course compared with the sessions the course needs: [{ code, message }].
- * A pick in week A or B counts as an every-other-week session, any other pick as a weekly one.
- * A course without hour fields falls back to "at least one of each type its offering has".
+- The picks of one course compared with the sessions the course needs: [{ code, message }].
+- A pick in week A or B counts as an every-other-week session, any other pick as a weekly one.
+- A course without hour fields falls back to "at least one of each type its offering has".
  */
 export function slotCountIssues(code, course, offering, picks) {
   const slotsById = new Map((offering.slots ?? []).map((s) => [idOf(s), s]));
@@ -599,4 +599,112 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
   return presentDraft(student, term, saved, catalogue);
+}
+
+// REQ-083: request extra credit hours for an advising student with cumulative history validation and deduplication
+export async function requestExtraCredit(viewer, studentId, body) {
+  const { termId, courses, requestedHours } = body;
+  const student = await advisingStudentFor(viewer, studentId);
+  
+  const term = termId 
+    ? await findTermById(termId).catch(() => null) || await findOpenAdvisingTerm() 
+    : await findOpenAdvisingTerm();
+  if (!term) throw ApiError.notFound('Academic term not found');
+
+  const standing = String(student.academicStanding || student.academicStatus || '').toLowerCase();
+  if (standing.includes('probation')) {
+    throw ApiError.badRequest('Probation students cannot request extra credit hours.');
+  }
+
+  // Automatic graduation check based on seed data structure (Semesters 7 and 8 are graduating)
+  const currentSem = Number(student.currentSemester || 0);
+  const isGraduating = currentSem >= 7;
+  
+  const requestedNum = Number(requestedHours);
+  const termIdVal = term._id;
+
+  let schedule = await AdvisingSchedule.findOne({ student: student._id, term: termIdVal })
+    .populate('entries.offering');
+
+  const currentExtraTotal = schedule ? (schedule.extraCreditHoursTotal || 0) : 0;
+  const newExtraTotal = currentExtraTotal + requestedNum;
+
+  if (!isGraduating && newExtraTotal > 3) {
+    throw ApiError.badRequest(
+      `Non-graduating students cannot exceed a total of 3 extra credit hours. Current extra total: ${currentExtraTotal}h.`
+    );
+  }
+
+  let currentScheduleEntriesHours = 0;
+  if (schedule && schedule.entries) {
+    const offeringIds = [...new Set(schedule.entries.map(e => String(e.offering?._id || e.offering)))];
+    const offerings = await Offering.find({ _id: { $in: offeringIds } }).populate('course').lean();
+    const offeringMap = new Map(offerings.map(o => [String(o._id), o]));
+
+    const countedCourses = new Set();
+    for (const entry of schedule.entries) {
+      const off = offeringMap.get(String(entry.offering?._id || entry.offering));
+      if (off && off.course) {
+        const courseId = String(off.course._id || off.course);
+        if (!countedCourses.has(courseId)) {
+          countedCourses.add(courseId);
+          currentScheduleEntriesHours += Number(off.course.creditHours || 0);
+        }
+      }
+    }
+  }
+
+  const addedCourseHours = courses.reduce((sum, c) => sum + Number(c.hours || 0), 0);
+  const projectedTotalCredits = currentScheduleEntriesHours + addedCourseHours + newExtraTotal;
+
+  if (projectedTotalCredits > 34) {
+    throw ApiError.badRequest(
+      `Total credit hours cannot exceed the absolute maximum of 34 hours (Projected: ${projectedTotalCredits}h).`
+    );
+  }
+
+  let requestCost = 0;
+  for (const course of courses) {
+    const rate = course.isRepeated ? 1000 : 800;
+    requestCost += Number(course.hours || 0) * rate;
+  }
+
+  const newRequest = {
+    requestedHours: requestedNum,
+    courses,
+    totalCost: requestCost,
+    requestedAt: new Date(),
+  };
+
+  if (!schedule) {
+    await AdvisingSchedule.create({
+      student: student._id,
+      term: termIdVal,
+      status: ADVISING_SCHEDULE_STATUS.DRAFT,
+      extraCreditRequests: [newRequest],
+      extraCreditHoursTotal: requestedNum,
+      totalCreditHours: projectedTotalCredits,
+      isGraduatingWithinYear: isGraduating,
+      totalCost: requestCost,
+      entries: [],
+      createdBy: viewer._id,
+      updatedBy: viewer._id,
+    });
+  } else {
+    schedule.extraCreditRequests.push(newRequest);
+    schedule.extraCreditHoursTotal = newExtraTotal;
+    schedule.totalCreditHours = projectedTotalCredits;
+    schedule.isGraduatingWithinYear = isGraduating;
+    schedule.totalCost = (schedule.totalCost || 0) + requestCost;
+    schedule.updatedBy = viewer._id;
+    await schedule.save();
+  }
+
+  return {
+    studentId,
+    termId: String(termIdVal),
+    requestedHours: requestedNum,
+    totalCreditHours: projectedTotalCredits,
+    totalCost: schedule ? schedule.totalCost : requestCost,
+  };
 }

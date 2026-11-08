@@ -51,3 +51,13 @@ export const processSchedule = asyncHandler(async (req, res) => {
   );
   res.json({ success: true, data });
 });
+
+// POST /api/advising-schedules/students/:studentId/extra-credit (REQ-083): request extra credit hours
+export const requestExtraCredit = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.requestExtraCredit(
+    req.user,
+    req.params.studentId,
+    req.body,
+  );
+  res.status(201).json({ success: true, data });
+});
