@@ -183,7 +183,12 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
     ApiError.conflict(`${studentId} already has a schedule for ${termLabel(term)}`);
   if (existing) {
     // a schedule created only by an extra-credit request is still an empty draft: reuse it
-    if (existing.status === ADVISING_SCHEDULE_STATUS.DRAFT && !existing.entries?.length) {
+    const createdByExtraCredit = (existing.extraCreditRequests?.length ?? 0) > 0;
+    if (
+      createdByExtraCredit &&
+      existing.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
+      !existing.entries?.length
+    ) {
       await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
       return present(student, term, preference, existing);
     }
