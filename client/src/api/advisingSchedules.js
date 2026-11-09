@@ -25,7 +25,3 @@ export const markReady = (studentId, body) =>
 // REQ-081: POST with { termId, version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
 export const processSchedule = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/process`, body).then((res) => res.data.data);
-
-// REQ-083: POST with { termId, courses, requestedHours } -> requests extra credit hours for an advising student
-export const requestExtraCredit = (studentId, body) =>
-  http.post(`${studentPath(studentId)}/extra-credit`, body).then((res) => res.data.data);
