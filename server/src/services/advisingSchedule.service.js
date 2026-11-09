@@ -12,6 +12,7 @@ import {
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
+import { pendingSlotChangeBlockers } from './slotChangeRequest.service.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
@@ -393,8 +394,8 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
 }
 
 // REQ-081: things outside the schedule itself that must be settled before it can be processed.
-// Pending slot-change requests (REQ-040) are not built yet; their owner adds their check here, as { code, message }.
 // Extra hours (REQ-083 to 092): a request waiting for the Coordinator or for the student's payment choice.
+// Pending slot-change requests (REQ-040) are checked by pendingSlotChangeBlockers() in processSchedule.
 async function processingBlockers(schedule) {
   return extraHoursProcessingBlockers(schedule.student, schedule.term);
 }
@@ -567,7 +568,11 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = [...validateDraft(schedule, term, catalogue), ...(await processingBlockers(schedule))];
+  const issues = [
+    ...validateDraft(schedule, term, catalogue),
+    ...(await processingBlockers(schedule)), // REQ-083 to 092: open extra-hours requests
+    ...(await pendingSlotChangeBlockers(schedule._id)), // REQ-040
+  ];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule cannot be processed yet',

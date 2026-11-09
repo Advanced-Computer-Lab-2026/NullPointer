@@ -1,21 +1,20 @@
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Button, CircularProgress, Stack, Typography } from '@mui/material';
+import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
   getAdvisingStudentPreferences,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
-import { AuthContext } from '../../context/AuthContext';
-import { InlineAlert, PageContainer, PageHeader, SectionCard } from '../../ui';
+import useAuth from '../../hooks/useAuth';
 import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
 
 // One label/value line
 function Field({ label, value }) {
   return (
-    <Stack direction="row" spacing={2} sx={{ py: 0.75 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0, fontWeight: 500 }}>
+    <Stack direction="row" spacing={2}>
+      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0 }}>
         {label}
       </Typography>
       <Typography variant="body2">{value ?? '—'}</Typography>
@@ -48,16 +47,16 @@ function describeItem(item) {
 
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
-// REQ-083: the assigned advisor can request extra credit hours for the student.
+// REQ-083: the student's assigned advisor can request extra credit hours for them.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useContext(AuthContext);
+  const { user } = useAuth();
 
+  // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
   const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
-
   const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
   useEffect(() => {
@@ -97,41 +96,40 @@ export default function AdvisingStudentDetailsPage() {
   const prefsError = prefsLoading ? '' : prefsResult.error;
 
   // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
-  const isAssignedAdvisor =
-    student?.advisor?.email && user?.email && student.advisor.email === user.email;
+  const isAssignedAdvisor = Boolean(
+    student?.advisor?.email && user?.email && student.advisor.email === user.email,
+  );
 
   // One step back in the browser history = the same search/filter URL the advisor came from.
   // If the page was opened directly (no history), go to the plain list instead.
   const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/advising-students'));
 
   return (
-    <PageContainer maxWidth="md">
-      <PageHeader
-        title={student?.user?.fullName ?? 'Student Details'}
-        description="View student profile, preferences, and manage academic requests."
-        actions={
-          student && isAssignedAdvisor ? (
-            <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
-              Request extra hours
-            </Button>
-          ) : null
-        }
-      />
+    <>
+      <Button onClick={goBack} sx={{ mb: 2 }}>
+        ← Back to advising students
+      </Button>
 
-      <Stack direction="row" sx={{ mb: 2, justifyContent: 'space-between', alignItems: 'center' }}>
-        <Button onClick={goBack}>← Back to advising students</Button>
-      </Stack>
-
-      {loading && <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />}
-      {error && (
-        <InlineAlert severity="error" sx={{ mb: 3 }}>
-          {error}
-        </InlineAlert>
-      )}
+      {loading && <CircularProgress />}
+      {error && <Alert severity="error">{error}</Alert>}
 
       {student && (
-        <SectionCard title="Student Information" sx={{ mb: 3 }}>
-          <Stack spacing={0.5}>
+        <Paper sx={{ p: 3, maxWidth: 640 }}>
+          <Stack
+            direction="row"
+            spacing={2}
+            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+          >
+            <Typography variant="h5" component="h1">
+              {student.user?.fullName}
+            </Typography>
+            {isAssignedAdvisor && (
+              <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
+                Request extra hours
+              </Button>
+            )}
+          </Stack>
+          <Stack spacing={1.5}>
             <Field label="Student ID" value={student.studentId} />
             <Field label="GUC email" value={student.user?.email} />
             <Field label="Major" value={student.major} />
@@ -155,27 +153,31 @@ export default function AdvisingStudentDetailsPage() {
             <Field label="Blocking step" value={student.blockingStep} />
             <Field
               label="Last update"
-              value={student.lastUpdated ? dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm') : null}
+              value={dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm')}
             />
           </Stack>
-        </SectionCard>
+        </Paper>
       )}
 
       {student && (
-        <SectionCard title="Scheduling Preferences">
+        <Paper sx={{ p: 3, maxWidth: 640, mt: 2 }}>
+          <Typography variant="h6" component="h2" gutterBottom>
+            Scheduling preferences
+          </Typography>
+
           {prefsLoading && <CircularProgress size={24} />}
-          {prefsError && <InlineAlert severity="error">{prefsError}</InlineAlert>}
+          {prefsError && <Alert severity="error">{prefsError}</Alert>}
 
           {!prefsLoading && !prefsError && prefs && !prefs.submitted && (
-            <InlineAlert severity="info">
+            <Alert severity="info">
               This student has not submitted scheduling preferences. They can still receive a schedule.
-            </InlineAlert>
+            </Alert>
           )}
 
           {!prefsLoading && !prefsError && prefs?.submitted && (
             <Stack spacing={1.5}>
               {prefs.term && (
-                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                <Typography variant="body2" color="text.secondary">
                   {prefs.term.season} {prefs.term.academicYear}
                 </Typography>
               )}
@@ -191,14 +193,14 @@ export default function AdvisingStudentDetailsPage() {
                 label="Last updated"
                 value={dayjs(prefs.preferences.lastUpdated).format('YYYY-MM-DD HH:mm')}
               />
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              <Typography variant="caption" color="text.secondary">
                 Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
                 published offerings, capacity, timetable-clash rules, credit-hour limits or approved
                 extra-hour rules.
               </Typography>
             </Stack>
           )}
-        </SectionCard>
+        </Paper>
       )}
 
       {student && (
@@ -209,6 +211,6 @@ export default function AdvisingStudentDetailsPage() {
           onRequested={() => setExtraHoursOpen(false)}
         />
       )}
-    </PageContainer>
+    </>
   );
 }

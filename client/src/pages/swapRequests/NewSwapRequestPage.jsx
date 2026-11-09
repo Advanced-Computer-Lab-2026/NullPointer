@@ -16,9 +16,13 @@ import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
 import { getFieldErrors } from '../../utils/formErrors';
 import { getSwapDestinations, getSwapTerms } from '../../api/swapDestinations';
-import { createSwapRequest, getCurrentSwapRequest } from '../../api/swapRequests';
+import {
+  createSwapRequest,
+  getCurrentSwapRequest,
+  withdrawSwapRequest,
+} from '../../api/swapRequests';
 import WeeklySchedule from '../../components/WeeklySchedule';
-import { SLOT_TYPE_LABELS } from '../../utils/constants';
+import { toScheduleSessions } from '../../utils/swapSessions';
 import {
   ConfirmDialog,
   DetailsList,
@@ -42,19 +46,6 @@ const formatDeadline = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:m
 
 // Lists group numbers as "2, 3".
 const groupList = (groups) => (groups ?? []).join(', ');
-
-// Maps API sessions to the shape WeeklySchedule expects (the same mapping as the swap destinations page).
-function toScheduleSessions(sessions) {
-  return (sessions ?? []).map((s) => ({
-    key: `${s.slotId}${s.week ?? ''}`,
-    day: s.day,
-    startTime: s.startTime,
-    endTime: s.endTime,
-    title: s.courseCode,
-    subtitle: `${SLOT_TYPE_LABELS[s.slotType] ?? s.slotType} - ${s.room}`,
-    week: s.week ?? undefined,
-  }));
-}
 
 // Loads the destinations and the open request of a term together; one result for the page.
 async function loadTermDetails(term) {
@@ -82,6 +73,8 @@ export default function NewSwapRequestPage() {
   const [formError, setFormError] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   // Loads the terms in which the student has a schedule; a stale response is ignored after cleanup.
   useEffect(() => {
@@ -182,6 +175,22 @@ export default function NewSwapRequestPage() {
     }
   };
 
+  // REQ-039: withdraws the open request after a confirmation, then reloads the term so the form shows again (or the
+  // server's reason, for example when the request was completed meanwhile).
+  const withdraw = async () => {
+    setWithdrawing(true);
+    try {
+      await withdrawSwapRequest(openRequest._id);
+      notify.success('Swap request withdrawn');
+    } catch (error) {
+      notify.error(getErrorMessage(error));
+    } finally {
+      setWithdrawing(false);
+      setWithdrawOpen(false);
+      setDetailsVersion((v) => v + 1);
+    }
+  };
+
   // Destination labels include major and semester, because a group of another major can have the same courses.
   const destinationLabel = (group) =>
     `Group ${group.groupNumber} (${group.major}, semester ${group.semester})`;
@@ -193,7 +202,7 @@ export default function NewSwapRequestPage() {
         description="Ask to swap your whole schedule into another group. Your current group and schedule come from your processed record."
         actions={
           <Button component={RouterLink} to="/swap-destinations" variant="outlined">
-            Compare group schedules
+            See groups you can swap into
           </Button>
         }
       />
@@ -269,14 +278,22 @@ export default function NewSwapRequestPage() {
           )}
 
           {data && openRequest && (
-            <SectionCard title="Your open swap request">
+            <SectionCard
+              title="Your open swap request"
+              actions={
+                <Button color="error" variant="outlined" onClick={() => setWithdrawOpen(true)}>
+                  Withdraw request
+                </Button>
+              }
+            >
               <Stack spacing={2}>
                 <InlineAlert severity="info" title="You already have an open swap request">
                   {openRequest.term?._id && openRequest.term._id !== selectedTerm
                     ? `Your open request is for ${termLabel(openRequest.term)}. `
                     : ''}
-                  You can have only one active swap request. It stays open until the swap deadline
-                  or until a student in one of your desired groups completes it.
+                  You can have only one active swap request. It stays open until the swap deadline,
+                  until a student in one of your desired groups completes it, or until you withdraw
+                  it.
                 </InlineAlert>
                 <DetailsList
                   columns={3}
@@ -362,6 +379,23 @@ export default function NewSwapRequestPage() {
         loading={saving}
         onClose={() => setConfirmOpen(false)}
         onConfirm={submit}
+      />
+
+      <ConfirmDialog
+        open={withdrawOpen && Boolean(openRequest)}
+        title="Withdraw this swap request?"
+        description={
+          openRequest
+            ? `Your request to move from group ${openRequest.fromGroup} into group ${groupList(
+                openRequest.desiredGroups,
+              )} is closed, and no other student can take it. You can submit a new request before the swap deadline.`
+            : ''
+        }
+        confirmLabel="Withdraw request"
+        tone="error"
+        loading={withdrawing}
+        onClose={() => setWithdrawOpen(false)}
+        onConfirm={withdraw}
       />
     </PageContainer>
   );

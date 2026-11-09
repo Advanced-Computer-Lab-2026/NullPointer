@@ -40,3 +40,21 @@ export const createSwapRequestSchema = Joi.object({
 
 // REQ-035: the term whose open request (if any) and swap deadline the form needs.
 export const currentSwapRequestQuerySchema = Joi.object({ term: termId });
+
+// REQ-036: the term to list eligible open requests for, with the page (parsePage applies the defaults and the limit cap).
+export const eligibleSwapRequestsQuerySchema = Joi.object({
+  term: termId,
+  page: Joi.number().integer().min(1).messages({ '*': 'Page must be a whole number of 1 or more' }),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .messages({ '*': 'Limit must be a whole number of 1 or more' }),
+});
+
+// REQ-037, REQ-039: the swap request to act on, from the URL.
+export const swapRequestIdParamsSchema = Joi.object({
+  id: Joi.string()
+    .pattern(/^[a-f\d]{24}$/i)
+    .required()
+    .messages({ '*': 'Swap request is not a valid id' }),
+});
