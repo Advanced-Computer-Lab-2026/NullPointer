@@ -85,3 +85,13 @@ export const SITTING_LABELS = {
   first_makeup: 'First makeup',
   second_makeup: 'Second makeup',
 };
+
+// REQ-088 to 102: the student's settlement of an approved extra-hours request.
+export const SETTLEMENT_STATUS = Object.freeze({
+  AWAITING_PAYMENT_CHOICE: 'awaiting_payment_choice',
+  PAID: 'paid',
+  DEFERRED_TO_NEXT_INSTALLMENT: 'deferred_to_next_installment',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  REFUNDED: 'refunded',
+});
