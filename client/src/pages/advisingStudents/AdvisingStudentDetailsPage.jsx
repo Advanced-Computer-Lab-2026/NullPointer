@@ -1,31 +1,18 @@
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  Box,
-  Button,
-  CircularProgress,
-  IconButton,
-  MenuItem,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
   getAdvisingStudentPreferences,
 } from '../../api/advisingStudents';
-import { requestExtraCredit } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
-import { AuthContext } from '../../context/AuthContext';
-import { PageContainer, PageHeader, SectionCard, FormDialog, FormActions, InlineAlert } from '../../ui';
-import { useNotify } from '../../hooks/useNotify';
 
+// One label/value line
 function Field({ label, value }) {
   return (
-    <Stack direction="row" spacing={2} sx={{ py: 0.75 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0, fontWeight: 500 }}>
+    <Stack direction="row" spacing={2}>
+      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0 }}>
         {label}
       </Typography>
       <Typography variant="body2">{value ?? '—'}</Typography>
@@ -33,6 +20,7 @@ function Field({ label, value }) {
   );
 }
 
+// Readable names for the preference types. Keep in sync with PREFERENCE_TYPES in server/src/config/constants.js.
 const TYPE_LABELS = {
   preferredDay: 'Preferred day',
   avoidedDay: 'Avoided day',
@@ -42,6 +30,7 @@ const TYPE_LABELS = {
   preferredGroup: 'Preferred group',
 };
 
+// One preference as a readable sentence, whatever its type
 function describeItem(item) {
   const label = TYPE_LABELS[item.type] ?? item.type;
   if (item.startTime && item.endTime) {
@@ -54,37 +43,22 @@ function describeItem(item) {
   return `${label}: ${item.day ?? '—'}`;
 }
 
+// REQ-053: an advisor opens an advising student from the list to see their advising details.
+// REQ-058: the student's latest submitted scheduling preferences, in priority order.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useContext(AuthContext);
-  const notify = useNotify();
 
+  // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
   const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
 
-  const [extraCreditOpen, setExtraCreditOpen] = useState(false);
-  const [ecRequestedHours, setEcRequestedHours] = useState(3);
-  const [ecCourses, setEcCourses] = useState([{ code: '', hours: 3, isRepeated: false }]);
-  const [ecLoading, setEcLoading] = useState(false);
-  const [ecError, setEcError] = useState('');
-  const [message, setMessage] = useState(null);
-  const [termId, setTermId] = useState('');
-
   useEffect(() => {
     let ignore = false;
-    const params = new URLSearchParams(location.search);
-    const qTerm = params.get('termId');
-    if (qTerm) setTermId(qTerm);
-
     getAdvisingStudentDetails(id)
       .then((student) => {
-        if (!ignore) {
-          setResult({ id, student, error: '' });
-          if (student?.termId) setTermId(student.termId);
-          if (student?.term?._id) setTermId(student.term._id);
-        }
+        if (!ignore) setResult({ id, student, error: '' });
       })
       .catch((e) => {
         if (!ignore) setResult({ id, student: null, error: getErrorMessage(e) });
@@ -92,16 +66,13 @@ export default function AdvisingStudentDetailsPage() {
     return () => {
       ignore = true;
     };
-  }, [id, location.search]);
+  }, [id]);
 
   useEffect(() => {
     let ignore = false;
     getAdvisingStudentPreferences(id)
       .then((data) => {
-        if (!ignore) {
-          setPrefsResult({ id, data, error: '' });
-          if (data?.term?._id) setTermId(data.term._id);
-        }
+        if (!ignore) setPrefsResult({ id, data, error: '' });
       })
       .catch((e) => {
         if (!ignore) setPrefsResult({ id, data: null, error: getErrorMessage(e) });
@@ -119,99 +90,25 @@ export default function AdvisingStudentDetailsPage() {
   const prefs = prefsLoading ? null : prefsResult.data;
   const prefsError = prefsLoading ? '' : prefsResult.error;
 
-  const isAssignedAdvisor = student?.advisor?.email && user?.email && student.advisor.email === user.email;
-
-  const handleOpenExtraCredit = () => {
-    if (student?.academicStanding?.toLowerCase().includes('probation')) {
-      setMessage({
-        severity: 'error',
-        text: 'Student is not eligible because they are on academic probation.',
-      });
-      setTimeout(() => setMessage(null), 3000);
-      return;
-    }
-    setExtraCreditOpen(true);
-  };
-
-  const handleEcCourseChange = (index, field, value) => {
-    const updated = [...ecCourses];
-    updated[index][field] = value;
-    setEcCourses(updated);
-  };
-
-  const addEcCourseRow = () => {
-    setEcCourses([...ecCourses, { code: '', hours: 3, isRepeated: false }]);
-  };
-
-  const removeEcCourseRow = (index) => {
-    setEcCourses(ecCourses.filter((_, i) => i !== index));
-  };
-
-  const calculateEcTotalCost = () => {
-    return ecCourses.reduce((sum, c) => {
-      const rate = c.isRepeated ? 1000 : 800;
-      return sum + (Number(c.hours) || 0) * rate;
-    }, 0);
-  };
-
-  const handleExtraCreditSubmit = async (e) => {
-    e.preventDefault();
-    setEcError('');
-    setEcLoading(true);
-
-    try {
-      const payload = {
-        ...(termId && { termId }),
-        requestedHours: Number(ecRequestedHours),
-        courses: ecCourses.map((c) => ({
-          code: c.code,
-          hours: Number(c.hours),
-          isRepeated: Boolean(c.isRepeated),
-        })),
-      };
-
-      const resultData = await requestExtraCredit(student.studentId, payload);
-      setEcLoading(false);
-      setExtraCreditOpen(false);
-      notify.success(`Extra credit requested successfully. Total Cost: EGP ${resultData.totalCost}`);
-    } catch (err) {
-      setEcLoading(false);
-      setEcError(getErrorMessage(err));
-    }
-  };
-
+  // One step back in the browser history = the same search/filter URL the advisor came from.
+  // If the page was opened directly (no history), go to the plain list instead.
   const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/advising-students'));
 
   return (
-    <PageContainer maxWidth="md">
-      <PageHeader
-        title={student?.user?.fullName ?? 'Student Details'}
-        description="View student profile, preferences, and manage academic requests."
-        actions={
-          student && isAssignedAdvisor ? (
-            <Button variant="contained" onClick={handleOpenExtraCredit}>
-              Request Extra Credit
-            </Button>
-          ) : null
-        }
-      />
+    <>
+      <Button onClick={goBack} sx={{ mb: 2 }}>
+        ← Back to advising students
+      </Button>
 
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-        <Button onClick={goBack}>← Back to advising students</Button>
-      </Stack>
-
-      {message && (
-        <InlineAlert severity={message.severity} sx={{ mb: 3 }}>
-          {message.text}
-        </InlineAlert>
-      )}
-
-      {loading && <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />}
-      {error && <InlineAlert severity="error" sx={{ mb: 3 }}>{error}</InlineAlert>}
+      {loading && <CircularProgress />}
+      {error && <Alert severity="error">{error}</Alert>}
 
       {student && (
-        <SectionCard title="Student Information" sx={{ mb: 3 }}>
-          <Stack spacing={0.5}>
+        <Paper sx={{ p: 3, maxWidth: 640 }}>
+          <Typography variant="h5" component="h1" gutterBottom>
+            {student.user?.fullName}
+          </Typography>
+          <Stack spacing={1.5}>
             <Field label="Student ID" value={student.studentId} />
             <Field label="GUC email" value={student.user?.email} />
             <Field label="Major" value={student.major} />
@@ -238,24 +135,28 @@ export default function AdvisingStudentDetailsPage() {
               value={dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm')}
             />
           </Stack>
-        </SectionCard>
+        </Paper>
       )}
 
       {student && (
-        <SectionCard title="Scheduling Preferences">
+        <Paper sx={{ p: 3, maxWidth: 640, mt: 2 }}>
+          <Typography variant="h6" component="h2" gutterBottom>
+            Scheduling preferences
+          </Typography>
+
           {prefsLoading && <CircularProgress size={24} />}
-          {prefsError && <InlineAlert severity="error">{prefsError}</InlineAlert>}
+          {prefsError && <Alert severity="error">{prefsError}</Alert>}
 
           {!prefsLoading && !prefsError && prefs && !prefs.submitted && (
-            <InlineAlert severity="info">
+            <Alert severity="info">
               This student has not submitted scheduling preferences. They can still receive a schedule.
-            </InlineAlert>
+            </Alert>
           )}
 
           {!prefsLoading && !prefsError && prefs?.submitted && (
             <Stack spacing={1.5}>
               {prefs.term && (
-                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                <Typography variant="body2" color="text.secondary">
                   {prefs.term.season} {prefs.term.academicYear}
                 </Typography>
               )}
@@ -271,97 +172,15 @@ export default function AdvisingStudentDetailsPage() {
                 label="Last updated"
                 value={dayjs(prefs.preferences.lastUpdated).format('YYYY-MM-DD HH:mm')}
               />
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              <Typography variant="caption" color="text.secondary">
                 Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
                 published offerings, capacity, timetable-clash rules, credit-hour limits or approved
                 extra-hour rules.
               </Typography>
             </Stack>
           )}
-        </SectionCard>
+        </Paper>
       )}
-
-      <FormDialog
-        open={extraCreditOpen}
-        title="Request Extra Credit Hours"
-        onClose={() => setExtraCreditOpen(false)}
-        loading={ecLoading}
-        error={ecError}
-      >
-        <Box component="form" onSubmit={handleExtraCreditSubmit} noValidate>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            {ecError && <InlineAlert severity="error">{ecError}</InlineAlert>}
-            <TextField
-              label="Requested Extra Hours"
-              type="number"
-              fullWidth
-              required
-              inputProps={{ min: 1, max: 10 }}
-              value={ecRequestedHours}
-              onChange={(e) => setEcRequestedHours(e.target.value)}
-            />
-
-            <Typography variant="subtitle2" sx={{ fontWeight: 700, mt: 1 }}>
-              Associated Courses
-            </Typography>
-
-            {ecCourses.map((course, index) => (
-              <Stack key={index} direction="row" spacing={1} alignItems="center">
-                <TextField
-                  label="Course Code"
-                  size="small"
-                  required
-                  fullWidth
-                  value={course.code}
-                  onChange={(e) => handleEcCourseChange(index, 'code', e.target.value)}
-                />
-                <TextField
-                  label="Hours"
-                  type="number"
-                  size="small"
-                  required
-                  sx={{ width: 90 }}
-                  inputProps={{ min: 1, max: 8 }}
-                  value={course.hours}
-                  onChange={(e) => handleEcCourseChange(index, 'hours', e.target.value)}
-                />
-                <TextField
-                  select
-                  label="Type"
-                  size="small"
-                  sx={{ width: 140 }}
-                  value={course.isRepeated ? 'repeated' : 'new'}
-                  onChange={(e) => handleEcCourseChange(index, 'isRepeated', e.target.value === 'repeated')}
-                >
-                  <MenuItem value="new">New (800 EGP)</MenuItem>
-                  <MenuItem value="repeated">Repeated (1k EGP)</MenuItem>
-                </TextField>
-                {ecCourses.length > 1 && (
-                  <IconButton color="error" onClick={() => removeEcCourseRow(index)}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                )}
-              </Stack>
-            ))}
-
-            <Button variant="outlined" size="small" onClick={addEcCourseRow} sx={{ alignSelf: 'flex-start', textTransform: 'none' }}>
-              + Add another course
-            </Button>
-
-            <Box sx={{ p: 2, bgcolor: 'background.default', borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
-              <Typography variant="body2">
-                <strong>Estimated Total Cost:</strong> {calculateEcTotalCost()} EGP
-              </Typography>
-            </Box>
-
-            <FormActions
-              onCancel={() => setExtraCreditOpen(false)}
-              submitLabel="Submit Request"
-              loading={ecLoading}
-            />
-          </Stack>
-        </Box>
-      </FormDialog>
-    </PageContainer>
+    </>
   );
 }
