@@ -63,10 +63,27 @@ export const requestExtraCredit = asyncHandler(async (req, res) => {
 });
 
 // GET /api/advising-schedules/extra-credit-requests (REQ-084): all extra-hours requests (Coordinator)
+// REQ-085: ?studentId= narrows the list to the students whose ID matches
+// REQ-086: ?advisorId=, ?decision=, ?settlementOption=, ?settlementStatus= filter it
 export const listExtraCreditRequests = asyncHandler(async (req, res) => {
+  const { termId, decision, studentId, advisorId, settlementOption, settlementStatus } = req.query;
   const data = await advisingScheduleService.listExtraCreditRequests(req.user, {
-    termId: req.query.termId,
-    decision: req.query.decision,
+    termId,
+    decision,
+    studentId,
+    advisorId,
+    settlementOption,
+    settlementStatus,
+  });
+  res.json({ success: true, data });
+});
+
+// POST /api/advising-schedules/extra-credit-requests/:requestId/decision (REQ-087): approve or reject
+// one extra-hours request with a response note (Coordinator)
+export const decideExtraCreditRequest = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.decideExtraCreditRequest(req.user, req.params.requestId, {
+    decision: req.body.decision,
+    note: req.body.note,
   });
   res.json({ success: true, data });
 });

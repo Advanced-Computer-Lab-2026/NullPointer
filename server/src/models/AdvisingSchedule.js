@@ -4,6 +4,11 @@ import {
   ADVISING_SCHEDULE_STATUS_VALUES,
   SLOT_TYPE_VALUES,
   ALTERNATING_WEEKS,
+  EXTRA_HOURS_DECISION,
+  EXTRA_HOURS_DECISION_VALUES,
+  SETTLEMENT_STATUS_VALUES,
+  SETTLEMENT_OPTION_VALUES,
+  PAYMENT_METHOD_VALUES,
 } from '../config/constants.js';
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -47,10 +52,21 @@ const eligibilitySchema = new mongoose.Schema(
 // REQ-084: the Coordinator's decision (set by later requirements; "pending" until then)
 const decisionSchema = new mongoose.Schema(
   {
-    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+    status: { type: String, enum: EXTRA_HOURS_DECISION_VALUES, default: EXTRA_HOURS_DECISION.PENDING },
     decidedBy: { type: ObjectId, ref: 'User' },
     decidedAt: { type: Date },
     note: { type: String },
+  },
+  { _id: false },
+);
+
+// REQ-086 (written by the settlement flow, REQ-090 to 095): how the student settles an approved request.
+// Empty until the request is approved; REQ-086 filters on option and status.
+const settlementSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: SETTLEMENT_STATUS_VALUES },
+    option: { type: String, enum: SETTLEMENT_OPTION_VALUES },
+    method: { type: String, enum: PAYMENT_METHOD_VALUES },
   },
   { _id: false },
 );
@@ -63,8 +79,8 @@ const extraCreditRequestSchema = new mongoose.Schema(
     requestedAt: { type: Date, default: Date.now },
     requestedBy: { type: ObjectId, ref: 'User' },
     eligibility: { type: eligibilitySchema, default: undefined },
-    decision: { type: decisionSchema, default: () => ({ status: 'pending' }) },
-    settlementStatus: { type: String, enum: ['unsettled', 'settled'], default: 'unsettled' },
+    decision: { type: decisionSchema, default: () => ({ status: EXTRA_HOURS_DECISION.PENDING }) },
+    settlement: { type: settlementSchema, default: undefined },
   },
   { _id: true },
 );

@@ -7,7 +7,10 @@ import { loadRules, recomputeWorkflowState } from '../src/services/workflowState
 
 vi.mock('../src/models/Student.js', () => ({ default: { findById: vi.fn(), updateOne: vi.fn() } }));
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
-vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findOne: vi.fn() } }));
+// exists: approval.rule.js (REQ-087) finds no pending extra-hours request
+vi.mock('../src/models/AdvisingSchedule.js', () => ({
+  default: { findOne: vi.fn(), exists: vi.fn(async () => null) },
+}));
 vi.mock('../src/models/Schedule.js', () => ({ default: { exists: vi.fn() } }));
 // REQ-035: swap.rule.js also runs for normal students; with no swap requests it does not apply.
 vi.mock('../src/models/SwapRequest.js', () => ({

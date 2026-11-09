@@ -4,14 +4,20 @@ import Preference from '../models/Preference.js';
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
+import { escapeRegex } from '../utils/escapeRegex.js';
 import {
   ROLES,
+  EXTRA_HOURS_DECISION,
+  EXTRA_HOURS_RATES,
+  SETTLEMENT_STATUS,
   ADVISING_SCHEDULE_STATUS,
   ADVISING_WORKFLOW_STATUSES,
   BLOCKING_STEPS,
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
+import { notifyEvent } from './notification.service.js';
+import { recomputeWorkflowState } from './workflowState.service.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
@@ -709,8 +715,7 @@ export async function requestExtraCredit(viewer, studentId, body) {
       maxTotalCredits: 34,
       passed: true,
     },
-    decision: { status: 'pending' },
-    settlementStatus: 'unsettled',
+    decision: { status: EXTRA_HOURS_DECISION.PENDING },
   };
 
   let saved = schedule;
@@ -737,6 +742,8 @@ export async function requestExtraCredit(viewer, studentId, body) {
     schedule.updatedBy = viewer._id;
     await schedule.save();
   }
+  // REQ-087: the student is now "Pending Approval" until the Coordinator decides (approval.rule.js)
+  await recomputeWorkflowState(student._id);
 
   return {
     studentId,
@@ -748,11 +755,29 @@ export async function requestExtraCredit(viewer, studentId, body) {
   };
 }
 
+// REQ-086: filter value for requests whose settlement has not started yet (not approved, or no choice made)
+export const SETTLEMENT_NOT_STARTED = 'not_started';
+
 // REQ-084: every extra-hours request with its student, advisor, courses, cost, eligibility,
 // decision and settlement status (Coordinator only; the route enforces the role)
-export async function listExtraCreditRequests(viewer, { termId, decision } = {}) {
+// REQ-085: studentId searches by student ID. REQ-086: advisorId (the requesting Advisor's user id),
+// decision, settlementOption and settlementStatus filter the list. Filters combine (all must match).
+export async function listExtraCreditRequests(
+  viewer,
+  { termId, decision, studentId, advisorId, settlementOption, settlementStatus } = {},
+) {
   const filter = { 'extraCreditRequests.0': { $exists: true } };
   if (termId) filter.term = termId;
+
+  // REQ-085: search by student ID. Part of an ID also matches, so "64-12" finds 64-12345.
+  const idSearch = String(studentId ?? '').trim();
+  if (idSearch) {
+    const students = await Student.find({ studentId: new RegExp(escapeRegex(idSearch)) })
+      .select('_id')
+      .lean();
+    if (students.length === 0) return [];
+    filter.student = { $in: students.map((s) => s._id) };
+  }
 
   const schedules = await AdvisingSchedule.find(filter)
     .populate({
@@ -770,8 +795,22 @@ export async function listExtraCreditRequests(viewer, { termId, decision } = {})
   const rows = [];
   for (const schedule of schedules) {
     (schedule.extraCreditRequests ?? []).forEach((r, index) => {
-      const status = r.decision?.status ?? 'pending';
+      const status = r.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
       if (decision && status !== decision) return;
+
+      // the Advisor who made the request; older requests without requestedBy fall back to the student's advisor
+      const advisorUser = r.requestedBy?._id ? r.requestedBy : schedule.student?.advisor;
+      if (advisorId && idOf(advisorUser) !== String(advisorId)) return;
+
+      const settlement = {
+        status: r.settlement?.status ?? null,
+        option: r.settlement?.option ?? null,
+        method: r.settlement?.method ?? null,
+      };
+      if (settlementOption && settlement.option !== settlementOption) return;
+      if (settlementStatus === SETTLEMENT_NOT_STARTED) {
+        if (settlement.status) return;
+      } else if (settlementStatus && settlement.status !== settlementStatus) return;
 
       const items = (r.courses ?? []).map((c) => {
         const rate = c.isRepeated ? 1000 : 800;
@@ -787,6 +826,8 @@ export async function listExtraCreditRequests(viewer, { termId, decision } = {})
 
       rows.push({
         id: r._id ? idOf(r._id) : `${idOf(schedule)}-${index}`,
+        // REQ-087: requests saved by early REQ-083 code have no id, so they cannot be decided
+        canDecide: Boolean(r._id),
         scheduleId: idOf(schedule),
         student: {
           studentId: schedule.student?.studentId ?? '',
@@ -794,14 +835,9 @@ export async function listExtraCreditRequests(viewer, { termId, decision } = {})
           email: schedule.student?.user?.email ?? '',
           major: schedule.student?.major ?? null,
         },
-        advisor: r.requestedBy?.fullName
-          ? { fullName: r.requestedBy.fullName, email: r.requestedBy.email }
-          : schedule.student?.advisor?.fullName
-            ? {
-                fullName: schedule.student.advisor.fullName,
-                email: schedule.student.advisor.email,
-              }
-            : null,
+        advisor: advisorUser?.fullName
+          ? { id: idOf(advisorUser), fullName: advisorUser.fullName, email: advisorUser.email }
+          : null,
         term: schedule.term
           ? { id: idOf(schedule.term), label: `${schedule.term.season} ${schedule.term.academicYear}` }
           : null,
@@ -814,7 +850,7 @@ export async function listExtraCreditRequests(viewer, { termId, decision } = {})
           decidedAt: r.decision?.decidedAt ?? null,
           note: r.decision?.note ?? '',
         },
-        settlementStatus: r.settlementStatus ?? 'unsettled',
+        settlement,
         requestedAt: r.requestedAt ?? null,
       });
     });
@@ -822,4 +858,121 @@ export async function listExtraCreditRequests(viewer, { termId, decision } = {})
 
   rows.sort((a, b) => new Date(b.requestedAt ?? 0) - new Date(a.requestedAt ?? 0));
   return rows;
+}
+
+// REQ-087: the itemized cost of a request, worked out again from its courses and the current rates
+const itemizedCost = (request) =>
+  (request.courses ?? []).reduce(
+    (sum, c) =>
+      sum +
+      Number(c.hours || 0) *
+        (c.isRepeated
+          ? EXTRA_HOURS_RATES.REPEATED_COURSE_PER_HOUR
+          : EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR),
+    0,
+  );
+
+// REQ-087: why a pending request can no longer be approved, or null when it still can.
+// Approval confirms the eligibility rules (REQ-083) and the itemized cost as they are now.
+function approvalProblem(student, schedule, request) {
+  const standing = String(student.academicStanding ?? '').toLowerCase();
+  if (standing.includes('probation')) {
+    return 'The student is now on academic probation, so extra hours cannot be approved. Reject the request instead.';
+  }
+  if (request.eligibility && request.eligibility.passed === false) {
+    return 'This request did not pass the eligibility checks. Reject the request instead.';
+  }
+  const graduating = request.eligibility?.isGraduatingWithinYear ?? schedule.isGraduatingWithinYear;
+  if (!graduating && Number(schedule.extraCreditHoursTotal ?? 0) > 3) {
+    return 'The student would have more than 3 extra hours this term, the most allowed for a student not graduating within a year.';
+  }
+  if (Number(schedule.totalCreditHours ?? 0) > 34) {
+    return 'The student would have more than 34 credit hours this term, the absolute maximum.';
+  }
+  if (itemizedCost(request) !== Number(request.totalCost)) {
+    return 'The itemized cost does not match the request total. Reject it and ask the advisor to request again.';
+  }
+  return null;
+}
+
+// REQ-087: the Coordinator approves or rejects a pending extra-hours request with a response note.
+// Approval makes the request available for the student to settle (settlement status "awaiting payment choice").
+// It does NOT activate the extra hours or add the courses to the usable schedule; settlement does that later.
+// Rejection releases the request's hours and cost from the term totals, so the advisor can request again.
+export async function decideExtraCreditRequest(viewer, requestId, { decision, note }) {
+  const schedule = await AdvisingSchedule.findOne({ 'extraCreditRequests._id': requestId }).lean();
+  const request = schedule?.extraCreditRequests?.find((r) => idOf(r._id) === String(requestId));
+  if (!request) throw ApiError.notFound('This extra-hours request was not found');
+
+  const current = request.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
+  if (current !== EXTRA_HOURS_DECISION.PENDING) {
+    throw ApiError.conflict(`This request was already ${current}. Only a pending request can be decided`);
+  }
+
+  const student = await Student.findById(schedule.student)
+    .select('user studentId academicStanding')
+    .lean();
+  if (!student) throw ApiError.notFound('The student of this request was not found');
+
+  const approving = decision === EXTRA_HOURS_DECISION.APPROVED;
+  if (approving) {
+    const problem = approvalProblem(student, schedule, request);
+    if (problem) throw ApiError.conflict(problem);
+  }
+
+  const decidedAt = new Date();
+  const update = {
+    $set: {
+      'extraCreditRequests.$.decision': {
+        status: decision,
+        decidedBy: viewer._id,
+        decidedAt,
+        note,
+      },
+      updatedBy: viewer._id,
+    },
+  };
+  if (approving) {
+    update.$set['extraCreditRequests.$.settlement'] = {
+      status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
+    };
+  } else {
+    update.$inc = {
+      extraCreditHoursTotal: -Number(request.requestedHours || 0),
+      totalCreditHours: -Number(request.requestedHours || 0),
+      totalCost: -Number(request.totalCost || 0),
+    };
+  }
+
+  // only while it is still pending, so two Coordinators cannot decide the same request twice
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    {
+      _id: schedule._id,
+      extraCreditRequests: {
+        $elemMatch: { _id: request._id, 'decision.status': EXTRA_HOURS_DECISION.PENDING },
+      },
+    },
+    update,
+    { returnDocument: 'after' },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict('This request was decided by someone else meanwhile. Reload it to see the decision');
+  }
+
+  await recomputeWorkflowState(student._id);
+  await notifyEvent('extraHours.decided', {
+    users: [student.user],
+    actor: viewer._id,
+    requestId: request._id,
+    decision,
+    note,
+  });
+
+  return {
+    id: idOf(request._id),
+    decision: { status: decision, decidedAt, note },
+    settlement: approving
+      ? { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, option: null, method: null }
+      : { status: null, option: null, method: null },
+  };
 }
