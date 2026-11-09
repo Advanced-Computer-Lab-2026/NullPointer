@@ -1,7 +1,7 @@
-import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
@@ -194,6 +194,7 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
     }
     throw alreadyExists();
   }
+
   let schedule;
   try {
     schedule = await AdvisingSchedule.create({
@@ -611,6 +612,7 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
   return presentDraft(student, term, saved, catalogue);
 }
+
 // REQ-083: request extra credit hours for an advising student with cumulative history validation
 export async function requestExtraCredit(viewer, studentId, body) {
   const { termId, courses, requestedHours } = body;

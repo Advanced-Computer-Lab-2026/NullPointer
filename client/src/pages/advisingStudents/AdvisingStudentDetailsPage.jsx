@@ -76,7 +76,6 @@ export default function AdvisingStudentDetailsPage() {
   const { user } = useContext(AuthContext);
   const notify = useNotify();
 
-  // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
   const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
 
