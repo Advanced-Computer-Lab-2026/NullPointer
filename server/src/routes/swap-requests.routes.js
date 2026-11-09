@@ -6,6 +6,7 @@ import { validate } from '../middleware/validate.js';
 import {
   createSwapRequestSchema,
   currentSwapRequestQuerySchema,
+  eligibleSwapRequestsQuerySchema,
   swapRequestIdParamsSchema,
 } from '../middleware/swapRequest.validation.js';
 import * as swapRequestController from '../controllers/swapRequest.controller.js';
@@ -29,6 +30,14 @@ router.get(
   swapRequestController.getCurrentSwapRequest,
 ); // REQ-035
 
+router.get(
+  '/eligible',
+  authenticate,
+  authorize(ROLES.NORMAL_STUDENT),
+  validate(eligibleSwapRequestsQuerySchema, 'query'),
+  swapRequestController.listEligibleSwapRequests,
+); // REQ-036
+
 router.post(
   '/',
   authenticate,
@@ -36,5 +45,13 @@ router.post(
   validate(createSwapRequestSchema),
   swapRequestController.createSwapRequest,
 ); // REQ-035
+
+router.post(
+  '/:id/complete',
+  authenticate,
+  authorize(ROLES.NORMAL_STUDENT),
+  validate(swapRequestIdParamsSchema, 'params'),
+  swapRequestController.completeSwapRequest,
+); // REQ-037
 
 export default router;

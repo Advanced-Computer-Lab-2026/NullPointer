@@ -4,6 +4,8 @@ import Student from '../models/Student.js';
 import Term from '../models/Term.js';
 import { SCHEDULE_STATUSES, SWAP_REQUEST_STATUS } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
+import { buildMeta, paginate } from '../utils/pagination.js';
+import { runInTransaction } from '../utils/transaction.js';
 import { getSwapDestinations } from './swapDestination.service.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
@@ -53,18 +55,23 @@ async function afterChange(student, eventKey, payload) {
 }
 
 // Decision 13: marks every open request whose term's swap deadline has passed as expired, appends the history entry,
-// then updates the student's status and notifies them. `filter` narrows the requests (for example { student }).
+// then updates the student's status and notifies them. `filter` narrows the requests: { student } and/or { term }.
 // Returns how many requests this call expired.
 export async function expireIfDue(filter = {}, now = new Date()) {
+  const { term: onlyTerm, ...rest } = filter;
   const dueTerms = await Term.find({ swapDeadline: { $lt: now } })
     .select('_id')
     .lean();
-  if (dueTerms.length === 0) return 0;
+  // With { term }, only that term counts, and only when its deadline has passed.
+  const dueIds = dueTerms
+    .map((term) => term._id)
+    .filter((id) => !onlyTerm || String(id) === String(onlyTerm));
+  if (dueIds.length === 0) return 0;
 
   const due = await SwapRequest.find({
-    ...filter,
+    ...rest,
     status: SWAP_REQUEST_STATUS.OPEN,
-    term: { $in: dueTerms.map((term) => term._id) },
+    term: { $in: dueIds },
   })
     .select('_id student')
     .lean();
@@ -228,4 +235,222 @@ export async function createSwapRequest(user, { term: termId, desiredGroups }) {
     desiredGroups: sortedGroups.join(', '),
   });
   return requestView(request, term);
+}
+
+// REQ-036: what another student sees of one eligible request: the requester's current group with its complete
+// schedule, the desired groups and when it was submitted. The requester's identity is never included.
+function eligibleRequestView(request, requesterSchedule, group) {
+  return {
+    _id: request._id,
+    desiredGroups: request.desiredGroups,
+    courseCodes: request.courseCodes,
+    createdAt: request.createdAt,
+    requesterGroup: {
+      groupNumber: requesterSchedule.groupNumber,
+      major: group?.major ?? null,
+      semester: group?.semester ?? null,
+      sessions: group?.sessions ?? [],
+    },
+  };
+}
+
+// REQ-036 (workbook): a request is visible only when the viewer's current group is one of the requester's desired
+// groups, both students have exactly the same registered course-code set and term, and both schedules are processed.
+// Requesters are the students whose processed schedule in the term is on a group with exactly the viewer's courses
+// (the REQ-034 destinations, which exclude the viewer's own group). Expired requests of the term are marked first.
+export async function listEligibleSwapRequests(user, termId, { page, limit }) {
+  const viewer = await findStudentForUser(user._id);
+  await findTerm(termId);
+  await expireIfDue({ term: termId });
+
+  const schedule = await Schedule.findOne({ student: viewer._id, term: termId })
+    .select('status groupNumber')
+    .lean();
+  if (!schedule) throw ApiError.notFound('You do not have a standard schedule in this term');
+  if (schedule.status !== SCHEDULE_STATUSES.PROCESSED) {
+    throw ApiError.conflict('Your schedule in this term is not processed yet');
+  }
+
+  const { currentGroup, destinations } = await getSwapDestinations(user._id, termId);
+  const groupByTemplate = new Map(destinations.map((group) => [String(group.templateId), group]));
+  const requesterSchedules = await Schedule.find({
+    term: termId,
+    status: SCHEDULE_STATUSES.PROCESSED,
+    template: { $in: destinations.map((group) => group.templateId) },
+  })
+    .select('student template groupNumber')
+    .lean();
+  if (requesterSchedules.length === 0)
+    return { items: [], meta: buildMeta({ page, limit, total: 0 }) };
+  const scheduleByStudent = new Map(requesterSchedules.map((s) => [String(s.student), s]));
+
+  const { items, meta } = await paginate(
+    SwapRequest,
+    {
+      term: termId,
+      status: SWAP_REQUEST_STATUS.OPEN,
+      student: { $in: requesterSchedules.map((s) => s.student), $ne: viewer._id },
+      desiredGroups: schedule.groupNumber,
+      // Stored sorted, so an exact array match means the same course-code set.
+      courseCodes: currentGroup.courseCodes,
+    },
+    { page, limit, sort: { createdAt: 1 }, select: 'student desiredGroups courseCodes createdAt' },
+  );
+
+  return {
+    items: items.map((request) => {
+      const requesterSchedule = scheduleByStudent.get(String(request.student));
+      return eligibleRequestView(
+        request,
+        requesterSchedule,
+        groupByTemplate.get(String(requesterSchedule.template)),
+      );
+    }),
+    meta,
+  };
+}
+
+const NO_LONGER_OPEN = 'This swap request is no longer open';
+const CHANGED_MEANWHILE =
+  'A schedule changed while the swap was being completed. Reload and try again';
+const OWN_REQUEST_CLOSED_NOTE = 'Closed automatically because you completed another swap request';
+
+// REQ-037 (workbook): a normal student completes an eligible open request and moves into the requester's current
+// group. Immediately before completion it revalidates the deadline, the request status, desired-group membership, the
+// exact subject match, the term and both processed schedules. Then, in one transaction, it exchanges the two students'
+// groups and templates (every lecture, tutorial and lab slot comes from the template) and marks the request completed.
+// Every write is conditional, so only the first valid completion succeeds and nothing is half applied. Seat counts do
+// not change: each group loses one student and gains one (docs/schema.md, Schedule).
+export async function completeSwapRequest(user, requestId) {
+  const completer = await findStudentForUser(user._id);
+  await expireIfDue({});
+
+  const request = await SwapRequest.findById(requestId).lean();
+  if (!request) throw ApiError.notFound('Swap request not found');
+  if (request.status !== SWAP_REQUEST_STATUS.OPEN) throw ApiError.conflict(NO_LONGER_OPEN);
+  if (String(request.student) === String(completer._id)) {
+    throw ApiError.conflict('You cannot complete your own swap request');
+  }
+  const termId = request.term;
+  await assertBeforeSwapDeadline(termId);
+
+  // Both schedules of the request's term must exist and be processed.
+  const [mine, theirs] = await Promise.all([
+    Schedule.findOne({ student: completer._id, term: termId })
+      .select('status groupNumber template')
+      .lean(),
+    Schedule.findOne({ student: request.student, term: termId })
+      .select('status groupNumber template')
+      .lean(),
+  ]);
+  if (!mine)
+    throw ApiError.conflict('You do not have a standard schedule in the term of this request');
+  if (
+    mine.status !== SCHEDULE_STATUSES.PROCESSED ||
+    theirs?.status !== SCHEDULE_STATUSES.PROCESSED
+  ) {
+    throw ApiError.conflict('Both schedules must be processed to complete a swap');
+  }
+  // Own rule: the request stays valid only while the requester is still in the group they asked to leave.
+  if (theirs.groupNumber !== request.fromGroup) {
+    throw ApiError.conflict("The requester's group changed after the request was submitted");
+  }
+  if (!request.desiredGroups.includes(mine.groupNumber)) {
+    throw ApiError.conflict('Your group is not one of the groups this request asks for');
+  }
+  // Exact subject match: the requester's group is one of my destinations (same course set, another group) and the
+  // course set stored on the request is still mine.
+  const { currentGroup, destinations } = await getSwapDestinations(user._id, termId);
+  const sameSubjects =
+    destinations.some((group) => String(group.templateId) === String(theirs.template)) &&
+    JSON.stringify(request.courseCodes) === JSON.stringify(currentGroup.courseCodes);
+  if (!sameSubjects)
+    throw ApiError.conflict('You and the requester do not have exactly the same courses');
+
+  await assertBeforeSwapDeadline(termId);
+  const now = new Date();
+  let closedOwnRequest = false;
+  await runInTransaction(async (session) => {
+    // updatedAt is written as `now` here and on the closed own request below, so both carry the same time and the
+    // workflow rule can show "Swap Completed" for the completer (it prefers completed on a tie).
+    const claimed = await SwapRequest.updateOne(
+      { _id: request._id, status: SWAP_REQUEST_STATUS.OPEN },
+      {
+        $set: {
+          status: SWAP_REQUEST_STATUS.COMPLETED,
+          completedBy: completer._id,
+          completedAt: now,
+          updatedAt: now,
+        },
+        $push: {
+          history: { status: SWAP_REQUEST_STATUS.COMPLETED, by: user._id, at: now, note: '' },
+        },
+      },
+      { session, timestamps: false },
+    );
+    if (claimed.modifiedCount !== 1) throw ApiError.conflict(NO_LONGER_OPEN);
+
+    // Each schedule changes only if it is still exactly what was checked above.
+    const moves = [
+      [theirs, mine],
+      [mine, theirs],
+    ];
+    for (const [from, to] of moves) {
+      const moved = await Schedule.updateOne(
+        { _id: from._id, template: from.template, groupNumber: from.groupNumber },
+        { $set: { template: to.template, groupNumber: to.groupNumber } },
+        { session },
+      );
+      if (moved.modifiedCount !== 1) throw ApiError.conflict(CHANGED_MEANWHILE);
+    }
+    await Student.updateOne(
+      { _id: request.student },
+      { $set: { groupNumber: mine.groupNumber } },
+      { session },
+    );
+    await Student.updateOne(
+      { _id: completer._id },
+      { $set: { groupNumber: theirs.groupNumber } },
+      { session },
+    );
+
+    // User decision: once a student takes someone else's request, their own open request in this term becomes
+    // unavailable, because their group changed and it could never be completed. The status list has no "closed by the
+    // system" value, so it is recorded as withdrawn, with a note in the history saying why.
+    const closed = await SwapRequest.updateOne(
+      { student: completer._id, term: termId, status: SWAP_REQUEST_STATUS.OPEN },
+      {
+        $set: { status: SWAP_REQUEST_STATUS.WITHDRAWN, updatedAt: now },
+        $push: {
+          history: {
+            status: SWAP_REQUEST_STATUS.WITHDRAWN,
+            by: user._id,
+            at: now,
+            note: OWN_REQUEST_CLOSED_NOTE,
+          },
+        },
+      },
+      { session, timestamps: false },
+    );
+    closedOwnRequest = closed.modifiedCount === 1;
+  });
+
+  // After the change is saved: both statuses are derived again, and the requester is told their new group.
+  const requester = await Student.findById(request.student).select('_id user').lean();
+  await recomputeWorkflowState(request.student);
+  await recomputeWorkflowState(completer._id);
+  if (requester) {
+    await notifyEvent('swap.completed', {
+      users: [requester.user],
+      actor: user._id,
+      requestId: request._id,
+      newGroup: mine.groupNumber,
+    });
+  }
+  return {
+    _id: request._id,
+    status: SWAP_REQUEST_STATUS.COMPLETED,
+    newGroup: theirs.groupNumber,
+    closedOwnRequest,
+  };
 }

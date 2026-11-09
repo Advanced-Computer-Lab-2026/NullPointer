@@ -50,7 +50,7 @@ export const advisors = [
 export const staffAccounts = [administrator, coordinator, ...advisors];
 
 // ---------------------------------------------------------------------------------------------
-// Normal student (the only one): Khalid, CS semester 7, assigned to CS 7 group 1 by the seed.
+// Normal students: Khalid (CS 7, group 1) and Nour (CS 7, group 2), assigned by the seed. They can swap with each other.
 // ---------------------------------------------------------------------------------------------
 export const normalStudents = [
   {
@@ -60,6 +60,15 @@ export const normalStudents = [
     major: 'CS',
     currentSemester: 7,
     groupNumber: 1,
+  },
+  // Second normal student for the swap demo (REQ-035 to 037): same major, semester and courses as Khalid, in group 2.
+  {
+    email: 'nour.hossam@student.guc.edu.eg',
+    fullName: 'Nour Hossam',
+    studentId: '58-10002',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
   },
 ];
 
