@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Stack } from '@mui/material';
 import dayjs from 'dayjs';
-import { getErrorMessage } from '../../api/http';
-import { listExtraCreditRequests } from '../../api/advisingSchedules';
+import { listExtraHoursRequests } from '../../api/extraHours';
 import { getAdvisorDropdownData } from '../../api/advisor';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
@@ -18,6 +17,7 @@ import {
   useUrlListState,
 } from '../../ui';
 import { formatEgp } from './formatEgp';
+import useRemoteData from './useRemoteData';
 import {
   DECISION_OPTIONS,
   SETTLEMENT_NOT_STARTED,
@@ -26,11 +26,11 @@ import {
   settlementOptionLabel,
 } from './extraHoursOptions';
 
-const EMPTY_FILTERS = { q: '', advisor: '', decision: '', option: '', settlement: '' };
+const EMPTY_FILTERS = { q: '', advisor: '', status: '', option: '', settlement: '' };
 // a student ID is digits and a dash (64-12345); part of one is allowed while searching
 const STUDENT_ID_SEARCH = /^[\d-]{1,10}$/;
 
-// What each role sees on this page (REQ-095 opened it to Advisors and advising students).
+// What each role sees on this page (REQ-095).
 const VIEWS = {
   [ROLES.COORDINATOR]: {
     title: 'Extra-hours requests',
@@ -58,57 +58,50 @@ const VIEWS = {
   },
 };
 
-// REQ-084: the Coordinator sees every extra-hours request and opens one for its details.
-// REQ-085: the Coordinator searches the requests by student ID (the server does the search).
-// REQ-086: the Coordinator filters them by requesting Advisor, decision, settlement option and settlement status.
-// REQ-095: Advisors see their students' requests and advising students their own; each opens to its history.
+// REQ-084: the Coordinator sees every extra-hours request, one page at a time, and opens one for its details.
+// REQ-085: search by student ID (the server searches). REQ-086: filter by requesting Advisor, decision, settlement
+// option and settlement status. REQ-095: Advisors see their students' requests, advising students their own.
 export default function ExtraHoursRequestsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const view = VIEWS[user?.role] ?? VIEWS[ROLES.COORDINATOR];
   const isStudent = user?.role === ROLES.ADVISING_STUDENT;
-  const { values, setValue, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
-  const [state, setState] = useState({ items: [], loading: true, error: '' });
+  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
   const [advisorOptions, setAdvisorOptions] = useState([]);
 
   // the Advisors for the "Requesting advisor" filter (Coordinator only); if this fails the list still works
   useEffect(() => {
-    if (!view.advisorFilter) return;
+    if (!view.advisorFilter) return undefined;
+    let ignore = false;
     getAdvisorDropdownData()
-      .then((data) =>
+      .then((data) => {
+        if (ignore) return;
         setAdvisorOptions(
           (data?.advisors ?? [])
             .map((a) => ({ value: String(a._id), label: a.fullName }))
             .sort((a, b) => a.label.localeCompare(b.label)),
-        ),
-      )
-      .catch(() => setAdvisorOptions([]));
+        );
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
   }, [view.advisorFilter]);
 
   const studentId = view.search ? values.q.trim() : '';
   const invalidStudentId = studentId !== '' && !STUDENT_ID_SEARCH.test(studentId);
-  const advisorId = view.advisorFilter ? values.advisor : '';
-
-  const load = useCallback(() => {
-    if (invalidStudentId) {
-      setState({ items: [], loading: false, error: '' });
-      return;
-    }
-    setState((s) => ({ ...s, loading: true, error: '' }));
-    listExtraCreditRequests({
-      studentId: studentId || undefined,
-      advisorId: advisorId || undefined,
-      decision: values.decision || undefined,
-      settlementOption: values.option || undefined,
-      settlementStatus: values.settlement || undefined,
-    })
-      .then((items) => setState({ items, loading: false, error: '' }))
-      .catch((err) => setState({ items: [], loading: false, error: getErrorMessage(err) }));
-  }, [studentId, invalidStudentId, advisorId, values.decision, values.option, values.settlement]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const params = {
+    page,
+    studentId: studentId || undefined,
+    advisorId: (view.advisorFilter && values.advisor) || undefined,
+    status: values.status || undefined,
+    settlementOption: values.option || undefined,
+    settlementStatus: values.settlement || undefined,
+  };
+  const { data, loading, error, reload } = useRemoteData(
+    () => (invalidStudentId ? { items: [], meta: null } : listExtraHoursRequests(params)),
+    JSON.stringify({ ...params, invalidStudentId }),
+  );
 
   const columns = [
     !isStudent && {
@@ -120,12 +113,12 @@ export default function ExtraHoursRequestsPage() {
     isStudent && {
       key: 'courses',
       header: 'Courses',
-      render: (r) => r.courses.map((c) => c.code).filter(Boolean).join(', ') || '—',
+      render: (r) => r.courses.map((c) => c.courseCode).join(', ') || '—',
     },
     { key: 'advisor', header: 'Requesting advisor', render: (r) => r.advisor?.fullName ?? '—' },
-    { key: 'requestedHours', header: 'Extra hours' },
+    { key: 'totalHours', header: 'Extra hours' },
     { key: 'totalCost', header: 'Total cost', render: (r) => formatEgp(r.totalCost) },
-    { key: 'decision', header: 'Decision', render: (r) => <StatusChip status={r.decision?.status} /> },
+    { key: 'status', header: 'Decision', render: (r) => <StatusChip status={r.status} /> },
     {
       key: 'settlementOption',
       header: 'Settlement option',
@@ -136,7 +129,7 @@ export default function ExtraHoursRequestsPage() {
       header: 'Settlement status',
       render: (r) => <StatusChip status={r.settlement?.status ?? SETTLEMENT_NOT_STARTED} />,
     },
-    { key: 'requestedAt', header: 'Submitted', render: (r) => dayjs(r.requestedAt).format('D MMM YYYY') },
+    { key: 'createdAt', header: 'Submitted', render: (r) => dayjs(r.createdAt).format('D MMM YYYY') },
   ].filter(Boolean);
 
   const filters = [
@@ -148,10 +141,10 @@ export default function ExtraHoursRequestsPage() {
       options: advisorOptions,
     },
     {
-      name: 'decision',
+      name: 'status',
       label: 'Decision',
-      value: values.decision,
-      onChange: (v) => setValue('decision', v),
+      value: values.status,
+      onChange: (v) => setValue('status', v),
       options: DECISION_OPTIONS,
     },
     {
@@ -196,10 +189,12 @@ export default function ExtraHoursRequestsPage() {
           )}
           <DataTable
             columns={columns}
-            rows={state.items}
-            loading={state.loading}
-            error={state.error}
-            onRetry={load}
+            rows={loading ? [] : (data?.items ?? [])}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            meta={data?.meta ?? undefined}
+            onPageChange={setPage}
             onRowClick={(row) => navigate(`${view.basePath}/${row.id}`)}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No extra-hours requests'}
             emptyDescription={

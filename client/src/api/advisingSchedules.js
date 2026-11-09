@@ -25,36 +25,3 @@ export const markReady = (studentId, body) =>
 // REQ-081: POST with { termId, version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
 export const processSchedule = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/process`, body).then((res) => res.data.data);
-
-// REQ-083: POST with { termId, courses: [{ courseId, hours, isRepeated }], requestedHours }
-// -> requests extra credit hours for an advising student
-export const requestExtraCredit = (studentId, body) =>
-  http.post(`${studentPath(studentId)}/extra-credit`, body).then((res) => res.data.data);
-
-// REQ-084: GET -> every extra-hours request with student, advisor, courses, cost, eligibility,
-// decision and settlement (Coordinator). params: { termId, studentId (REQ-085: full or part of an ID),
-// advisorId, decision, settlementOption, settlementStatus (REQ-086 filters) }
-export const listExtraCreditRequests = (params = {}) =>
-  http
-    .get('/advising-schedules/extra-credit-requests', { params })
-    .then((res) => res.data.data);
-// REQ-087: POST with { decision: 'approved' | 'rejected', note } -> the Coordinator's decision on one
-// extra-hours request; returns { id, decision, settlement }
-export const decideExtraCreditRequest = (requestId, body) =>
-  http
-    .post(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}/decision`, body)
-    .then((res) => res.data.data);
-
-// REQ-095: GET -> one extra-hours request with its status and decision history
-// (history: [{ status, at, by: { fullName, role } | null, note }], oldest first). Coordinator: any request;
-// Advisor: their students' requests; advising student: their own.
-export const getExtraCreditRequest = (requestId) =>
-  http
-    .get(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}`)
-    .then((res) => res.data.data);
-
-// REQ-096: POST -> the Advisor withdraws a pending extra-hours request; returns { id, decision, settlement }
-export const withdrawExtraCreditRequest = (requestId) =>
-  http
-    .post(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}/withdraw`, {})
-    .then((res) => res.data.data);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { TextField, Typography } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
-import { decideExtraCreditRequest } from '../../api/advisingSchedules';
+import { decideExtraHoursRequest } from '../../api/extraHours';
 import { getFieldErrors } from '../../utils/formErrors';
 import { FormDialog, useNotify } from '../../ui';
 import { formatEgp } from './formatEgp';
@@ -30,6 +30,7 @@ const COPY = {
 };
 
 // REQ-087: the Coordinator approves or rejects one extra-hours request with a response note.
+// Reject uses this FormDialog (UI_GUIDE recipe 4.4: reject asks for a reason) and says it cannot be undone.
 // decision is 'approved' or 'rejected' while open, null when closed.
 export default function ExtraHoursDecisionDialog({ request, decision, onClose, onDecided }) {
   const notify = useNotify();
@@ -61,7 +62,7 @@ export default function ExtraHoursDecisionDialog({ request, decision, onClose, o
     setNoteError('');
     setFormError('');
     try {
-      await decideExtraCreditRequest(request.id, { decision, note: text });
+      await decideExtraHoursRequest(request.id, { decision, note: text });
       notify.success(copy.done);
       setNote('');
       onDecided();

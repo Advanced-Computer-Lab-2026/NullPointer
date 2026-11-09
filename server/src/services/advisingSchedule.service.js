@@ -1,27 +1,21 @@
-import mongoose from 'mongoose';
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
-import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
-import { escapeRegex } from '../utils/escapeRegex.js';
 import {
   ROLES,
-  EXTRA_HOURS_DECISION,
-  EXTRA_HOURS_RATES,
-  SETTLEMENT_STATUS,
   ADVISING_SCHEDULE_STATUS,
   ADVISING_WORKFLOW_STATUSES,
   BLOCKING_STEPS,
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
-import { notifyEvent } from './notification.service.js';
-import { recomputeWorkflowState } from './workflowState.service.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
+import { extraHoursProcessingBlockers } from './extraHours.service.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -188,19 +182,7 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
   const [preference, existing] = await preferenceAndSchedule(student, term);
   const alreadyExists = () =>
     ApiError.conflict(`${studentId} already has a schedule for ${termLabel(term)}`);
-  if (existing) {
-    // a schedule created only by an extra-credit request is still an empty draft: reuse it
-    const createdByExtraCredit = (existing.extraCreditRequests?.length ?? 0) > 0;
-    if (
-      createdByExtraCredit &&
-      existing.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
-      !existing.entries?.length
-    ) {
-      await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
-      return present(student, term, preference, existing);
-    }
-    throw alreadyExists();
-  }
+  if (existing) throw alreadyExists();
 
   let schedule;
   try {
@@ -287,7 +269,7 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
+function presentDraft(student, term, schedule, { offeringsById, coursesById, blockers }) {
   const sessions = toSessions(schedule, offeringsById, coursesById);
   const catalogue = [...offeringsById.values()]
     .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
@@ -326,14 +308,17 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
     registered: summarizeCourses(sessions),
     offerings: catalogue,
     // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
-    readiness: readinessOf(schedule, term, { offeringsById, coursesById }),
+    readiness: readinessOf(schedule, term, { offeringsById, coursesById, blockers }),
   };
 }
 
 // GET: the draft as saved so far, with the term's offerings to pick from.
 export async function getDraft(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
-  return presentDraft(student, term, schedule, await offeringsFor(term, schedule.entries));
+  return presentDraft(student, term, schedule, {
+    ...(await offeringsFor(term, schedule.entries)),
+    blockers: await processingBlockers(schedule),
+  });
 }
 
 // Checks the picked slots against the term's published offerings and builds the entries to store.
@@ -404,14 +389,14 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }
 
 // REQ-081: things outside the schedule itself that must be settled before it can be processed.
-// Pending slot-change requests (REQ-040) and unresolved extra-hours approvals or payment choices
-// (REQ-083 to REQ-092) are not built yet; their owners add their checks here, as { code, message }.
-function processingBlockers() {
-  return [];
+// Pending slot-change requests (REQ-040) are not built yet; their owner adds their check here, as { code, message }.
+// Extra hours (REQ-083 to 092): a request waiting for the Coordinator or for the student's payment choice.
+async function processingBlockers(schedule) {
+  return extraHoursProcessingBlockers(schedule.student, schedule.term);
 }
 
 // ---------------------------------------------------------------------------
@@ -516,13 +501,15 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
   return issues;
 }
 
+// `catalogue.blockers` (processingBlockers) only stop processing; they do not stop marking the draft ready.
 function readinessOf(schedule, term, catalogue) {
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  const issues = validateDraft(schedule, term, catalogue);
+  const blockers = catalogue.blockers ?? [];
+  const ready = schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW;
   const canMark =
     schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term) && !issues.length;
-  const canProcess =
-    schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && !issues.length;
-  return { canMarkReady: canMark, canProcess, issues };
+  const canProcess = ready && !issues.length && !blockers.length;
+  return { canMarkReady: canMark, canProcess, issues: ready ? [...issues, ...blockers] : issues };
 }
 
 // POST: mark the saved draft Ready for Student Review. The student can then see it (read-only).
@@ -561,7 +548,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW);
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }
 
 // ---------------------------------------------------------------------------
@@ -580,7 +567,7 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  const issues = [...validateDraft(schedule, term, catalogue), ...(await processingBlockers(schedule))];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule cannot be processed yet',
@@ -617,551 +604,5 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
-  return presentDraft(student, term, saved, catalogue);
-}
-
-// REQ-083: request extra credit hours for an advising student with cumulative history validation
-export async function requestExtraCredit(viewer, studentId, body) {
-  const { termId, courses, requestedHours } = body;
-  const student = await advisingStudentFor(viewer, studentId);
-
-  const term = termId
-    ? (await findTermById(termId).catch(() => null)) || (await findOpenAdvisingTerm())
-    : await findOpenAdvisingTerm();
-  if (!term) throw ApiError.notFound('Academic term not found');
-
-  const standing = String(student.academicStanding || student.academicStatus || '').toLowerCase();
-  if (standing.includes('probation')) {
-    throw ApiError.badRequest('Probation students cannot request extra credit hours.');
-  }
-
-  const requestedNum = Number(requestedHours);
-  if (!Number.isFinite(requestedNum) || requestedNum <= 0) {
-    throw ApiError.badRequest('Requested hours must be greater than zero.');
-  }
-  if (!Array.isArray(courses) || !courses.length) {
-    throw ApiError.badRequest('At least one course is required.');
-  }
-
-  // every course must exist, and the course hours must add up to the requested hours
-  const courseDocs = await Course.find({ _id: { $in: courses.map((c) => c.courseId) } }).lean();
-  const courseMap = new Map(courseDocs.map((c) => [String(c._id), c]));
-  const unknown = courses.find((c) => !courseMap.has(String(c.courseId)));
-  if (unknown) throw ApiError.badRequest(`Course ${unknown.courseId} was not found.`);
-
-  const addedCourseHours = courses.reduce((sum, c) => sum + Number(c.hours || 0), 0);
-  if (addedCourseHours !== requestedNum) {
-    throw ApiError.badRequest(
-      `Course hours (${addedCourseHours}h) must equal the requested extra hours (${requestedNum}h).`,
-    );
-  }
-
-  // Graduation check based on seed data (semesters 7 and 8 are graduating). Confirm this rule with your team.
-  const isGraduating = Number(student.currentSemester || 0) >= 7;
-
-  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id });
-  const currentExtraTotal = schedule?.extraCreditHoursTotal || 0;
-  const newExtraTotal = currentExtraTotal + requestedNum;
-
-  if (!isGraduating && newExtraTotal > 3) {
-    throw ApiError.badRequest(
-      `Non-graduating students cannot exceed a total of 3 extra credit hours. Current extra total: ${currentExtraTotal}h.`,
-    );
-  }
-
-  // hours of the courses already picked in the draft (each course counted once)
-  let scheduleHours = 0;
-  if (schedule?.entries?.length) {
-    const offeringIds = [...new Set(schedule.entries.map((e) => String(e.offering)))];
-    const offerings = await Offering.find({ _id: { $in: offeringIds } }).populate('course').lean();
-    const counted = new Set();
-    for (const o of offerings) {
-      const cid = String(o.course?._id ?? o.course);
-      if (o.course && !counted.has(cid)) {
-        counted.add(cid);
-        scheduleHours += Number(o.course.creditHours || 0);
-      }
-    }
-  }
-
-  const projectedTotalCredits = scheduleHours + newExtraTotal;
-  if (projectedTotalCredits > 34) {
-    throw ApiError.badRequest(
-      `Total credit hours cannot exceed the absolute maximum of 34 hours (Projected: ${projectedTotalCredits}h).`,
-    );
-  }
-
-  const storedCourses = courses.map((c) => ({
-    courseId: String(c.courseId),
-    code: courseMap.get(String(c.courseId)).code,
-    hours: Number(c.hours),
-    isRepeated: Boolean(c.isRepeated),
-  }));
-  const requestCost = storedCourses.reduce(
-    (sum, c) => sum + c.hours * (c.isRepeated ? 1000 : 800),
-    0,
-  );
-  const newRequest = {
-    _id: new mongoose.Types.ObjectId(), // known before saving, so the notification can point to it (REQ-120)
-    requestedHours: requestedNum,
-    courses: storedCourses,
-    totalCost: requestCost,
-    requestedAt: new Date(),
-    requestedBy: viewer._id,
-    eligibility: {
-      notOnProbation: true,
-      isGraduatingWithinYear: isGraduating,
-      extraHoursAfterRequest: newExtraTotal,
-      extraHoursLimit: isGraduating ? null : 3,
-      projectedTotalCredits,
-      maxTotalCredits: 34,
-      passed: true,
-    },
-    decision: { status: EXTRA_HOURS_DECISION.PENDING },
-    // REQ-095: the first history entry
-    history: [{ status: EXTRA_HOURS_DECISION.PENDING, by: viewer._id, at: new Date() }],
-  };
-
-  let saved = schedule;
-  if (!schedule) {
-    saved = await AdvisingSchedule.create({
-      student: student._id,
-      term: term._id,
-      status: ADVISING_SCHEDULE_STATUS.DRAFT,
-      extraCreditRequests: [newRequest],
-      extraCreditHoursTotal: requestedNum,
-      totalCreditHours: projectedTotalCredits,
-      isGraduatingWithinYear: isGraduating,
-      totalCost: requestCost,
-      entries: [],
-      createdBy: viewer._id,
-      updatedBy: viewer._id,
-    });
-  } else {
-    schedule.extraCreditRequests.push(newRequest);
-    schedule.extraCreditHoursTotal = newExtraTotal;
-    schedule.totalCreditHours = projectedTotalCredits;
-    schedule.isGraduatingWithinYear = isGraduating;
-    schedule.totalCost = (schedule.totalCost || 0) + requestCost;
-    schedule.updatedBy = viewer._id;
-    await schedule.save();
-  }
-  // REQ-087: the student is now "Pending Approval" until the Coordinator decides (approval.rule.js)
-  await recomputeWorkflowState(student._id);
-  // REQ-120: every active Coordinator hears that the request needs a decision (not the one who made it)
-  await notifyEvent('extraHours.requested', {
-    actor: viewer._id,
-    requestId: newRequest._id,
-    advisorName: viewer.fullName,
-    studentName: student.user?.fullName,
-  });
-
-  return {
-    requestId: String(newRequest._id),
-    studentId,
-    termId: String(term._id),
-    requestedHours: requestedNum,
-    totalCreditHours: projectedTotalCredits,
-    totalCost: requestCost, // cost of this request only (the UI shows this)
-    scheduleTotalCost: saved.totalCost, // cumulative cost for the term
-  };
-}
-
-// REQ-086: filter value for requests whose settlement has not started yet (not approved, or no choice made)
-export const SETTLEMENT_NOT_STARTED = 'not_started';
-
-const personOf = (user) => (user?.fullName ? { fullName: user.fullName, role: user.role ?? null } : null);
-
-// REQ-095: the request's status and decision history, oldest first. Requests saved before history[] existed
-// get one worked out from their fields (submitted, the decision, the current settlement status).
-function historyOf(r) {
-  const stored = (r.history ?? []).map((h) => ({
-    status: h.status,
-    at: h.at ?? null,
-    by: personOf(h.by),
-    note: h.note ?? '',
-  }));
-  if (stored.length) return stored.sort((a, b) => new Date(a.at ?? 0) - new Date(b.at ?? 0));
-
-  const derived = [
-    { status: EXTRA_HOURS_DECISION.PENDING, at: r.requestedAt ?? null, by: personOf(r.requestedBy), note: '' },
-  ];
-  const decided = r.decision?.status;
-  if (decided && decided !== EXTRA_HOURS_DECISION.PENDING) {
-    derived.push({
-      status: decided,
-      at: r.decision?.decidedAt ?? null,
-      by: personOf(r.decision?.decidedBy),
-      note: r.decision?.note ?? '',
-    });
-  }
-  if (r.settlement?.status) derived.push({ status: r.settlement.status, at: null, by: null, note: '' });
-  return derived;
-}
-
-// REQ-095: which requests this viewer may see. Coordinators see all; Advisors see the requests of their
-// assigned advising students and the ones they made; an advising student sees only their own.
-// Returns { filter, keep(schedule, request) } or null when the viewer can see none.
-async function viewerScope(viewer) {
-  if (viewer.role === ROLES.COORDINATOR) return { filter: {}, keep: () => true };
-  if (viewer.role === ROLES.ADVISOR) {
-    const me = idOf(viewer._id);
-    return {
-      filter: {
-        $or: [
-          { student: { $in: (await Student.find({ advisor: viewer._id }).select('_id').lean()).map((x) => x._id) } },
-          { 'extraCreditRequests.requestedBy': viewer._id },
-        ],
-      },
-      keep: (schedule, r) => idOf(schedule.student?.advisor) === me || idOf(r.requestedBy) === me,
-    };
-  }
-  if (viewer.role === ROLES.ADVISING_STUDENT) {
-    const own = await Student.findOne({ user: viewer._id }).select('_id').lean();
-    if (!own) return null;
-    return { filter: { studentOwn: own._id }, keep: (schedule) => idOf(schedule.student) === idOf(own._id) };
-  }
-  return null;
-}
-
-// REQ-084: every extra-hours request with its student, advisor, courses, cost, eligibility,
-// decision and settlement status. REQ-095: Coordinators see all, Advisors their students' requests,
-// advising students their own; every row carries its status and decision history.
-// REQ-085: studentId searches by student ID. REQ-086: advisorId (the requesting Advisor's user id),
-// decision, settlementOption and settlementStatus filter the list. Filters combine (all must match).
-export async function listExtraCreditRequests(
-  viewer,
-  { termId, decision, studentId, advisorId, settlementOption, settlementStatus, requestId } = {},
-) {
-  const scope = await viewerScope(viewer);
-  if (!scope) return [];
-
-  const filter = { 'extraCreditRequests.0': { $exists: true } };
-  if (termId) filter.term = termId;
-  // REQ-095: one request. An old request without an id is "<scheduleId>-<position>" (see the row id below).
-  const legacyId = requestId ? /^([a-f\d]{24})-\d+$/i.exec(String(requestId)) : null;
-  if (legacyId) filter._id = legacyId[1];
-  else if (requestId) filter['extraCreditRequests._id'] = requestId;
-  if (scope.filter.$or) filter.$or = scope.filter.$or;
-
-  // REQ-085: search by student ID. Part of an ID also matches, so "64-12" finds 64-12345.
-  const idSearch = String(studentId ?? '').trim();
-  if (idSearch && viewer.role !== ROLES.ADVISING_STUDENT) {
-    const students = await Student.find({ studentId: new RegExp(escapeRegex(idSearch)) })
-      .select('_id')
-      .lean();
-    if (students.length === 0) return [];
-    filter.student = { $in: students.map((x) => x._id) };
-  }
-  if (scope.filter.studentOwn) filter.student = scope.filter.studentOwn;
-
-  const schedules = await AdvisingSchedule.find(filter)
-    .populate({
-      path: 'student',
-      select: 'studentId major user advisor',
-      populate: [
-        { path: 'user', select: 'fullName email' },
-        { path: 'advisor', select: 'fullName email' },
-      ],
-    })
-    .populate('term', 'season academicYear')
-    .populate('extraCreditRequests.requestedBy', 'fullName email role')
-    .populate('extraCreditRequests.decision.decidedBy', 'fullName role')
-    .populate('extraCreditRequests.history.by', 'fullName role')
-    .lean();
-
-  const isCoordinator = viewer.role === ROLES.COORDINATOR;
-  const isAdvisor = viewer.role === ROLES.ADVISOR;
-  const rows = [];
-  for (const schedule of schedules) {
-    (schedule.extraCreditRequests ?? []).forEach((r, index) => {
-      const rowId = r._id ? idOf(r._id) : `${idOf(schedule)}-${index}`;
-      if (requestId && rowId !== String(requestId)) return;
-      if (!scope.keep(schedule, r)) return;
-
-      const status = r.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
-      if (decision && status !== decision) return;
-
-      // the Advisor who made the request; older requests without requestedBy fall back to the student's advisor
-      const advisorUser = r.requestedBy?._id ? r.requestedBy : schedule.student?.advisor;
-      if (advisorId && idOf(advisorUser) !== String(advisorId)) return;
-
-      const settlement = {
-        status: r.settlement?.status ?? null,
-        option: r.settlement?.option ?? null,
-        method: r.settlement?.method ?? null,
-      };
-      if (settlementOption && settlement.option !== settlementOption) return;
-      if (settlementStatus === SETTLEMENT_NOT_STARTED) {
-        if (settlement.status) return;
-      } else if (settlementStatus && settlement.status !== settlementStatus) return;
-
-      const items = (r.courses ?? []).map((c) => {
-        const rate = c.isRepeated
-          ? EXTRA_HOURS_RATES.REPEATED_COURSE_PER_HOUR
-          : EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
-        return {
-          courseId: idOf(c.courseId),
-          code: c.code ?? '',
-          hours: c.hours,
-          isRepeated: Boolean(c.isRepeated),
-          rate,
-          cost: Number(c.hours || 0) * rate,
-        };
-      });
-
-      rows.push({
-        id: rowId,
-        // REQ-087: only a Coordinator decides, only a pending request, and only one saved with an id
-        // (requests saved by early REQ-083 code have none)
-        canDecide: isCoordinator && Boolean(r._id) && status === EXTRA_HOURS_DECISION.PENDING,
-        // REQ-096: an Advisor may withdraw a request only before the Coordinator decides
-        // (the scope above already limits Advisors to their students' requests and their own)
-        canWithdraw: isAdvisor && Boolean(r._id) && status === EXTRA_HOURS_DECISION.PENDING,
-        legacy: !r._id,
-        scheduleId: idOf(schedule),
-        student: {
-          studentId: schedule.student?.studentId ?? '',
-          fullName: schedule.student?.user?.fullName ?? '',
-          email: schedule.student?.user?.email ?? '',
-          major: schedule.student?.major ?? null,
-        },
-        advisor: advisorUser?.fullName
-          ? { id: idOf(advisorUser), fullName: advisorUser.fullName, email: advisorUser.email }
-          : null,
-        term: schedule.term
-          ? { id: idOf(schedule.term), label: `${schedule.term.season} ${schedule.term.academicYear}` }
-          : null,
-        requestedHours: r.requestedHours,
-        courses: items,
-        totalCost: r.totalCost ?? items.reduce((sum, c) => sum + c.cost, 0),
-        eligibility: r.eligibility ?? null,
-        decision: {
-          status,
-          decidedAt: r.decision?.decidedAt ?? null,
-          note: r.decision?.note ?? '',
-        },
-        settlement,
-        history: historyOf(r),
-        requestedAt: r.requestedAt ?? null,
-      });
-    });
-  }
-
-  rows.sort((a, b) => new Date(b.requestedAt ?? 0) - new Date(a.requestedAt ?? 0));
-  return rows;
-}
-
-// REQ-095: one extra-hours request with its status and decision history, if this viewer may see it
-export async function getExtraCreditRequest(viewer, requestId) {
-  const [row] = await listExtraCreditRequests(viewer, { requestId });
-  if (!row) throw ApiError.notFound('This extra-hours request was not found');
-  return row;
-}
-
-// REQ-087: the itemized cost of a request, worked out again from its courses and the current rates
-const itemizedCost = (request) =>
-  (request.courses ?? []).reduce(
-    (sum, c) =>
-      sum +
-      Number(c.hours || 0) *
-        (c.isRepeated
-          ? EXTRA_HOURS_RATES.REPEATED_COURSE_PER_HOUR
-          : EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR),
-    0,
-  );
-
-// REQ-087: why a pending request can no longer be approved, or null when it still can.
-// Approval confirms the eligibility rules (REQ-083) and the itemized cost as they are now.
-function approvalProblem(student, schedule, request) {
-  const standing = String(student.academicStanding ?? '').toLowerCase();
-  if (standing.includes('probation')) {
-    return 'The student is now on academic probation, so extra hours cannot be approved. Reject the request instead.';
-  }
-  if (request.eligibility && request.eligibility.passed === false) {
-    return 'This request did not pass the eligibility checks. Reject the request instead.';
-  }
-  const graduating = request.eligibility?.isGraduatingWithinYear ?? schedule.isGraduatingWithinYear;
-  if (!graduating && Number(schedule.extraCreditHoursTotal ?? 0) > 3) {
-    return 'The student would have more than 3 extra hours this term, the most allowed for a student not graduating within a year.';
-  }
-  if (Number(schedule.totalCreditHours ?? 0) > 34) {
-    return 'The student would have more than 34 credit hours this term, the absolute maximum.';
-  }
-  if (itemizedCost(request) !== Number(request.totalCost)) {
-    return 'The itemized cost does not match the request total. Reject it and ask the advisor to request again.';
-  }
-  return null;
-}
-
-// REQ-087: the Coordinator approves or rejects a pending extra-hours request with a response note.
-// Approval makes the request available for the student to settle (settlement status "awaiting payment choice").
-// It does NOT activate the extra hours or add the courses to the usable schedule; settlement does that later.
-// Rejection releases the request's hours and cost from the term totals, so the advisor can request again.
-export async function decideExtraCreditRequest(viewer, requestId, { decision, note }) {
-  const schedule = await AdvisingSchedule.findOne({ 'extraCreditRequests._id': requestId }).lean();
-  const request = schedule?.extraCreditRequests?.find((r) => idOf(r._id) === String(requestId));
-  if (!request) throw ApiError.notFound('This extra-hours request was not found');
-
-  const current = request.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
-  if (current !== EXTRA_HOURS_DECISION.PENDING) {
-    throw ApiError.conflict(`This request was already ${current}. Only a pending request can be decided`);
-  }
-
-  const student = await Student.findById(schedule.student)
-    .select('user studentId academicStanding')
-    .lean();
-  if (!student) throw ApiError.notFound('The student of this request was not found');
-
-  const approving = decision === EXTRA_HOURS_DECISION.APPROVED;
-  if (approving) {
-    const problem = approvalProblem(student, schedule, request);
-    if (problem) throw ApiError.conflict(problem);
-  }
-
-  const decidedAt = new Date();
-  const update = {
-    $set: {
-      'extraCreditRequests.$.decision': {
-        status: decision,
-        decidedBy: viewer._id,
-        decidedAt,
-        note,
-      },
-      updatedBy: viewer._id,
-    },
-  };
-  // REQ-095: append the decision (and, on approval, the start of settlement) to the request's history
-  const historyEntries = [{ status: decision, by: viewer._id, at: decidedAt, note }];
-  if (!request.history?.length) {
-    // a request made before history[] existed: record its submission first
-    historyEntries.unshift({
-      status: EXTRA_HOURS_DECISION.PENDING,
-      by: request.requestedBy,
-      at: request.requestedAt ?? decidedAt,
-    });
-  }
-  if (approving) {
-    update.$set['extraCreditRequests.$.settlement'] = {
-      status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
-    };
-    // automatic step: no "by", so the history does not show the Coordinator twice
-    historyEntries.push({ status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, at: decidedAt });
-  }
-  update.$push = { 'extraCreditRequests.$.history': { $each: historyEntries } };
-  if (!approving) {
-    update.$inc = {
-      extraCreditHoursTotal: -Number(request.requestedHours || 0),
-      totalCreditHours: -Number(request.requestedHours || 0),
-      totalCost: -Number(request.totalCost || 0),
-    };
-  }
-
-  // only while it is still pending, so two Coordinators cannot decide the same request twice
-  const saved = await AdvisingSchedule.findOneAndUpdate(
-    {
-      _id: schedule._id,
-      extraCreditRequests: {
-        $elemMatch: { _id: request._id, 'decision.status': EXTRA_HOURS_DECISION.PENDING },
-      },
-    },
-    update,
-    { returnDocument: 'after' },
-  ).lean();
-  if (!saved) {
-    throw ApiError.conflict('This request was decided by someone else meanwhile. Reload it to see the decision');
-  }
-
-  await recomputeWorkflowState(student._id);
-  await notifyEvent('extraHours.decided', {
-    users: [student.user],
-    actor: viewer._id,
-    requestId: request._id,
-    decision,
-    note,
-  });
-
-  return {
-    id: idOf(request._id),
-    decision: { status: decision, decidedAt, note },
-    settlement: approving
-      ? { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, option: null, method: null }
-      : { status: null, option: null, method: null },
-  };
-}
-
-// REQ-096: an Advisor withdraws an extra-hours request before the Coordinator decides.
-// Only a pending request can be withdrawn: an approved, rejected, paid or deferred one cannot (approved requests use
-// the cancellation or refund flow). Like a rejection, withdrawing releases the request's hours and cost from the
-// term totals, so the advisor can request again.
-export async function withdrawExtraCreditRequest(viewer, requestId) {
-  const schedule = await AdvisingSchedule.findOne({ 'extraCreditRequests._id': requestId }).lean();
-  const request = schedule?.extraCreditRequests?.find((r) => idOf(r._id) === String(requestId));
-  if (!request) throw ApiError.notFound('This extra-hours request was not found');
-
-  const student = await Student.findById(schedule.student).select('user advisor').lean();
-  if (!student) throw ApiError.notFound('The student of this request was not found');
-
-  // the Advisor who made the request, or the student's current Advisor
-  const me = idOf(viewer._id);
-  if (idOf(request.requestedBy) !== me && idOf(student.advisor) !== me) {
-    throw ApiError.forbidden('You can only withdraw requests for advising students assigned to you');
-  }
-
-  const current = request.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
-  if (current !== EXTRA_HOURS_DECISION.PENDING) {
-    throw ApiError.conflict(
-      current === EXTRA_HOURS_DECISION.APPROVED
-        ? 'This request was already approved, so it cannot be withdrawn. Approved requests use the cancellation or refund flow'
-        : `This request was already ${current}, so it cannot be withdrawn`,
-    );
-  }
-
-  const at = new Date();
-  const historyEntries = [{ status: EXTRA_HOURS_DECISION.WITHDRAWN, by: viewer._id, at }];
-  if (!request.history?.length) {
-    // a request made before history[] existed: record its submission first
-    historyEntries.unshift({
-      status: EXTRA_HOURS_DECISION.PENDING,
-      by: request.requestedBy,
-      at: request.requestedAt ?? at,
-    });
-  }
-
-  // only while it is still pending, so a withdrawal and a Coordinator decision cannot both happen
-  const saved = await AdvisingSchedule.findOneAndUpdate(
-    {
-      _id: schedule._id,
-      extraCreditRequests: {
-        $elemMatch: { _id: request._id, 'decision.status': EXTRA_HOURS_DECISION.PENDING },
-      },
-    },
-    {
-      $set: {
-        'extraCreditRequests.$.decision': { status: EXTRA_HOURS_DECISION.WITHDRAWN, decidedAt: at },
-        updatedBy: viewer._id,
-      },
-      $push: { 'extraCreditRequests.$.history': { $each: historyEntries } },
-      $inc: {
-        extraCreditHoursTotal: -Number(request.requestedHours || 0),
-        totalCreditHours: -Number(request.requestedHours || 0),
-        totalCost: -Number(request.totalCost || 0),
-      },
-    },
-    { returnDocument: 'after' },
-  ).lean();
-  if (!saved) {
-    throw ApiError.conflict(
-      'The Coordinator decided this request meanwhile, so it cannot be withdrawn. Reload it to see the decision',
-    );
-  }
-
-  // the student is no longer "Pending Approval" for this request (approval.rule.js)
-  await recomputeWorkflowState(student._id);
-
-  return {
-    id: idOf(request._id),
-    decision: { status: EXTRA_HOURS_DECISION.WITHDRAWN, decidedAt: at, note: '' },
-    settlement: { status: null, option: null, method: null },
-  };
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button, Stack } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
@@ -6,7 +6,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import UndoIcon from '@mui/icons-material/Undo';
 import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
-import { getExtraCreditRequest, withdrawExtraCreditRequest } from '../../api/advisingSchedules';
+import { getExtraHoursRequest, withdrawExtraHoursRequest } from '../../api/extraHours';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import {
@@ -14,7 +14,6 @@ import {
   DataTable,
   DetailsList,
   ErrorState,
-  InlineAlert,
   LoadingState,
   PageContainer,
   PageHeader,
@@ -27,23 +26,24 @@ import { formatEgp } from './formatEgp';
 import { settlementOptionLabel } from './extraHoursOptions';
 import ExtraHoursDecisionDialog from './ExtraHoursDecisionDialog';
 import ExtraHoursHistory from './ExtraHoursHistory';
+import useRemoteData from './useRemoteData';
 
 const STEPS = ['Submitted', 'Coordinator decision', 'Student settlement', 'Settled'];
 const SETTLED = ['paid', 'deferred_to_next_installment'];
 const SETTLEMENT_FAILED = ['failed', 'cancelled', 'refunded'];
 
-// where the request is: pending -> decision step; rejected/withdrawn -> decision step failed;
-// approved -> settlement step until the student pays or defers
+// Where the request is: pending -> decision step; rejected or withdrawn -> decision step stopped;
+// approved -> settlement step until the student pays or defers.
 function progress(request) {
-  const decision = request.decision?.status;
   const settlement = request.settlement?.status;
-  if (decision === 'pending') return { activeStep: 1, failed: false };
-  if (decision !== 'approved') return { activeStep: 1, failed: true };
+  if (request.status === 'pending') return { activeStep: 1, failed: false };
+  if (request.status !== 'approved') return { activeStep: 1, failed: true };
   if (SETTLED.includes(settlement)) return { activeStep: STEPS.length, failed: false };
   return { activeStep: 2, failed: SETTLEMENT_FAILED.includes(settlement) };
 }
 
-const yesNo = (value) => (value === true ? 'Passed' : value === false ? 'Failed' : '—');
+const yesNo = (value) => (value ? 'Yes' : 'No');
+const passed = (value) => (value ? 'Passed' : 'Failed');
 
 // REQ-084: one request with its courses, itemized cost, eligibility checks, decision and settlement.
 // REQ-087: while it is pending, the Coordinator approves or rejects it with a response note.
@@ -53,32 +53,19 @@ export default function ExtraHoursRequestDetailsPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const notify = useNotify();
+  const isStudent = user?.role === ROLES.ADVISING_STUDENT;
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const isCoordinator = user?.role === ROLES.COORDINATOR;
-  const isStudent = user?.role === ROLES.ADVISING_STUDENT;
-  const [request, setRequest] = useState(null);
-  const [error, setError] = useState('');
   const [deciding, setDeciding] = useState(null); // 'approved' | 'rejected' while the dialog is open
-
-  const load = useCallback(() => {
-    setError('');
-    getExtraCreditRequest(id)
-      .then(setRequest)
-      .catch((err) => setError(getErrorMessage(err)));
-  }, [id]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { data: request, loading, error, reload } = useRemoteData(() => getExtraHoursRequest(id), id);
 
   const withdraw = async () => {
     setWithdrawing(true);
     try {
-      await withdrawExtraCreditRequest(id);
-      notify.success('Request withdrawn. Its hours are released, so you can make a new request.');
+      await withdrawExtraHoursRequest(id);
+      notify.success('Request withdrawn. Its hours no longer count, so you can make a new request.');
       setWithdrawOpen(false);
-      load();
+      reload();
     } catch (err) {
       notify.error(`Could not withdraw the request. ${getErrorMessage(err)}`);
     } finally {
@@ -86,23 +73,17 @@ export default function ExtraHoursRequestDetailsPage() {
     }
   };
 
-  if (error) return <ErrorState message={error} onRetry={load} />;
-  if (!request) return <LoadingState />;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (!request || (loading && request.id !== id)) return <LoadingState />;
 
   const e = request.eligibility;
-  const pending = request.decision?.status === 'pending';
-  // the server says whether this viewer may decide (Coordinator, pending, saved with an id)
-  const canDecide = Boolean(request.canDecide);
-  // REQ-096: the Advisor may withdraw only before the Coordinator decides (the server says when)
-  const canWithdraw = Boolean(request.canWithdraw);
-  const showLegacyWarning = isCoordinator && pending && request.legacy;
   const { activeStep, failed } = progress(request);
   const courseColumns = [
-    { key: 'code', header: 'Course' },
+    { key: 'courseCode', header: 'Course' },
     { key: 'hours', header: 'Hours' },
-    { key: 'type', header: 'Type', render: (c) => (c.isRepeated ? 'Repeated' : 'New') },
+    { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
     { key: 'rate', header: 'Rate per hour', render: (c) => formatEgp(c.rate) },
-    { key: 'cost', header: 'Cost', render: (c) => formatEgp(c.cost) },
+    { key: 'subtotal', header: 'Cost', render: (c) => formatEgp(c.subtotal) },
   ];
 
   return (
@@ -111,36 +92,22 @@ export default function ExtraHoursRequestDetailsPage() {
         title={isStudent ? 'Extra-hours request' : `Extra hours for ${request.student?.fullName}`}
         description={
           isStudent
-            ? `${request.requestedHours} extra credit hours requested by ${request.advisor?.fullName ?? 'your advisor'}.`
+            ? `${request.totalHours} extra credit hours requested by ${request.advisor?.fullName ?? 'your advisor'}.`
             : 'Details of this extra-hours request.'
         }
-        meta={<StatusChip status={request.decision?.status} />}
+        meta={<StatusChip status={request.status} />}
         actions={
-          canWithdraw ? (
-            <Button
-              color="error"
-              variant="outlined"
-              startIcon={<UndoIcon />}
-              onClick={() => setWithdrawOpen(true)}
-            >
+          request.canWithdraw ? (
+            <Button color="error" variant="outlined" startIcon={<UndoIcon />} onClick={() => setWithdrawOpen(true)}>
               Withdraw request
             </Button>
           ) : (
-            canDecide && (
+            request.canDecide && (
               <>
-                <Button
-                  color="error"
-                  variant="outlined"
-                  startIcon={<CloseIcon />}
-                  onClick={() => setDeciding('rejected')}
-                >
+                <Button color="error" variant="outlined" startIcon={<CloseIcon />} onClick={() => setDeciding('rejected')}>
                   Reject
                 </Button>
-                <Button
-                  variant="contained"
-                  startIcon={<CheckIcon />}
-                  onClick={() => setDeciding('approved')}
-                >
+                <Button variant="contained" startIcon={<CheckIcon />} onClick={() => setDeciding('approved')}>
                   Approve
                 </Button>
               </>
@@ -148,13 +115,6 @@ export default function ExtraHoursRequestDetailsPage() {
           )
         }
       />
-
-      {showLegacyWarning && (
-        <InlineAlert severity="warning" title="This request cannot be approved or rejected">
-          It was saved by an older version of the system, before requests were given an ID. Ask the
-          advisor to make the request again from the student's page.
-        </InlineAlert>
-      )}
 
       {/* REQ-095: one place for where the request is and everything that happened to it */}
       <SectionCard
@@ -171,27 +131,18 @@ export default function ExtraHoursRequestDetailsPage() {
         <DetailsList
           columns={2}
           items={[
-            {
-              label: 'Student',
-              value: `${request.student?.fullName} (${request.student?.studentId})`,
-            },
+            { label: 'Student', value: `${request.student?.fullName} (${request.student?.studentId})` },
             { label: 'Major', value: request.student?.major },
             { label: 'Requesting advisor', value: request.advisor?.fullName },
             { label: 'Term', value: request.term?.label },
-            { label: 'Requested extra hours', value: request.requestedHours },
-            { label: 'Submitted', value: dayjs(request.requestedAt).format('D MMM YYYY HH:mm') },
-            {
-              label: 'Settlement option',
-              value: settlementOptionLabel(request.settlement?.option),
-            },
+            { label: 'Requested extra hours', value: request.totalHours },
+            { label: 'Submitted', value: dayjs(request.createdAt).format('D MMM YYYY HH:mm') },
+            { label: 'Settlement option', value: settlementOptionLabel(request.settlement?.option) },
           ]}
         />
       </SectionCard>
 
-      <SectionCard
-        title="Courses and itemized cost"
-        description={`Total: ${formatEgp(request.totalCost)}`}
-      >
+      <SectionCard title="Courses and itemized cost" description={`Total: ${formatEgp(request.totalCost)}`}>
         <DataTable
           columns={courseColumns}
           rows={request.courses.map((c, i) => ({ ...c, id: `${c.courseId}-${i}` }))}
@@ -199,41 +150,37 @@ export default function ExtraHoursRequestDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard
-        title="Eligibility checks"
-        description={
-          e
-            ? undefined
-            : 'Not recorded: this request was made before eligibility checks were saved.'
-        }
-      >
-        <DetailsList
-          columns={2}
-          items={[
-            { label: 'Not on academic probation', value: yesNo(e?.notOnProbation) },
-            {
-              label: 'Graduating within one year',
-              value: e ? (e.isGraduatingWithinYear ? 'Yes' : 'No') : '—',
-            },
-            {
-              label: 'Extra hours after this request',
-              value: e
-                ? `${e.extraHoursAfterRequest}${e.extraHoursLimit ? ` of ${e.extraHoursLimit} allowed` : ''}`
-                : '—',
-            },
-            {
-              label: 'Projected total credit hours',
-              value: e ? `${e.projectedTotalCredits} of ${e.maxTotalCredits} maximum` : '—',
-            },
-            { label: 'Overall', value: yesNo(e?.passed) },
-          ]}
-        />
-      </SectionCard>
+      {e && (
+        <SectionCard
+          title="Eligibility checks"
+          description="Each rule as it was checked when the request was made. Approval checks them again."
+        >
+          <DetailsList
+            columns={2}
+            items={[
+              { label: 'Not on academic probation', value: passed(e.notOnProbation) },
+              { label: 'Graduating within one year', value: yesNo(e.graduatingWithinYear) },
+              { label: 'Credit-hour allowance', value: e.allowance ?? 'None for this semester' },
+              { label: 'Hours already in the draft', value: e.scheduledHours },
+              { label: 'Hours in other open requests', value: e.otherExtraHours },
+              { label: 'Projected total hours', value: `${e.projectedHours} of ${e.maximumHours} maximum` },
+              {
+                label: 'Hours above the allowance',
+                value:
+                  e.hoursAboveAllowanceLimit === null
+                    ? `${e.hoursAboveAllowance} (no limit: graduating within one year)`
+                    : `${e.hoursAboveAllowance} of ${e.hoursAboveAllowanceLimit} allowed`,
+              },
+              { label: 'Overall', value: passed(e.passed) },
+            ]}
+          />
+        </SectionCard>
+      )}
 
       <ConfirmDialog
         open={withdrawOpen}
         title="Withdraw this extra-hours request?"
-        description={`The request for ${request.requestedHours} extra hours (${formatEgp(request.totalCost)}) is withdrawn before the Coordinator decides. This cannot be undone. Its hours are released, so you can make a new request.`}
+        description={`The request for ${request.totalHours} extra hours (${formatEgp(request.totalCost)}) is withdrawn before the Coordinator decides. This cannot be undone. Its hours no longer count, so you can make a new request.`}
         confirmLabel="Withdraw"
         tone="error"
         loading={withdrawing}
@@ -247,7 +194,7 @@ export default function ExtraHoursRequestDetailsPage() {
         onClose={() => setDeciding(null)}
         onDecided={() => {
           setDeciding(null);
-          load();
+          reload();
         }}
       />
     </PageContainer>
