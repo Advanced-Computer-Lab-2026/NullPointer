@@ -78,7 +78,7 @@ const rows = [
   ...normalStudents.map((s) => [
     'Normal student',
     s.email,
-    `${s.major} ${s.currentSemester}, group ${s.groupNumber} (real inbox: OTP demo)`,
+    `${s.major} ${s.currentSemester}, group ${s.groupNumber}${s.email.startsWith('khalid') ? ' (real inbox: OTP demo)' : ''}`,
   ]),
   ...advisingStudents.map((s) => [
     'Advising student',
