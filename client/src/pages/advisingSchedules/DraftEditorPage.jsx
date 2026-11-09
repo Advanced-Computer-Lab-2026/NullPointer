@@ -158,11 +158,13 @@ function ValidationCard({ status, readiness, dirty, editable, busy, checking, on
   const can = isDraft ? readiness.canMarkReady : readiness.canProcess;
   const description = dirty
     ? 'Save your changes first. The checks below are for the saved draft.'
-    : issues.length
-      ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} to fix before the schedule can ${isDraft ? 'be marked ready' : 'be processed'}.`
-      : isDraft
-        ? 'No issues. Marking it ready lets the student see it (read-only).'
-        : 'No issues. Processing makes the schedule final. The student can then download and print it.';
+    : isDraft && !editable
+      ? 'The advising deadline has passed, so this draft can no longer be marked ready.'
+      : issues.length
+        ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} to fix before the schedule can ${isDraft ? 'be marked ready' : 'be processed'}.`
+        : isDraft
+          ? 'No issues. Marking it ready lets the student see it (read-only).'
+          : 'No issues. Processing makes the schedule final. The student can then download and print it.';
   return (
     <SectionCard
       title="Validation issues"
@@ -390,7 +392,7 @@ export default function DraftEditorPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
-        title="Edit draft schedule"
+        title={schedule.status === 'draft' ? 'Edit draft schedule' : 'Advising schedule'}
         description={`${student.fullName} · ${student.studentId} · ${term.season} ${term.academicYear}`}
         meta={
           <StatusChip
@@ -623,57 +625,55 @@ export default function DraftEditorPage() {
                       )}
                     </Stack>
                     {own.map((s) => (
-                      <Stack
-                        key={s.slotId}
-                        direction="row"
-                        spacing={1}
-                        sx={{ alignItems: 'center', py: 0.5 }}
-                      >
-                        <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }} noWrap>
-                          {slotText(s)}
-                        </Typography>
-                        <TextField
-                          select
-                          size="small"
-                          value={s.week ?? ''}
-                          onChange={(e) =>
-                            setPicks((p) => setPickWeek(p, s.slotId, e.target.value))
-                          }
-                          disabled={!editable}
-                          sx={{ width: 130 }}
-                          slotProps={{
-                            htmlInput: {
-                              'aria-label': `${s.courseCode} ${typeLabel(s.type)} week`,
-                            },
-                          }}
-                        >
-                          <MenuItem value="">Every week</MenuItem>
-                          <MenuItem value="A">Week A</MenuItem>
-                          <MenuItem value="B">Week B</MenuItem>
-                        </TextField>
-                        {editable && (
-                          <>
-                            <Button
-                              size="small"
-                              onClick={() =>
-                                setPicker({
-                                  offeringId: s.offeringId,
-                                  replacing: { slotId: s.slotId, type: s.type },
-                                })
-                              }
-                            >
-                              Change
-                            </Button>
-                            <IconButton
-                              size="small"
-                              aria-label={`Remove ${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}`}
-                              onClick={() => setPicks((p) => togglePick(p, s.offeringId, s.slotId))}
-                            >
-                              <CloseIcon fontSize="small" />
-                            </IconButton>
-                          </>
-                        )}
-                      </Stack>
+                      <Box key={s.slotId} sx={{ py: 0.75 }}>
+                        <Typography variant="body2">{slotText(s)}</Typography>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+                          <TextField
+                            select
+                            size="small"
+                            value={s.week ?? ''}
+                            onChange={(e) =>
+                              setPicks((p) => setPickWeek(p, s.slotId, e.target.value))
+                            }
+                            disabled={!editable}
+                            sx={{ width: 140 }}
+                            slotProps={{
+                              select: { displayEmpty: true },
+                              htmlInput: {
+                                'aria-label': `${s.courseCode} ${typeLabel(s.type)} week`,
+                              },
+                            }}
+                          >
+                            <MenuItem value="">Every week</MenuItem>
+                            <MenuItem value="A">Week A</MenuItem>
+                            <MenuItem value="B">Week B</MenuItem>
+                          </TextField>
+                          {editable && (
+                            <>
+                              <Button
+                                size="small"
+                                onClick={() =>
+                                  setPicker({
+                                    offeringId: s.offeringId,
+                                    replacing: { slotId: s.slotId, type: s.type },
+                                  })
+                                }
+                              >
+                                Change
+                              </Button>
+                              <IconButton
+                                size="small"
+                                aria-label={`Remove ${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}`}
+                                onClick={() =>
+                                  setPicks((p) => togglePick(p, s.offeringId, s.slotId))
+                                }
+                              >
+                                <CloseIcon fontSize="small" />
+                              </IconButton>
+                            </>
+                          )}
+                        </Stack>
+                      </Box>
                     ))}
                   </Box>
                 );
