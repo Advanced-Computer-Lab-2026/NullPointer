@@ -13,7 +13,10 @@ import { signToken } from '../src/utils/jwt.js';
 import { ROLES } from '../src/config/constants.js';
 import { notifyEvent } from '../src/services/notification.service.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
-import { isPastDeadline } from '../src/services/slotChangeRequest.service.js';
+import {
+  isPastDeadline,
+  pendingSlotChangeBlockers,
+} from '../src/services/slotChangeRequest.service.js';
 
 // REQ-040 to 042: an advising student requests a slot change, views their requests and withdraws a pending one.
 // The models and helpers are mocked, so no database is needed.
@@ -22,8 +25,8 @@ vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), find: vi
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Term.js', () => ({ default: { findById: vi.fn() } }));
-vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { find: vi.fn() } }));
-vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { find: vi.fn(), exists: vi.fn(), updateOne: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn(), updateOne: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({
   default: {
     find: vi.fn(),
@@ -137,6 +140,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   Student.findOne.mockReturnValue(chain({ _id: STUDENT_ID, user: USER_ID, advisor: ADVISOR_ID }));
   AdvisingSchedule.find.mockReturnValue(chain([schedule()]));
+  AdvisingSchedule.exists.mockResolvedValue({ _id: SCHEDULE_ID });
   Term.findById.mockReturnValue(chain(term(24 * HOUR)));
   Offering.find.mockReturnValue(chain([offering]));
   SlotChangeRequest.find.mockReturnValue(chain([]));
@@ -236,6 +240,12 @@ describe('POST /api/slot-change-requests (REQ-040)', () => {
     );
   });
 
+  it('never changes the schedule or the offering itself', async () => {
+    expect((await submit(student(), VALID)).status).toBe(201);
+    expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+  });
+
   it('accepts a request without a note', async () => {
     const res = await submit(student(), {
       offeringId: String(OFFERING_ID),
@@ -257,6 +267,16 @@ describe('POST /api/slot-change-requests (REQ-040)', () => {
     [
       'a schedule that is not ready for review',
       () => AdvisingSchedule.find.mockReturnValue(chain([schedule('draft')])),
+      409,
+    ],
+    [
+      'a processed schedule',
+      () => AdvisingSchedule.find.mockReturnValue(chain([schedule('processed')])),
+      409,
+    ],
+    [
+      'a schedule processed right before saving',
+      () => AdvisingSchedule.exists.mockResolvedValue(null),
       409,
     ],
     ['a passed advising deadline', () => Term.findById.mockReturnValue(chain(term(-HOUR))), 403],
@@ -468,5 +488,20 @@ describe('isPastDeadline', () => {
     const deadline = new Date('2026-11-10T12:00:00.000Z');
     expect(isPastDeadline(deadline, new Date('2026-11-10T12:00:00.000Z'))).toBe(false);
     expect(isPastDeadline(deadline, new Date('2026-11-10T12:00:00.001Z'))).toBe(true);
+  });
+});
+
+describe('pendingSlotChangeBlockers (blocks processing)', () => {
+  it('returns an issue while a request is pending and none otherwise', async () => {
+    SlotChangeRequest.exists.mockResolvedValue({ _id: REQUEST_ID });
+    expect(await pendingSlotChangeBlockers(SCHEDULE_ID)).toEqual([
+      expect.objectContaining({ code: 'pendingSlotChange' }),
+    ]);
+    expect(SlotChangeRequest.exists).toHaveBeenCalledWith({
+      advisingSchedule: SCHEDULE_ID,
+      status: 'pending',
+    });
+    SlotChangeRequest.exists.mockResolvedValue(null);
+    expect(await pendingSlotChangeBlockers(SCHEDULE_ID)).toEqual([]);
   });
 });

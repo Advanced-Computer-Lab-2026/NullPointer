@@ -8,7 +8,12 @@ import {
   listMySlotChangeRequests,
   withdrawSlotChangeRequest,
 } from '../../api/slotChangeRequests';
-import { ROLE_LABELS, SLOT_TYPE_LABELS } from '../../utils/constants';
+import {
+  PREFERENCE_NOTE_MAX as NOTE_MAX,
+  ROLE_LABELS,
+  SLOT_CHANGE_STATUS,
+  SLOT_TYPE_LABELS,
+} from '../../utils/constants';
 import {
   ConfirmDialog,
   DataTable,
@@ -24,8 +29,6 @@ import {
   useNotify,
   useUrlListState,
 } from '../../ui';
-
-const NOTE_MAX = 500;
 
 // Formats a date as "6 Nov 2026, 14:00" (UI_GUIDE copy rules).
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
@@ -262,7 +265,7 @@ export default function SlotChangeRequestsPage() {
             actions={
               <Stack direction="row" spacing={1}>
                 <Button onClick={() => setSelectedId('')}>Close</Button>
-                {selected.status === 'pending' && (
+                {selected.status === SLOT_CHANGE_STATUS.PENDING && (
                   <Button color="error" variant="outlined" onClick={() => setWithdrawOpen(true)}>
                     Withdraw request
                   </Button>

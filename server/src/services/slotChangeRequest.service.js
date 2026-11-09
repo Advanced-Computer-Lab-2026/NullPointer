@@ -26,6 +26,23 @@ const termLabel = (term) => `${term.season} ${term.academicYear}`;
 export const isPastDeadline = (deadline, now = new Date()) =>
   !deadline || now.getTime() > new Date(deadline).getTime();
 
+// REQ-040: a schedule with a pending slot-change request cannot be processed until the request is decided or
+// withdrawn. Used by processSchedule() in advisingSchedule.service.js as { code, message } issues.
+export async function pendingSlotChangeBlockers(scheduleId) {
+  const pending = await SlotChangeRequest.exists({
+    advisingSchedule: scheduleId,
+    status: SLOT_CHANGE_STATUS.PENDING,
+  });
+  return pending
+    ? [
+        {
+          code: 'pendingSlotChange',
+          message: 'A slot-change request is still pending. Decide it or ask the student to withdraw it',
+        },
+      ]
+    : [];
+}
+
 // Finds the advising student's profile (id, user, advisor), or throws 404.
 async function findStudentForUser(userId) {
   const student = await Student.findOne({ user: userId }).select('_id user advisor').lean();
@@ -183,6 +200,13 @@ export async function createSlotChangeRequest(user, { offeringId, slotId, prefer
       `The advising deadline for ${termLabel(freshTerm ?? term)} has passed`,
     );
   }
+
+  // Read the schedule status again right before saving: it may have been processed or reopened meanwhile.
+  const stillReady = await AdvisingSchedule.exists({
+    _id: schedule._id,
+    status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW,
+  });
+  if (!stillReady) throw ApiError.conflict(NOT_READY);
 
   let request;
   try {

@@ -7,6 +7,7 @@ import Preference from '../src/models/Preference.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import Offering from '../src/models/Offering.js';
 import Course from '../src/models/Course.js';
+import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
 import { signToken } from '../src/utils/jwt.js';
 
@@ -19,6 +20,7 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-040: nothing pending
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
@@ -736,6 +738,17 @@ describe('REQ-081 process the schedule', () => {
     AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
       lean({ ...draft(complete()), ...update.$set }),
     );
+  });
+
+  it('refuses to process while a slot-change request is pending (REQ-040)', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toContain('pendingSlotChange');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('makes a reviewed schedule final, recording who processed it and when', async () => {

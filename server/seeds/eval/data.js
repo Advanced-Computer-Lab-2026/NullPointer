@@ -85,6 +85,14 @@ export const advisingStudents = [
     events: { 'CSEN 602': 'failed', 'CSEN 604': 'summer', 'MNGT 601': 'first_makeup' },
     workflow: 'ready',
     draft: { group: 2 },
+    // REQ-040 to 042: one request in every status. `pick` = the nth slot of that type in his schedule;
+    // approved/rejected are decided by his advisor, and an approved one gets a replacement slot of another group.
+    slotChanges: [
+      { pick: ['lecture', 0], status: 'approved', hoursAgo: 30, note: 'Prefer group 1 on Sunday.', response: 'Approved. See the replacement slot.' },
+      { pick: ['lecture', 1], status: 'rejected', hoursAgo: 20, note: 'Any morning group.', response: 'No free seats in the other groups.' },
+      { pick: ['tutorial', 0], status: 'withdrawn', hoursAgo: 12, note: 'Found a better arrangement.' },
+      { pick: ['lab', 0], status: 'pending', hoursAgo: 3, note: 'Group 1 or a Tuesday, please.' },
+    ],
     preferences: {
       items: [
         { type: 'desiredDayOff', day: 'Thursday' },
@@ -211,6 +219,7 @@ export const advisingStudents = [
     events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
     workflow: 'ready',
     draft: { group: 1 },
+    slotChanges: [{ pick: ['lecture', 0], status: 'pending', hoursAgo: 2, note: '' }],
     preferences: {
       items: [{ type: 'avoidedTimeRange', day: 'Wednesday', startTime: '13:45', endTime: '17:15' }],
       note: 'Training on Wednesday afternoons.',
