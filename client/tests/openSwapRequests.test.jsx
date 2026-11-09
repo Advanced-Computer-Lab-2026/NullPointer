@@ -149,6 +149,26 @@ describe('OpenSwapRequestsPage: take a request (REQ-037)', () => {
     );
   });
 
+  it("warns that the student's own open request is closed, and says so when it was", async () => {
+    completeSwapRequest.mockResolvedValue({
+      _id: 'r1',
+      status: 'completed',
+      newGroup: 1,
+      closedOwnRequest: true,
+    });
+    const dialog = await openConfirm();
+    expect(
+      within(dialog).getByText(/open swap request of your own for this term, it is closed/),
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take request' }));
+    expect(
+      await screen.findByText(
+        'Swap completed. You are now in group 1. Your own swap request was closed.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('does nothing when the student cancels', async () => {
     const dialog = await openConfirm();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

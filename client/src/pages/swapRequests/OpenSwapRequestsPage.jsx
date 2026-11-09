@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
-import { getErrorMessage } from '../../api/http';
+import { friendlyError } from '../../utils/friendlyError';
 import { getSwapTerms } from '../../api/swapDestinations';
 import { completeSwapRequest, listEligibleSwapRequests } from '../../api/swapRequests';
 import WeeklySchedule from '../../components/WeeklySchedule';
@@ -54,7 +54,7 @@ export default function OpenSwapRequestsPage() {
       })
       .catch((error) => {
         if (active)
-          setTermsResult({ version: termsVersion, terms: [], error: getErrorMessage(error) });
+          setTermsResult({ version: termsVersion, terms: [], error: friendlyError(error) });
       });
     return () => {
       active = false;
@@ -77,7 +77,7 @@ export default function OpenSwapRequestsPage() {
         if (active) setListResult({ key, items: items ?? [], meta, error: '' });
       })
       .catch((error) => {
-        if (active) setListResult({ key, items: [], meta: null, error: getErrorMessage(error) });
+        if (active) setListResult({ key, items: [], meta: null, error: friendlyError(error) });
       });
     return () => {
       active = false;
@@ -96,10 +96,14 @@ export default function OpenSwapRequestsPage() {
     setTaking(true);
     try {
       const result = await completeSwapRequest(selected._id);
-      notify.success(`Swap completed. You are now in group ${result.newGroup}.`);
+      notify.success(
+        `Swap completed. You are now in group ${result.newGroup}.${
+          result.closedOwnRequest ? ' Your own swap request was closed.' : ''
+        }`,
+      );
       setTermsVersion((v) => v + 1);
     } catch (error) {
-      notify.error(getErrorMessage(error));
+      notify.error(friendlyError(error));
     } finally {
       setTaking(false);
       setConfirmOpen(false);
@@ -124,6 +128,16 @@ export default function OpenSwapRequestsPage() {
     },
     { key: 'desired', header: 'Desired groups', render: (row) => groupList(row.desiredGroups) },
     { key: 'submitted', header: 'Submitted', render: (row) => formatDate(row.createdAt) },
+    {
+      key: 'details',
+      header: 'Details',
+      align: 'right',
+      render: (row) => (
+        <Button size="small" variant={row._id === selected?._id ? 'contained' : 'outlined'}>
+          {row._id === selected?._id ? 'Viewing' : 'View schedule'}
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -154,7 +168,7 @@ export default function OpenSwapRequestsPage() {
         <>
           <SectionCard
             title="Requests you can take"
-            description={`Your group: ${term.groupNumber} (${termLabel(term)}). Select a request to see the group's complete schedule.`}
+            description={`Your group: ${term.groupNumber} (${termLabel(term)}). Click a request, or View schedule, to see its group's complete schedule. You can take it from there.`}
           >
             <Stack spacing={2}>
               {/* A picker is only useful when the student has schedules in several terms (older ones). */}
@@ -229,7 +243,7 @@ export default function OpenSwapRequestsPage() {
         title="Take this swap request?"
         description={
           selected
-            ? `You move from group ${term?.groupNumber} into group ${selected.requesterGroup.groupNumber} with its complete schedule, and the other student moves into your group. Your courses stay the same. This cannot be undone, and the other student is notified.`
+            ? `You move from group ${term?.groupNumber} into group ${selected.requesterGroup.groupNumber} with its complete schedule, and the other student moves into your group. Your courses stay the same. If you have an open swap request of your own for this term, it is closed. This cannot be undone, and the other student is notified.`
             : ''
         }
         confirmLabel="Take request"

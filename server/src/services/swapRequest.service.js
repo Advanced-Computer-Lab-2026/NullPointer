@@ -279,6 +279,7 @@ export async function listEligibleSwapRequests(user, termId, { page, limit }) {
 const NO_LONGER_OPEN = 'This swap request is no longer open';
 const CHANGED_MEANWHILE =
   'A schedule changed while the swap was being completed. Reload and try again';
+const OWN_REQUEST_CLOSED_NOTE = 'Closed automatically because you completed another swap request';
 
 // REQ-037 (workbook): a normal student completes an eligible open request and moves into the requester's current
 // group. Immediately before completion it revalidates the deadline, the request status, desired-group membership, the
@@ -334,7 +335,10 @@ export async function completeSwapRequest(user, requestId) {
 
   await assertBeforeSwapDeadline(termId);
   const now = new Date();
+  let closedOwnRequest = false;
   await runInTransaction(async (session) => {
+    // updatedAt is written as `now` here and on the closed own request below, so both carry the same time and the
+    // workflow rule can show "Swap Completed" for the completer (it prefers completed on a tie).
     const claimed = await SwapRequest.updateOne(
       { _id: request._id, status: SWAP_REQUEST_STATUS.OPEN },
       {
@@ -342,12 +346,13 @@ export async function completeSwapRequest(user, requestId) {
           status: SWAP_REQUEST_STATUS.COMPLETED,
           completedBy: completer._id,
           completedAt: now,
+          updatedAt: now,
         },
         $push: {
           history: { status: SWAP_REQUEST_STATUS.COMPLETED, by: user._id, at: now, note: '' },
         },
       },
-      { session },
+      { session, timestamps: false },
     );
     if (claimed.modifiedCount !== 1) throw ApiError.conflict(NO_LONGER_OPEN);
 
@@ -374,6 +379,26 @@ export async function completeSwapRequest(user, requestId) {
       { $set: { groupNumber: theirs.groupNumber } },
       { session },
     );
+
+    // User decision: once a student takes someone else's request, their own open request in this term becomes
+    // unavailable, because their group changed and it could never be completed. The status list has no "closed by the
+    // system" value, so it is recorded as withdrawn, with a note in the history saying why.
+    const closed = await SwapRequest.updateOne(
+      { student: completer._id, term: termId, status: SWAP_REQUEST_STATUS.OPEN },
+      {
+        $set: { status: SWAP_REQUEST_STATUS.WITHDRAWN, updatedAt: now },
+        $push: {
+          history: {
+            status: SWAP_REQUEST_STATUS.WITHDRAWN,
+            by: user._id,
+            at: now,
+            note: OWN_REQUEST_CLOSED_NOTE,
+          },
+        },
+      },
+      { session, timestamps: false },
+    );
+    closedOwnRequest = closed.modifiedCount === 1;
   });
 
   // After the change is saved: both statuses are derived again, and the requester is told their new group.
@@ -388,5 +413,10 @@ export async function completeSwapRequest(user, requestId) {
       newGroup: mine.groupNumber,
     });
   }
-  return { _id: request._id, status: SWAP_REQUEST_STATUS.COMPLETED, newGroup: theirs.groupNumber };
+  return {
+    _id: request._id,
+    status: SWAP_REQUEST_STATUS.COMPLETED,
+    newGroup: theirs.groupNumber,
+    closedOwnRequest,
+  };
 }

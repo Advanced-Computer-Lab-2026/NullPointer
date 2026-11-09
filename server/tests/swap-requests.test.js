@@ -604,6 +604,38 @@ describe('POST /api/swap-requests/:id/complete (REQ-037)', () => {
     Student.findById.mockReturnValue(chain({ _id: REQUESTER, user: REQUESTER_USER }));
   });
 
+  it("closes the completer's own open request in this term, in the same transaction", async () => {
+    const res = await complete(loginAs(ROLES.NORMAL_STUDENT));
+    expect(res.body.data).toMatchObject({ status: 'completed', closedOwnRequest: true });
+    expect(SwapRequest.updateOne).toHaveBeenCalledWith(
+      { student: STUDENT_ID, term: TERM_ID, status: 'open' },
+      {
+        $set: expect.objectContaining({ status: 'withdrawn' }),
+        $push: {
+          history: expect.objectContaining({
+            status: 'withdrawn',
+            by: USER_ID,
+            note: 'Closed automatically because you completed another swap request',
+          }),
+        },
+      },
+      { session: null, timestamps: false },
+    );
+    // The swap and the closed request carry the same time, so the status rule can prefer the swap.
+    const claimSet = SwapRequest.updateOne.mock.calls[0][1].$set;
+    const closeSet = SwapRequest.updateOne.mock.calls[1][1].$set;
+    expect(closeSet.updatedAt).toEqual(claimSet.updatedAt);
+  });
+
+  it('says no own request was closed when the completer had none', async () => {
+    SwapRequest.updateOne
+      .mockResolvedValueOnce({ modifiedCount: 1 }) // the claim
+      .mockResolvedValueOnce({ modifiedCount: 0 }); // no own open request
+    const res = await complete(loginAs(ROLES.NORMAL_STUDENT));
+    expect(res.status).toBe(200);
+    expect(res.body.data.closedOwnRequest).toBe(false);
+  });
+
   it('swaps the two groups and templates, completes the request and notifies the requester', async () => {
     const res = await complete(loginAs(ROLES.NORMAL_STUDENT));
     expect(res.status).toBe(200);
@@ -615,7 +647,7 @@ describe('POST /api/swap-requests/:id/complete (REQ-037)', () => {
         $set: expect.objectContaining({ status: 'completed', completedBy: STUDENT_ID }),
         $push: { history: expect.objectContaining({ status: 'completed', by: USER_ID }) },
       }),
-      { session: null },
+      { session: null, timestamps: false },
     );
     // The requester's schedule takes my group and template, mine takes theirs; each only if unchanged.
     expect(Schedule.updateOne).toHaveBeenCalledWith(
@@ -771,6 +803,35 @@ describe('POST /api/swap-requests/:id/complete (REQ-037)', () => {
 
 describe('swap.rule.js', () => {
   const student = { _id: STUDENT_ID };
+
+  it('shows Swap Completed when the swap and the auto-closed own request have the same time', async () => {
+    const at = new Date('2026-11-09T10:00:00Z');
+    // Listed withdrawn first on purpose: the tie must still go to the completed swap.
+    SwapRequest.find.mockReturnValue(
+      chain([
+        { status: 'withdrawn', term: TERM_ID, updatedAt: at },
+        { status: 'completed', term: TERM_ID, updatedAt: at },
+      ]),
+    );
+    Schedule.findOne.mockReturnValue(chain({ term: TERM_ID }));
+    expect(await swapRule.evaluate({ student, role: ROLES.NORMAL_STUDENT })).toEqual({
+      workflowStatus: 'Swap Completed',
+      blockingStep: null,
+    });
+  });
+
+  it('still shows a later withdrawal over an older completed swap', async () => {
+    SwapRequest.find.mockReturnValue(
+      chain([
+        { status: 'completed', term: TERM_ID, updatedAt: new Date('2026-11-01') },
+        { status: 'withdrawn', term: TERM_ID, updatedAt: new Date('2026-11-05') },
+      ]),
+    );
+    Schedule.findOne.mockReturnValue(chain({ term: TERM_ID }));
+    expect(await swapRule.evaluate({ student, role: ROLES.NORMAL_STUDENT })).toMatchObject({
+      workflowStatus: 'Swap Withdrawn',
+    });
+  });
 
   it('counts requests the student completed for someone else (REQ-037)', async () => {
     SwapRequest.find.mockReturnValue(chain([{ status: 'completed', term: TERM_ID }]));

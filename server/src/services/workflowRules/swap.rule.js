@@ -42,7 +42,14 @@ export default {
       };
     }
 
-    const latest = requests[0];
+    // Newest first; on the same time a completed request comes first. Completing someone else's request closes the
+    // student's own open request in the same moment, and the swap is what the status must show.
+    const [latest] = [...requests].sort(
+      (a, b) =>
+        new Date(b.updatedAt) - new Date(a.updatedAt) ||
+        Number(b.status === SWAP_REQUEST_STATUS.COMPLETED) -
+          Number(a.status === SWAP_REQUEST_STATUS.COMPLETED),
+    );
     const latestSchedule = await Schedule.findOne({ student: student._id })
       .sort({ createdAt: -1 })
       .select('term')

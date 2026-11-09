@@ -180,7 +180,7 @@ export default function NewSwapRequestPage() {
         description="Ask to swap your whole schedule into another group. Your current group and schedule come from your processed record."
         actions={
           <Button component={RouterLink} to="/swap-destinations" variant="outlined">
-            Compare group schedules
+            See groups you can swap into
           </Button>
         }
       />
