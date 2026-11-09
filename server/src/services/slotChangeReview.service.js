@@ -1,0 +1,78 @@
+import SlotChangeRequest from '../models/SlotChangeRequest.js';
+import Student from '../models/Student.js';
+import User from '../models/User.js';
+import Offering from '../models/Offering.js';
+import { ROLES } from '../config/constants.js';
+import { paginate } from '../utils/pagination.js';
+
+// Reads each offering once and indexes it by id for the list response.
+async function offeringsById(ids) {
+  const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
+  if (uniqueIds.length === 0) return new Map();
+  const offerings = await Offering.find({ _id: { $in: uniqueIds } }).select('slots').lean();
+  return new Map(offerings.map((offering) => [String(offering._id), offering]));
+}
+
+// Returns the persisted timetable details for one slot, or null when the historical slot no longer exists.
+function slotDetails(offering, slotId) {
+  const slot = offering?.slots?.find((item) => String(item._id) === String(slotId));
+  if (!slot) return null;
+  return {
+    slotId: slot._id,
+    groupNumber: slot.groupNumber,
+    day: slot.day,
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    room: slot.room,
+  };
+}
+
+// Lists requests visible to the staff member: advisors see their assigned students and coordinators see all.
+export async function listSlotChangeReviews(viewer, { page, limit }) {
+  const students = await Student.find(
+    viewer.role === ROLES.ADVISOR ? { advisor: viewer._id } : {},
+  )
+    .select('_id user studentId')
+    .lean();
+  const studentIds = students.map((student) => student._id);
+  const filter = { student: { $in: studentIds } };
+  const { items, meta } = await paginate(SlotChangeRequest, filter, {
+    page,
+    limit,
+    sort: { createdAt: -1 },
+  });
+
+  const [users, offerings] = await Promise.all([
+    User.find({ _id: { $in: students.map((student) => student.user) } })
+      .select('fullName email')
+      .lean(),
+    offeringsById(items.map((item) => item.offering)),
+  ]);
+  const studentById = new Map(students.map((student) => [String(student._id), student]));
+  const userById = new Map(users.map((user) => [String(user._id), user]));
+
+  return {
+    items: items.map((item) => {
+      const student = studentById.get(String(item.student));
+      const user = student ? userById.get(String(student.user)) : null;
+      return {
+        _id: item._id,
+        student: student
+          ? {
+              _id: student._id,
+              studentId: student.studentId,
+              fullName: user?.fullName ?? '',
+              email: user?.email ?? '',
+            }
+          : null,
+        courseCode: item.courseCode,
+        slotType: item.slotType,
+        currentSlot: slotDetails(offerings.get(String(item.offering)), item.currentSlotId),
+        preferenceNote: item.preferenceNote,
+        status: item.status,
+        createdAt: item.createdAt,
+      };
+    }),
+    meta,
+  };
+}
