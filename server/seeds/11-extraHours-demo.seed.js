@@ -9,15 +9,13 @@ import Course from '../src/models/Course.js';
 import Term from '../src/models/Term.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import {
-  CREDIT_HOUR_LIMITS,
   EXTRA_HOURS_DECISION,
   EXTRA_HOURS_RATES,
   PAYMENT_METHODS,
   SETTLEMENT_OPTIONS,
   SETTLEMENT_STATUS,
 } from '../src/config/constants.js';
-import { allowedCreditHours } from '../src/services/creditRules.service.js';
-import { isGraduatingWithinYear } from '../src/services/extraHours.service.js';
+import { checkEligibility, hoursPicture } from '../src/services/extraHours.service.js';
 
 const { PENDING, APPROVED, REJECTED, WITHDRAWN } = EXTRA_HOURS_DECISION;
 const TERM = { academicYear: '2026/2027', season: 'Winter' }; // 04-terms.seed.js
@@ -85,10 +83,10 @@ export default async function seed() {
     const isRepeat = Boolean(demo.isRepeat);
     const rate = isRepeat ? EXTRA_HOURS_RATES.REPEATED_COURSE_PER_HOUR : EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
     const hours = course.creditHours;
-    const allowance = allowedCreditHours(student);
-    const graduating = isGraduatingWithinYear(student);
-    // the demo draft is full at the allowance, so this request is exactly its hours above it
-    const scheduledHours = allowance ?? 0;
+    // the same check the app runs, against the student's real draft and other requests, so the seeded eligibility
+    // matches what approving it would re-check (no draft is seeded, so scheduled hours are 0 unless one exists)
+    const picture = await hoursPicture(student, term);
+    const { eligibility } = checkEligibility(student, picture, hours, { onRequest: false });
 
     const requested = at(demo.day, 9);
     const history = [{ status: PENDING, by: student.advisor, at: requested }];
@@ -99,18 +97,7 @@ export default async function seed() {
       courses: [{ course: course._id, courseCode: course.code, hours, isRepeat, rate, subtotal: hours * rate }],
       totalHours: hours,
       totalCost: hours * rate,
-      eligibility: {
-        notOnProbation: true,
-        graduatingWithinYear: graduating,
-        allowance,
-        scheduledHours,
-        otherExtraHours: 0,
-        projectedHours: scheduledHours + hours,
-        maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
-        hoursAboveAllowance: hours,
-        hoursAboveAllowanceLimit: graduating ? null : CREDIT_HOUR_LIMITS.extraHoursMaxNotGraduatingWithinYear,
-        passed: true,
-      },
+      eligibility,
       status: PENDING,
       history,
       createdAt: requested,

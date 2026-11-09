@@ -96,9 +96,9 @@ export default function AdvisingStudentDetailsPage() {
   const prefsError = prefsLoading ? '' : prefsResult.error;
 
   // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
-  const isAssignedAdvisor = Boolean(
-    student?.advisor?.email && user?.email && student.advisor.email === user.email,
-  );
+  const myId = user?.id ?? user?._id;
+  const advisorId = student?.advisor?._id ?? student?.advisor?.id;
+  const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
 
   // One step back in the browser history = the same search/filter URL the advisor came from.
   // If the page was opened directly (no history), go to the plain list instead.

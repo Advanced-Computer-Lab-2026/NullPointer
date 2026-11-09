@@ -52,7 +52,7 @@ const onProbation = (student) => isOnProbation(student) || student?.academicStan
 
 // What the student already has in the term: the courses in the advising draft and in their other active requests.
 // Each course counts once, so a course that is in the draft and in a request is not counted twice.
-async function hoursPicture(student, term, { excludeRequestId, session } = {}) {
+export async function hoursPicture(student, term, { excludeRequestId, session } = {}) {
   const schedule = await AdvisingSchedule.findOne(
     { student: student._id, term: term._id },
     '_id entries',
@@ -97,7 +97,7 @@ async function hoursPicture(student, term, { excludeRequestId, session } = {}) {
 
 // Each REQ-083 rule for these courses, and the reasons the request cannot go ahead (empty = it can).
 // onRequest: when the request is made, courses that fit within the allowance must go in the draft instead.
-function checkEligibility(student, picture, courseHours, { onRequest }) {
+export function checkEligibility(student, picture, courseHours, { onRequest }) {
   const allowance = allowedCreditHours(student);
   const graduating = isGraduatingWithinYear(student);
   const projectedHours = picture.scheduledHours + picture.otherExtraHours + courseHours;
