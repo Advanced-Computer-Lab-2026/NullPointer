@@ -109,13 +109,30 @@ const extraCreditDecisionBody = Joi.object({
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);
 
-// REQ-084: every extra-hours request with its details (Coordinator only)
+// REQ-084/095: extra-hours requests with their details and history. Coordinators see all, Advisors
+// their assigned students' requests (and the ones they made), advising students their own.
+const requestViewers = authorize(ROLES.COORDINATOR, ROLES.ADVISOR, ROLES.ADVISING_STUDENT);
 router.get(
   '/extra-credit-requests',
   authenticate,
-  authorize(ROLES.COORDINATOR),
+  requestViewers,
   validate(extraCreditListQuery, 'query'),
   controller.listExtraCreditRequests,
+);
+// REQ-095: one extra-hours request with its status and decision history (same viewers as the list).
+// Requests saved by early REQ-083 code have no id; the list gives them "<scheduleId>-<position>" instead.
+const extraCreditViewParams = Joi.object({
+  requestId: Joi.alternatives()
+    .try(objectId('requestId'), Joi.string().pattern(/^[a-f\d]{24}-\d{1,3}$/i))
+    .required()
+    .messages({ 'alternatives.match': 'requestId must be a valid id' }),
+});
+router.get(
+  '/extra-credit-requests/:requestId',
+  authenticate,
+  requestViewers,
+  validate(extraCreditViewParams, 'params'),
+  controller.getExtraCreditRequest,
 );
 
 // REQ-087: approve or reject one extra-hours request with a response note (Coordinator only)
@@ -126,6 +143,16 @@ router.post(
   validate(extraCreditDecisionParams, 'params'),
   validate(extraCreditDecisionBody),
   controller.decideExtraCreditRequest,
+);
+
+// REQ-096: the Advisor withdraws a pending extra-hours request (no body)
+router.post(
+  '/extra-credit-requests/:requestId/withdraw',
+  authenticate,
+  authorize(ROLES.ADVISOR),
+  validate(extraCreditDecisionParams, 'params'),
+  validate(Joi.object({})),
+  controller.withdrawExtraCreditRequest,
 );
 
 // REQ-062: the student, the term being advised, their preferences and their current schedule

@@ -44,3 +44,17 @@ export const decideExtraCreditRequest = (requestId, body) =>
   http
     .post(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}/decision`, body)
     .then((res) => res.data.data);
+
+// REQ-095: GET -> one extra-hours request with its status and decision history
+// (history: [{ status, at, by: { fullName, role } | null, note }], oldest first). Coordinator: any request;
+// Advisor: their students' requests; advising student: their own.
+export const getExtraCreditRequest = (requestId) =>
+  http
+    .get(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}`)
+    .then((res) => res.data.data);
+
+// REQ-096: POST -> the Advisor withdraws a pending extra-hours request; returns { id, decision, settlement }
+export const withdrawExtraCreditRequest = (requestId) =>
+  http
+    .post(`/advising-schedules/extra-credit-requests/${encodeURIComponent(requestId)}/withdraw`, {})
+    .then((res) => res.data.data);

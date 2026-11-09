@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
@@ -701,6 +702,7 @@ export async function requestExtraCredit(viewer, studentId, body) {
     0,
   );
   const newRequest = {
+    _id: new mongoose.Types.ObjectId(), // known before saving, so the notification can point to it (REQ-120)
     requestedHours: requestedNum,
     courses: storedCourses,
     totalCost: requestCost,
@@ -716,6 +718,8 @@ export async function requestExtraCredit(viewer, studentId, body) {
       passed: true,
     },
     decision: { status: EXTRA_HOURS_DECISION.PENDING },
+    // REQ-095: the first history entry
+    history: [{ status: EXTRA_HOURS_DECISION.PENDING, by: viewer._id, at: new Date() }],
   };
 
   let saved = schedule;
@@ -744,8 +748,16 @@ export async function requestExtraCredit(viewer, studentId, body) {
   }
   // REQ-087: the student is now "Pending Approval" until the Coordinator decides (approval.rule.js)
   await recomputeWorkflowState(student._id);
+  // REQ-120: every active Coordinator hears that the request needs a decision (not the one who made it)
+  await notifyEvent('extraHours.requested', {
+    actor: viewer._id,
+    requestId: newRequest._id,
+    advisorName: viewer.fullName,
+    studentName: student.user?.fullName,
+  });
 
   return {
+    requestId: String(newRequest._id),
     studentId,
     termId: String(term._id),
     requestedHours: requestedNum,
@@ -758,26 +770,90 @@ export async function requestExtraCredit(viewer, studentId, body) {
 // REQ-086: filter value for requests whose settlement has not started yet (not approved, or no choice made)
 export const SETTLEMENT_NOT_STARTED = 'not_started';
 
+const personOf = (user) => (user?.fullName ? { fullName: user.fullName, role: user.role ?? null } : null);
+
+// REQ-095: the request's status and decision history, oldest first. Requests saved before history[] existed
+// get one worked out from their fields (submitted, the decision, the current settlement status).
+function historyOf(r) {
+  const stored = (r.history ?? []).map((h) => ({
+    status: h.status,
+    at: h.at ?? null,
+    by: personOf(h.by),
+    note: h.note ?? '',
+  }));
+  if (stored.length) return stored.sort((a, b) => new Date(a.at ?? 0) - new Date(b.at ?? 0));
+
+  const derived = [
+    { status: EXTRA_HOURS_DECISION.PENDING, at: r.requestedAt ?? null, by: personOf(r.requestedBy), note: '' },
+  ];
+  const decided = r.decision?.status;
+  if (decided && decided !== EXTRA_HOURS_DECISION.PENDING) {
+    derived.push({
+      status: decided,
+      at: r.decision?.decidedAt ?? null,
+      by: personOf(r.decision?.decidedBy),
+      note: r.decision?.note ?? '',
+    });
+  }
+  if (r.settlement?.status) derived.push({ status: r.settlement.status, at: null, by: null, note: '' });
+  return derived;
+}
+
+// REQ-095: which requests this viewer may see. Coordinators see all; Advisors see the requests of their
+// assigned advising students and the ones they made; an advising student sees only their own.
+// Returns { filter, keep(schedule, request) } or null when the viewer can see none.
+async function viewerScope(viewer) {
+  if (viewer.role === ROLES.COORDINATOR) return { filter: {}, keep: () => true };
+  if (viewer.role === ROLES.ADVISOR) {
+    const me = idOf(viewer._id);
+    return {
+      filter: {
+        $or: [
+          { student: { $in: (await Student.find({ advisor: viewer._id }).select('_id').lean()).map((x) => x._id) } },
+          { 'extraCreditRequests.requestedBy': viewer._id },
+        ],
+      },
+      keep: (schedule, r) => idOf(schedule.student?.advisor) === me || idOf(r.requestedBy) === me,
+    };
+  }
+  if (viewer.role === ROLES.ADVISING_STUDENT) {
+    const own = await Student.findOne({ user: viewer._id }).select('_id').lean();
+    if (!own) return null;
+    return { filter: { studentOwn: own._id }, keep: (schedule) => idOf(schedule.student) === idOf(own._id) };
+  }
+  return null;
+}
+
 // REQ-084: every extra-hours request with its student, advisor, courses, cost, eligibility,
-// decision and settlement status (Coordinator only; the route enforces the role)
+// decision and settlement status. REQ-095: Coordinators see all, Advisors their students' requests,
+// advising students their own; every row carries its status and decision history.
 // REQ-085: studentId searches by student ID. REQ-086: advisorId (the requesting Advisor's user id),
 // decision, settlementOption and settlementStatus filter the list. Filters combine (all must match).
 export async function listExtraCreditRequests(
   viewer,
-  { termId, decision, studentId, advisorId, settlementOption, settlementStatus } = {},
+  { termId, decision, studentId, advisorId, settlementOption, settlementStatus, requestId } = {},
 ) {
+  const scope = await viewerScope(viewer);
+  if (!scope) return [];
+
   const filter = { 'extraCreditRequests.0': { $exists: true } };
   if (termId) filter.term = termId;
+  // REQ-095: one request. An old request without an id is "<scheduleId>-<position>" (see the row id below).
+  const legacyId = requestId ? /^([a-f\d]{24})-\d+$/i.exec(String(requestId)) : null;
+  if (legacyId) filter._id = legacyId[1];
+  else if (requestId) filter['extraCreditRequests._id'] = requestId;
+  if (scope.filter.$or) filter.$or = scope.filter.$or;
 
   // REQ-085: search by student ID. Part of an ID also matches, so "64-12" finds 64-12345.
   const idSearch = String(studentId ?? '').trim();
-  if (idSearch) {
+  if (idSearch && viewer.role !== ROLES.ADVISING_STUDENT) {
     const students = await Student.find({ studentId: new RegExp(escapeRegex(idSearch)) })
       .select('_id')
       .lean();
     if (students.length === 0) return [];
-    filter.student = { $in: students.map((s) => s._id) };
+    filter.student = { $in: students.map((x) => x._id) };
   }
+  if (scope.filter.studentOwn) filter.student = scope.filter.studentOwn;
 
   const schedules = await AdvisingSchedule.find(filter)
     .populate({
@@ -789,12 +865,20 @@ export async function listExtraCreditRequests(
       ],
     })
     .populate('term', 'season academicYear')
-    .populate('extraCreditRequests.requestedBy', 'fullName email')
+    .populate('extraCreditRequests.requestedBy', 'fullName email role')
+    .populate('extraCreditRequests.decision.decidedBy', 'fullName role')
+    .populate('extraCreditRequests.history.by', 'fullName role')
     .lean();
 
+  const isCoordinator = viewer.role === ROLES.COORDINATOR;
+  const isAdvisor = viewer.role === ROLES.ADVISOR;
   const rows = [];
   for (const schedule of schedules) {
     (schedule.extraCreditRequests ?? []).forEach((r, index) => {
+      const rowId = r._id ? idOf(r._id) : `${idOf(schedule)}-${index}`;
+      if (requestId && rowId !== String(requestId)) return;
+      if (!scope.keep(schedule, r)) return;
+
       const status = r.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
       if (decision && status !== decision) return;
 
@@ -813,7 +897,9 @@ export async function listExtraCreditRequests(
       } else if (settlementStatus && settlement.status !== settlementStatus) return;
 
       const items = (r.courses ?? []).map((c) => {
-        const rate = c.isRepeated ? 1000 : 800;
+        const rate = c.isRepeated
+          ? EXTRA_HOURS_RATES.REPEATED_COURSE_PER_HOUR
+          : EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
         return {
           courseId: idOf(c.courseId),
           code: c.code ?? '',
@@ -825,9 +911,14 @@ export async function listExtraCreditRequests(
       });
 
       rows.push({
-        id: r._id ? idOf(r._id) : `${idOf(schedule)}-${index}`,
-        // REQ-087: requests saved by early REQ-083 code have no id, so they cannot be decided
-        canDecide: Boolean(r._id),
+        id: rowId,
+        // REQ-087: only a Coordinator decides, only a pending request, and only one saved with an id
+        // (requests saved by early REQ-083 code have none)
+        canDecide: isCoordinator && Boolean(r._id) && status === EXTRA_HOURS_DECISION.PENDING,
+        // REQ-096: an Advisor may withdraw a request only before the Coordinator decides
+        // (the scope above already limits Advisors to their students' requests and their own)
+        canWithdraw: isAdvisor && Boolean(r._id) && status === EXTRA_HOURS_DECISION.PENDING,
+        legacy: !r._id,
         scheduleId: idOf(schedule),
         student: {
           studentId: schedule.student?.studentId ?? '',
@@ -851,6 +942,7 @@ export async function listExtraCreditRequests(
           note: r.decision?.note ?? '',
         },
         settlement,
+        history: historyOf(r),
         requestedAt: r.requestedAt ?? null,
       });
     });
@@ -858,6 +950,13 @@ export async function listExtraCreditRequests(
 
   rows.sort((a, b) => new Date(b.requestedAt ?? 0) - new Date(a.requestedAt ?? 0));
   return rows;
+}
+
+// REQ-095: one extra-hours request with its status and decision history, if this viewer may see it
+export async function getExtraCreditRequest(viewer, requestId) {
+  const [row] = await listExtraCreditRequests(viewer, { requestId });
+  if (!row) throw ApiError.notFound('This extra-hours request was not found');
+  return row;
 }
 
 // REQ-087: the itemized cost of a request, worked out again from its courses and the current rates
@@ -932,11 +1031,25 @@ export async function decideExtraCreditRequest(viewer, requestId, { decision, no
       updatedBy: viewer._id,
     },
   };
+  // REQ-095: append the decision (and, on approval, the start of settlement) to the request's history
+  const historyEntries = [{ status: decision, by: viewer._id, at: decidedAt, note }];
+  if (!request.history?.length) {
+    // a request made before history[] existed: record its submission first
+    historyEntries.unshift({
+      status: EXTRA_HOURS_DECISION.PENDING,
+      by: request.requestedBy,
+      at: request.requestedAt ?? decidedAt,
+    });
+  }
   if (approving) {
     update.$set['extraCreditRequests.$.settlement'] = {
       status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
     };
-  } else {
+    // automatic step: no "by", so the history does not show the Coordinator twice
+    historyEntries.push({ status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, at: decidedAt });
+  }
+  update.$push = { 'extraCreditRequests.$.history': { $each: historyEntries } };
+  if (!approving) {
     update.$inc = {
       extraCreditHoursTotal: -Number(request.requestedHours || 0),
       totalCreditHours: -Number(request.requestedHours || 0),
@@ -974,5 +1087,81 @@ export async function decideExtraCreditRequest(viewer, requestId, { decision, no
     settlement: approving
       ? { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, option: null, method: null }
       : { status: null, option: null, method: null },
+  };
+}
+
+// REQ-096: an Advisor withdraws an extra-hours request before the Coordinator decides.
+// Only a pending request can be withdrawn: an approved, rejected, paid or deferred one cannot (approved requests use
+// the cancellation or refund flow). Like a rejection, withdrawing releases the request's hours and cost from the
+// term totals, so the advisor can request again.
+export async function withdrawExtraCreditRequest(viewer, requestId) {
+  const schedule = await AdvisingSchedule.findOne({ 'extraCreditRequests._id': requestId }).lean();
+  const request = schedule?.extraCreditRequests?.find((r) => idOf(r._id) === String(requestId));
+  if (!request) throw ApiError.notFound('This extra-hours request was not found');
+
+  const student = await Student.findById(schedule.student).select('user advisor').lean();
+  if (!student) throw ApiError.notFound('The student of this request was not found');
+
+  // the Advisor who made the request, or the student's current Advisor
+  const me = idOf(viewer._id);
+  if (idOf(request.requestedBy) !== me && idOf(student.advisor) !== me) {
+    throw ApiError.forbidden('You can only withdraw requests for advising students assigned to you');
+  }
+
+  const current = request.decision?.status ?? EXTRA_HOURS_DECISION.PENDING;
+  if (current !== EXTRA_HOURS_DECISION.PENDING) {
+    throw ApiError.conflict(
+      current === EXTRA_HOURS_DECISION.APPROVED
+        ? 'This request was already approved, so it cannot be withdrawn. Approved requests use the cancellation or refund flow'
+        : `This request was already ${current}, so it cannot be withdrawn`,
+    );
+  }
+
+  const at = new Date();
+  const historyEntries = [{ status: EXTRA_HOURS_DECISION.WITHDRAWN, by: viewer._id, at }];
+  if (!request.history?.length) {
+    // a request made before history[] existed: record its submission first
+    historyEntries.unshift({
+      status: EXTRA_HOURS_DECISION.PENDING,
+      by: request.requestedBy,
+      at: request.requestedAt ?? at,
+    });
+  }
+
+  // only while it is still pending, so a withdrawal and a Coordinator decision cannot both happen
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    {
+      _id: schedule._id,
+      extraCreditRequests: {
+        $elemMatch: { _id: request._id, 'decision.status': EXTRA_HOURS_DECISION.PENDING },
+      },
+    },
+    {
+      $set: {
+        'extraCreditRequests.$.decision': { status: EXTRA_HOURS_DECISION.WITHDRAWN, decidedAt: at },
+        updatedBy: viewer._id,
+      },
+      $push: { 'extraCreditRequests.$.history': { $each: historyEntries } },
+      $inc: {
+        extraCreditHoursTotal: -Number(request.requestedHours || 0),
+        totalCreditHours: -Number(request.requestedHours || 0),
+        totalCost: -Number(request.totalCost || 0),
+      },
+    },
+    { returnDocument: 'after' },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict(
+      'The Coordinator decided this request meanwhile, so it cannot be withdrawn. Reload it to see the decision',
+    );
+  }
+
+  // the student is no longer "Pending Approval" for this request (approval.rule.js)
+  await recomputeWorkflowState(student._id);
+
+  return {
+    id: idOf(request._id),
+    decision: { status: EXTRA_HOURS_DECISION.WITHDRAWN, decidedAt: at, note: '' },
+    settlement: { status: null, option: null, method: null },
   };
 }

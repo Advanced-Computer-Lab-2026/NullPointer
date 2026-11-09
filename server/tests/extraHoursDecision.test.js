@@ -45,6 +45,7 @@ const pendingRequest = (overrides = {}) => ({
   totalCost: 2600,
   eligibility: { passed: true, isGraduatingWithinYear: false },
   decision: { status: 'pending' },
+  history: [{ status: 'pending', by: '64b000000000000000000011', at: new Date('2026-11-01T10:00:00Z') }],
   ...overrides,
 });
 const scheduleWith = (req, overrides = {}) => ({
@@ -96,6 +97,11 @@ describe('POST /api/advising-schedules/extra-credit-requests/:requestId/decision
       note: 'Approved for graduation plan',
     });
     expect(update.$set['extraCreditRequests.$.settlement']).toEqual({ status: 'awaiting_payment_choice' });
+    // REQ-095: the decision and the start of settlement are appended to the history
+    expect(update.$push['extraCreditRequests.$.history'].$each).toEqual([
+      expect.objectContaining({ status: 'approved', by: COORDINATOR_ID, note: 'Approved for graduation plan' }),
+      { status: 'awaiting_payment_choice', at: expect.any(Date) },
+    ]);
     // approval alone does not activate the hours or touch the schedule's courses
     expect(update.$inc).toBeUndefined();
     expect(JSON.stringify(update)).not.toContain('entries');
@@ -118,6 +124,8 @@ describe('POST /api/advising-schedules/extra-credit-requests/:requestId/decision
   });
 
   it('rejects a request with a note and releases its hours and cost', async () => {
+    // a request saved before history[] existed
+    AdvisingSchedule.findOne.mockReturnValue(lean(scheduleWith(pendingRequest({ history: [] }))));
     const res = await decide({ decision: 'rejected', note: 'The student should retake it next term' });
 
     expect(res.status).toBe(200);
@@ -127,6 +135,8 @@ describe('POST /api/advising-schedules/extra-credit-requests/:requestId/decision
     const update = AdvisingSchedule.findOneAndUpdate.mock.calls[0][1];
     expect(update.$set['extraCreditRequests.$.settlement']).toBeUndefined();
     expect(update.$inc).toEqual({ extraCreditHoursTotal: -3, totalCreditHours: -3, totalCost: -2600 });
+    // REQ-095: an older request without history gets its submission recorded before the decision
+    expect(update.$push['extraCreditRequests.$.history'].$each.map((h) => h.status)).toEqual(['pending', 'rejected']);
     expect(notifyEvent).toHaveBeenCalledWith(
       'extraHours.decided',
       expect.objectContaining({ decision: 'rejected', note: 'The student should retake it next term' }),

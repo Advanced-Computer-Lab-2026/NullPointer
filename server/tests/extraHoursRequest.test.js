@@ -6,6 +6,7 @@ import Student from '../src/models/Student.js';
 import Course from '../src/models/Course.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import { findOpenAdvisingTerm } from '../src/services/termLookup.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import { signToken } from '../src/utils/jwt.js';
 
 // REQ-083: an Advisor requests extra credit hours; the eligibility checks are saved with the request
@@ -24,6 +25,7 @@ vi.mock('../src/services/termLookup.js', () => ({
   findLatestTerm: vi.fn(),
 }));
 vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 
 const ADVISOR_ID = '64b000000000000000000011';
 const COURSE_ID = '64b0000000000000000000e1';
@@ -79,6 +81,10 @@ describe('POST /api/advising-schedules/students/:studentId/extra-credit (REQ-083
     });
     expect(savedRequest().totalCost).toBe(1600);
     expect(savedRequest().decision).toEqual({ status: 'pending' });
+    // REQ-095: the first history entry
+    expect(savedRequest().history).toEqual([
+      expect.objectContaining({ status: 'pending', by: ADVISOR_ID }),
+    ]);
   });
 
   it('returns the saved eligibility checks in the Coordinator list (what the details page shows)', async () => {
@@ -119,12 +125,30 @@ describe('POST /api/advising-schedules/students/:studentId/extra-credit (REQ-083
     expect(savedRequest().totalCost).toBe(4000);
   });
 
+  it('notifies the Coordinators that the request needs a decision (REQ-120)', async () => {
+    const res = await send({ courses: [{ courseId: COURSE_ID, hours: 2, isRepeated: false }], requestedHours: 2 });
+
+    expect(res.status).toBe(201);
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    expect(notifyEvent).toHaveBeenCalledWith('extraHours.requested', {
+      actor: ADVISOR_ID,
+      requestId: savedRequest()._id,
+      advisorName: 'Dr. Advisor One',
+      studentName: 'Ahmed Hassan',
+    });
+    // the notification points at the saved request, and the reply returns its id
+    expect(String(savedRequest()._id)).toMatch(/^[a-f\d]{24}$/);
+    expect(res.body.data.requestId).toBe(String(savedRequest()._id));
+  });
+
   it('refuses a student on probation', async () => {
     studentIs(studentDoc({ academicStanding: 'Probation' }));
     const res = await send({ courses: [{ courseId: COURSE_ID, hours: 2, isRepeated: false }], requestedHours: 2 });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/probation/i);
     expect(AdvisingSchedule.create).not.toHaveBeenCalled();
+    // nothing was saved, so nobody is notified
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 
   it('refuses more than 3 extra hours for a student not graduating within a year', async () => {

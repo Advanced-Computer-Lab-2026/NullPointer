@@ -133,11 +133,12 @@ describe('GET /api/advising-schedules/extra-credit-requests?studentId= (REQ-085)
     expect(Student.find).not.toHaveBeenCalled();
   });
 
-  it('is for Coordinators only', async () => {
+  // REQ-095 opened the list to Advisors and advising students; other roles are still refused
+  it('is refused to normal students', async () => {
     const res = await request(app)
       .get(URL)
       .query({ studentId: '64-10001' })
-      .set('Authorization', tokenFor('advisor'));
+      .set('Authorization', tokenFor('normal_student'));
 
     expect(res.status).toBe(403);
     expect(Student.find).not.toHaveBeenCalled();

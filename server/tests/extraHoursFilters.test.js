@@ -138,11 +138,12 @@ describe('GET /api/advising-schedules/extra-credit-requests filters (REQ-086)', 
     expect(AdvisingSchedule.find).not.toHaveBeenCalled();
   });
 
-  it('is for Coordinators only', async () => {
+  // REQ-095 opened the list to Advisors and advising students; other roles are still refused
+  it('is refused to administrators', async () => {
     const res = await request(app)
       .get(URL)
       .query({ decision: 'approved' })
-      .set('Authorization', tokenFor('advisor'));
+      .set('Authorization', tokenFor('administrator'));
     expect(res.status).toBe(403);
   });
 });

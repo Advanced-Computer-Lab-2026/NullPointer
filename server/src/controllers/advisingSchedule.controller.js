@@ -87,3 +87,17 @@ export const decideExtraCreditRequest = asyncHandler(async (req, res) => {
   });
   res.json({ success: true, data });
 });
+
+// GET /api/advising-schedules/extra-credit-requests/:requestId (REQ-095): one request with its status and
+// decision history (Coordinator: any; Advisor: their students'; advising student: their own)
+export const getExtraCreditRequest = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.getExtraCreditRequest(req.user, req.params.requestId);
+  res.json({ success: true, data });
+});
+
+// POST /api/advising-schedules/extra-credit-requests/:requestId/withdraw (REQ-096): the Advisor withdraws
+// a pending extra-hours request
+export const withdrawExtraCreditRequest = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.withdrawExtraCreditRequest(req.user, req.params.requestId);
+  res.json({ success: true, data });
+});

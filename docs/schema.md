@@ -28,7 +28,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. Updated with password comparison safety, account status flags (`isActive`, `status`), and password reset token tracking. | `email` (unique), `passwordHash` / `password` (hidden by default), `fullName`, `role`, `isActive`, `status`, `resetToken`, `resetTokenExpires` | 001-005, 010, everything that needs "who is logged in" |
 | `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`, `blockingStep` (what the workflow is waiting on; set by services only) | 004, 006-009, 014-015, 030, 050-053 |
 | `Preference` | An advising student's ranked scheduling preferences for one term. Submitting again updates it. | `student` (-> Student), `term`, `items[]` (embedded, sorted: `priority` 1 = most important, `type` from `PREFERENCE_TYPES`, then `day` / `startTime` + `endTime` / `groupNumber` + optional `courseCode`, `slotType` depending on the type), `note`, `submittedAt`, `revision`; unique on student + term | 057, 058 |
-| `AdvisingSchedule` | An advising student's schedule for one term, built by an Advisor or Coordinator. Normal students' standard schedules are in `Schedule` instead. | `student` (-> Student), `term`, `status` (`draft` -> `ready_for_review` -> `processed`, from `ADVISING_SCHEDULE_STATUS`; reopening returns it to `draft`), `entries[]` (embedded: `offering`, `courseCode`, `slotType`, `slotId`, `week` A/B/null), `createdBy`, `updatedBy`, `processedBy` (-> User), `processedAt`; unique on student + term. Extra-hours requests are embedded here: `extraCreditRequests[]` plus the term totals `totalCreditHours`, `extraCreditHoursTotal`, `isGraduatingWithinYear`, `totalCost` (see "Implemented extra-hours request contract") | 062, 074, 080, 081, 083-087; later 063-082, and read by 031-033, 049 |
+| `AdvisingSchedule` | An advising student's schedule for one term, built by an Advisor or Coordinator. Normal students' standard schedules are in `Schedule` instead. | `student` (-> Student), `term`, `status` (`draft` -> `ready_for_review` -> `processed`, from `ADVISING_SCHEDULE_STATUS`; reopening returns it to `draft`), `entries[]` (embedded: `offering`, `courseCode`, `slotType`, `slotId`, `week` A/B/null), `createdBy`, `updatedBy`, `processedBy` (-> User), `processedAt`; unique on student + term. Extra-hours requests are embedded here: `extraCreditRequests[]` plus the term totals `totalCreditHours`, `extraCreditHoursTotal`, `isGraduatingWithinYear`, `totalCost` (see "Implemented extra-hours request contract") | 062, 074, 080, 081, 083-087, 095, 096, 120; later 063-082, and read by 031-033, 049 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
 | `Course` | Catalogue entry (electives included). The administrator creates, views and edits courses. | `code` (unique, matches `COURSE_CODE_REGEX`, e.g. `CSEN 102`), `name`, `creditHours`, `lectureHours`, `tutorialHours`, `labHours`, `type` (core/elective/huma), `majors[]`, `recommendedSemesters[]` (`{ major, semester 1-10 }`), `offeringSeasons[]`, `prerequisites[]` (course codes) | 018-020 (021 and 128 still to come); read by 022-029 and 054-056 |
 | `Notification` | An in-app notification for one user. Never deleted, only marked as read. | `user`, `type` (general/account/advising/schedule), `title`, `message`, `ref` (optional `kind` + `id` of the related record), `isRead`, `readAt` | 005, and every feature that notifies a user (Sprint 2: 117-120) |
@@ -241,7 +241,7 @@ provider (`outlook` stays in `CALENDAR_PROVIDERS`; its endpoints answer 400 "not
 - Every endpoint: Normal and Advising Students only. No notification event and no workflow rule (syncing is not a workflow step).
 - No seed: tokens need a real Google sign-in.
 
-### Implemented extra-hours request contract (REQ-083 to 087)
+### Implemented extra-hours request contract (REQ-083 to 087, 095, 096, 120)
 
 `server/src/models/AdvisingSchedule.js` stores each extra-hours request as one element of `AdvisingSchedule.extraCreditRequests[]`
 (embedded, each with its own `_id`), on the advising schedule of the student and term. No separate `ExtraHoursRequest` collection
@@ -258,6 +258,7 @@ exists yet; the planned row under "New collections" is still the target shape (s
 | `extraCreditRequests[].eligibility` | Embedded snapshot of the REQ-083 checks when the request was made: `notOnProbation`, `isGraduatingWithinYear`, `extraHoursAfterRequest`, `extraHoursLimit` (3, or `null` when graduating), `projectedTotalCredits`, `maxTotalCredits` (34), `passed`. Empty on requests made before it existed. |
 | `extraCreditRequests[].decision` | Embedded: `status` (`EXTRA_HOURS_DECISION`, default `pending`), `decidedBy` (-> User), `decidedAt`, `note` (the Coordinator's response note). |
 | `extraCreditRequests[].settlement` | Embedded, empty until approved: `status` (`SETTLEMENT_STATUS`), `option` (`SETTLEMENT_OPTIONS`), `method` (`PAYMENT_METHODS`). Approval (REQ-087) sets `status` = `awaiting_payment_choice`; the settlement flow (REQ-090 to 095) writes `option`, `method` and the later statuses here. |
+| `extraCreditRequests[].history[]` | REQ-095. Append-only, no `_id`: `status` (an `EXTRA_HOURS_DECISION` or `SETTLEMENT_STATUS` value), `by` (-> User), `at`, `note`. The request adds `pending`; a decision adds `approved` or `rejected` with the note, and approval also adds `awaiting_payment_choice` at the same moment with no `by` (it starts automatically; the page shows both in one row, "Approved -> Awaiting payment choice"). The settlement flow (REQ-090 to 095) must `$push` each new settlement status here too. Never edit or remove an entry. |
 | `totalCreditHours`, `extraCreditHoursTotal`, `isGraduatingWithinYear`, `totalCost` | Numbers / boolean on the schedule: the term totals the REQ-083 limits are checked against. A request adds to them; a rejection (REQ-087) takes its hours and cost off again. |
 
 - **Request (REQ-083)**: `POST /api/advising-schedules/students/:studentId/extra-credit` (Advisor for an assigned advising student, or
@@ -265,7 +266,7 @@ exists yet; the planned row under "New collections" is still the target shape (s
   probation, the course hours do not add up to `requestedHours`, a student not graduating within a year would pass 3 extra hours in the
   term, or the projected total passes 34. "Graduating within one year" is provisional: `currentSemester` 7 or later (see "Open
   questions"). Creates the advising schedule as a `draft` if the student has none for the term. Then calls `recomputeWorkflowState`.
-- **List (REQ-084)**: `GET /api/advising-schedules/extra-credit-requests` (Coordinator only) returns every request, newest first, with
+- **List (REQ-084)**: `GET /api/advising-schedules/extra-credit-requests` (Coordinator; since REQ-095 also Advisor and advising student, see "History") returns every request, newest first, with
   student, requesting advisor (`id`, `fullName`, `email`; falls back to the student's advisor for requests without `requestedBy`), term,
   courses with rate and cost, `totalCost`, `eligibility`, `decision`, `settlement` and `canDecide`. Not paginated yet.
 - **Search (REQ-085)**: `?studentId=` matches a full or partial student ID (digits and a dash, at most 10 characters; anything else is 400).
@@ -284,15 +285,33 @@ exists yet; the planned row under "New collections" is still the target shape (s
     request again.
   - After saving: `recomputeWorkflowState(student)` and `notifyEvent('extraHours.decided', { users: [student.user], actor, requestId,
     decision, note })`.
+- **Coordinator notification (REQ-120)**: after a request is saved, `notifyEvent('extraHours.requested', { actor, requestId,
+  advisorName, studentName })` notifies every active Coordinator except the one who made it. The request's `_id` is created before
+  saving so the notification points at it, and the reply returns it as `requestId`. The other REQ-120 events are in the catalogue and
+  must be sent by their owners after saving: `graduationPlan.submitted` (graduation plan submitted), `exitExam.requested`,
+  `mandatoryRemoval.requested` and `reversal.requested`. Test: `server/tests/coordinatorNotifications.test.js`.
+- **Withdraw (REQ-096)**: `POST /api/advising-schedules/extra-credit-requests/:requestId/withdraw` (Advisor only: the one who made
+  the request or the student's current advisor, otherwise 403). Only a `pending` request (409 otherwise; an approved, rejected, paid
+  or deferred request cannot be withdrawn, and approved requests use the cancellation or refund flow). Sets `decision.status` =
+  `withdrawn`, appends `withdrawn` to `history[]`, takes the hours and cost off the term totals like a rejection, then
+  `recomputeWorkflowState`. The update filter repeats `decision.status: pending`, so a withdrawal and a decision cannot both happen.
+  List rows carry `canWithdraw` (Advisor, pending, saved with an id). No notification event exists for it yet.
+- **History (REQ-095)**: `GET /api/advising-schedules/extra-credit-requests/:requestId` (`:requestId` is the request's `_id`, or
+  `<scheduleId>-<position>` for an old request saved without one, as the list gives it) returns one request with `history`
+  (`[{ status, at, by: { fullName, role }, note }]`, oldest first); every list row carries it too. Who sees what (list and single
+  request): Coordinators all requests; Advisors the requests of their assigned advising students and the ones they made; an advising
+  student only their own (search and filters still apply; `studentId` is ignored for a student). A request someone may not see answers
+  404. Requests saved before `history[]` existed get a history worked out from `requestedAt`, `decision` and `settlement`; deciding one
+  first records its submission. Pages: `/extra-hours-requests` (Coordinator, Advisor) and `/my-extra-hours-requests` (advising student).
 - **Workflow**: `server/src/services/workflowRules/approval.rule.js` (priority 50) makes an advising student `Pending Approval` /
   `Approval pending` while any extra-hours request of theirs is `pending`.
-- **Old requests**: requests saved by early REQ-083 code have no `_id` and no `eligibility`. The list shows them with `canDecide: false`
-  and the page explains that the advisor must request again.
+- **Old requests**: requests saved by early REQ-083 code have no `_id` and no `eligibility`. They open on the details page (by their
+  list id) with `legacy: true` and `canDecide: false`, and the page explains that the advisor must request again.
 - **Differences from the planned contract** (`ExtraHoursRequest` row below): embedded in `AdvisingSchedule` instead of its own
   collection; `courses[].code` / `isRepeated` instead of `courseCode` / `isRepeat`; `requestedHours` instead of `totalHours`; the
   decision is grouped in `decision` (`status`, `decidedBy`, `decidedAt`, `note`) instead of `status` plus `responseNote`. Not built
-  yet: `history[]`, `settlement.financialRecord`, the `extraHours.requested` notification and the seed file (`11-extraHours-demo.seed.js`).
-- Tests: `server/tests/extraHoursRequest.test.js`, `extraHoursSearch.test.js`, `extraHoursFilters.test.js`, `extraHoursDecision.test.js`.
+  yet: `settlement.financialRecord` and the seed file (`11-extraHours-demo.seed.js`).
+- Tests: `server/tests/extraHoursRequest.test.js`, `extraHoursSearch.test.js`, `extraHoursFilters.test.js`, `extraHoursDecision.test.js`, `extraHoursHistory.test.js`, `extraHoursWithdraw.test.js`.
 
 ### Sprint 2 design (contract)
 

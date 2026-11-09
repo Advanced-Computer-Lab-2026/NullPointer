@@ -71,6 +71,18 @@ const settlementSchema = new mongoose.Schema(
   { _id: false },
 );
 
+// REQ-095: one step in a request's status and decision history. Append-only: never edit or remove an entry.
+// status is a decision (EXTRA_HOURS_DECISION) or a settlement status (SETTLEMENT_STATUS).
+const historyEntrySchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: [...EXTRA_HOURS_DECISION_VALUES, ...SETTLEMENT_STATUS_VALUES], required: true },
+    by: { type: ObjectId, ref: 'User' },
+    at: { type: Date, default: Date.now },
+    note: { type: String },
+  },
+  { _id: false },
+);
+
 const extraCreditRequestSchema = new mongoose.Schema(
   {
     requestedHours: { type: Number, required: true },
@@ -81,6 +93,7 @@ const extraCreditRequestSchema = new mongoose.Schema(
     eligibility: { type: eligibilitySchema, default: undefined },
     decision: { type: decisionSchema, default: () => ({ status: EXTRA_HOURS_DECISION.PENDING }) },
     settlement: { type: settlementSchema, default: undefined },
+    history: { type: [historyEntrySchema], default: [] },
   },
   { _id: true },
 );
