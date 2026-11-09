@@ -7,6 +7,8 @@ import {
   getAdvisingStudentPreferences,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
+import useAuth from '../../hooks/useAuth';
+import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
 
 // One label/value line
 function Field({ label, value }) {
@@ -45,14 +47,17 @@ function describeItem(item) {
 
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
+// REQ-083: the student's assigned advisor can request extra credit hours for them.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
 
   // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
   const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
+  const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
   useEffect(() => {
     let ignore = false;
@@ -90,6 +95,11 @@ export default function AdvisingStudentDetailsPage() {
   const prefs = prefsLoading ? null : prefsResult.data;
   const prefsError = prefsLoading ? '' : prefsResult.error;
 
+  // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
+  const myId = user?.id ?? user?._id;
+  const advisorId = student?.advisor?._id ?? student?.advisor?.id;
+  const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
+
   // One step back in the browser history = the same search/filter URL the advisor came from.
   // If the page was opened directly (no history), go to the plain list instead.
   const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/advising-students'));
@@ -105,9 +115,20 @@ export default function AdvisingStudentDetailsPage() {
 
       {student && (
         <Paper sx={{ p: 3, maxWidth: 640 }}>
-          <Typography variant="h5" component="h1" gutterBottom>
-            {student.user?.fullName}
-          </Typography>
+          <Stack
+            direction="row"
+            spacing={2}
+            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+          >
+            <Typography variant="h5" component="h1">
+              {student.user?.fullName}
+            </Typography>
+            {isAssignedAdvisor && (
+              <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
+                Request extra hours
+              </Button>
+            )}
+          </Stack>
           <Stack spacing={1.5}>
             <Field label="Student ID" value={student.studentId} />
             <Field label="GUC email" value={student.user?.email} />
@@ -180,6 +201,15 @@ export default function AdvisingStudentDetailsPage() {
             </Stack>
           )}
         </Paper>
+      )}
+
+      {student && (
+        <RequestExtraHoursDialog
+          open={extraHoursOpen}
+          studentId={student.studentId}
+          onClose={() => setExtraHoursOpen(false)}
+          onRequested={() => setExtraHoursOpen(false)}
+        />
       )}
     </>
   );
