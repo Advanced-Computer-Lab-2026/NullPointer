@@ -46,6 +46,19 @@ const saveBody = Joi.object({
 });
 // REQ-080/081: the version the editor loaded, so a schedule changed meanwhile is not moved on by mistake
 const readyBody = Joi.object({ termId, version: Joi.date().iso().required() });
+// REQ-075: one offering of the draft's term
+const offeringParams = studentParams.keys({ offeringId: objectId('offeringId').required() });
+// REQ-082: the version the editor loaded and the reason for reopening (required)
+const reopenBody = Joi.object({
+  termId,
+  version: Joi.date().iso().required(),
+  reason: Joi.string().trim().min(5).max(500).required().messages({
+    'any.required': 'Give a reason for reopening the schedule',
+    'string.empty': 'Give a reason for reopening the schedule',
+    'string.min': 'The reason must be at least 5 characters',
+    'string.max': 'The reason can be at most 500 characters',
+  }),
+});
 
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);
@@ -78,6 +91,7 @@ router.get(
   controller.getDraft,
 );
 // REQ-074: save the draft as it is now, even if it is still incomplete
+// REQ-076/077/078: the slots assigned, changed or removed since the last save take or give back their seats
 router.put(
   '/students/:studentId/draft',
   authenticate,
@@ -103,6 +117,34 @@ router.post(
   validate(studentParams, 'params'),
   validate(readyBody),
   controller.processSchedule,
+);
+
+// REQ-075: select a course and view its lecture, tutorial and lab slots with remaining capacities
+router.get(
+  '/students/:studentId/draft/offerings/:offeringId',
+  authenticate,
+  builders,
+  validate(offeringParams, 'params'),
+  validate(termQuery, 'query'),
+  controller.getOfferingSlots,
+);
+// REQ-079: view all validation issues of the saved schedule before processing it
+router.get(
+  '/students/:studentId/draft/validation',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(termQuery, 'query'),
+  controller.getValidation,
+);
+// REQ-082: reopen a processed schedule (back to draft) and give a reason
+router.post(
+  '/students/:studentId/draft/reopen',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(reopenBody),
+  controller.reopenSchedule,
 );
 
 export default router;

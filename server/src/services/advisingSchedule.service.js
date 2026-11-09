@@ -1,20 +1,20 @@
+import AcademicRecord from '../models/AcademicRecord.js';
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import Preference from '../models/Preference.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
-import {
-  ROLES,
-  ADVISING_SCHEDULE_STATUS,
-  ADVISING_WORKFLOW_STATUSES,
-  BLOCKING_STEPS,
-  SLOT_TYPE_VALUES,
-} from '../config/constants.js';
+import { runInTransaction } from '../utils/transaction.js';
+import { ROLES, ADVISING_SCHEDULE_STATUS, SLOT_TYPE_VALUES } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
+import { recomputeWorkflowState } from './workflowState.service.js';
+import { notifyEvent } from './notification.service.js';
+import { seatChanges, applySeatChanges } from './advisingSeats.js';
+import { academicIssues } from './draftValidation.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -134,38 +134,9 @@ export async function getDraftSetup(viewer, studentId, { termId } = {}) {
   return present(student, term, preference, schedule);
 }
 
-// REQ-006: Student.workflowStatus and blockingStep are "set by services only", by the service that performs the
-// workflow action. The advising-students list (REQ-050/052) and the profile (REQ-004) read them from the student.
-// Blocking steps use the team's fixed values (BLOCKING_STEPS), which the students-list filter (REQ-008) matches.
-const blockingStep = (text) => {
-  if (!BLOCKING_STEPS.includes(text)) throw new Error(`Unknown blocking step: ${text}`);
-  return text;
-};
-const WORKFLOW = {
-  [ADVISING_SCHEDULE_STATUS.DRAFT]: {
-    workflowStatus: ADVISING_WORKFLOW_STATUSES.DRAFT,
-    blockingStep: blockingStep('Advisor to complete the draft'),
-  },
-  [ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW]: {
-    workflowStatus: ADVISING_WORKFLOW_STATUSES.READY_FOR_STUDENT_REVIEW,
-    blockingStep: blockingStep('Student review or slot-change request'),
-  },
-  [ADVISING_SCHEDULE_STATUS.PROCESSED]: {
-    workflowStatus: ADVISING_WORKFLOW_STATUSES.PROCESSED,
-    blockingStep: null, // nothing left to wait on
-  },
-};
-
-// Records on the student where their advising workflow now stands (this also moves the student's updatedAt).
-async function recordWorkflow(student, scheduleStatus) {
-  const { workflowStatus, blockingStep } = WORKFLOW[scheduleStatus];
-  await Student.updateOne(
-    { _id: student._id },
-    blockingStep
-      ? { $set: { workflowStatus, blockingStep } }
-      : { $set: { workflowStatus }, $unset: { blockingStep: '' } },
-  );
-}
+// Student.workflowStatus and blockingStep are derived (schema.md decision 17): after every action that changes the
+// schedule, recomputeWorkflowState() works them out from the rules in services/workflowRules/
+// (advisingSchedule.rule.js for draft, ready and processed; reopened.rule.js for a reopened draft).
 
 // POST: create the open draft. Only before the term's advising deadline, and only once per term.
 export async function createDraft(viewer, studentId, { termId } = {}) {
@@ -197,16 +168,19 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
     if (err?.code === 11000) throw alreadyExists(); // created by someone else at the same moment
     throw err;
   }
-  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
+  await recomputeWorkflowState(student._id);
   return present(student, term, preference, schedule.toObject?.() ?? schedule);
 }
 
 // ---------------------------------------------------------------------------
 // REQ-074: save an incomplete draft and continue editing it later
+// REQ-076/077/078: assign, change and remove slots (saved with the draft)
 // ---------------------------------------------------------------------------
-// Saving keeps whatever has been picked so far, even if courses or slots are still missing.
-// Seats are not taken here: capacity, clashes and completeness are checked when slots are assigned
-// (REQ-076/077/078) and before processing (REQ-079). Only drafts can be edited.
+// The Advisor or Coordinator picks, changes and removes slots in the editor and saves them together with
+// "Save draft". Saving keeps whatever has been picked so far, even if courses or slots are still missing,
+// but never two overlapping slots. A saved draft holds a seat in each of its slots: saving gives back the seats
+// of removed slots and takes the seats of new ones, all in one transaction, so two people can never take the
+// same last seat. Completeness and the full rule list are checked before review and processing (REQ-079).
 
 const byId = (docs) => new Map(docs.map((d) => [idOf(d), d]));
 
@@ -246,6 +220,12 @@ async function draftFor(viewer, studentId, termId) {
   return { student, term: latest.term, schedule: latest.schedule };
 }
 
+// A draft can be edited before the advising deadline. A reopened schedule (REQ-082) can be edited at any time,
+// because it must be completed and marked ready again. (To be confirmed with the team.)
+const canEdit = (term, schedule) =>
+  schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
+  (isAdvisingOpen(term) || Boolean(schedule.reopenedAt));
+
 // The term's published offerings (what can be picked) plus any offering the draft already uses.
 async function offeringsFor(term, entries = []) {
   const usedIds = entries.map((e) => e.offering);
@@ -268,9 +248,10 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
+async function presentDraft(student, term, schedule, catalogue) {
+  const { offeringsById, coursesById } = catalogue;
   const sessions = toSessions(schedule, offeringsById, coursesById);
-  const catalogue = [...offeringsById.values()]
+  const offerings = [...offeringsById.values()]
     .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
     .map((o) => {
       const course = coursesById.get(idOf(o.course)) ?? {};
@@ -292,7 +273,7 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
     schedule: {
       id: idOf(schedule),
       status: schedule.status,
-      isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
+      isEditable: canEdit(term, schedule),
       entries: (schedule.entries ?? []).map((e) => ({
         offeringId: idOf(e.offering),
         slotId: idOf(e.slotId),
@@ -300,14 +281,20 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
       })),
       // send this back when saving, so two people cannot overwrite each other's work
       version: schedule.updatedAt ? new Date(schedule.updatedAt).toISOString() : null,
+      revision: schedule.version ?? 1, // REQ-082: +1 at every reopening
       updatedAt: schedule.updatedAt ?? null,
       processedAt: schedule.processedAt ?? null, // REQ-081
+      // REQ-082: the latest reopening, while the schedule is a draft again
+      reopened:
+        schedule.reopenedAt && schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT
+          ? { at: schedule.reopenedAt, reason: schedule.reopenReason ?? '' }
+          : null,
     },
     ...buildWeeklyCalendar(sessions),
     registered: summarizeCourses(sessions),
-    offerings: catalogue,
-    // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
-    readiness: readinessOf(schedule, term, { offeringsById, coursesById }),
+    offerings,
+    // REQ-079/080/081: every validation issue, and what the schedule can do next
+    readiness: await readinessOf(student, schedule, term, catalogue),
   };
 }
 
@@ -353,13 +340,39 @@ function toEntries(picks, term, { offeringsById, coursesById }) {
   return entries;
 }
 
+// REQ-076/077: the overlapping slots among `entries` as [{ path, message }] (empty = no clash).
+// Two every-other-week slots in different weeks (A and B) never meet, so they do not clash.
+function clashProblems(entries, { offeringsById, coursesById }) {
+  const { days } = buildWeeklyCalendar(toSessions({ entries }, offeringsById, coursesById));
+  return days
+    .filter((day) => day.sessions.some((s) => s.hasClash))
+    .map((day) => ({
+      path: 'entries',
+      message: `Overlapping slots on ${day.day}: ${day.sessions
+        .filter((s) => s.hasClash)
+        .map((s) => `${s.courseCode} ${s.type} ${s.startTime}-${s.endTime}`)
+        .join(', ')}`,
+    }));
+}
+
+// "CSEN 501 lecture 2 (Sunday 08:30)", for messages about one slot.
+function slotLabel(entry, { offeringsById }) {
+  const slot = offeringsById
+    .get(idOf(entry.offering))
+    ?.slots?.find((s) => idOf(s) === idOf(entry.slotId));
+  return slot
+    ? `${entry.courseCode} ${slot.type} ${slot.groupNumber} (${slot.day} ${slot.startTime})`
+    : `${entry.courseCode} ${entry.slotType}`;
+}
+
 // PUT: save the draft as it is now (it may still be incomplete) and keep editing later.
+// REQ-076/077/078: the slots assigned, changed and removed since the last save take and give back their seats here.
 export async function saveDraft(viewer, studentId, { termId, entries: picks = [], version } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
     throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
   }
-  if (!isAdvisingOpen(term)) {
+  if (!canEdit(term, schedule)) {
     throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
   }
 
@@ -370,22 +383,81 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     extra.forEach((o) => catalogue.offeringsById.set(idOf(o), o));
   }
   const entries = toEntries(picks, term, catalogue);
+  const clashes = clashProblems(entries, catalogue);
+  if (clashes.length) {
+    throw ApiError.badRequest(`${clashes[0].message}. Change one of them before saving`, clashes);
+  }
 
-  // Atomic: only a draft that nobody else saved since this editor loaded it is overwritten.
+  // One transaction: the seat changes and the new entries are saved together, or not at all.
+  // Only a draft that nobody else saved since this editor loaded it is overwritten.
   const filter = { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT };
   if (version) filter.updatedAt = new Date(version);
-  const saved = await AdvisingSchedule.findOneAndUpdate(
-    filter,
-    { $set: { entries, updatedBy: viewer._id } },
-    { returnDocument: 'after', runValidators: true },
-  ).lean();
-  if (!saved) {
-    throw ApiError.conflict(
-      'This draft was changed by someone else since you opened it. Reload it and try again',
-    );
+  const changes = seatChanges(schedule.entries, entries);
+  const saved = await runInTransaction(async (session) => {
+    await applySeatChanges(changes, (entry) => slotLabel(entry, catalogue), session);
+    const updated = await AdvisingSchedule.findOneAndUpdate(
+      filter,
+      { $set: { entries, updatedBy: viewer._id } },
+      { returnDocument: 'after', runValidators: true, session },
+    ).lean();
+    if (!updated) {
+      throw ApiError.conflict(
+        'This draft was changed by someone else since you opened it. Reload it and try again',
+      );
+    }
+    return updated;
+  });
+  await recomputeWorkflowState(student._id);
+  // The offerings are read again, so the seats left that the editor shows include this save.
+  return presentDraft(student, term, saved, await offeringsFor(term, entries));
+}
+
+// ---------------------------------------------------------------------------
+// REQ-075: select a course and view its slots with their remaining capacities
+// ---------------------------------------------------------------------------
+
+// GET: one offering of the draft's term, read fresh, with every lecture, tutorial and lab slot, the seats left in
+// each, and which ones the saved draft already holds.
+export async function getOfferingSlots(viewer, studentId, offeringId, { termId } = {}) {
+  const { term, schedule } = await draftFor(viewer, studentId, termId);
+  const offering = await Offering.findOne({ _id: offeringId, term: term._id }).lean();
+  const used = (schedule.entries ?? []).some((e) => idOf(e.offering) === offeringId);
+  if (!offering || (!offering.isPublished && !used)) {
+    throw ApiError.notFound(`This course is not a published offering in ${termLabel(term)}`);
   }
-  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
-  return presentDraft(student, term, saved, catalogue);
+  const course = (await Course.find({ _id: { $in: [offering.course] } }).lean())[0] ?? {};
+  const assigned = new Map(
+    (schedule.entries ?? [])
+      .filter((e) => idOf(e.offering) === offeringId)
+      .map((e) => [idOf(e.slotId), e.week ?? null]),
+  );
+  return {
+    offering: {
+      id: idOf(offering),
+      code: course.code ?? '',
+      name: course.name ?? '',
+      creditHours: course.creditHours ?? 0,
+      instructors: offering.instructors ?? [],
+      isPublished: offering.isPublished,
+    },
+    // the lecture, tutorial and lab sessions the course needs each week (2 hours = 1 session)
+    needs: sessionPlan(getCourseHours(course)),
+    slots: [...(offering.slots ?? [])]
+      .sort(
+        (a, b) =>
+          SLOT_TYPE_VALUES.indexOf(a.type) - SLOT_TYPE_VALUES.indexOf(b.type) ||
+          a.groupNumber - b.groupNumber,
+      )
+      .map((slot) => {
+        const view = slotView(slot);
+        return {
+          ...view,
+          isFull: view.remainingCapacity <= 0,
+          isAssigned: assigned.has(view.id),
+          week: assigned.get(view.id) ?? null,
+        };
+      }),
+  };
 }
 
 // REQ-081: things outside the schedule itself that must be settled before it can be processed.
@@ -401,8 +473,7 @@ function processingBlockers() {
 // The draft must have at least one course, exactly the lecture, tutorial and lab sessions each picked
 // course needs (sessionPlan() of REQ-028: 2 hours = 1 weekly session, a leftover odd hour = 1 session
 // every other week, in week A or B), only published offerings of the term, and no timetable clash.
-// Seats (REQ-076), mandatory courses and credit-hour limits (REQ-063/073) and the full validation list
-// (REQ-079) are checked by those REQs.
+// validateDraft() checks these; REQ-079 (below) adds the checks that need the academic record.
 
 const TYPE_LABELS = { lecture: 'lecture', tutorial: 'tutorial', lab: 'lab' };
 const KIND_LABELS = { weekly: 'weekly', alternating: 'every-other-week' };
@@ -497,14 +568,44 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
   return issues;
 }
 
-function readinessOf(schedule, term, catalogue) {
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
-  const canMark =
-    schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term) && !issues.length;
+// ---------------------------------------------------------------------------
+// REQ-079: every validation issue of a draft before it is processed
+// ---------------------------------------------------------------------------
+// Missing mandatory courses, missing required slots, prerequisites, unpublished offerings, timetable clashes,
+// capacity and allowed credit hours. Every issue blocks marking the schedule ready (REQ-080) and processing it (REQ-081).
+
+async function collectIssues(student, schedule, term, catalogue) {
+  const records = await AcademicRecord.find({ student: student._id })
+    .populate('course', 'code name')
+    .lean();
+  const structural = validateDraft(schedule, term, catalogue);
+  if (structural.some((i) => i.code === 'EMPTY')) return structural;
+  return [
+    ...academicIssues({ student, schedule, term, records, ...catalogue }),
+    ...structural,
+    ...processingBlockers(schedule),
+  ];
+}
+
+async function readinessOf(student, schedule, term, catalogue) {
+  const issues = await collectIssues(student, schedule, term, catalogue);
+  const canMark = canEdit(term, schedule) && !issues.length;
   const canProcess =
     schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && !issues.length;
-  return { canMarkReady: canMark, canProcess, issues };
+  return { canMarkReady: canMark, canProcess, issues, checkedAt: new Date() };
 }
+
+// GET: the validation issues of the saved schedule, checked now.
+export async function getValidation(viewer, studentId, { termId } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  return readinessOf(student, schedule, term, await offeringsFor(term, schedule.entries));
+}
+
+const notReady = (message, issues) =>
+  ApiError.badRequest(
+    message,
+    issues.map((i) => ({ path: i.code, message: i.message })),
+  );
 
 // POST: mark the saved draft Ready for Student Review. The student can then see it (read-only).
 export async function markReadyForReview(viewer, studentId, { termId, version } = {}) {
@@ -512,36 +613,31 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
     throw ApiError.conflict('Only a draft can be marked ready for review');
   }
-  if (!isAdvisingOpen(term)) {
+  if (!canEdit(term, schedule)) {
     throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = validateDraft(schedule, term, catalogue);
-  if (issues.length) {
-    throw ApiError.badRequest(
-      'The schedule is not complete yet',
-      issues.map((i) => ({ path: i.code, message: i.message })),
-    );
-  }
+  const issues = await collectIssues(student, schedule, term, catalogue);
+  if (issues.length) throw notReady('The schedule is not complete yet', issues);
 
   // Atomic: only the draft exactly as validated here (and as the editor loaded it) changes status.
-  const filter = {
-    _id: schedule._id,
-    status: ADVISING_SCHEDULE_STATUS.DRAFT,
-    updatedAt: schedule.updatedAt,
-  };
   if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
   const saved = await AdvisingSchedule.findOneAndUpdate(
-    filter,
+    { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT, updatedAt: schedule.updatedAt },
     { $set: { status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW, updatedBy: viewer._id } },
     { returnDocument: 'after', runValidators: true },
   ).lean();
   if (!saved) {
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
-  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW);
+  await recomputeWorkflowState(student._id);
+  await notifyEvent('advising.readyForReview', {
+    users: [student.user?._id],
+    actor: viewer._id,
+    requestId: saved._id,
+  });
   return presentDraft(student, term, saved, catalogue);
 }
 
@@ -561,13 +657,8 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
-  if (issues.length) {
-    throw ApiError.badRequest(
-      'The schedule cannot be processed yet',
-      issues.map((i) => ({ path: i.code, message: i.message })),
-    );
-  }
+  const issues = await collectIssues(student, schedule, term, catalogue);
+  if (issues.length) throw notReady('The schedule cannot be processed yet', issues);
   if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
     throw ApiError.conflict(
       'This schedule was changed since you opened it. Reload it and try again',
@@ -575,7 +666,6 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   }
 
   // Atomic: only the reviewed schedule exactly as checked here becomes final, and only once.
-  const now = new Date();
   const saved = await AdvisingSchedule.findOneAndUpdate(
     {
       _id: schedule._id,
@@ -586,7 +676,7 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
       $set: {
         status: ADVISING_SCHEDULE_STATUS.PROCESSED,
         processedBy: viewer._id,
-        processedAt: now,
+        processedAt: new Date(),
         updatedBy: viewer._id,
       },
     },
@@ -597,6 +687,67 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
       'This schedule was changed since you opened it. Reload it and try again',
     );
   }
-  await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
+  await recomputeWorkflowState(student._id);
+  await notifyEvent('schedule.processed', {
+    users: [student.user?._id],
+    actor: viewer._id,
+    requestId: saved._id,
+  });
   return presentDraft(student, term, saved, catalogue);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-082: reopen a processed schedule and give a reason
+// ---------------------------------------------------------------------------
+// The schedule goes back to Draft, so the student no longer sees it (REQ-031 hides drafts) until it is completed,
+// validated and marked Ready for Student Review again. Its seats are kept. The reason is stored with every reopening.
+// The shared activity log (ScheduleActivity, REQ-123 to 126) is added here once its owner has built it.
+
+export async function reopenSchedule(viewer, studentId, { termId, version, reason } = {}) {
+  const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  if (schedule.status !== ADVISING_SCHEDULE_STATUS.PROCESSED) {
+    throw ApiError.conflict('Only a processed schedule can be reopened');
+  }
+  if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
+    throw ApiError.conflict(
+      'This schedule was changed since you opened it. Reload it and try again',
+    );
+  }
+
+  const now = new Date();
+  const text = reason.trim();
+  const saved = await AdvisingSchedule.findOneAndUpdate(
+    {
+      _id: schedule._id,
+      status: ADVISING_SCHEDULE_STATUS.PROCESSED,
+      updatedAt: schedule.updatedAt,
+    },
+    {
+      $set: {
+        status: ADVISING_SCHEDULE_STATUS.DRAFT,
+        reopenedBy: viewer._id,
+        reopenedAt: now,
+        reopenReason: text,
+        updatedBy: viewer._id,
+        // older schedules have no version yet: they count as version 1
+        version: (schedule.version ?? 1) + 1,
+      },
+      $unset: { processedAt: '', processedBy: '' },
+      $push: { reopenings: { reason: text, by: viewer._id, at: now } },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict(
+      'This schedule was changed since you opened it. Reload it and try again',
+    );
+  }
+  await recomputeWorkflowState(student._id);
+  await notifyEvent('schedule.reopened', {
+    users: [student.user?._id],
+    actor: viewer._id,
+    requestId: saved._id,
+    note: text,
+  });
+  return presentDraft(student, term, saved, await offeringsFor(term, saved.entries));
 }

@@ -7,6 +7,9 @@ import Preference from '../src/models/Preference.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import Offering from '../src/models/Offering.js';
 import Course from '../src/models/Course.js';
+import AcademicRecord from '../src/models/AcademicRecord.js';
+import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
 import { signToken } from '../src/utils/jwt.js';
 
@@ -18,8 +21,21 @@ vi.mock('../src/models/Preference.js', () => ({ default: { findOne: vi.fn() } })
 vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
-vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({
+  default: { find: vi.fn(), findOne: vi.fn(), updateOne: vi.fn() },
+}));
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/AcademicRecord.js', () => ({ default: { find: vi.fn() } }));
+// REQ-076/077/078: the seat changes run in one transaction; here it simply runs the function
+vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
+// The workflow status is derived by recomputeWorkflowState (tested in workflow-state.test.js)
+vi.mock('../src/services/workflowState.service.js', () => ({
+  recomputeWorkflowState: vi.fn(async () => ({ changed: true })),
+}));
+vi.mock('../src/services/notification.service.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  notifyEvent: vi.fn(async () => ({ sent: 1 })),
+}));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -38,6 +54,10 @@ const lean = (value) => {
   const chain = { sort: vi.fn(() => chain), lean: vi.fn().mockResolvedValue(value) };
   return chain;
 };
+// AcademicRecord.find(...).populate(...).lean()
+const records = (value) => ({
+  populate: vi.fn(() => ({ lean: vi.fn().mockResolvedValue(value) })),
+});
 // Student.findOne(...).populate(...).populate(...).lean()
 const populated = (value) => {
   const chain = { populate: vi.fn(() => chain), lean: vi.fn().mockResolvedValue(value) };
@@ -66,6 +86,7 @@ const ahmed = {
   currentSemester: 3,
   advisingReasons: ['probation'],
   user: {
+    _id: '64b0000000000000000000f1',
     fullName: 'Ahmed Hassan',
     email: 'ahmed.hassan@student.guc.edu.eg',
     role: 'advising_student',
@@ -93,6 +114,8 @@ beforeEach(() => {
   }));
   findOpenAdvisingTerm.mockResolvedValue(openTerm);
   findTermById.mockResolvedValue(openTerm);
+  AcademicRecord.find.mockReturnValue(records([]));
+  Offering.updateOne.mockResolvedValue({ modifiedCount: 1 });
 });
 
 describe('REQ-062 draft setup (GET)', () => {
@@ -775,7 +798,11 @@ describe('REQ-081 process the schedule', () => {
 
   it('shows on the schedule whether it can be processed', async () => {
     const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
-    expect(res.body.data.readiness).toEqual({ canMarkReady: false, canProcess: true, issues: [] });
+    expect(res.body.data.readiness).toMatchObject({
+      canMarkReady: false,
+      canProcess: true,
+      issues: [],
+    });
   });
 
   it('refuses a draft that was not marked ready yet (409)', async () => {
@@ -851,18 +878,499 @@ describe('REQ-081 process the schedule', () => {
 });
 
 // ---------------------------------------------------------------------------
-// REQ-006: the actions record the student's workflow status and blocking step (read by REQ-050/052/004)
+// REQ-076/077/078: assign, change and remove slots; saving takes and gives back the seats
 // ---------------------------------------------------------------------------
-describe('REQ-062/074/080/081 record the workflow status on the student', () => {
-  const entry = (slotId, slotType, week = null) => ({
+describe('REQ-076/077/078 assign, change and remove slots (seats)', () => {
+  const LECTURE_2 = '64b0000000000000000000e3';
+  const withSecondLecture = {
+    ...csen301,
+    slots: [...csen301.slots, slotOf(LECTURE_2, 'lecture', 'Sunday', '08:15', '09:45')],
+  };
+  const saved = (slotId, slotType, week = null) => ({
     offering: OFFERING_ID,
     courseCode: 'CSEN 301',
     slotType,
     slotId,
     week,
   });
+  const save = (entries, term = undefined) =>
+    request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries, version: VERSION, ...(term ? { termId: term } : {}) });
+  const seatCalls = () => Offering.updateOne.mock.calls;
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    Offering.find.mockReturnValue(lean([withSecondLecture]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean(draft(update.$set.entries)),
+    );
+  });
+
+  it('assigning a slot takes one seat atomically, only while a seat is left (REQ-076)', async () => {
+    const res = await save([pick(LECTURE)]);
+    expect(res.status).toBe(200);
+    expect(seatCalls()).toHaveLength(1);
+    const [filter, update, options] = seatCalls()[0];
+    expect(filter).toMatchObject({ _id: OFFERING_ID, isPublished: true });
+    expect(JSON.stringify(filter.$expr)).toContain('$$slot.maxCapacity');
+    expect(update).toEqual({ $inc: { 'slots.$[seat].assignedCount': 1 } });
+    expect(options).toEqual({ arrayFilters: [{ 'seat._id': LECTURE }], session: null });
+  });
+
+  it('removing a slot gives its seat back, never below zero (REQ-078)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([saved(LECTURE, 'lecture')])));
+    const res = await save([]);
+    expect(res.status).toBe(200);
+    expect(seatCalls()).toEqual([
+      [
+        { _id: OFFERING_ID, slots: { $elemMatch: { _id: LECTURE, assignedCount: { $gt: 0 } } } },
+        { $inc: { 'slots.$.assignedCount': -1 } },
+        { session: null },
+      ],
+    ]);
+  });
+
+  it('changing a slot gives the old seat back and takes the new one (REQ-077)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([saved(LECTURE, 'lecture')])));
+    const res = await save([pick(LECTURE_2)]);
+    expect(res.status).toBe(200);
+    expect(seatCalls()).toHaveLength(2);
+    expect(seatCalls()[0][1]).toEqual({ $inc: { 'slots.$.assignedCount': -1 } });
+    expect(seatCalls()[1][2].arrayFilters).toEqual([{ 'seat._id': LECTURE_2 }]);
+  });
+
+  it('a slot that stays (even with another week) keeps its seat', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([saved(LAB, 'lab')])));
+    const res = await save([pick(LAB, 'B')]);
+    expect(res.status).toBe(200);
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses a full slot and saves nothing (409)', async () => {
+    Offering.updateOne.mockResolvedValue({ modifiedCount: 0 });
+    const res = await save([pick(LECTURE)]);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(
+      'CSEN 301 lecture 1 (Saturday 08:15) has no seats left. Pick another slot and save again',
+    );
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(recomputeWorkflowState).not.toHaveBeenCalled();
+  });
+
+  it('refuses overlapping slots and takes no seat (400)', async () => {
+    const clashing = {
+      ...csen301,
+      slots: [
+        slotOf(LECTURE, 'lecture', 'Saturday', '08:15', '09:45'),
+        slotOf(LAB, 'lab', 'Saturday', '09:00', '10:30'),
+      ],
+    };
+    Offering.find.mockReturnValue(lean([clashing]));
+    const res = await save([pick(LECTURE), pick(LAB)]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(
+      /^Overlapping slots on Saturday: CSEN 301 lecture 08:15-09:45/,
+    );
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('allows week A and week B slots at the same time', async () => {
+    const sameTime = {
+      ...csen301,
+      slots: [
+        slotOf(LECTURE, 'lecture', 'Saturday', '08:15', '09:45'),
+        slotOf(LAB, 'lab', 'Saturday', '08:15', '09:45'),
+      ],
+    };
+    Offering.find.mockReturnValue(lean([sameTime]));
+    const res = await save([pick(LECTURE, 'A'), pick(LAB, 'B')]);
+    expect(res.status).toBe(200);
+  });
+
+  it('shows the remaining seats read again after the save', async () => {
+    const res = await save([pick(LECTURE)]);
+    expect(Offering.find).toHaveBeenCalledTimes(2);
+    expect(res.body.data.offerings[0].slots[0]).toHaveProperty('remainingCapacity');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-075: select a course and view its slots with remaining capacities
+// ---------------------------------------------------------------------------
+describe('REQ-075 view a course slots with remaining capacities', () => {
+  const SLOTS_URL = `${DRAFT_URL}/offerings/${OFFERING_ID}`;
+  const fullLab = { ...slotOf(LAB, 'lab', 'Monday', '10:00', '11:30'), assignedCount: 30 };
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(
+        draft([
+          {
+            offering: OFFERING_ID,
+            courseCode: 'CSEN 301',
+            slotType: 'lecture',
+            slotId: LECTURE,
+            week: null,
+          },
+        ]),
+      ),
+    );
+    Offering.findOne.mockReturnValue(lean({ ...csen301, slots: [fullLab, csen301.slots[0]] }));
+    Course.find.mockReturnValue(
+      lean([
+        {
+          _id: 'c1',
+          code: 'CSEN 301',
+          name: 'Data Structures',
+          creditHours: 6,
+          lectureHours: 2,
+          tutorialHours: 0,
+          labHours: 2,
+        },
+      ]),
+    );
+  });
+
+  it('lists every slot (lectures first) with its seats left and whether the draft holds it', async () => {
+    const res = await request(app).get(SLOTS_URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(Offering.findOne).toHaveBeenCalledWith({ _id: OFFERING_ID, term: TERM_ID });
+    expect(res.body.data.offering).toMatchObject({ code: 'CSEN 301', creditHours: 6 });
+    expect(res.body.data.needs.lecture).toEqual({ weekly: 1, alternating: 0 });
+    expect(res.body.data.slots).toEqual([
+      expect.objectContaining({
+        id: LECTURE,
+        type: 'lecture',
+        remainingCapacity: 26,
+        isFull: false,
+        isAssigned: true,
+      }),
+      expect.objectContaining({ id: LAB, type: 'lab', remainingCapacity: 0, isFull: true }),
+    ]);
+  });
+
+  it('refuses a course that is not offered in the draft term (404)', async () => {
+    Offering.findOne.mockReturnValue(lean(null));
+    const res = await request(app).get(SLOTS_URL).set('Authorization', advisor());
+    expect(res.status).toBe(404);
+  });
+
+  it('refuses an unpublished course the draft does not use (404)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    Offering.findOne.mockReturnValue(lean({ ...csen301, isPublished: false }));
+    const res = await request(app).get(SLOTS_URL).set('Authorization', advisor());
+    expect(res.status).toBe(404);
+  });
+
+  it('rejects a malformed offering id (400)', async () => {
+    const res = await request(app)
+      .get(`${DRAFT_URL}/offerings/abc`)
+      .set('Authorization', advisor());
+    expect(res.status).toBe(400);
+  });
+
+  it("an advisor cannot view another advisor's student (403)", async () => {
+    Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
+    const res = await request(app).get(SLOTS_URL).set('Authorization', advisor());
+    expect(res.status).toBe(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-079: view all validation issues in a draft before processing it
+// ---------------------------------------------------------------------------
+describe('REQ-079 validation issues', () => {
+  const VALIDATION_URL = `${DRAFT_URL}/validation`;
+  const MATH_OFFERING = '64b0000000000000000000d3';
+  const entry = (slotId, slotType) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week: null,
+  });
+  const record = (courseCode, status) => ({
+    courseCode,
+    courseName: courseCode,
+    creditHours: 6,
+    academicYear: '2025/2026',
+    season: 'Spring',
+    sitting: 'regular',
+    status,
+  });
+  const math301 = { _id: MATH_OFFERING, course: 'c2', term: TERM_ID, isPublished: true, slots: [] };
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([entry(LECTURE, 'lecture'), entry(LAB, 'lab')])),
+    );
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+  });
+
+  it('a complete draft with no problems has no issues', async () => {
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ canMarkReady: true, issues: [] });
+    expect(res.body.data.checkedAt).toBeTruthy();
+  });
+
+  it('lists missing mandatory courses, prerequisites, capacity and credit hours together', async () => {
+    const overFull = {
+      ...csen301,
+      slots: [{ ...csen301.slots[0], assignedCount: 31 }, csen301.slots[1]],
+    };
+    Offering.find.mockReturnValue(lean([overFull, math301]));
+    Course.find.mockReturnValue(
+      lean([
+        {
+          _id: 'c1',
+          code: 'CSEN 301',
+          name: 'Data Structures',
+          creditHours: 36,
+          prerequisites: ['CSEN 202'],
+        },
+        { _id: 'c2', code: 'MATH 301', name: 'Mathematics III', creditHours: 6 },
+      ]),
+    );
+    AcademicRecord.find.mockReturnValue(records([record('MATH 301', 'failed')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.canMarkReady).toBe(false);
+    expect(res.body.data.issues.map((i) => i.code)).toEqual([
+      'MANDATORY_MISSING',
+      'PREREQUISITE',
+      'CAPACITY',
+      'CREDIT_HOURS',
+    ]);
+    expect(res.body.data.issues[0].message).toBe(
+      'MATH 301 is mandatory (failed) and offered this term, but it is not in the schedule',
+    );
+    expect(res.body.data.issues[1].message).toBe(
+      'CSEN 301 needs CSEN 202, which the student has not passed',
+    );
+    expect(res.body.data.issues[3].message).toBe(
+      '36 credit hours picked, but this student may register at most 34',
+    );
+  });
+
+  it('counts a prerequisite the student is taking now as done', async () => {
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 6, prerequisites: ['CSEN 202'] }]),
+    );
+    AcademicRecord.find.mockReturnValue(records([record('CSEN 202', 'current')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([]);
+  });
+
+  it('a mandatory course that is not offered this term is not an issue', async () => {
+    AcademicRecord.find.mockReturnValue(records([record('MATH 301', 'unattended')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([]);
+  });
+
+  it('a failed course passed again later is not mandatory', async () => {
+    Offering.find.mockReturnValue(lean([csen301, math301]));
+    Course.find.mockReturnValue(
+      lean([
+        { _id: 'c1', code: 'CSEN 301', creditHours: 6 },
+        { _id: 'c2', code: 'MATH 301', creditHours: 6 },
+      ]),
+    );
+    AcademicRecord.find.mockReturnValue(
+      records([
+        record('MATH 301', 'failed'),
+        { ...record('MATH 301', 'passed'), sitting: 'first_makeup' },
+      ]),
+    );
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([]);
+  });
+
+  it('marking ready is refused while an issue remains (400)', async () => {
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 6, prerequisites: ['CSEN 202'] }]),
+    );
+    const res = await request(app)
+      .post(`${DRAFT_URL}/ready`)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([
+      {
+        path: 'PREREQUISITE',
+        message: 'CSEN 301 needs CSEN 202, which the student has not passed',
+      },
+    ]);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('only advisors and coordinators may see the issues (403)', async () => {
+    const res = await request(app)
+      .get(VALIDATION_URL)
+      .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')));
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('REQ-079 allowed credit hours', () => {
+  it.each([
+    [{ currentSemester: 3, gpa: 2.1 }, 34],
+    [{ currentSemester: 6, gpa: 1.5 }, 30],
+    [{ currentSemester: 7 }, 28],
+    [{ currentSemester: 9 }, 24],
+    [{ currentSemester: 5, gpa: 3.8 }, 22], // probation: 25% fewer (30 - 8)
+    [{ currentSemester: 1 }, null], // no value in the workbook below semester 3
+  ])('%o may register %s hours', async (student, hours) => {
+    const { allowedCreditHours } = await import('../src/services/draftValidation.js');
+    expect(allowedCreditHours(student)).toBe(hours);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-082: reopen a processed schedule and give a reason
+// ---------------------------------------------------------------------------
+describe('REQ-082 reopen a processed schedule', () => {
+  const REOPEN_URL = `${DRAFT_URL}/reopen`;
+  const REASON = 'The student passed the makeup exam';
+  const entry = (slotId, slotType) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week: null,
+  });
   const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
-  const lastStudentUpdate = () => Student.updateOne.mock.calls.at(-1);
+  const processed = () => ({ ...draft(complete(), 'processed'), processedAt: new Date() });
+  const reopen = (body) => request(app).post(REOPEN_URL).set('Authorization', advisor()).send(body);
+
+  beforeEach(() => {
+    findOpenAdvisingTerm.mockResolvedValue(null);
+    findTermById.mockResolvedValue(closedTerm);
+    AdvisingSchedule.findOne.mockReturnValue(lean(processed()));
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean({ ...draft(complete()), ...update.$set, version: 2 }),
+    );
+  });
+
+  it('returns the schedule to Draft with the reason, even after the advising deadline', async () => {
+    const res = await reopen({ version: VERSION, reason: `  ${REASON}  ` });
+    expect(res.status).toBe(200);
+    const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'processed', updatedAt: UPDATED_AT });
+    expect(update.$set).toMatchObject({
+      status: 'draft',
+      reopenedBy: ADVISOR_ID,
+      reopenReason: REASON,
+      updatedBy: ADVISOR_ID,
+    });
+    expect(update.$set.reopenedAt).toBeInstanceOf(Date);
+    expect(update.$set.version).toBe(2); // a schedule without a version counts as version 1
+    expect(update.$unset).toEqual({ processedAt: '', processedBy: '' });
+    expect(update.$push.reopenings).toMatchObject({ reason: REASON, by: ADVISOR_ID });
+    expect(res.body.data.schedule).toMatchObject({
+      status: 'draft',
+      isEditable: true,
+      revision: 2,
+      reopened: { reason: REASON },
+    });
+  });
+
+  it('updates the workflow status and tells the student, with the reason', async () => {
+    await reopen({ version: VERSION, reason: REASON });
+    expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_PROFILE_ID);
+    expect(notifyEvent).toHaveBeenCalledWith('schedule.reopened', {
+      users: [ahmed.user._id],
+      actor: ADVISOR_ID,
+      requestId: SCHEDULE_ID,
+      note: REASON,
+    });
+  });
+
+  it.each([
+    [{ version: VERSION }, 'Give a reason for reopening the schedule'],
+    [{ version: VERSION, reason: '   ' }, 'Give a reason for reopening the schedule'],
+    [{ version: VERSION, reason: 'no' }, 'The reason must be at least 5 characters'],
+  ])('requires a reason: %o (400)', async (body, message) => {
+    const res = await reopen(body);
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].message).toBe(message);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each(['draft', 'ready_for_review'])('refuses a %s schedule (409)', async (status) => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), status)));
+    const res = await reopen({ version: VERSION, reason: REASON });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('Only a processed schedule can be reopened');
+  });
+
+  it('refuses when the schedule changed since it was opened (409)', async () => {
+    const res = await reopen({ version: '2026-10-01T00:00:00.000Z', reason: REASON });
+    expect(res.status).toBe(409);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('only one of two people reopening at the same moment succeeds (409)', async () => {
+    AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean(null));
+    const res = await reopen({ version: VERSION, reason: REASON });
+    expect(res.status).toBe(409);
+    expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it('a reopened schedule can be edited and marked ready again after the deadline', async () => {
+    const reopened = { ...draft(complete()), reopenedAt: new Date(), reopenReason: REASON };
+    AdvisingSchedule.findOne.mockReturnValue(lean(reopened));
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean({ ...reopened, ...update.$set }),
+    );
+    const saved = await request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries: [pick(LECTURE), pick(LAB)], version: VERSION });
+    expect(saved.status).toBe(200);
+    const ready = await request(app)
+      .post(`${DRAFT_URL}/ready`)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(ready.status).toBe(200);
+    expect(ready.body.data.schedule.status).toBe('ready_for_review');
+  });
+
+  it('only the assigned advisor or a coordinator may reopen (403)', async () => {
+    Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
+    expect((await reopen({ version: VERSION, reason: REASON })).status).toBe(403);
+    const admin = await request(app)
+      .post(REOPEN_URL)
+      .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))
+      .send({ version: VERSION, reason: REASON });
+    expect(admin.status).toBe(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Workflow status (decision 17): every action recomputes it; ready, process and reopen notify the student
+// ---------------------------------------------------------------------------
+describe('REQ-062/074/080/081/082 workflow status and notifications', () => {
+  const entry = (slotId, slotType) => ({
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType,
+    slotId,
+    week: null,
+  });
+  const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
 
   beforeEach(() => {
     Offering.find.mockReturnValue(lean([csen301]));
@@ -871,23 +1379,11 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
     );
   });
 
-  it('creating a draft sets the student to Draft, waiting on the advisor', async () => {
-    AdvisingSchedule.findOne.mockReturnValue(lean(null));
+  it('creating and saving a draft recompute the student status', async () => {
     AdvisingSchedule.create.mockResolvedValue({ _id: 'new', status: 'draft', entries: [] });
-    const res = await request(app).post(URL).set('Authorization', advisor()).send({});
-    expect(res.status).toBe(201);
-    expect(lastStudentUpdate()).toEqual([
-      { _id: STUDENT_PROFILE_ID },
-      {
-        $set: {
-          workflowStatus: 'Draft',
-          blockingStep: 'Advisor to complete the draft',
-        },
-      },
-    ]);
-  });
-
-  it('saving a draft keeps it Draft and moves the last update', async () => {
+    expect((await request(app).post(URL).set('Authorization', advisor()).send({})).status).toBe(
+      201,
+    );
     AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
     AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
       lean(draft(update.$set.entries)),
@@ -897,56 +1393,53 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
       .set('Authorization', advisor())
       .send({ entries: [], version: VERSION });
     expect(res.status).toBe(200);
-    expect(lastStudentUpdate()[1].$set.workflowStatus).toBe('Draft');
+    expect(recomputeWorkflowState).toHaveBeenCalledTimes(2);
+    expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_PROFILE_ID);
+    expect(Student.updateOne).not.toHaveBeenCalled(); // never written by hand
   });
 
-  it('marking ready sets Ready for Student Review', async () => {
+  it('marking ready recomputes the status and tells the student', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete())));
     AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
       lean({ ...draft(complete()), status: update.$set.status }),
     );
-    const res = await request(app)
+    await request(app)
       .post(`${DRAFT_URL}/ready`)
       .set('Authorization', advisor())
       .send({ version: VERSION });
-    expect(res.status).toBe(200);
-    expect(lastStudentUpdate()[1]).toEqual({
-      $set: {
-        workflowStatus: 'Ready for Student Review',
-        blockingStep: 'Student review or slot-change request',
-      },
+    expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_PROFILE_ID);
+    expect(notifyEvent).toHaveBeenCalledWith('advising.readyForReview', {
+      users: [ahmed.user._id],
+      actor: ADVISOR_ID,
+      requestId: SCHEDULE_ID,
     });
   });
 
-  it('processing sets Processed and clears the blocking step', async () => {
+  it('processing recomputes the status and tells the student', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'ready_for_review')));
     AdvisingSchedule.findOneAndUpdate.mockImplementation((_f, update) =>
       lean({ ...draft(complete()), ...update.$set }),
     );
-    const res = await request(app)
+    await request(app)
       .post(`${DRAFT_URL}/process`)
       .set('Authorization', coordinator())
       .send({ version: VERSION });
-    expect(res.status).toBe(200);
-    expect(lastStudentUpdate()[1]).toEqual({
-      $set: { workflowStatus: 'Processed' },
-      $unset: { blockingStep: '' },
+    expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_PROFILE_ID);
+    expect(notifyEvent).toHaveBeenCalledWith('schedule.processed', {
+      users: [ahmed.user._id],
+      actor: COORDINATOR_ID,
+      requestId: SCHEDULE_ID,
     });
   });
 
-  it('only uses the blocking steps the team defined (BLOCKING_STEPS)', async () => {
-    const { BLOCKING_STEPS } = await import('../src/config/constants.js');
-    expect(BLOCKING_STEPS).toContain('Advisor to complete the draft');
-    expect(BLOCKING_STEPS).toContain('Student review or slot-change request');
-  });
-
-  it('does not touch the student when the action is refused', async () => {
+  it('does nothing to the student when the action is refused', async () => {
     AdvisingSchedule.findOne.mockReturnValue(lean(draft([])));
     const res = await request(app)
       .post(`${DRAFT_URL}/ready`)
       .set('Authorization', advisor())
       .send({ version: VERSION });
     expect(res.status).toBe(400);
-    expect(Student.updateOne).not.toHaveBeenCalled();
+    expect(recomputeWorkflowState).not.toHaveBeenCalled();
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 });
