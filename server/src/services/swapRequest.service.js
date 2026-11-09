@@ -4,6 +4,7 @@ import Student from '../models/Student.js';
 import Term from '../models/Term.js';
 import { SCHEDULE_STATUSES, SWAP_REQUEST_STATUS } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
+import { paginate } from '../utils/pagination.js';
 import { getSwapDestinations } from './swapDestination.service.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
@@ -87,6 +88,67 @@ export async function expireIfDue(filter = {}, now = new Date()) {
     if (student) await afterChange(student, 'swap.expired', { requestId: request._id });
   }
   return expired;
+}
+
+// REQ-038: one of the student's requests as they see it. `role` says whether they submitted it or completed it for
+// another student (REQ-037). `currentGroup` is the student's group in that term now. The other student's identity is
+// never included, and the history keeps only each status and when it happened.
+function myRequestView(request, studentId, term, currentGroup) {
+  return {
+    _id: request._id,
+    role: String(request.student) === String(studentId) ? 'requester' : 'completer',
+    term: term
+      ? { _id: term._id, academicYear: term.academicYear, season: term.season }
+      : { _id: request.term },
+    swapDeadline: term?.swapDeadline ?? null,
+    fromGroup: request.fromGroup,
+    desiredGroups: request.desiredGroups,
+    courseCodes: request.courseCodes,
+    status: request.status,
+    createdAt: request.createdAt,
+    completedAt: request.completedAt ?? null,
+    currentGroup: currentGroup ?? null,
+    history: (request.history ?? []).map((entry) => ({ status: entry.status, at: entry.at })),
+  };
+}
+
+// REQ-038 (workbook): "view my submitted or completed whole-schedule swap requests, their group details and statuses.
+// Statuses are Open, Completed, Withdrawn and Expired." The list holds the requests the student submitted (any status)
+// and the ones they completed for another student, newest first. Overdue open requests are marked expired first
+// (decision 13), so a request past its deadline shows as Expired.
+export async function listMySwapRequests(userId, { page, limit }) {
+  const student = await findStudentForUser(userId);
+  await expireIfDue({ student: student._id });
+
+  const { items, meta } = await paginate(
+    SwapRequest,
+    { $or: [{ student: student._id }, { completedBy: student._id }] },
+    { page, limit, sort: { createdAt: -1 } },
+  );
+
+  const termIds = [...new Set(items.map((request) => String(request.term)))];
+  const [terms, schedules] = await Promise.all([
+    Term.find({ _id: { $in: termIds } })
+      .select('academicYear season swapDeadline')
+      .lean(),
+    Schedule.find({ student: student._id, term: { $in: termIds } })
+      .select('term groupNumber')
+      .lean(),
+  ]);
+  const termById = new Map(terms.map((term) => [String(term._id), term]));
+  const groupByTerm = new Map(schedules.map((s) => [String(s.term), s.groupNumber]));
+
+  return {
+    items: items.map((request) =>
+      myRequestView(
+        request,
+        student._id,
+        termById.get(String(request.term)),
+        groupByTerm.get(String(request.term)),
+      ),
+    ),
+    meta,
+  };
 }
 
 // The response view of one request with its own term. The deadline is included so the page can say until when it

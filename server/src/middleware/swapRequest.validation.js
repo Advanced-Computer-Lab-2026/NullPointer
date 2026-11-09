@@ -40,3 +40,12 @@ export const createSwapRequestSchema = Joi.object({
 
 // REQ-035: the term whose open request (if any) and swap deadline the form needs.
 export const currentSwapRequestQuerySchema = Joi.object({ term: termId });
+
+// REQ-038: the page of my swap requests (parsePage applies the defaults and the limit cap).
+export const mySwapRequestsQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).messages({ '*': 'Page must be a whole number of 1 or more' }),
+  limit: Joi.number()
+    .integer()
+    .min(1)
+    .messages({ '*': 'Limit must be a whole number of 1 or more' }),
+});
