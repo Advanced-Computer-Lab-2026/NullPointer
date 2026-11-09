@@ -476,6 +476,32 @@ normal students only.
 | `client/src/pages/swapDestinations/SwapDestinationsPage.jsx` | The Swap Destinations page (`/swap-destinations`): term choice, the student's group and the eligible groups. |
 | `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
 
+## Eligible courses: current implementation (REQ-070)
+An advisor or coordinator sees the other courses an advising student can take in a term, besides the mandatory ones
+(REQ-061). A course is listed when its offering is published in the term and: the student has not completed it (a
+failed course passed in a makeup counts as completed) and is not taking it now; the student has passed every
+prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); and the term's season
+is in the course's `offeringSeasons`. Failed and unattended courses are the mandatory candidates and are not repeated
+here. An advisor can read only the advising students assigned to them (403 otherwise); a coordinator can read any
+advising student. Read only: nothing is written, so there is no transaction, notification or workflow change.
+The semester progression is information only (`recommendedSemester` and `recommendedSemesters` are returned, not
+used as a filter); the PO has not defined a progression rule. The list is computed in memory and paged with
+`parsePage` and `buildMeta`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/eligible-courses/students/:studentId?termId&page&limit` | The eligible courses of one advising student (`:studentId` looks like 64-10001). `termId` is optional: without it the term open for advising is used. Replies `{ student, term, items, meta }`; each item has the course fields, `instructors` and `slots` with `remainingCapacity`. |
+
+| Path | What it is |
+|---|---|
+| `server/src/routes/eligible-courses.routes.js` | The URL above, with `authenticate`, the advisor/coordinator role check and Joi validation of the params and query. |
+| `server/src/controllers/eligibleCourses.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/eligibleCourses.service.js` | `getEligibleCourses` (role and assigned-advisor check, term lookup, one query for records and one for offerings) and the pure `computeEligibleCourses`, reusing `findViewableStudent`, `buildAcademicHistory` and `buildMandatoryCandidates`. |
+| `client/src/api/eligibleCourses.js` | `getEligibleCourses(studentId, params)`: the API call; empty params are not sent. |
+| `client/src/components/draft/EligibleCoursesPanel.jsx` | The "Eligible courses" card (all course fields, loading, empty, error with retry, paging), mounted in `DraftEditorPage.jsx` with `studentId` and `termId`. |
+| `server/seeds/14-eligible-courses-demo.seed.js` | Students 64-14001 to 64-14007 (advisor1): completed, unmet prerequisite, unpublished, mandatory, current and not-offered cases give an empty list; 64-14007 has every case and exactly CSEN 958 and CSEN 959 eligible in Spring 2026/2027. |
+| `server/tests/eligible-courses.test.js`, `eligible-courses-seed.test.js`, `client/tests/eligibleCoursesPanel.test.jsx` | The tests for the rules, roles, paging, seed and panel. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
