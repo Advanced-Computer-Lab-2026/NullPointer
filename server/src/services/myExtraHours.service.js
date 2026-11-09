@@ -1,11 +1,13 @@
 import Course from '../models/Course.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import FinancialRecord from '../models/FinancialRecord.js';
 import Student from '../models/Student.js';
 import { EXTRA_HOURS_DECISION } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { paginate } from '../utils/pagination.js';
 
-// REQ-088: an advising student views their own Coordinator-approved extra-hours requests. Owner: Omar Ahmed.
+// REQ-088: an advising student views their own Coordinator-approved extra-hours requests.
+// REQ-097: and their payment and deferred-charge history. Owner: Omar Ahmed.
 
 // Finds the Student profile of the logged-in user.
 const findStudent = async (userId) => {
@@ -82,4 +84,51 @@ export const getMyApprovedRequest = async (userId, requestId) => {
       subtotal: course.subtotal,
     })),
   };
+};
+
+// One history row as the student sees it: what happened, how much, which reference, and which request (term and
+// course codes) it was for.
+const toHistoryItem = (record) => ({
+  _id: record._id,
+  createdAt: record.createdAt,
+  option: record.option,
+  method: record.method,
+  amount: record.amount,
+  status: record.status,
+  transactionRef: record.transactionRef,
+  deferredChargeRef: record.deferredChargeRef,
+  installment: record.installment?.label
+    ? { label: record.installment.label, dueDate: record.installment.dueDate }
+    : null,
+  paidAt: record.paidAt,
+  reversal: record.reversal ? { at: record.reversal.at, reason: record.reversal.reason } : null,
+  request: record.request
+    ? {
+        _id: record.request._id,
+        courseCodes: (record.request.courses ?? []).map((course) => course.courseCode),
+        term: record.request.term
+          ? { academicYear: record.request.term.academicYear, season: record.request.term.season }
+          : null,
+      }
+    : null,
+});
+
+// GET /api/my-extra-hours/history: one page of the student's payment and deferred-charge records, newest first.
+export const listMyPaymentHistory = async (userId, { page, limit }) => {
+  const student = await findStudent(userId);
+  const { items, meta } = await paginate(
+    FinancialRecord,
+    { student: student._id },
+    {
+      page,
+      limit,
+      sort: { createdAt: -1 },
+      populate: {
+        path: 'request',
+        select: 'term courses.courseCode',
+        populate: { path: 'term', select: 'academicYear season' },
+      },
+    },
+  );
+  return { items: items.map(toHistoryItem), meta };
 };

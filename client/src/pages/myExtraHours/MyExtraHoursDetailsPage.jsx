@@ -14,6 +14,7 @@ import {
   WorkflowStepper,
 } from '../../ui';
 import { formatDate, formatHours, formatMoney, termLabel } from './format';
+import { SETTLEMENT_STATUS } from '../../utils/constants';
 import { SETTLEMENT_STEPS, settlementStep } from './settlementSteps';
 
 // REQ-088 (recipe 4.2, details page): one Coordinator-approved extra-hours request with its courses, credit hours,
@@ -55,6 +56,11 @@ export default function MyExtraHoursDetailsPage() {
   }
 
   const { activeStep, failed } = settlementStep(request.settlementStatus);
+  // Only a request that still needs a payment choice tells the student what comes next.
+  const awaitingChoice = [
+    SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
+    SETTLEMENT_STATUS.FAILED,
+  ].includes(request.settlementStatus);
 
   const courseColumns = [
     { key: 'courseCode', header: 'Code' },
@@ -83,7 +89,11 @@ export default function MyExtraHoursDetailsPage() {
     <PageContainer>
       <PageHeader
         title={`Extra hours for ${termLabel(request.term)}`}
-        description="The courses and cost the Coordinator approved. You will choose how to pay for them next."
+        description={
+          awaitingChoice
+            ? 'The courses and cost the Coordinator approved. You will choose how to pay for them next.'
+            : 'The courses and cost the Coordinator approved.'
+        }
         meta={<StatusChip status={request.settlementStatus} />}
       />
       <SectionCard title="Progress">

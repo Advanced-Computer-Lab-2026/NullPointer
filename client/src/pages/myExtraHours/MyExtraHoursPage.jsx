@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Button } from '@mui/material';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import { getErrorMessage } from '../../api/http';
 import { listMyExtraHours } from '../../api/myExtraHours';
 import {
@@ -54,6 +56,15 @@ export default function MyExtraHoursPage() {
       <PageHeader
         title="Extra hours"
         description="Extra credit hours the Coordinator approved for you. Open one to see its courses and cost."
+        actions={
+          <Button
+            variant="outlined"
+            startIcon={<ReceiptLongOutlinedIcon />}
+            onClick={() => navigate('/my-extra-hours/history')}
+          >
+            Payment history
+          </Button>
+        }
       />
       <SectionCard flush>
         <DataTable

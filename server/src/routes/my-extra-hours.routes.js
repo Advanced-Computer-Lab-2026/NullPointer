@@ -18,6 +18,14 @@ router.get(
 ); // REQ-088
 
 router.get(
+  '/history',
+  authenticate,
+  authorize(ROLES.ADVISING_STUDENT),
+  validate(listQuerySchema, 'query'),
+  myExtraHoursController.listMyPaymentHistory,
+); // REQ-097. Declared before '/:id', or Express would read "history" as a request id.
+
+router.get(
   '/:id',
   authenticate,
   authorize(ROLES.ADVISING_STUDENT),

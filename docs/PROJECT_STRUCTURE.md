@@ -418,35 +418,41 @@ Models: `Wallet` and `WalletTransaction` (see `docs/schema.md`, "Implemented Wal
 | `client/src/api/wallets.js` | The API call. |
 | `client/src/pages/wallet/WalletPage.jsx` | The My Wallet page (`/wallet`): balance card and transaction table, amounts in EGP. |
 
-## Extra hours: student settlement, current implementation (REQ-088)
+## Extra hours: student settlement, current implementation (REQ-088, REQ-097)
 An advising student views their own Coordinator-approved extra-hours requests: each course with its credit hours, price per
 hour and subtotal, and the total hours and cost. Only `approved` requests are shown; pending, rejected and withdrawn ones are
 not. Prices are read from the stored request (fixed at approval), never recalculated. Reads `ExtraHoursRequest` (Eslam's
-model, see `docs/schema.md`, "Sprint 2 design"), `Term` and `Course`; writes nothing. Advising students only. Paying,
-deferring, receipts and history (REQ-090 to 094, 097) are added to the same route file later.
+model, see `docs/schema.md`, "Sprint 2 design"), `Term` and `Course`; writes nothing. Advising students only.
+REQ-097: the student also views their payment and deferred-charge history: one `FinancialRecord` per payment attempt,
+deferred charge or reversal, each with its settlement option and status, and the term and course codes of the request it
+settles. Paying, deferring and receipts (REQ-090 to 094) are added to the same route file later.
 
 | Endpoint | What it does |
 |---|---|
 | `GET /api/my-extra-hours?page=&limit=` | The logged-in student's approved requests, newest approval first: `{ items, meta }`. Each item: `term`, `totalHours`, `totalCost`, `decidedAt`, `settlementStatus`. 400 for a bad `page` or `limit`. |
+| `GET /api/my-extra-hours/history?page=&limit=` | The logged-in student's `FinancialRecord`s, newest first: `{ items, meta }`. Each item: `createdAt`, `option`, `method`, `amount`, `status`, `transactionRef`, `deferredChargeRef`, `installment` (or `null`), `paidAt`, `reversal` (`at`, `reason`, or `null`) and `request` (`_id`, `courseCodes`, `term`). Declared before `/:id`. 400 for a bad `page` or `limit`. |
 | `GET /api/my-extra-hours/:id` | One approved request of the logged-in student: the item fields plus `responseNote` and `courses[]` (`courseCode`, `courseName`, `hours`, `isRepeat`, `rate`, `subtotal`). 400 for an invalid id; 404 when it does not exist, is another student's or is not approved (the reply never reveals which). |
 
-Both: 401 without login, 403 for any other role.
+All three: 401 without login, 403 for any other role.
 
 | Path | What it is |
 |---|---|
+| `server/src/models/FinancialRecord.js` | One payment attempt, deferred charge or reversal (REQ-097, written by 091, 092, 093 and 102). References are unique when set. |
 | `server/src/routes/my-extra-hours.routes.js` | The URLs above, with authentication, the advising-student role check and Joi validation. |
 | `server/src/middleware/myExtraHours.validation.js` | Joi schemas for the `:id` and for `page` and `limit`. |
 | `server/src/controllers/myExtraHours.controller.js` | Reads the page and the logged-in user and sends `{ success: true, data }`. |
 | `server/src/services/myExtraHours.service.js` | Finds the student's approved requests (one filter for list and details) and adds course names from the catalogue in one query. |
-| `server/tests/my-extra-hours.test.js` | Login, roles, validation, "approved and own only", reply fields, empty list, missing course names. |
-| `server/seeds/15-extra-hours-settlement-demo.seed.js` | Two approved requests awaiting the payment choice (Ahmed Hassan EGP 2,800, Mostafa Adel EGP 1,600) and one pending request for Ahmed that must stay hidden. Prices from `EXTRA_HOURS_RATES`. Safe to run twice. |
+| `server/tests/my-extra-hours.test.js` | Login, roles, validation, "approved and own only", reply fields, empty list, missing course names; for the history: own records newest first, the route order, the populate, what a reversal shows. |
+| `server/seeds/15-extra-hours-settlement-demo.seed.js` | Two approved requests awaiting the payment choice (Ahmed Hassan EGP 2,800, Mostafa Adel EGP 1,600) and one pending request for Ahmed that must stay hidden; Tarek Wael's paid request (a failed card payment, then a successful retry) and Layla Magdy's deferred request, with their `FinancialRecord`s. Prices from `EXTRA_HOURS_RATES`. Safe to run twice. |
 | `client/src/api/myExtraHours.js` | The API calls. |
-| `client/src/areas/myExtraHours.jsx` | Routes `/my-extra-hours` and `/my-extra-hours/:id`, and the "Extra hours" link in the Finance group. |
+| `client/src/areas/myExtraHours.jsx` | Routes `/my-extra-hours`, `/my-extra-hours/history` and `/my-extra-hours/:id`, and the "Extra hours" link in the Finance group. |
 | `client/src/pages/myExtraHours/MyExtraHoursPage.jsx` | The list (recipe 4.1): term, hours, total cost, approval date and status; a row opens the details. |
 | `client/src/pages/myExtraHours/MyExtraHoursDetailsPage.jsx` | The details (recipe 4.2): status, progress stepper, summary and the courses table. |
+| `client/src/pages/myExtraHours/PaymentHistoryPage.jsx` | Payment history (`/my-extra-hours/history`, recipe 4.1, opened from the Extra hours page header): date and time, term, courses, settlement option, status, method, amount, reference and installment or reversal details. |
 | `client/src/pages/myExtraHours/settlementSteps.js` | Maps the settlement status to the stepper step. |
-| `client/src/pages/myExtraHours/format.js` | Money (`EGP 2,800.00`), dates (`14 Oct 2026`), term and hours labels. |
+| `client/src/pages/myExtraHours/format.js` | Money (`EGP 2,800.00`), dates (`14 Oct 2026`), date and time, term, hours, settlement option and payment method labels. |
 | `client/src/utils/constants.js` | `SETTLEMENT_STATUS`, mirroring the server (added with Khalid's agreement). |
+| `client/src/ui/statusTone.js` | `deferred` added to the warning tones for `FINANCIAL_RECORD_STATUS.DEFERRED` (agreed with Khalid). |
 
 ## Students list, search, filter and details (REQ-006, REQ-007, REQ-008, REQ-009)
 
@@ -546,7 +552,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |
 | Advising summary, allowance, bachelor project | 059, 060 | Abdulrahman Mohamed | `advising-students.routes.js` (existing), `bachelor-projects.routes.js` (`/api/bachelor-projects`) | `creditRules.service.js` (`allowedCreditHours`), `bachelorProject.service.js` | `AdvisingStudentDetailsPage.jsx` (existing), `pages/bachelorProjects/` |
 | Extra hours: advisor and Coordinator | 083-087, 095, 096 | Eslam | `extra-hours.routes.js` (`/api/extra-hours`) | `extraHours.controller.js`, `extraHours.service.js`, `ExtraHoursRequest.js` | `api/extraHours.js`, `pages/extraHours/` |
-| Extra hours: student settlement | 088, 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `myExtraHours.service.js` (viewing, built), `myExtraHours.validation.js` (middleware), `payment.service.js`, `receiptPdf.service.js`, `FinancialRecord.js`, `seeds/15-extra-hours-settlement-demo.seed.js` | `api/myExtraHours.js`, `pages/myExtraHours/`, `areas/myExtraHours.jsx` || Extra hours: student settlement | 088, 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `payment.service.js`, `receiptPdf.service.js`, `FinancialRecord.js` | `api/myExtraHours.js`, `pages/myExtraHours/` |
+| Extra hours: student settlement | 088, 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `myExtraHours.service.js` (viewing, built), `myExtraHours.validation.js` (middleware), `payment.service.js`, `receiptPdf.service.js`, `FinancialRecord.js` (built), `seeds/15-extra-hours-settlement-demo.seed.js` | `api/myExtraHours.js`, `pages/myExtraHours/`, `areas/myExtraHours.jsx` || Extra hours: student settlement | 088, 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `payment.service.js`, `receiptPdf.service.js`, `FinancialRecord.js` | `api/myExtraHours.js`, `pages/myExtraHours/` |
 | Financial reversals | 102 | Omar Ahmed | `financial-reversals.routes.js` (`/api/financial-reversals`) | `reversal.service.js` | `pages/financialRecords/ReversalDialog.jsx` |
 | Financial records | 098-101, 127 | Omar Elhousseiny | `financial-records.routes.js` (`/api/financial-records`) | `financialRecord.controller.js`, `financialRecord.service.js` | `api/financialRecords.js`, `pages/financialRecords/` |
 | Schedule activity history | 123-126 | Omar Elhousseiny | `schedule-activity.routes.js` (`/api/schedule-activity`) | `scheduleActivity.controller.js`, `scheduleActivity.service.js` (`recordScheduleActivity`), `ScheduleActivity.js`, `utils/csvExport.js` | `api/scheduleActivity.js`, `pages/scheduleActivity/` |
