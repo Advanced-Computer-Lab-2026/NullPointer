@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import dayjs from 'dayjs';
+import { getErrorMessage } from '../../api/http';
+import { listExtraCreditRequests } from '../../api/advisingSchedules';
+import {
+  DataTable,
+  DetailsList,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+} from '../../ui';
+import { formatEgp } from './formatEgp';
+
+const yesNo = (value) => (value === true ? 'Passed' : value === false ? 'Failed' : '—');
+
+// REQ-084: one request with its courses, itemized cost, eligibility checks, decision and settlement.
+export default function ExtraHoursRequestDetailsPage() {
+  const { id } = useParams();
+  const [request, setRequest] = useState(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    setError('');
+    listExtraCreditRequests()
+      .then((items) => {
+        const found = items.find((r) => r.id === id);
+        if (found) setRequest(found);
+        else setError('This request was not found.');
+      })
+      .catch((err) => setError(getErrorMessage(err)));
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (error) return <ErrorState message={error} onRetry={load} />;
+  if (!request) return <LoadingState />;
+
+  const e = request.eligibility;
+  const courseColumns = [
+    { key: 'code', header: 'Course' },
+    { key: 'hours', header: 'Hours' },
+    { key: 'type', header: 'Type', render: (c) => (c.isRepeated ? 'Repeated' : 'New') },
+    { key: 'rate', header: 'Rate per hour', render: (c) => formatEgp(c.rate) },
+    { key: 'cost', header: 'Cost', render: (c) => formatEgp(c.cost) },
+  ];
+
+  return (
+    <PageContainer maxWidth="lg">
+      <PageHeader
+        title={`Extra hours for ${request.student?.fullName}`}
+        description="Details of this extra-hours request."
+        meta={<StatusChip status={request.decision?.status} />}
+      />
+
+      <SectionCard title="Request">
+        <DetailsList
+          columns={2}
+          items={[
+            { label: 'Student', value: `${request.student?.fullName} (${request.student?.studentId})` },
+            { label: 'Major', value: request.student?.major },
+            { label: 'Requesting advisor', value: request.advisor?.fullName },
+            { label: 'Term', value: request.term?.label },
+            { label: 'Requested extra hours', value: request.requestedHours },
+            { label: 'Submitted', value: dayjs(request.requestedAt).format('D MMM YYYY HH:mm') },
+          ]}
+        />
+      </SectionCard>
+
+      <SectionCard title="Courses and itemized cost" description={`Total: ${formatEgp(request.totalCost)}`}>
+        <DataTable
+          columns={courseColumns}
+          rows={request.courses.map((c, i) => ({ ...c, id: `${c.courseId}-${i}` }))}
+          emptyTitle="No courses"
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Eligibility checks"
+        description={e ? undefined : 'Not recorded: this request was made before eligibility checks were saved.'}
+      >
+        <DetailsList
+          columns={2}
+          items={[
+            { label: 'Not on academic probation', value: yesNo(e?.notOnProbation) },
+            { label: 'Graduating within one year', value: e ? (e.isGraduatingWithinYear ? 'Yes' : 'No') : '—' },
+            {
+              label: 'Extra hours after this request',
+              value: e ? `${e.extraHoursAfterRequest}${e.extraHoursLimit ? ` of ${e.extraHoursLimit} allowed` : ''}` : '—',
+            },
+            {
+              label: 'Projected total credit hours',
+              value: e ? `${e.projectedTotalCredits} of ${e.maxTotalCredits} maximum` : '—',
+            },
+            { label: 'Overall', value: yesNo(e?.passed) },
+          ]}
+        />
+      </SectionCard>
+
+      <SectionCard title="Decision and settlement">
+        <DetailsList
+          columns={2}
+          items={[
+            { label: 'Coordinator decision', value: <StatusChip status={request.decision?.status} /> },
+            {
+              label: 'Decided on',
+              value: request.decision?.decidedAt ? dayjs(request.decision.decidedAt).format('D MMM YYYY HH:mm') : '—',
+            },
+            { label: 'Note', value: request.decision?.note || '—' },
+            { label: 'Settlement status', value: <StatusChip status={request.settlementStatus} /> },
+          ]}
+        />
+      </SectionCard>
+    </PageContainer>
+  );
+}

@@ -181,8 +181,19 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
   const [preference, existing] = await preferenceAndSchedule(student, term);
   const alreadyExists = () =>
     ApiError.conflict(`${studentId} already has a schedule for ${termLabel(term)}`);
-  if (existing) throw alreadyExists();
-
+  if (existing) {
+    // a schedule created only by an extra-credit request is still an empty draft: reuse it
+    const createdByExtraCredit = (existing.extraCreditRequests?.length ?? 0) > 0;
+    if (
+      createdByExtraCredit &&
+      existing.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
+      !existing.entries?.length
+    ) {
+      await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
+      return present(student, term, preference, existing);
+    }
+    throw alreadyExists();
+  }
   let schedule;
   try {
     schedule = await AdvisingSchedule.create({
@@ -599,4 +610,214 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
   return presentDraft(student, term, saved, catalogue);
+}
+// REQ-083: request extra credit hours for an advising student with cumulative history validation
+export async function requestExtraCredit(viewer, studentId, body) {
+  const { termId, courses, requestedHours } = body;
+  const student = await advisingStudentFor(viewer, studentId);
+
+  const term = termId
+    ? (await findTermById(termId).catch(() => null)) || (await findOpenAdvisingTerm())
+    : await findOpenAdvisingTerm();
+  if (!term) throw ApiError.notFound('Academic term not found');
+
+  const standing = String(student.academicStanding || student.academicStatus || '').toLowerCase();
+  if (standing.includes('probation')) {
+    throw ApiError.badRequest('Probation students cannot request extra credit hours.');
+  }
+
+  const requestedNum = Number(requestedHours);
+  if (!Number.isFinite(requestedNum) || requestedNum <= 0) {
+    throw ApiError.badRequest('Requested hours must be greater than zero.');
+  }
+  if (!Array.isArray(courses) || !courses.length) {
+    throw ApiError.badRequest('At least one course is required.');
+  }
+
+  // every course must exist, and the course hours must add up to the requested hours
+  const courseDocs = await Course.find({ _id: { $in: courses.map((c) => c.courseId) } }).lean();
+  const courseMap = new Map(courseDocs.map((c) => [String(c._id), c]));
+  const unknown = courses.find((c) => !courseMap.has(String(c.courseId)));
+  if (unknown) throw ApiError.badRequest(`Course ${unknown.courseId} was not found.`);
+
+  const addedCourseHours = courses.reduce((sum, c) => sum + Number(c.hours || 0), 0);
+  if (addedCourseHours !== requestedNum) {
+    throw ApiError.badRequest(
+      `Course hours (${addedCourseHours}h) must equal the requested extra hours (${requestedNum}h).`,
+    );
+  }
+
+  // Graduation check based on seed data (semesters 7 and 8 are graduating). Confirm this rule with your team.
+  const isGraduating = Number(student.currentSemester || 0) >= 7;
+
+  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id });
+  const currentExtraTotal = schedule?.extraCreditHoursTotal || 0;
+  const newExtraTotal = currentExtraTotal + requestedNum;
+
+  if (!isGraduating && newExtraTotal > 3) {
+    throw ApiError.badRequest(
+      `Non-graduating students cannot exceed a total of 3 extra credit hours. Current extra total: ${currentExtraTotal}h.`,
+    );
+  }
+
+  // hours of the courses already picked in the draft (each course counted once)
+  let scheduleHours = 0;
+  if (schedule?.entries?.length) {
+    const offeringIds = [...new Set(schedule.entries.map((e) => String(e.offering)))];
+    const offerings = await Offering.find({ _id: { $in: offeringIds } }).populate('course').lean();
+    const counted = new Set();
+    for (const o of offerings) {
+      const cid = String(o.course?._id ?? o.course);
+      if (o.course && !counted.has(cid)) {
+        counted.add(cid);
+        scheduleHours += Number(o.course.creditHours || 0);
+      }
+    }
+  }
+
+  const projectedTotalCredits = scheduleHours + newExtraTotal;
+  if (projectedTotalCredits > 34) {
+    throw ApiError.badRequest(
+      `Total credit hours cannot exceed the absolute maximum of 34 hours (Projected: ${projectedTotalCredits}h).`,
+    );
+  }
+
+  const storedCourses = courses.map((c) => ({
+    courseId: String(c.courseId),
+    code: courseMap.get(String(c.courseId)).code,
+    hours: Number(c.hours),
+    isRepeated: Boolean(c.isRepeated),
+  }));
+  const requestCost = storedCourses.reduce(
+    (sum, c) => sum + c.hours * (c.isRepeated ? 1000 : 800),
+    0,
+  );
+  const newRequest = {
+    requestedHours: requestedNum,
+    courses: storedCourses,
+    totalCost: requestCost,
+    requestedAt: new Date(),
+    requestedBy: viewer._id,
+    eligibility: {
+      notOnProbation: true,
+      isGraduatingWithinYear: isGraduating,
+      extraHoursAfterRequest: newExtraTotal,
+      extraHoursLimit: isGraduating ? null : 3,
+      projectedTotalCredits,
+      maxTotalCredits: 34,
+      passed: true,
+    },
+    decision: { status: 'pending' },
+    settlementStatus: 'unsettled',
+  };
+
+  let saved = schedule;
+  if (!schedule) {
+    saved = await AdvisingSchedule.create({
+      student: student._id,
+      term: term._id,
+      status: ADVISING_SCHEDULE_STATUS.DRAFT,
+      extraCreditRequests: [newRequest],
+      extraCreditHoursTotal: requestedNum,
+      totalCreditHours: projectedTotalCredits,
+      isGraduatingWithinYear: isGraduating,
+      totalCost: requestCost,
+      entries: [],
+      createdBy: viewer._id,
+      updatedBy: viewer._id,
+    });
+  } else {
+    schedule.extraCreditRequests.push(newRequest);
+    schedule.extraCreditHoursTotal = newExtraTotal;
+    schedule.totalCreditHours = projectedTotalCredits;
+    schedule.isGraduatingWithinYear = isGraduating;
+    schedule.totalCost = (schedule.totalCost || 0) + requestCost;
+    schedule.updatedBy = viewer._id;
+    await schedule.save();
+  }
+
+  return {
+    studentId,
+    termId: String(term._id),
+    requestedHours: requestedNum,
+    totalCreditHours: projectedTotalCredits,
+    totalCost: requestCost, // cost of this request only (the UI shows this)
+    scheduleTotalCost: saved.totalCost, // cumulative cost for the term
+  };
+}
+
+// REQ-084: every extra-hours request with its student, advisor, courses, cost, eligibility,
+// decision and settlement status (Coordinator only; the route enforces the role)
+export async function listExtraCreditRequests(viewer, { termId, decision } = {}) {
+  const filter = { 'extraCreditRequests.0': { $exists: true } };
+  if (termId) filter.term = termId;
+
+  const schedules = await AdvisingSchedule.find(filter)
+    .populate({
+      path: 'student',
+      select: 'studentId major user advisor',
+      populate: [
+        { path: 'user', select: 'fullName email' },
+        { path: 'advisor', select: 'fullName email' },
+      ],
+    })
+    .populate('term', 'season academicYear')
+    .populate('extraCreditRequests.requestedBy', 'fullName email')
+    .lean();
+
+  const rows = [];
+  for (const schedule of schedules) {
+    (schedule.extraCreditRequests ?? []).forEach((r, index) => {
+      const status = r.decision?.status ?? 'pending';
+      if (decision && status !== decision) return;
+
+      const items = (r.courses ?? []).map((c) => {
+        const rate = c.isRepeated ? 1000 : 800;
+        return {
+          courseId: idOf(c.courseId),
+          code: c.code ?? '',
+          hours: c.hours,
+          isRepeated: Boolean(c.isRepeated),
+          rate,
+          cost: Number(c.hours || 0) * rate,
+        };
+      });
+
+      rows.push({
+        id: r._id ? idOf(r._id) : `${idOf(schedule)}-${index}`,
+        scheduleId: idOf(schedule),
+        student: {
+          studentId: schedule.student?.studentId ?? '',
+          fullName: schedule.student?.user?.fullName ?? '',
+          email: schedule.student?.user?.email ?? '',
+          major: schedule.student?.major ?? null,
+        },
+        advisor: r.requestedBy?.fullName
+          ? { fullName: r.requestedBy.fullName, email: r.requestedBy.email }
+          : schedule.student?.advisor?.fullName
+            ? {
+                fullName: schedule.student.advisor.fullName,
+                email: schedule.student.advisor.email,
+              }
+            : null,
+        term: schedule.term
+          ? { id: idOf(schedule.term), label: `${schedule.term.season} ${schedule.term.academicYear}` }
+          : null,
+        requestedHours: r.requestedHours,
+        courses: items,
+        totalCost: r.totalCost ?? items.reduce((sum, c) => sum + c.cost, 0),
+        eligibility: r.eligibility ?? null,
+        decision: {
+          status,
+          decidedAt: r.decision?.decidedAt ?? null,
+          note: r.decision?.note ?? '',
+        },
+        settlementStatus: r.settlementStatus ?? 'unsettled',
+        requestedAt: r.requestedAt ?? null,
+      });
+    });
+  }
+
+  rows.sort((a, b) => new Date(b.requestedAt ?? 0) - new Date(a.requestedAt ?? 0));
+  return rows;
 }

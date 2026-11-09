@@ -47,8 +47,39 @@ const saveBody = Joi.object({
 // REQ-080/081: the version the editor loaded, so a schedule changed meanwhile is not moved on by mistake
 const readyBody = Joi.object({ termId, version: Joi.date().iso().required() });
 
+// REQ-083: request extra credit hours validation schema
+const extraCreditBody = Joi.object({
+  termId,
+  courses: Joi.array()
+    .items(
+      Joi.object({
+        courseId: objectId('courseId').required(),
+        hours: Joi.number().integer().min(1).max(8).required(),
+        isRepeated: Joi.boolean().required(),
+      }),
+    )
+    .min(1)
+    .required(),
+  requestedHours: Joi.number().integer().min(1).max(10).required(),
+});
+
+// REQ-084: optional filters for the Coordinator's list of extra-hours requests
+const extraCreditListQuery = Joi.object({
+  termId,
+  decision: Joi.string().valid('pending', 'approved', 'rejected'),
+});
+
 // Advisors (for their assigned students) and Coordinators (for anyone) build advising schedules
 const builders = authorize(ROLES.ADVISOR, ROLES.COORDINATOR);
+
+// REQ-084: every extra-hours request with its details (Coordinator only)
+router.get(
+  '/extra-credit-requests',
+  authenticate,
+  authorize(ROLES.COORDINATOR),
+  validate(extraCreditListQuery, 'query'),
+  controller.listExtraCreditRequests,
+);
 
 // REQ-062: the student, the term being advised, their preferences and their current schedule
 router.get(
@@ -103,6 +134,15 @@ router.post(
   validate(studentParams, 'params'),
   validate(readyBody),
   controller.processSchedule,
+);
+// REQ-083: request extra credit hours for an advising student
+router.post(
+  '/students/:studentId/extra-credit',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(extraCreditBody),
+  controller.requestExtraCredit,
 );
 
 export default router;

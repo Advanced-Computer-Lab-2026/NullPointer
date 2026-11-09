@@ -8,25 +8,67 @@ import {
 
 const { ObjectId } = mongoose.Schema.Types;
 
-// One assigned lecture, tutorial or lab: a slot inside Offering.slots.
-// REQ-076/077/078 add, change and remove them.
 const entrySchema = new mongoose.Schema(
   {
     offering: { type: ObjectId, ref: 'Offering', required: true },
     courseCode: { type: String, required: true, trim: true },
     slotType: { type: String, enum: SLOT_TYPE_VALUES, required: true },
     slotId: { type: ObjectId, required: true },
-    // A or B = held every other week, null = every week
     week: { type: String, enum: [...ALTERNATING_WEEKS, null], default: null },
   },
   { _id: false },
 );
 
-// An advising student's schedule for one term, built by an Advisor or Coordinator (REQ-062 on).
-// Normal students' standard schedules live in the Schedule model (REQ-030) instead.
-// Status: draft (062/074) -> ready_for_review (080) -> processed (081).
-// Reopening a processed schedule returns it to draft (082).
-// Students see it from ready_for_review on (REQ-031); advisors and coordinators also see drafts.
+// REQ-083/084: one course inside an extra-credit request
+const extraCreditCourseSchema = new mongoose.Schema(
+  {
+    courseId: { type: ObjectId, ref: 'Course', required: true },
+    code: { type: String },
+    hours: { type: Number, required: true },
+    isRepeated: { type: Boolean, default: false },
+  },
+  { _id: false },
+);
+
+// REQ-084: the eligibility checks as they were when the request was made
+const eligibilitySchema = new mongoose.Schema(
+  {
+    notOnProbation: { type: Boolean },
+    isGraduatingWithinYear: { type: Boolean },
+    extraHoursAfterRequest: { type: Number },
+    extraHoursLimit: { type: Number, default: null },
+    projectedTotalCredits: { type: Number },
+    maxTotalCredits: { type: Number, default: 34 },
+    passed: { type: Boolean },
+  },
+  { _id: false },
+);
+
+// REQ-084: the Coordinator's decision (set by later requirements; "pending" until then)
+const decisionSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+    decidedBy: { type: ObjectId, ref: 'User' },
+    decidedAt: { type: Date },
+    note: { type: String },
+  },
+  { _id: false },
+);
+
+const extraCreditRequestSchema = new mongoose.Schema(
+  {
+    requestedHours: { type: Number, required: true },
+    courses: { type: [extraCreditCourseSchema], default: [] },
+    totalCost: { type: Number, required: true },
+    requestedAt: { type: Date, default: Date.now },
+    requestedBy: { type: ObjectId, ref: 'User' },
+    eligibility: { type: eligibilitySchema, default: undefined },
+    decision: { type: decisionSchema, default: () => ({ status: 'pending' }) },
+    settlementStatus: { type: String, enum: ['unsettled', 'settled'], default: 'unsettled' },
+  },
+  { _id: true },
+);
+
 const advisingScheduleSchema = new mongoose.Schema(
   {
     student: { type: ObjectId, ref: 'Student', required: true },
@@ -38,17 +80,22 @@ const advisingScheduleSchema = new mongoose.Schema(
       required: true,
     },
     entries: { type: [entrySchema], default: [] },
-    // the Advisor or Coordinator who created the draft
+    extraCreditRequests: { type: [extraCreditRequestSchema], default: [] },
+
+    // REQ-083 rule enforcement and cost accumulation
+    totalCreditHours: { type: Number, default: 0 },
+    extraCreditHoursTotal: { type: Number, default: 0 },
+    isGraduatingWithinYear: { type: Boolean, default: false },
+    totalCost: { type: Number, default: 0 },
+
     createdBy: { type: ObjectId, ref: 'User', required: true },
-    updatedBy: { type: ObjectId, ref: 'User' }, // the last staff member who changed it
-    // REQ-081: who processed the schedule (made it final) and when
+    updatedBy: { type: ObjectId, ref: 'User' },
     processedBy: { type: ObjectId, ref: 'User' },
     processedAt: { type: Date },
   },
   { timestamps: true },
 );
 
-// One advising schedule per student per term. This also stops two drafts being created at once.
 advisingScheduleSchema.index({ student: 1, term: 1 }, { unique: true });
 advisingScheduleSchema.index({ term: 1, status: 1 });
 
