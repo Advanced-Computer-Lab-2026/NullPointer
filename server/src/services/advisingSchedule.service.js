@@ -12,6 +12,7 @@ import {
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
+import { pendingSlotChangeBlockers } from './slotChangeRequest.service.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
@@ -561,7 +562,11 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  const issues = [
+    ...validateDraft(schedule, term, catalogue),
+    ...processingBlockers(schedule),
+    ...(await pendingSlotChangeBlockers(schedule._id)), // REQ-040
+  ];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule cannot be processed yet',

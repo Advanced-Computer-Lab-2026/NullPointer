@@ -12,6 +12,8 @@ import Term from '../../src/models/Term.js';
 import Offering from '../../src/models/Offering.js';
 import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
+import AdvisingSchedule from '../../src/models/AdvisingSchedule.js';
+import SlotChangeRequest from '../../src/models/SlotChangeRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
 import { termDateIssues } from '../../src/utils/termDates.js';
@@ -259,6 +261,61 @@ async function advisingWorkflow() {
     .join(', ')}`;
 }
 
+// 8b. Slot-change requests (REQ-040 to 042) on the Ready for Student Review schedules, every status once.
+async function slotChangeRequests() {
+  let count = 0;
+  for (const s of advisingStudents.filter((x) => x.slotChanges)) {
+    const student = studentOf(s.email);
+    const schedule = await AdvisingSchedule.findOne({ student: student._id, term: ctx.term._id });
+    const decider = userOf(advisors[s.advisor].email)._id;
+    const used = new Set();
+    for (const sc of s.slotChanges) {
+      const [type, nth] = sc.pick;
+      const entry = schedule.entries.filter((e) => e.slotType === type)[nth];
+      if (!entry) throw new Error(`${s.fullName} has no ${type} #${nth} in the schedule`);
+      const offering = await Offering.findById(entry.offering).lean();
+      const current = offering.slots.find((x) => String(x._id) === String(entry.slotId));
+      const taken = new Set(schedule.entries.map((e) => String(e.slotId)));
+      const replacement =
+        sc.status === 'approved' &&
+        offering.slots.find(
+          (x) => x.type === type && x.groupNumber !== current.groupNumber && !taken.has(String(x._id)),
+        );
+      if (sc.status === 'approved' && !replacement)
+        throw new Error(`No replacement slot for ${entry.courseCode} ${type}`);
+      if (used.has(String(entry.slotId))) throw new Error('Two requests on the same slot');
+      used.add(String(entry.slotId));
+
+      const at = new Date(Date.now() - sc.hoursAgo * HOUR);
+      const decidedAt = ['approved', 'rejected'].includes(sc.status) ? new Date(at.getTime() + HOUR) : null;
+      await SlotChangeRequest.create({
+        student: student._id,
+        advisingSchedule: schedule._id,
+        term: ctx.term._id,
+        offering: entry.offering,
+        courseCode: entry.courseCode,
+        slotType: type,
+        currentSlotId: entry.slotId,
+        preferenceNote: sc.note,
+        status: sc.status,
+        replacementSlotId: replacement ? replacement._id : null,
+        decidedBy: decidedAt ? decider : null,
+        decidedAt,
+        responseNote: sc.response ?? '',
+        history: [
+          { status: 'pending', by: userOf(s.email)._id, at },
+          ...(sc.status === 'pending'
+            ? []
+            : [{ status: sc.status, by: decidedAt ? decider : userOf(s.email)._id, at: decidedAt ?? at, note: sc.response ?? '' }]),
+        ],
+        createdAt: at,
+      });
+      count += 1;
+    }
+  }
+  return `${count} slot-change requests`;
+}
+
 // 9. Wallets with their history (REQ-089); balances are calculated, never typed.
 async function wallets() {
   let count = 0;
@@ -432,6 +489,7 @@ export const steps = [
   ['schedule templates', standardTemplates],
   ['standard group assignment', standardGroups],
   ['preferences and advising schedules', advisingWorkflow],
+  ['slot-change requests', slotChangeRequests],
   ['wallets', wallets],
   ['notifications', notifications],
 ];
