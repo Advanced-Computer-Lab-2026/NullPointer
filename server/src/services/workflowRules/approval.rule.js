@@ -11,7 +11,7 @@ import {
 // Mandatory-removal requests (Abdelrahman Ossama) can add their check here.
 export default {
   name: 'approval',
-  priority: 40,
+  priority: 50, // docs/schema.md: a rule for an open request uses 50
   async evaluate({ student, role }) {
     if (role !== ROLES.ADVISING_STUDENT) return null;
     const pending = await AdvisingSchedule.exists({
