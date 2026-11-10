@@ -1,15 +1,21 @@
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthContext } from '../src/context/AuthContext';
 import { NotifyProvider } from '../src/ui';
 import AdvisingStudentDetailsPage from '../src/pages/advisingStudents/AdvisingStudentDetailsPage';
-import { getAdvisingStudentDetails, getAdvisingStudentPreferences } from '../src/api/advisingStudents';
+import {
+  getAdvisingStudentDetails,
+  getAdvisingStudentPreferences,
+  getAdvisingStudentSummary,
+} from '../src/api/advisingStudents';
 
 // REQ-083: "Request extra hours" shows only to the advisor assigned to the student (compared by id, not by email).
 vi.mock('../src/api/advisingStudents', () => ({
   getAdvisingStudentDetails: vi.fn(),
   getAdvisingStudentPreferences: vi.fn(),
+  getAdvisingStudentSummary: vi.fn(),
 }));
 vi.mock('../src/api/extraHours', () => ({ getRequestOptions: vi.fn(), requestExtraHours: vi.fn() }));
 vi.mock('../src/api/http', () => ({ default: {}, getErrorMessage: () => 'Network error' }));
@@ -35,7 +41,8 @@ const renderAs = (user) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getAdvisingStudentPreferences.mockResolvedValue(null);
+  getAdvisingStudentPreferences.mockResolvedValue({ submitted: false });
+  getAdvisingStudentSummary.mockResolvedValue(null);
 });
 
 describe('Request extra hours button (REQ-083)', () => {
@@ -57,5 +64,21 @@ describe('Request extra hours button (REQ-083)', () => {
     renderAs({ id: 'a1', role: 'advisor' });
     expect(await screen.findByText('Ahmed Hassan')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Request extra hours' })).toBeNull();
+  });
+});
+
+// REQ-058: a failure in the preferences must not hide the student's details.
+describe('Scheduling preferences loading (REQ-058)', () => {
+  it('keeps the student details and offers a retry when the preferences fail', async () => {
+    getAdvisingStudentDetails.mockResolvedValue(student({ _id: 'a1', fullName: 'Hana Adel', email: 'hana@guc.edu.eg' }));
+    getAdvisingStudentPreferences
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ submitted: false });
+    renderAs({ id: 'a2', role: 'advisor' });
+    expect(await screen.findByText('Ahmed Hassan')).toBeTruthy();
+    expect(await screen.findByText('Could not load preferences')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/has not submitted scheduling preferences/)).toBeTruthy();
+    expect(getAdvisingStudentPreferences).toHaveBeenCalledTimes(2);
   });
 });
