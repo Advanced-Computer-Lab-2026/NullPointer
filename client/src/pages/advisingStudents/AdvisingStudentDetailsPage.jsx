@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
   getAdvisingStudentPreferences,
-  getAdvisingStudentSummary,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
@@ -46,41 +45,27 @@ function describeItem(item) {
   return `${label}: ${item.day ?? '—'}`;
 }
 
-function describeAllowance(allowance) {
-  if (!allowance || allowance.hours == null) return 'Not defined for this semester';
-  if (allowance.onProbation) {
-    return `${allowance.hours} hours (probation: reduced from ${allowance.standardHours}, no increase allowed)`;
-  }
-  return `${allowance.hours} hours`;
-}
-
-function describeBachelorProject(project) {
-  if (!project) return '—';
-  if (project.eligible) return 'Eligible';
-  return project.reasons?.length ? `Not eligible: ${project.reasons.join('; ')}` : 'Not eligible';
-}
-
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
 // REQ-059: advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility.
 // REQ-083: the student's assigned advisor can request extra credit hours for them.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
   // The result remembers which student it belongs to, so another student's data is never shown by mistake.
-  const [data, setData] = useState({ id: null, student: null, summary: null, prefs: null, error: '' });
+  const [data, setData] = useState({ id: null, student: null, prefs: null, error: '' });
 
   const load = useCallback(() => {
     Promise.all([
       getAdvisingStudentDetails(id),
-      getAdvisingStudentSummary(id),
       getAdvisingStudentPreferences(id),
     ])
-      .then(([student, summary, prefs]) => setData({ id, student, summary, prefs, error: '' }))
+      .then(([student, prefs]) => setData({ id, student, prefs, error: '' }))
       .catch((err) =>
-        setData({ id, student: null, summary: null, prefs: null, error: getErrorMessage(err) }),
+        setData({ id, student: null, prefs: null, error: getErrorMessage(err) }),
       );
   }, [id]);
 
@@ -91,8 +76,7 @@ export default function AdvisingStudentDetailsPage() {
   if (data.id !== id) return <LoadingState />;
   if (data.error) return <ErrorState message={data.error} onRetry={load} />;
 
-  const { student, summary, prefs } = data;
-  const reasons = summary.advisingReason ?? [];
+  const { student, prefs } = data;
 
   // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
   const myId = user?.id ?? user?._id;
@@ -106,24 +90,18 @@ export default function AdvisingStudentDetailsPage() {
         description="Advising summary, student details and scheduling preferences."
         meta={<StatusChip status={student.workflowStatus} />}
         actions={
-          isAssignedAdvisor && (
-            <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
-              Request extra hours
+          <>
+            <Button variant="outlined" onClick={() => navigate(`/advising-summary/${id}`)}>
+              View advising summary
             </Button>
-          )
+            {isAssignedAdvisor && (
+              <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
+                Request extra hours
+              </Button>
+            )}
+          </>
         }
       />
-
-      <SectionCard title="Advising summary" description="Calculated by the system from the student's records.">
-        <DetailsList
-          items={[
-            { label: 'Advising reasons', value: reasons.length ? reasons.join(', ') : 'None' },
-            { label: 'Credit-hour allowance', value: describeAllowance(summary.creditHourAllowance) },
-            { label: 'Schedule status', value: summary.scheduleStatus },
-            { label: 'Bachelor-project eligibility', value: describeBachelorProject(summary.bachelorProject) },
-          ]}
-        />
-      </SectionCard>
 
       <SectionCard title="Student details">
         <DetailsList

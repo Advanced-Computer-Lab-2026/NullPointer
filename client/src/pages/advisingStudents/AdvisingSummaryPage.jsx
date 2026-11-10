@@ -62,7 +62,7 @@ function StudentFinder() {
               value={studentId}
               onChange={(e) => setStudentId(e.target.value)}
               error={!!error}
-              helperText={error || 'For example 64-10001'}
+              helperText={error || 'For example: 64-10001'}
               autoFocus
             />
             <Button type="submit" variant="contained" disabled={busy}>
