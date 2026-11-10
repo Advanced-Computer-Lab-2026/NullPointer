@@ -168,17 +168,16 @@ export const getAdvisingStudentPreferences = async (studentId) => {
   };
 }
 
+// REQ-059: advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility.
 export const getAdvisingStudentSummary = async (studentId) => {
-  
-  if(!mongoose.isValidObjectId(studentId)) 
-    throw ApiError.badRequest('Invalid student id');
+  if (!mongoose.isValidObjectId(studentId)) throw ApiError.badRequest('Invalid student id');
 
   const student = await Student.findById(studentId).populate('user', 'fullName email role').lean();
-
-  if(!student || student.user?.role !== ROLES.ADVISING_STUDENT) 
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) {
     throw ApiError.notFound('Advising student not found');
+  }
 
-   return {
+  return {
     student: {
       studentId: student.studentId,
       fullName: student.user.fullName,
@@ -191,9 +190,7 @@ export const getAdvisingStudentSummary = async (studentId) => {
     scheduleStatus: student.workflowStatus || 'Not Started',
     bachelorProject: await getBachelorProjectEligibility(student),
   };
-
 };
-
 
 // REQ-059: find ONE advising student by exact student ID. It returns no list (the list is REQ-050, advisors only).
 export const findAdvisingStudentByStudentId = async (studentId) => {

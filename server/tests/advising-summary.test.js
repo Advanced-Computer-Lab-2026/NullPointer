@@ -28,7 +28,8 @@ const makeUser = (role) => ({
 
 const advisingStudentDoc = (overrides = {}) => ({
     _id: STUDENT_ID,
-    user: { role: ROLES.ADVISING_STUDENT },
+    studentId: '64-10001',
+    user: { role: ROLES.ADVISING_STUDENT, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
     major: 'CS',
     currentSemester: 3,
     gpa: 2.1,
@@ -102,6 +103,9 @@ describe('GET /api/advising-students/:id/advising-summary (REQ-059)', () => {
             expect(res.status).toBe(200);
             expect(res.body.data).toEqual({
                 student: {
+                    studentId: '64-10001',
+                    fullName: 'Ahmed Hassan',
+                    email: 'ahmed@student.guc.edu.eg',
                     major: 'CS',
                     currentSemester: 3,
                 },

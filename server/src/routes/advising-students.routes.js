@@ -44,15 +44,10 @@ router.get('/:id/preferences',
   advisingStudentsController.getAdvisingStudentPreferences
 ); // REQ-058
 
-
 router.get('/:id/advising-summary',
-authenticate, authorize(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), 
-advisingStudentsController.getAdvisingStudentSummary
-
+  authenticate,
+  authorize(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR),
+  advisingStudentsController.getAdvisingStudentSummary
 ); // REQ-059
 
-
 export default router;
-
-
-

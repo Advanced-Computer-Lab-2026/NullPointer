@@ -55,28 +55,34 @@ export default function AdvisingStudentDetailsPage() {
   const { user } = useAuth();
   const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
-  // The result remembers which student it belongs to, so another student's data is never shown by mistake.
-  const [data, setData] = useState({ id: null, student: null, prefs: null, error: '' });
+  // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
+  // The preferences load on their own: if they fail, the rest of the page still shows (REQ-058).
+  const [result, setResult] = useState({ id: null, student: null, error: '' });
+  const [prefsResult, setPrefsResult] = useState({ id: null, prefs: null, error: '' });
 
-  const load = useCallback(() => {
-    Promise.all([
-      getAdvisingStudentDetails(id),
-      getAdvisingStudentPreferences(id),
-    ])
-      .then(([student, prefs]) => setData({ id, student, prefs, error: '' }))
-      .catch((err) =>
-        setData({ id, student: null, prefs: null, error: getErrorMessage(err) }),
-      );
+  const loadStudent = useCallback(() => {
+    getAdvisingStudentDetails(id)
+      .then((student) => setResult({ id, student, error: '' }))
+      .catch((err) => setResult({ id, student: null, error: getErrorMessage(err) }));
+  }, [id]);
+
+  const loadPrefs = useCallback(() => {
+    getAdvisingStudentPreferences(id)
+      .then((prefs) => setPrefsResult({ id, prefs, error: '' }))
+      .catch((err) => setPrefsResult({ id, prefs: null, error: getErrorMessage(err) }));
   }, [id]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadStudent();
+    loadPrefs();
+  }, [loadStudent, loadPrefs]);
 
-  if (data.id !== id) return <LoadingState />;
-  if (data.error) return <ErrorState message={data.error} onRetry={load} />;
+  if (result.id !== id) return <LoadingState />;
+  if (result.error) return <ErrorState message={result.error} onRetry={loadStudent} />;
 
-  const { student, prefs } = data;
+  const { student } = result;
+  const prefsLoading = prefsResult.id !== id;
+  const { prefs, error: prefsError } = prefsLoading ? { prefs: null, error: '' } : prefsResult;
 
   // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
   const myId = user?.id ?? user?._id;
@@ -87,7 +93,7 @@ export default function AdvisingStudentDetailsPage() {
     <PageContainer>
       <PageHeader
         title={student.user?.fullName}
-        description="Advising summary, student details and scheduling preferences."
+        description="Student details and scheduling preferences."
         meta={<StatusChip status={student.workflowStatus} />}
         actions={
           <>
@@ -129,7 +135,11 @@ export default function AdvisingStudentDetailsPage() {
         title="Scheduling preferences"
         description="The latest preferences the student submitted, in priority order."
       >
-        {!prefs.submitted ? (
+        {prefsLoading ? (
+          <LoadingState />
+        ) : prefsError ? (
+          <ErrorState title="Could not load preferences" message={prefsError} onRetry={loadPrefs} />
+        ) : !prefs.submitted ? (
           <InlineAlert severity="info">
             This student has not submitted scheduling preferences. They can still receive a schedule.
           </InlineAlert>
