@@ -29,19 +29,21 @@ function slotDetails(offering, slotId) {
 
 // Lists requests visible to the staff member: advisors see their assigned students and coordinators see all.
 export async function listSlotChangeReviews(viewer, { page, limit }) {
-  const students = await Student.find(
-    viewer.role === ROLES.ADVISOR ? { advisor: viewer._id } : {},
-  )
-    .select('_id user studentId')
-    .lean();
-  const studentIds = students.map((student) => student._id);
-  const filter = { student: { $in: studentIds } };
+  let filter = {};
+  if (viewer.role === ROLES.ADVISOR) {
+    const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
+    filter = { student: { $in: assigned.map((student) => student._id) } };
+  }
   const { items, meta } = await paginate(SlotChangeRequest, filter, {
     page,
     limit,
     sort: { createdAt: -1 },
   });
 
+  // Only the students and offerings on this page are read, so a coordinator does not load every student.
+  const students = await Student.find({ _id: { $in: items.map((item) => item.student) } })
+    .select('_id user studentId')
+    .lean();
   const [users, offerings] = await Promise.all([
     User.find({ _id: { $in: students.map((student) => student.user) } })
       .select('fullName email')

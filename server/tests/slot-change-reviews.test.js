@@ -65,7 +65,9 @@ const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Student.find.mockImplementation((filter) => chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]));
+  Student.find.mockImplementation((filter) =>
+    chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]),
+  );
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
   User.find.mockReturnValue(
@@ -98,7 +100,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.ADVISOR));
 
     expect(response.status).toBe(200);
-    expect(Student.find).toHaveBeenCalledWith({ advisor: VIEWER_ID });
+    expect(Student.find).toHaveBeenNthCalledWith(1, { advisor: VIEWER_ID });
     expect(SlotChangeRequest.find).toHaveBeenCalledWith({ student: { $in: [ASSIGNED_STUDENT_ID] } });
     expect(response.body.data).toMatchObject({
       meta: { page: 1, limit: 20, total: 1, pages: 1 },
@@ -120,10 +122,10 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.COORDINATOR));
 
     expect(response.status).toBe(200);
-    expect(Student.find).toHaveBeenCalledWith({});
-    expect(SlotChangeRequest.find).toHaveBeenCalledWith({
-      student: { $in: [ASSIGNED_STUDENT_ID, OTHER_STUDENT_ID] },
-    });
+    // No student filter for a coordinator, and only the students on the page are read afterwards.
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({});
+    expect(Student.find).toHaveBeenCalledTimes(1);
+    expect(Student.find).toHaveBeenCalledWith({ _id: { $in: [OTHER_STUDENT_ID] } });
     expect(response.body.data.items[0].student).toMatchObject({
       studentId: '64-10002',
       fullName: 'Mona Adel',
