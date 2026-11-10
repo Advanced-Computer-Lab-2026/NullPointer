@@ -1,6 +1,11 @@
 import AcademicRecord from '../models/AcademicRecord.js';
 import Course from '../models/Course.js';
-import { MAJOR_TO_CATALOGUE } from '../config/constants.js';
+import Student from '../models/Student.js';
+import Term from '../models/Term.js';
+import BachelorProject, { PROJECT_SEASONS } from '../models/BachelorProject.js';
+import { MAJOR_TO_CATALOGUE, ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
+import { ApiError } from '../utils/ApiError.js';
+import { getRequestOptions, requestExtraHours } from './extraHours.service.js';
 
 // The English courses of the curriculum sheet ("MET and DMET Curriculum"). All of them, RPW included, must be passed.
 export const ENGLISH_COURSE_CODES = ['AS 102', 'SM 101', 'CPS 402', 'RPW 401'];
@@ -88,4 +93,149 @@ export async function getBachelorProjectEligibility(student) {
   ]);
 
   return evaluateBachelorProject({ requiredCodes: catalogue.map((c) => c.code), records });
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// REQ-060: add the bachelor project (Winter or Spring) and up to four courses with it
+// ---------------------------------------------------------------------------------------------------------------
+
+export const MAX_CORE_COURSES = 2;
+export const MAX_HUMANITIES_COURSES = 2;
+
+// The workbook lists the humanities: German courses, Seminar, Introduction to Management and Project Management.
+// The catalogue types some of them as core (Seminar, Introduction to Management), so they are matched by name.
+const HUMANITIES_NAMES = [/^german\b/i, /^seminar$/i, /^introduction to management$/i, /^project management$/i];
+
+export const courseGroup = (course) => {
+  if (HUMANITIES_NAMES.some((re) => re.test(String(course?.name ?? '').trim()))) return 'humanities';
+  return course?.type === 'core' ? 'core' : null;
+};
+
+// At most two core and two humanities courses; any other course is refused.
+export function checkProjectCourses(courses) {
+  const problems = [];
+  const items = [];
+  for (const course of courses) {
+    const group = courseGroup(course);
+    if (!group) {
+      problems.push(
+        `${course.code} cannot be taken with the bachelor project (only core courses, German, Seminar, Introduction to Management and Project Management)`,
+      );
+      continue;
+    }
+    items.push({ course: course._id, courseCode: course.code, group });
+  }
+  const count = (group) => items.filter((item) => item.group === group).length;
+  if (count('core') > MAX_CORE_COURSES) {
+    problems.push(`At most ${MAX_CORE_COURSES} core courses are allowed with the bachelor project`);
+  }
+  if (count('humanities') > MAX_HUMANITIES_COURSES) {
+    problems.push(`At most ${MAX_HUMANITIES_COURSES} humanities courses are allowed with the bachelor project`);
+  }
+  return { problems, items };
+}
+
+async function advisingStudentByCode(studentId) {
+  const code = typeof studentId === 'string' ? studentId.trim() : '';
+  if (!STUDENT_ID_REGEX.test(code)) throw ApiError.badRequest('Enter a student ID like 64-10001');
+  const student = await Student.findOne({ studentId: code }).populate('user', 'fullName role').lean();
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) {
+    throw ApiError.notFound('No advising student has this student ID');
+  }
+  return student;
+}
+
+// ASSUMPTION: "Winter or Spring" means the most recent term of that season.
+async function termForSeason(season) {
+  if (!PROJECT_SEASONS.includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
+  const term = await Term.findOne({ season }).sort({ termStart: -1 }).lean();
+  if (!term) throw ApiError.notFound(`No ${season} term has been set up yet`);
+  return term;
+}
+
+const presentProject = (project) =>
+  project && {
+    id: String(project._id),
+    season: project.season,
+    term: project.term ? { academicYear: project.term.academicYear, season: project.term.season } : null,
+    courses: project.courses.map(({ courseCode, group }) => ({ courseCode, group })),
+    hasExtraHoursRequest: Boolean(project.extraHoursRequest),
+  };
+
+// GET: the student's eligibility, their project if any, and the courses that can be picked for a season
+export async function getBachelorProjectView(viewer, studentId, { season } = {}) {
+  const student = await advisingStudentByCode(studentId);
+  const [eligibility, project] = await Promise.all([
+    getBachelorProjectEligibility(student),
+    BachelorProject.findOne({ student: student._id }).populate('term', 'academicYear season').lean(),
+  ]);
+
+  let courseOptions = [];
+  if (!project && season) {
+    const term = await termForSeason(season);
+    try {
+      // Eslam's list: offered, not passed, not already scheduled
+      const options = await getRequestOptions(viewer, student.studentId, { termId: String(term._id) });
+      const types = await Course.find({ _id: { $in: options.courses.map((c) => c.id) } }, 'type').lean();
+      const typeOf = new Map(types.map((c) => [String(c._id), c.type]));
+      courseOptions = options.courses
+        .map((c) => ({ ...c, group: courseGroup({ name: c.name, type: typeOf.get(c.id) }) }))
+        .filter((c) => c.group);
+    } catch (err) {
+      // Only the assigned advisor may request extra hours (Eslam's rule): others can still add the project itself
+      if (!(err instanceof ApiError)) throw err;
+    }
+  }
+
+  return {
+    student: { studentId: student.studentId, fullName: student.user.fullName },
+    eligibility,
+    project: presentProject(project),
+    courseOptions,
+  };
+}
+
+// POST: add the project. The courses become an extra-hours request (approval and payment flow of REQ-083 on).
+export async function createBachelorProject(viewer, { studentId, season, courseIds = [] }) {
+  const student = await advisingStudentByCode(studentId);
+
+  const eligibility = await getBachelorProjectEligibility(student);
+  if (!eligibility.eligible) {
+    throw ApiError.badRequest(
+      'This student is not eligible for the bachelor project',
+      eligibility.reasons.map((message) => ({ path: 'eligibility', message })),
+    );
+  }
+  if (await BachelorProject.exists({ student: student._id })) {
+    throw ApiError.conflict('This student already has a bachelor project');
+  }
+
+  const term = await termForSeason(season);
+
+  const ids = [...new Set(courseIds.map(String))];
+  const courses = ids.length ? await Course.find({ _id: { $in: ids } }, 'code name type').lean() : [];
+  if (courses.length !== ids.length) throw ApiError.badRequest('One of the courses was not found');
+  const { problems, items } = checkProjectCourses(courses);
+  if (problems.length) {
+    throw ApiError.badRequest(
+      problems[0],
+      problems.map((message) => ({ path: 'courseIds', message })),
+    );
+  }
+
+  const request = ids.length
+    ? await requestExtraHours(viewer, student.studentId, { termId: String(term._id), courseIds: ids })
+    : null;
+
+  const project = await BachelorProject.create({
+    student: student._id,
+    term: term._id,
+    season,
+    courses: items,
+    extraHoursRequest: request?.id,
+    createdBy: viewer._id,
+  });
+
+  return presentProject({ ...project.toObject(), term });
 }
