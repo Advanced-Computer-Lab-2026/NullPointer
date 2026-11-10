@@ -101,10 +101,18 @@ describe('REQ-024 POST /api/offering-duplication', () => {
 
     const res = await post({ sourceTermId, targetTermId });
     expect(res.status).toBe(201);
-    expect(insert).toHaveBeenCalledWith([expect.objectContaining({
-      course: sourceCourse, term: targetTermId, isPublished: false,
-      slots: [expect.objectContaining({ maxCapacity: 50, assignedCount: 0 })],
-    })], { session: null });
+    expect(insert).toHaveBeenCalledWith([{
+      course: sourceCourse,
+      term: targetTermId,
+      instructors: ['Dr Smith'],
+      eligibleGroups: [{ major: 'CS', semester: 5 }],
+      isPublished: false,
+      slots: [{
+        type: 'lecture', groupNumber: 1, day: 'Sunday', startTime: '09:00', endTime: '11:00',
+        room: 'C1.101', maxCapacity: 50, assignedCount: 0,
+      }],
+    }], { session: null });
+    expect(insert.mock.calls[0][0]).toHaveLength(1);
     expect(res.body.data.skipped).toEqual([{
       course: { id: existingCourse, code: 'CSEN 032', name: 'Course name' },
       reason: 'already_exists_in_target',
@@ -151,10 +159,36 @@ describe('REQ-024 POST /api/offering-duplication', () => {
       String(id) === sourceTermId ? null : { _id: targetTermId, termStart: new Date('2026-09-01') },
     ));
     expect((await post({ sourceTermId, targetTermId })).status).toBe(404);
+    Term.findById.mockImplementation((id) => query(
+      String(id) === targetTermId ? null : { _id: sourceTermId, termStart: new Date('2026-01-01') },
+    ));
+    expect((await post({ sourceTermId, targetTermId })).status).toBe(404);
     Term.findById.mockImplementation((id) => query({
       _id: id, termStart: new Date(String(id) === sourceTermId ? '2027-01-01' : '2026-09-01'),
     }));
     expect((await post({ sourceTermId, targetTermId })).status).toBe(400);
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('reports each overlapping clash once even when two slots overlap the same target slot', async () => {
+    const copy = offering({ _id: 'source1', course: sourceCourse });
+    copy.slots.push({ ...copy.slots[0], _id: 'source1b', groupNumber: 2 });
+    const target = offering({ _id: 'target1', course: existingCourse, room: 'c1.101', startTime: '10:00' });
+    vi.spyOn(Offering, 'find').mockImplementation(({ term }) => query(term === sourceTermId ? [copy] : [target]));
+    vi.spyOn(Offering, 'insertMany').mockImplementation(async (drafts) =>
+      drafts.map((draft, index) => ({ _id: `created${index}`, ...draft })));
+
+    const res = await post({ sourceTermId, targetTermId });
+    expect(res.body.data.conflicts.map((item) => item.type).sort()).toEqual(['instructor', 'room']);
+  });
+
+  it('answers 409 when the unique course and term index rejects a concurrent copy', async () => {
+    const copy = offering({ _id: 'source1', course: sourceCourse });
+    vi.spyOn(Offering, 'find').mockImplementation(({ term }) => query(term === sourceTermId ? [copy] : []));
+    vi.spyOn(Offering, 'insertMany').mockRejectedValue(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+
+    const res = await post({ sourceTermId, targetTermId });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/nothing was copied/i);
   });
 });

@@ -89,10 +89,14 @@ export default function AppLayout() {
     },
   };
 
+  // A link whose path is the parent of another link (/offerings and /offerings/view) matches its own page only,
+  // so two sidebar entries are never highlighted together. Other links stay active on their detail pages.
+  const hasChildLink = (item) => visibleItems.some((other) => other.path.startsWith(`${item.path}/`));
+
   const renderLink = (item, props = {}) => {
     const Icon = item.icon;
     return (
-      <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={closeNavigation} sx={linkSx} {...props}>
+      <ListItemButton key={item.path} component={NavLink} to={item.path} end={hasChildLink(item)} onClick={closeNavigation} sx={linkSx} {...props}>
         <ListItemIcon>{Icon ? <Icon fontSize="small" /> : null}</ListItemIcon>
         <ListItemText primary={item.label} slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }} />
       </ListItemButton>

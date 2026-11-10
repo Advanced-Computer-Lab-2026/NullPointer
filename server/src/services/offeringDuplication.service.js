@@ -33,6 +33,14 @@ function copySlot(slot) {
 // Flags are response-only. The copies are normal unpublished drafts that an administrator can edit.
 function findConflicts(source, targetOfferings) {
   const conflicts = [];
+  // Two slots of one offering can overlap the same slot of another, so repeats are dropped.
+  const seen = new Set();
+  const add = (conflict) => {
+    const key = JSON.stringify(conflict);
+    if (seen.has(key)) return;
+    seen.add(key);
+    conflicts.push(conflict);
+  };
   for (const target of targetOfferings) {
     const instructors = sharedInstructors(source, target);
     for (const sourceSlot of source.slots) {
@@ -40,7 +48,7 @@ function findConflicts(source, targetOfferings) {
         if (!overlaps(sourceSlot, targetSlot)) continue;
         const timing = { day: sourceSlot.day, startTime: sourceSlot.startTime, endTime: sourceSlot.endTime };
         if (sameRoom(sourceSlot, targetSlot)) {
-          conflicts.push({
+          add({
             type: 'room',
             againstCourse: courseSummary(target.course),
             room: sourceSlot.room,
@@ -48,7 +56,7 @@ function findConflicts(source, targetOfferings) {
           });
         }
         if (instructors.length > 0) {
-          conflicts.push({
+          add({
             type: 'instructor',
             againstCourse: courseSummary(target.course),
             instructors,
@@ -94,7 +102,16 @@ export async function duplicateOfferings({ sourceTermId, targetTermId }) {
       isPublished: false,
       slots: offering.slots.map(copySlot),
     }));
-    const inserted = drafts.length ? await Offering.insertMany(drafts, { session }) : [];
+    let inserted = [];
+    try {
+      if (drafts.length) inserted = await Offering.insertMany(drafts, { session });
+    } catch (error) {
+      // The unique course + term index caught an offering created after the reads above.
+      if (error?.code === 11000) {
+        throw ApiError.conflict('The target term changed while copying. Nothing was copied; try again.');
+      }
+      throw error;
+    }
     // Each copied pair is considered once (the later draft is a comparison target), so the
     // response flags collisions introduced by this batch as well as ones already in the term.
     const conflicts = copying.flatMap((offering, index) =>

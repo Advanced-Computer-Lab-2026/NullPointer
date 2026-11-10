@@ -12,7 +12,7 @@ export const navItems = [
     label: 'Duplicate offerings',
     path: '/offerings/duplicate',
     roles: [ROLES.ADMINISTRATOR],
-    group: 'Scheduling',
+    group: 'Catalogue',
     icon: ContentCopyOutlinedIcon,
   },
 ];
