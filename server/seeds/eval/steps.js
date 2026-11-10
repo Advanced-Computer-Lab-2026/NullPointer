@@ -16,6 +16,7 @@ import AdvisingSchedule from '../../src/models/AdvisingSchedule.js';
 import SlotChangeRequest from '../../src/models/SlotChangeRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
+import { NOTIFICATION_EVENTS } from '../../src/config/notificationEvents.js';
 import { termDateIssues } from '../../src/utils/termDates.js';
 import { createTemplate } from '../../src/services/scheduleTemplate.service.js';
 import { assignStudent } from '../../src/services/scheduleAssignment.service.js';
@@ -346,17 +347,25 @@ async function notifications() {
   const now = Date.now();
   const docs = [];
   // [hoursAgo, isRead, type, title, message]
-  const add = (email, hoursAgo, isRead, type, title, message) => {
+  const add = (email, hoursAgo, isRead, type, title, message, event) => {
     const createdAt = new Date(now - hoursAgo * HOUR);
     docs.push({
       user: userOf(email)._id,
       type,
+      event,
       title,
       message,
       isRead,
       readAt: isRead ? createdAt : undefined,
       createdAt,
     });
+  };
+  // Schedules that exist but are not processed are the "open" ones the reminder counts.
+  const openCount = (list) => list.filter((s) => ['draft', 'ready'].includes(s.workflow)).length;
+  const addDeadlineReminder = (email, students) => {
+    const payload = { count: openCount(students), deadline: evalTerm.advisingDeadline.toISOString() };
+    const event = NOTIFICATION_EVENTS['advising.deadlineReminder'];
+    add(email, 1, false, event.type, event.title(payload), event.message(payload), 'advising.deadlineReminder');
   };
   const termName = `${evalTerm.season} ${evalTerm.academicYear}`;
   const everyone = [...staffAccounts, ...normalStudents, ...advisingStudents];
@@ -435,15 +444,10 @@ async function notifications() {
       'Advising students assigned',
       `You advise ${mine.join(' and ')} this term.`,
     );
-    add(
-      a.email,
-      8,
-      false,
-      'general',
-      'Advising deadline',
-      `Advising for ${termName} closes on ${evalTerm.advisingDeadline.toDateString()}.`,
-    );
+    // REQ-121: the advising-deadline reminder the job sends in the last 7 days, same text as the catalogue.
+    addDeadlineReminder(a.email, advisingStudents.filter((s) => s.advisor === i));
   });
+  addDeadlineReminder(coordinator.email, advisingStudents);
   add(
     coordinator.email,
     20,
