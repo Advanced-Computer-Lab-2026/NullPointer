@@ -1,15 +1,21 @@
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthContext } from '../src/context/AuthContext';
 import { NotifyProvider } from '../src/ui';
 import AdvisingStudentDetailsPage from '../src/pages/advisingStudents/AdvisingStudentDetailsPage';
-import { getAdvisingStudentDetails, getAdvisingStudentPreferences } from '../src/api/advisingStudents';
+import {
+  getAdvisingStudentDetails,
+  getAdvisingStudentPreferences,
+  getAdvisingStudentSummary,
+} from '../src/api/advisingStudents';
 
 // REQ-083: "Request extra hours" shows only to the advisor assigned to the student (compared by id, not by email).
 vi.mock('../src/api/advisingStudents', () => ({
   getAdvisingStudentDetails: vi.fn(),
   getAdvisingStudentPreferences: vi.fn(),
+  getAdvisingStudentSummary: vi.fn(),
 }));
 vi.mock('../src/api/extraHours', () => ({ getRequestOptions: vi.fn(), requestExtraHours: vi.fn() }));
 vi.mock('../src/api/http', () => ({ default: {}, getErrorMessage: () => 'Network error' }));
@@ -35,7 +41,8 @@ const renderAs = (user) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getAdvisingStudentPreferences.mockResolvedValue(null);
+  getAdvisingStudentPreferences.mockResolvedValue({ submitted: false });
+  getAdvisingStudentSummary.mockResolvedValue(null);
 });
 
 describe('Request extra hours button (REQ-083)', () => {
