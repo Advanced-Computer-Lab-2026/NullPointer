@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import mongoose from 'mongoose';
+import request from 'supertest';
+import app from '../src/app.js';
+import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
+import Student from '../src/models/Student.js';
+import Offering from '../src/models/Offering.js';
+import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
+import { ROLES } from '../src/config/constants.js';
+import { signToken } from '../src/utils/jwt.js';
+
+// REQ-043: advisors list only their assigned advising students' slot-change requests; coordinators list all.
+vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), find: vi.fn() } }));
+vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
+vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({
+  default: { find: vi.fn(), countDocuments: vi.fn() },
+}));
+
+const BASE = '/api/slot-change-reviews';
+const id = (number) => new mongoose.Types.ObjectId(number.toString(16).padStart(24, '0'));
+const VIEWER_ID = id(0x901);
+const ASSIGNED_STUDENT_ID = id(0x501);
+const OTHER_STUDENT_ID = id(0x502);
+const ASSIGNED_USER_ID = id(0x801);
+const OTHER_USER_ID = id(0x802);
+const OFFERING_ID = id(0x201);
+const SLOT_ID = id(0x301);
+const REQUEST_ID = id(0x701);
+
+// Creates a lightweight Mongoose query mock with the methods used by the list service.
+const chain = (value) => {
+  const query = {
+    select: () => query,
+    sort: () => query,
+    skip: () => query,
+    limit: () => query,
+    lean: async () => value,
+  };
+  return query;
+};
+
+// Authenticates one active staff account for a request.
+const loginAs = (role) => {
+  RevokedToken.exists.mockResolvedValue(null);
+  User.findById.mockResolvedValue({ _id: VIEWER_ID, role, isActive: true });
+  return `Bearer ${signToken({ _id: VIEWER_ID, email: 'staff@guc.edu.eg', fullName: 'Staff', role })}`;
+};
+
+const assignedStudent = { _id: ASSIGNED_STUDENT_ID, user: ASSIGNED_USER_ID, studentId: '64-10001' };
+const otherStudent = { _id: OTHER_STUDENT_ID, user: OTHER_USER_ID, studentId: '64-10002' };
+const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
+  _id: REQUEST_ID,
+  student,
+  offering: OFFERING_ID,
+  courseCode: 'CSEN 704',
+  slotType: 'lab',
+  currentSlotId: SLOT_ID,
+  preferenceNote: 'Tuesday afternoon',
+  status: 'pending',
+  createdAt: new Date('2026-11-09T10:00:00.000Z'),
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Student.find.mockImplementation((filter) =>
+    chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]),
+  );
+  SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
+  SlotChangeRequest.countDocuments.mockResolvedValue(1);
+  User.find.mockReturnValue(
+    chain([
+      { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+      { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
+    ]),
+  );
+  Offering.find.mockReturnValue(
+    chain([
+      {
+        _id: OFFERING_ID,
+        slots: [
+          {
+            _id: SLOT_ID,
+            groupNumber: 2,
+            day: 'Tuesday',
+            startTime: '12:00',
+            endTime: '13:30',
+            room: 'C5.201',
+          },
+        ],
+      },
+    ]),
+  );
+});
+
+describe('GET /api/slot-change-reviews (REQ-043)', () => {
+  it('lets an advisor view only requests from students assigned to them', async () => {
+    const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(Student.find).toHaveBeenNthCalledWith(1, { advisor: VIEWER_ID });
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({ student: { $in: [ASSIGNED_STUDENT_ID] } });
+    expect(response.body.data).toMatchObject({
+      meta: { page: 1, limit: 20, total: 1, pages: 1 },
+      items: [
+        {
+          courseCode: 'CSEN 704',
+          slotType: 'lab',
+          status: 'pending',
+          preferenceNote: 'Tuesday afternoon',
+          student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+          currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201', groupNumber: 2 },
+        },
+      ],
+    });
+  });
+
+  it('lets a coordinator view every advising-student request', async () => {
+    SlotChangeRequest.find.mockReturnValue(chain([storedRequest(OTHER_STUDENT_ID)]));
+    const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    // No student filter for a coordinator, and only the students on the page are read afterwards.
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({});
+    expect(Student.find).toHaveBeenCalledTimes(1);
+    expect(Student.find).toHaveBeenCalledWith({ _id: { $in: [OTHER_STUDENT_ID] } });
+    expect(response.body.data.items[0].student).toMatchObject({
+      studentId: '64-10002',
+      fullName: 'Mona Adel',
+    });
+  });
+
+  it('returns an empty paginated list when the advisor has no assigned advising students', async () => {
+    Student.find.mockReturnValue(chain([]));
+    SlotChangeRequest.find.mockReturnValue(chain([]));
+    SlotChangeRequest.countDocuments.mockResolvedValue(0);
+    const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({
+      items: [],
+      meta: { page: 1, limit: 20, total: 0, pages: 0 },
+    });
+  });
+
+  it('paginates the staff list and rejects invalid page input', async () => {
+    SlotChangeRequest.countDocuments.mockResolvedValue(7);
+    const paged = await request(app)
+      .get(BASE)
+      .query({ page: 2, limit: 5 })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    const invalid = await request(app)
+      .get(BASE)
+      .query({ page: 0 })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(paged.status).toBe(200);
+    expect(paged.body.data.meta).toEqual({ page: 2, limit: 5, total: 7, pages: 2 });
+    expect(invalid.status).toBe(400);
+  });
+
+  it('requires authentication and denies every role other than advisor or coordinator', async () => {
+    expect((await request(app).get(BASE)).status).toBe(401);
+    for (const role of [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADMINISTRATOR]) {
+      expect((await request(app).get(BASE).set('Authorization', loginAs(role))).status).toBe(403);
+    }
+  });
+});
