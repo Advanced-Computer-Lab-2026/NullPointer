@@ -14,6 +14,5 @@
   "src/pages/scheduleTemplates/ScheduleTemplatesPage.jsx",
   "src/pages/students/StudentsPage.jsx",
   "src/pages/users/UserAccountsPage.jsx",
-  "src/pages/wallet/WalletPage.jsx",
-  "src/utils/scheduleConstants.js"
+  "src/pages/wallet/WalletPage.jsx"
 ]
