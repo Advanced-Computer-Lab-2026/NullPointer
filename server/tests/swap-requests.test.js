@@ -33,6 +33,7 @@ vi.mock('../src/models/SwapRequest.js', () => ({
     countDocuments: vi.fn(),
     findById: vi.fn(),
     find: vi.fn(),
+    findById: vi.fn(),
     findOne: vi.fn(),
     exists: vi.fn(),
     create: vi.fn(),
@@ -497,6 +498,84 @@ describe('GET /api/swap-requests/eligible (REQ-036)', () => {
       status: 'open',
       term: { $in: [TERM_ID] },
     });
+  });
+});
+
+describe('POST /api/swap-requests/:id/withdraw (REQ-039)', () => {
+  const withdraw = (auth, requestId = String(REQUEST_ID)) =>
+    request(app).post(`${BASE}/${requestId}/withdraw`).set('Authorization', auth);
+
+  beforeEach(() => {
+    SwapRequest.findById.mockReturnValue(
+      chain({ _id: REQUEST_ID, student: STUDENT_ID, status: 'open' }),
+    );
+    SwapRequest.updateOne.mockResolvedValue({ modifiedCount: 1 });
+  });
+
+  it('withdraws the student own open request and derives the status again', async () => {
+    const res = await withdraw(loginAs(ROLES.NORMAL_STUDENT));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'withdrawn' });
+    expect(SwapRequest.updateOne).toHaveBeenCalledWith(
+      { _id: REQUEST_ID, status: 'open' },
+      {
+        $set: { status: 'withdrawn' },
+        $push: { history: expect.objectContaining({ status: 'withdrawn', by: USER_ID }) },
+      },
+    );
+    expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_ID);
+    expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it.each(['completed', 'withdrawn', 'expired'])(
+    'refuses a %s request (409) and changes nothing',
+    async (status) => {
+      SwapRequest.findById.mockReturnValue(chain({ _id: REQUEST_ID, student: STUDENT_ID, status }));
+      const res = await withdraw(loginAs(ROLES.NORMAL_STUDENT));
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe(`This swap request is ${status} and cannot be withdrawn`);
+      expect(SwapRequest.updateOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers 409 when the request stops being open meanwhile (completed at the same moment)', async () => {
+    SwapRequest.updateOne.mockResolvedValue({ modifiedCount: 0 });
+    const res = await withdraw(loginAs(ROLES.NORMAL_STUDENT));
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('This swap request is no longer open and cannot be withdrawn');
+    expect(recomputeWorkflowState).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for another student's request or an unknown one, so requesters stay anonymous", async () => {
+    SwapRequest.findById.mockReturnValue(
+      chain({ _id: REQUEST_ID, student: id(0x599), status: 'open' }),
+    );
+    expect((await withdraw(loginAs(ROLES.NORMAL_STUDENT))).status).toBe(404);
+    SwapRequest.findById.mockReturnValue(chain(null));
+    expect((await withdraw(loginAs(ROLES.NORMAL_STUDENT))).status).toBe(404);
+    expect(SwapRequest.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('expires the student overdue requests first, so a request past its deadline cannot be withdrawn', async () => {
+    Term.find.mockReturnValue(chain([{ _id: TERM_ID }]));
+    SwapRequest.find.mockReturnValue(chain([]));
+    await withdraw(loginAs(ROLES.NORMAL_STUDENT));
+    expect(SwapRequest.find).toHaveBeenCalledWith(
+      expect.objectContaining({ student: STUDENT_ID, status: 'open' }),
+    );
+  });
+
+  it('validates the id (400), needs a login (401) and is only for normal students (403)', async () => {
+    expect((await withdraw(loginAs(ROLES.NORMAL_STUDENT), 'abc')).status).toBe(400);
+    expect((await request(app).post(`${BASE}/${REQUEST_ID}/withdraw`)).status).toBe(401);
+    for (const role of [
+      ROLES.ADVISING_STUDENT,
+      ROLES.COORDINATOR,
+      ROLES.ADVISOR,
+      ROLES.ADMINISTRATOR,
+    ]) {
+      expect((await withdraw(loginAs(role))).status).toBe(403);
+    }
   });
 });
 

@@ -51,7 +51,7 @@ export const eligibleSwapRequestsQuerySchema = Joi.object({
     .messages({ '*': 'Limit must be a whole number of 1 or more' }),
 });
 
-// REQ-037: the swap request to complete, from the URL.
+// REQ-037, REQ-039: the swap request to act on, from the URL.
 export const swapRequestIdParamsSchema = Joi.object({
   id: Joi.string()
     .pattern(/^[a-f\d]{24}$/i)

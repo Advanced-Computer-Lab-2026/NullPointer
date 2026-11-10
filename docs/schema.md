@@ -42,6 +42,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | `Advisor` (**built**) | An advisor User added to / removed from the advising system. | `user` (unique -> User), `status` (`active`/`removed`), `addedBy` (-> User), `addedAt`, `removedAt`; timestamps and indexes on status | 011-013 |
 | `CalendarConnection` (**built**) | A student's OAuth link to Google Calendar and the events the app made there (REQ-116). Never the calendar password. | `user` (-> User), `provider` (`CALENDAR_PROVIDERS`), `accountEmail`, `tokens` (`access`, `refresh` encrypted by `utils/tokenCrypto.js`, `expiresAt`, `scope`; `select: false`), `calendarId` (`primary`), `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil` (sync lock), `events[]` (`key` = `term:offering:slot:week`, `externalId`); unique on user + provider | 116 |
 | `AdvisorAssignment` (**built**) | Append-only history of which advisor had which student. | `student` (-> Student), `advisor` (-> Advisor), `assignedBy` (-> User), `assignedAt`, `unassignedAt` (empty = current); timestamps and indexes for current student/advisor assignments | 014, 015 |
+| `ExtraHoursRequest` (**built**) | An Advisor's request for extra credit hours for an advising student in one term, then the Coordinator's decision, then the student's settlement. Built to the Sprint 2 contract below; details in "Implemented extra-hours request contract". | `student`, `term`, `advisingSchedule` (optional), `requestedBy` (-> User), `courses[]` (`course` -> Course, `courseCode`, `hours`, `isRepeat`, `rate`, `subtotal`), `totalHours`, `totalCost`, `eligibility`, `status` (`EXTRA_HOURS_DECISION`), `decidedBy`, `decidedAt`, `responseNote`, `settlement` (`status`, `option`, `method`, `financialRecord`), `history[]`; indexes on student + term + status, status + createdAt, requestedBy + createdAt | 083-087, 095, 096, 120; later 088, 090-097 |
 | `GraduationPlan` (**built**) | An advisor's plan that puts every remaining course of an advising student in Winter, Spring or Summer. The advisor chooses each course's term; the server only checks the choice. A draft is visible only to its `advisor`. | `student` (-> Student), `advisor` (-> User, the creator), `status` (`GRADUATION_PLAN_STATUS`: `draft`, `submitted`, `accepted`), `terms[]` (embedded: `order`, `season`, `courseCodes[]`, `creditHours`; at most 3, empty terms are not stored, order and hours are always worked out by the server), `exitExamRequest` (-> ExitExamRequest, empty unless an approved exit exam really replaced the one failed course), `submittedAt`, `decidedBy` (-> User), `decidedAt`, `responseNote`, `history[]` (append-only: `status`, `by`, `at`, `note`); unique on student + advisor while the status is `draft` (partial index: one draft per advisor and student). Rules: [Graduation plans](PROJECT_STRUCTURE.md#graduation-plans-req-103-req-104) | 103, 104; later 105-107, 110-114 |
 | `ExitExamRequest` (**built**, model only) | An advisor's request to cover the one remaining failed course with an exit exam, then the Coordinator's decision. The create and decide endpoints (REQ-108, 109) are not built yet; REQ-103 already reads an `approved` request. | `student` (-> Student), `advisor` (-> User), `courseCode`, `reason`, `status` (`EXIT_EXAM_STATUS`: `pending`, `approved`, `rejected`), `decidedBy` (-> User), `decidedAt`, `responseNote`, `history[]` (append-only: `status`, `by`, `at`, `note`) | 108, 109, 115; read by 103 |
 
@@ -243,6 +244,69 @@ provider (`outlook` stays in `CALENDAR_PROVIDERS`; its endpoints answer 400 "not
 - Every endpoint: Normal and Advising Students only. No notification event and no workflow rule (syncing is not a workflow step).
 - No seed: tokens need a real Google sign-in.
 
+### Implemented extra-hours request contract (REQ-083 to 087, 095, 096, 120)
+
+`server/src/models/ExtraHoursRequest.js` defines collection `extrahoursrequests`, following the `ExtraHoursRequest` row of "New
+collections" below. Routes `server/src/routes/extra-hours.routes.js` (mounted at `/api/extra-hours`), service
+`services/extraHours.service.js`, client `api/extraHours.js` and `src/areas/extraHours.jsx`. Owner: Eslam. The advising-schedule
+model, routes and service are not changed, except that `processingBlockers()` (REQ-081) asks this service.
+
+| Field | Stored type / rule |
+| --- | --- |
+| `student`, `term`, `requestedBy` | Required references to `Student`, `Term` and the Advisor's `User`. |
+| `advisingSchedule` | Optional reference to the student's `AdvisingSchedule` for the term, when a draft exists. |
+| `courses[]` | At least one; no `_id`. `course` (-> Course), `courseCode` (copied), `hours` (the catalogue `creditHours`), `isRepeat` (true when the student has a `failed` or `unattended` `AcademicRecord` for the course), `rate` (`EXTRA_HOURS_RATES`: 1000 repeated, 800 new, EGP per hour), `subtotal` (`hours x rate`). |
+| `totalHours`, `totalCost` | Sums of `courses[].hours` and `courses[].subtotal`, whole hours and whole EGP. |
+| `eligibility` | Each REQ-083 rule as checked when the request was made: `notOnProbation`, `graduatingWithinYear`, `allowance` (`allowedCreditHours(student)`, `null` when the semester has none), `scheduledHours` (hours in the term's draft), `otherExtraHours` (the student's other active requests), `projectedHours`, `maximumHours` (34), `hoursAboveAllowance`, `hoursAboveAllowanceLimit` (3, or `null` when graduating within one year), `passed`. |
+| `status` | `EXTRA_HOURS_DECISION`, default `pending`. `pending` -> `approved` or `rejected` (REQ-087), or `pending` -> `withdrawn` (REQ-096). |
+| `decidedBy`, `decidedAt`, `responseNote` | The decision fields (Sprint 2 convention). `responseNote` is required for a decision, at most 500 characters. A withdrawal sets only `decidedAt`. |
+| `settlement` | Empty until approved: `status` (`SETTLEMENT_STATUS`), `option` (`SETTLEMENT_OPTIONS`), `method` (`PAYMENT_METHODS`), `financialRecord` (-> FinancialRecord). Approval sets `status` = `awaiting_payment_choice`; the settlement flow (REQ-090 to 095) writes the rest. |
+| `history[]` | Append-only, no `_id`: `status` (a decision or a settlement status), `by` (-> User), `at`, `note`. The request adds `pending`; a decision adds `approved` or `rejected` with the note; approval also adds `awaiting_payment_choice` at the same moment with no `by` (it starts automatically). The settlement flow must `$push` each settlement status it sets. Never edit or remove an entry. |
+
+- **Hours rules (REQ-083).** All numbers come from `CREDIT_HOUR_LIMITS` and `allowedCreditHours(student)` from
+  `services/creditRules.service.js` (REQ-059, decision 19). Each course counts once across the draft and the student's active requests
+  (`pending`, or `approved` and not `cancelled` or `refunded`). With `projected = draft hours + other active requests + this request`
+  and `above = projected - allowance`, a request is refused when: the student is on probation (REQ-059 GPA rule or
+  `academicStanding: 'Probation'`); `projected` is over 34; the courses fit within the allowance (`projected <= allowance`: add them to
+  the draft instead); or the student is not graduating within one year and `above` is over 3. A course must exist, be published in the
+  term, not be passed, and not already be in the draft or another active request. "Graduating within one year" is provisional, see
+  "Open questions".
+- **Race-safe.** The request and the approval run inside `runInTransaction()`: they first write the student document (`$currentDate:
+  updatedAt`), so two at the same time conflict and MongoDB retries the second, which then sees the first. Decisions and withdrawals
+  update only with the filter `status: 'pending'`, so a request is decided or withdrawn once.
+- **Endpoints** (all need a login; the role is checked on the server):
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET /students/:studentId/options` | the student's assigned Advisor | REQ-083: the term's requestable courses (`id`, `code`, `name`, `hours`, `isRepeat`, `rate`) and the student's `eligibility` picture. |
+| `POST /students/:studentId` | the student's assigned Advisor | REQ-083: body `{ termId?, courseIds }` (1-10 distinct). Hours, repeat flag and price are worked out by the server. 201. |
+| `GET /` | Coordinator, Advisor, advising student | REQ-084/085/086/095: `parsePage` + `paginate`, reply `{ items, meta }`, newest first. Filters (combined): `studentId` (full or partial ID, digits and a dash), `advisorId`, `status`, `settlementOption`, `settlementStatus` (or `not_started`), `termId`. |
+| `GET /:id` | same as the list | REQ-095: one request with `history` (oldest first). Outside the viewer's scope it answers 404. |
+| `POST /:id/decision` | Coordinator | REQ-087: body `{ decision: 'approved' \| 'rejected', note }`. |
+| `POST /:id/withdraw` | Advisor (the requester or the student's advisor) | REQ-096: pending only; approved, rejected, paid or deferred requests answer 409 (approved ones use the cancellation or refund flow). |
+
+- **Who sees what (REQ-095).** Coordinators: every request. Advisors: their assigned students' requests and the ones they made. An
+  advising student: only their own (the `studentId` search is ignored). Each item also carries `canDecide` and `canWithdraw` for the
+  viewer.
+- **Approval (REQ-087)** checks the rules again against the hours as they are now (the request itself excluded from "other requests")
+  and that the itemized cost still equals `totalCost`; otherwise 409 with the reason. It does not activate the hours or add the courses
+  to the schedule: settlement does (REQ-092). Rejection and withdrawal keep the request (deactivate, never delete); it then no longer
+  counts toward the limits.
+- **After saving** (outside the transaction): `recomputeWorkflowState(student)`; a request sends `extraHours.requested` (REQ-120, every
+  active Coordinator except the actor); a decision sends `extraHours.decided` to the student. Withdrawal sends nothing (no event yet).
+- **Workflow.** `services/workflowRules/approval.rule.js` (priority 50): `Pending Approval` / `Approval pending` while a request of the
+  student is `pending`. After approval, `settlement.rule.js` (Omar Ahmed) decides `Awaiting Payment Choice`.
+- **Processing (REQ-081).** `processingBlockers()` in the advising-schedule service returns `EXTRA_HOURS_PENDING` for a pending request
+  and `EXTRA_HOURS_PAYMENT` for an approved one still `awaiting_payment_choice` in that term. They stop processing, not marking the
+  draft ready for review.
+- **Pages.** `/extra-hours-requests` and `/extra-hours-requests/:id` (Coordinator, Advisor), `/my-extra-hours-requests` and
+  `/my-extra-hours-requests/:id` (advising student). The request dialog is on the advising student page (`advising-students/:id`).
+- **Seed.** `server/seeds/11-extraHours-demo.seed.js`: one request in each state (pending, awaiting payment choice, rejected,
+  withdrawn, paid, deferred) for Winter 2026/2027.
+- **Tests.** `server/tests/extraHours.request.test.js`, `extraHours.list.test.js`, `extraHours.decision.test.js`,
+  `extraHours.rules.test.js`, `coordinatorNotifications.test.js`, the REQ-081 blocker tests in `advisingSchedule.test.js`, and
+  `client/tests/extraHours.test.jsx`.
+
 ### Sprint 2 design (contract)
 
 Every Sprint 2 model is created by its owner (slot from the Sprint 2 assignment) in their own PR. The field lists below
@@ -285,10 +349,10 @@ that file for Sprint 2 constants)
 
 | Model | Owner | Purpose | Key fields | REQ |
 |---|---|---|---|---|
-| `SwapRequest` | Youssef Rafik | A normal student's whole-schedule swap request. | `student`, `term`, `schedule` (-> Schedule, the requester's processed schedule), `fromGroup`, `desiredGroups[]`, `courseCodes[]` (sorted: the exact set used for matching), `status`, `completedBy` (-> Student), `completedAt`, `history[]`; unique on student while `open` (one active request in any term, workbook REQ-035). Built for REQ-035: `POST /api/swap-requests`, `GET /api/swap-requests/current`; the desired groups must be REQ-034 destinations. Built for REQ-036: `GET /api/swap-requests/eligible` (open requests whose desired groups include the viewer's group, with the same course set and term and both schedules processed; the requester stays anonymous). Built for REQ-037: `POST /api/swap-requests/:id/complete` (revalidates, then exchanges both schedules' group and template in one transaction; only the first valid completion succeeds; seat counts do not change) | 035-039 |
+| `SwapRequest` | Youssef Rafik | A normal student's whole-schedule swap request. | `student`, `term`, `schedule` (-> Schedule, the requester's processed schedule), `fromGroup`, `desiredGroups[]`, `courseCodes[]` (sorted: the exact set used for matching), `status`, `completedBy` (-> Student), `completedAt`, `history[]`; unique on student while `open` (one active request in any term, workbook REQ-035). Built for REQ-035: `POST /api/swap-requests`, `GET /api/swap-requests/current`; the desired groups must be REQ-034 destinations. Built for REQ-036: `GET /api/swap-requests/eligible` (open requests whose desired groups include the viewer's group, with the same course set and term and both schedules processed; the requester stays anonymous). Built for REQ-037: `POST /api/swap-requests/:id/complete` (revalidates, then exchanges both schedules' group and template in one transaction; only the first valid completion succeeds; seat counts do not change). Built for REQ-039: `POST /api/swap-requests/:id/withdraw` (only the student's own open request; completed, withdrawn and expired requests cannot be withdrawn) | 035-039 |
 | `SlotChangeRequest` | Youssef Rafik (student side), Aly (staff side) | An advising student's request to change one slot of a Ready for Student Review schedule. | `student`, `advisingSchedule`, `term`, `offering`, `courseCode`, `slotType`, `currentSlotId`, `preferenceNote`, `status`, `replacementSlotId` (set when approved), decision fields, `history[]`; index on status + createdAt | 040-048 |
 | `MandatoryRemovalRequest` | Abdelrahman Ossama | An advisor's request to remove a mandatory course. | `student`, `term`, `courseCode`, `reason`, `note`, `requestedBy` (-> User), `status`, decision fields, `history[]` | 064-069 |
-| `ExtraHoursRequest` | Eslam | An advisor's request for extra credit hours, then the Coordinator's decision, then the student's settlement. | `student`, `term`, `advisingSchedule`, `requestedBy` (-> User), `courses[]` (`courseCode`, `hours`, `isRepeat`, `rate`, `subtotal`), `totalHours`, `totalCost`, `eligibility` (each rule checked and its result), `status` (`EXTRA_HOURS_DECISION`), decision fields, `settlement` (`status`, `option`, `method`, `financialRecord` -> FinancialRecord; empty until approved), `history[]` | 083-088, 090-097 |
+| `ExtraHoursRequest` | Eslam | An advisor's request for extra credit hours, then the Coordinator's decision, then the student's settlement. | `student`, `term`, `advisingSchedule`, `requestedBy` (-> User), `courses[]` (`courseCode`, `hours`, `isRepeat`, `rate`, `subtotal`), `totalHours`, `totalCost`, `eligibility` (each rule checked and its result), `status` (`EXTRA_HOURS_DECISION`), decision fields, `settlement` (`status`, `option`, `method`, `financialRecord` -> FinancialRecord; empty until approved), `history[]`. **Built** for 083-087, 095, 096 (see "Implemented extra-hours request contract"); `eligibility` stores each rule and its numbers, and `advisingSchedule` is optional | 083-088, 090-097 |
 | `FinancialRecord` | Omar Ahmed | One payment, deferred charge or reversal of an extra-hours request. | `student`, `request` (-> ExtraHoursRequest), `option`, `method`, `amount`, `status`, `transactionRef` (gateway or wallet reference, unique when set), `deferredChargeRef` (unique when set), `installment` (`label`, `dueDate`), `paidAt`, `reversal` (`by`, `at`, `reason`, `walletTransaction` -> WalletTransaction). Never card numbers, CVV or gateway passwords | 091-094, 097-102, 127 |
 | `GraduationPlan` | Zeiad | An advisor's plan for the remaining courses of an advising student. **Built** for REQ-103 and 104 (see "Built"). | `student`, `advisor` (-> User, the creator), `status`, `terms[]` (`order`, `season`, `courseCodes[]`, `creditHours`), `exitExamRequest` (-> ExitExamRequest, optional), `submittedAt`, decision fields, `history[]`. A draft is visible only to `advisor`; a rejection returns the plan to `draft` and is kept in `history[]` | 103-107, 110-114 |
 | `ExitExamRequest` | Zeiad | An advisor's request to cover the one remaining failed course with an exit exam. **Model built** (see "Built"); endpoints in 108, 109. | `student`, `advisor` (-> User), `courseCode`, `reason`, `status`, decision fields, `history[]` | 108, 109, 115 |
@@ -323,7 +387,7 @@ is when each one applies. Each area adds one rule file in `server/src/services/w
 | Advising | `Draft` | `Advisor to complete the draft` | `advisingSchedule.rule.js` (Wave 0, built) |
 | Advising | `Ready for Student Review` | `Student review or slot-change request` | `advisingSchedule.rule.js` (Wave 0, built) |
 | Advising | `Change Request Pending` | `Slot-change request decision` | `slotChange.rule.js` (Aly) |
-| Advising | `Pending Approval` | `Approval pending` (a mandatory-removal or extra-hours request waits for the Coordinator) | `approval.rule.js` (Eslam, with Abdelrahman Ossama's removal requests) |
+| Advising | `Pending Approval` | `Approval pending` (a mandatory-removal or extra-hours request waits for the Coordinator) | `approval.rule.js` (Eslam, with Abdelrahman Ossama's removal requests; built for extra-hours requests) |
 | Advising | `Awaiting Payment Choice` | `Student payment choice` | `settlement.rule.js` (Omar Ahmed) |
 | Advising | `Deferred to Next Installment` | `Awaiting settlement (next installment)` | `settlement.rule.js` (Omar Ahmed) |
 | Advising | `Ready to Process` | `Advisor to process the schedule` | `readyToProcess.rule.js` (Youssef Roshdy) |
@@ -364,6 +428,8 @@ erDiagram
   AdvisingSchedule ||--o{ SlotChangeRequest : "changes a slot of"
   Student ||--o{ MandatoryRemovalRequest : "subject of"
   Student ||--o{ ExtraHoursRequest : "subject of"
+  Term ||--o{ ExtraHoursRequest : "for"
+  AdvisingSchedule |o--o{ ExtraHoursRequest : "term draft"
   ExtraHoursRequest ||--o{ FinancialRecord : "settled by"
   Student ||--o{ FinancialRecord : "owes or paid"
   FinancialRecord }o--o| WalletTransaction : "refund credit"
@@ -457,5 +523,10 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - **Cancelled extra-hours request (REQ-102).** The refund needs an "eligible cancelled request", but no requirement says how an
   approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
 - **"Graduating within one year" (REQ-083).** How the system decides it (remaining credit hours, a graduation plan, a flag).
+  Provisional in the code: `currentSemester` 7 or later (`isGraduatingWithinYear()` in `extraHours.service.js`, one place to change).
+- **Notify the Advisor of the extra-hours decision (REQ-087).** `extraHours.decided` is written for the student ("Choose how to pay").
+  An Advisor-facing event (for example `extraHours.decidedForAdvisor`: "The Coordinator approved/rejected your extra-hours request for
+  <student>") needs to be added to `notificationEvents.js` by Khalid; the service then sends it next to the student's one.
+- **Withdrawn extra-hours request (REQ-096).** No notification event exists for it; ask Khalid if the Coordinator should be told.
 - **Two consecutive probation semesters (REQ-118).** Which data decides it (`AcademicRecord` per season, or a stored standing history).
 - **Blocking step values.** The workbook does not define them; the Sprint 2 proposal is in the workflow table above.

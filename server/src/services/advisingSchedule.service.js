@@ -12,9 +12,11 @@ import {
   SLOT_TYPE_VALUES,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
+import { pendingSlotChangeBlockers } from './slotChangeRequest.service.js';
 import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js';
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
+import { extraHoursProcessingBlockers } from './extraHours.service.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -268,7 +270,7 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
+function presentDraft(student, term, schedule, { offeringsById, coursesById, blockers }) {
   const sessions = toSessions(schedule, offeringsById, coursesById);
   const catalogue = [...offeringsById.values()]
     .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
@@ -307,14 +309,17 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById }) {
     registered: summarizeCourses(sessions),
     offerings: catalogue,
     // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
-    readiness: readinessOf(schedule, term, { offeringsById, coursesById }),
+    readiness: readinessOf(schedule, term, { offeringsById, coursesById, blockers }),
   };
 }
 
 // GET: the draft as saved so far, with the term's offerings to pick from.
 export async function getDraft(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
-  return presentDraft(student, term, schedule, await offeringsFor(term, schedule.entries));
+  return presentDraft(student, term, schedule, {
+    ...(await offeringsFor(term, schedule.entries)),
+    blockers: await processingBlockers(schedule),
+  });
 }
 
 // Checks the picked slots against the term's published offerings and builds the entries to store.
@@ -385,14 +390,14 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }
 
 // REQ-081: things outside the schedule itself that must be settled before it can be processed.
-// Pending slot-change requests (REQ-040) and unresolved extra-hours approvals or payment choices
-// (REQ-083 to REQ-092) are not built yet; their owners add their checks here, as { code, message }.
-function processingBlockers() {
-  return [];
+// Extra hours (REQ-083 to 092): a request waiting for the Coordinator or for the student's payment choice.
+// Pending slot-change requests (REQ-040) are checked by pendingSlotChangeBlockers() in processSchedule.
+async function processingBlockers(schedule) {
+  return extraHoursProcessingBlockers(schedule.student, schedule.term);
 }
 
 // ---------------------------------------------------------------------------
@@ -497,13 +502,15 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
   return issues;
 }
 
+// `catalogue.blockers` (processingBlockers) only stop processing; they do not stop marking the draft ready.
 function readinessOf(schedule, term, catalogue) {
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  const issues = validateDraft(schedule, term, catalogue);
+  const blockers = catalogue.blockers ?? [];
+  const ready = schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW;
   const canMark =
     schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term) && !issues.length;
-  const canProcess =
-    schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && !issues.length;
-  return { canMarkReady: canMark, canProcess, issues };
+  const canProcess = ready && !issues.length && !blockers.length;
+  return { canMarkReady: canMark, canProcess, issues: ready ? [...issues, ...blockers] : issues };
 }
 
 // POST: mark the saved draft Ready for Student Review. The student can then see it (read-only).
@@ -542,7 +549,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW);
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }
 
 // ---------------------------------------------------------------------------
@@ -561,7 +568,11 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries);
-  const issues = [...validateDraft(schedule, term, catalogue), ...processingBlockers(schedule)];
+  const issues = [
+    ...validateDraft(schedule, term, catalogue),
+    ...(await processingBlockers(schedule)), // REQ-083 to 092: open extra-hours requests
+    ...(await pendingSlotChangeBlockers(schedule._id)), // REQ-040
+  ];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule cannot be processed yet',
@@ -598,5 +609,5 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
 }
