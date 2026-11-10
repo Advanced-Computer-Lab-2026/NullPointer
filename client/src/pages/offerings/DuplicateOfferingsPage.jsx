@@ -23,25 +23,16 @@ import {
 
 const termLabel = (term) => `${term.academicYear} ${term.season}`;
 
-const offeringLabel = (offering) => {
-  const course = offering?.course;
-  if (typeof course === 'object') return course.code ?? course.name ?? 'Course';
-  return offering?.courseCode ?? 'Course';
-};
+const courseLabel = (item) => item.course?.code ?? 'Course';
 
 const conflictDetails = (conflict) => {
-  const time = [conflict.day, conflict.startTime && conflict.endTime ? `${conflict.startTime}–${conflict.endTime}` : conflict.startTime]
-    .filter(Boolean)
-    .join(', ');
-  const resources = [conflict.room && `Room ${conflict.room}`, ...(conflict.instructors ?? []).map((instructor) => `Instructor ${instructor}`)]
-    .filter(Boolean)
-    .join('; ');
-  return [resources, time].filter(Boolean).join(' — ') || 'Review the copied teaching groups.';
+  const clash = conflict.type === 'room'
+    ? `Room ${conflict.room}`
+    : `Instructor ${(conflict.instructors ?? []).join(', ')}`;
+  return `${clash} clashes with ${conflict.againstCourse?.code ?? 'another course'} on ${conflict.day}, ${conflict.startTime}–${conflict.endTime}`;
 };
 
-const skippedReason = (reason) => (
-  reason === 'already_exists_in_target' ? 'Already exists in the target term' : reason ?? 'Already exists in the target term'
-);
+const skippedReason = () => 'Already exists in the target term';
 
 // REQ-024: Administrators copy a past term's offering structures into an existing target term.
 export default function DuplicateOfferingsPage() {
@@ -54,6 +45,7 @@ export default function DuplicateOfferingsPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [result, setResult] = useState(null);
 
   const loadTerms = useCallback(() => {
@@ -76,8 +68,13 @@ export default function DuplicateOfferingsPage() {
   const sourceTerm = termsState.terms.find((term) => term._id === sourceTermId);
   const targetTerm = termsState.terms.find((term) => term._id === targetTermId);
 
+  // The source must start before the target, so each list only offers terms that fit the other choice.
+  const sourceOptions = termsState.terms.filter((term) => !targetTerm || new Date(term.termStart) < new Date(targetTerm.termStart));
+  const targetOptions = termsState.terms.filter((term) => !sourceTerm || new Date(term.termStart) > new Date(sourceTerm.termStart));
+
   const reviewCopy = (event) => {
     event.preventDefault();
+    setSubmitError('');
     const errors = {};
     if (!sourceTermId) errors.sourceTermId = 'Choose the term to copy from.';
     if (!targetTermId) errors.targetTermId = 'Choose the target term.';
@@ -90,6 +87,7 @@ export default function DuplicateOfferingsPage() {
 
   const copyOfferings = async () => {
     setCopying(true);
+    setSubmitError('');
     try {
       const nextResult = await duplicateOfferings({ sourceTermId, targetTermId });
       setResult(nextResult);
@@ -97,7 +95,9 @@ export default function DuplicateOfferingsPage() {
       notify.success(`${nextResult.summary?.copied ?? nextResult.created?.length ?? 0} draft offering(s) copied.`);
     } catch (error) {
       setConfirmOpen(false);
-      notify.error(getErrorMessage(error));
+      const message = getErrorMessage(error);
+      setSubmitError(message);
+      notify.error(message);
     } finally {
       setCopying(false);
     }
@@ -138,13 +138,14 @@ export default function DuplicateOfferingsPage() {
                 value={sourceTermId}
                 onChange={(event) => {
                   setSourceTermId(event.target.value);
+                  setSubmitError('');
                   setFieldErrors((errors) => ({ ...errors, sourceTermId: '' }));
                 }}
                 error={Boolean(fieldErrors.sourceTermId)}
                 helperText={fieldErrors.sourceTermId || 'Choose the previous Winter, Spring or Summer term to copy.'}
                 disabled={copying}
               >
-                {termsState.terms.map((term) => <MenuItem key={term._id} value={term._id}>{termLabel(term)}</MenuItem>)}
+                {sourceOptions.map((term) => <MenuItem key={term._id} value={term._id}>{termLabel(term)}</MenuItem>)}
               </TextField>
               <TextField
                 select
@@ -153,14 +154,16 @@ export default function DuplicateOfferingsPage() {
                 value={targetTermId}
                 onChange={(event) => {
                   setTargetTermId(event.target.value);
+                  setSubmitError('');
                   setFieldErrors((errors) => ({ ...errors, targetTermId: '' }));
                 }}
                 error={Boolean(fieldErrors.targetTermId)}
                 helperText={fieldErrors.targetTermId || 'Copied offerings are created as unpublished drafts in this existing term.'}
                 disabled={copying}
               >
-                {termsState.terms.map((term) => <MenuItem key={term._id} value={term._id}>{termLabel(term)}</MenuItem>)}
+                {targetOptions.map((term) => <MenuItem key={term._id} value={term._id}>{termLabel(term)}</MenuItem>)}
               </TextField>
+              {submitError && <InlineAlert severity="error" title="Could not copy offerings">{submitError}</InlineAlert>}
               <InlineAlert severity="info" title="What will be copied">
                 Courses, instructors, eligible groups and lecture, tutorial and lab structures are copied. Students, assignment counts, remaining capacity, schedules, requests, publication and activity history are not copied.
               </InlineAlert>
@@ -196,7 +199,7 @@ export default function DuplicateOfferingsPage() {
           <SectionCard title="Copied drafts" description="These offerings remain unpublished until an administrator reviews and publishes them." flush>
             <DataTable
               columns={[
-                { key: 'course', header: 'Course', render: offeringLabel },
+                { key: 'course', header: 'Course', render: courseLabel },
                 { key: 'instructors', header: 'Instructors', render: (offering) => (offering.instructors ?? []).join(', ') || '-' },
                 { key: 'slots', header: 'Teaching groups', render: (offering) => offering.slots?.length ?? 0 },
                 { key: 'status', header: 'Status', render: () => <StatusChip status="Draft" /> },
@@ -211,9 +214,10 @@ export default function DuplicateOfferingsPage() {
             <SectionCard title="Skipped offerings" description="These offerings already exist in the target term and were not overwritten." flush>
               <DataTable
                 columns={[
-                  { key: 'course', header: 'Course', render: (item) => offeringLabel(item) },
-                  { key: 'reason', header: 'Reason', render: (item) => skippedReason(item.reason) },
+                  { key: 'course', header: 'Course', render: courseLabel },
+                  { key: 'reason', header: 'Reason', render: skippedReason },
                 ]}
+                getRowId={(item) => item.course.id}
                 rows={skipped}
                 emptyTitle="No skipped offerings"
               />
@@ -224,10 +228,11 @@ export default function DuplicateOfferingsPage() {
             <SectionCard title="Conflicts to resolve" description="Room or instructor conflicts were flagged for review; copied drafts remain unpublished." flush>
               <DataTable
                 columns={[
-                  { key: 'course', header: 'Course', render: (item) => offeringLabel(item) },
-                  { key: 'type', header: 'Conflict', render: (item) => item.type ?? item.kind ?? 'Scheduling conflict' },
-                  { key: 'details', header: 'Details', render: (item) => item.message ?? item.details ?? conflictDetails(item) },
+                  { key: 'course', header: 'Course', render: courseLabel },
+                  { key: 'type', header: 'Conflict', render: (item) => (item.type === 'room' ? 'Room' : 'Instructor') },
+                  { key: 'details', header: 'Details', render: conflictDetails },
                 ]}
+                getRowId={(item) => `${item.offeringId}-${item.type}-${item.againstCourse.id}-${item.day}-${item.startTime}-${item.room ?? item.instructors.join()}`}
                 rows={conflicts}
                 emptyTitle="No conflicts found"
               />
