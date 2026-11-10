@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Stack, Typography } from '@mui/material';
+import { Button, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
@@ -8,6 +8,8 @@ import {
   getAdvisingStudentSummary,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
+import useAuth from '../../hooks/useAuth';
+import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
 import {
   DetailsList,
   ErrorState,
@@ -61,8 +63,11 @@ function describeBachelorProject(project) {
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
 // REQ-059: advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility.
+// REQ-083: the student's assigned advisor can request extra credit hours for them.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
   // The result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [data, setData] = useState({ id: null, student: null, summary: null, prefs: null, error: '' });
@@ -89,15 +94,36 @@ export default function AdvisingStudentDetailsPage() {
   const { student, summary, prefs } = data;
   const reasons = summary.advisingReason ?? [];
 
+  // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
+  const myId = user?.id ?? user?._id;
+  const advisorId = student.advisor?._id ?? student.advisor?.id;
+  const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
+
   return (
     <PageContainer>
       <PageHeader
         title={student.user?.fullName}
         description="Advising summary, student details and scheduling preferences."
         meta={<StatusChip status={student.workflowStatus} />}
+        actions={
+          isAssignedAdvisor && (
+            <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
+              Request extra hours
+            </Button>
+          )
+        }
       />
 
-     
+      <SectionCard title="Advising summary" description="Calculated by the system from the student's records.">
+        <DetailsList
+          items={[
+            { label: 'Advising reasons', value: reasons.length ? reasons.join(', ') : 'None' },
+            { label: 'Credit-hour allowance', value: describeAllowance(summary.creditHourAllowance) },
+            { label: 'Schedule status', value: summary.scheduleStatus },
+            { label: 'Bachelor-project eligibility', value: describeBachelorProject(summary.bachelorProject) },
+          ]}
+        />
+      </SectionCard>
 
       <SectionCard title="Student details">
         <DetailsList
@@ -155,6 +181,13 @@ export default function AdvisingStudentDetailsPage() {
           </Stack>
         )}
       </SectionCard>
+
+      <RequestExtraHoursDialog
+        open={extraHoursOpen}
+        studentId={student.studentId}
+        onClose={() => setExtraHoursOpen(false)}
+        onRequested={() => setExtraHoursOpen(false)}
+      />
     </PageContainer>
   );
 }
