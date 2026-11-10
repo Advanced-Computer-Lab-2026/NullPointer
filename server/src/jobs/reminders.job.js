@@ -6,13 +6,18 @@ import Term from '../models/Term.js';
 import User from '../models/User.js';
 import { notifyEvent } from '../services/notification.service.js';
 
+// The reminder is sent only in the last 7 days before the advising deadline.
+export const REMINDER_WINDOW_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // Extracts a stable id from either a populated document or an ObjectId.
 const idOf = (value) => String(value?._id ?? value ?? '');
 
 // Builds the once-per-term key for a recipient's advising-deadline reminder.
 const reminderKey = (termId, userId) => `${REMINDER_KINDS.ADVISING_DEADLINE}:${termId}:${userId}`;
 
-// Reserves a recipient's reminder before notifying so concurrent job runs cannot duplicate it.
+// Reserves a recipient's reminder before notifying so concurrent job runs cannot duplicate it,
+// and releases the reservation if the notification was not delivered.
 async function sendReminder(term, userId, count, now) {
   const key = reminderKey(term._id, userId);
   try {
@@ -28,17 +33,30 @@ async function sendReminder(term, userId, count, now) {
     throw error;
   }
 
-  await notifyEvent('advising.deadlineReminder', {
-    users: [userId],
-    count,
-    deadline: new Date(term.advisingDeadline).toISOString(),
-  });
+  let result;
+  try {
+    result = await notifyEvent('advising.deadlineReminder', {
+      users: [userId],
+      count,
+      deadline: new Date(term.advisingDeadline).toISOString(),
+    });
+  } catch (error) {
+    await ReminderLog.deleteOne({ key });
+    throw error;
+  }
+  // A failed delivery is not recorded as sent, so the next run inside the 7-day window tries again.
+  if (!result?.sent) {
+    await ReminderLog.deleteOne({ key });
+    return false;
+  }
   return true;
 }
 
-// Sends one reminder per eligible advisor and coordinator for the current still-open advising term.
+// Sends one reminder per eligible advisor and coordinator for an advising term whose deadline is within the next 7 days.
 export async function runAdvisingDeadlineReminders(now = new Date()) {
-  const term = await Term.findOne({ advisingDeadline: { $gt: now } })
+  const term = await Term.findOne({
+    advisingDeadline: { $gt: now, $lte: new Date(now.getTime() + REMINDER_WINDOW_DAYS * DAY_MS) },
+  })
     .sort({ advisingDeadline: 1 })
     .lean();
   if (!term) return { term: null, sent: 0 };
