@@ -97,16 +97,7 @@ export default function AdvisingStudentDetailsPage() {
         meta={<StatusChip status={student.workflowStatus} />}
       />
 
-      <SectionCard title="Advising summary" description="Calculated by the system from the student's records.">
-        <DetailsList
-          items={[
-            { label: 'Advising reasons', value: reasons.length ? reasons.join(', ') : 'None' },
-            { label: 'Credit-hour allowance', value: describeAllowance(summary.creditHourAllowance) },
-            { label: 'Schedule status', value: summary.scheduleStatus },
-            { label: 'Bachelor-project eligibility', value: describeBachelorProject(summary.bachelorProject) },
-          ]}
-        />
-      </SectionCard>
+     
 
       <SectionCard title="Student details">
         <DetailsList
