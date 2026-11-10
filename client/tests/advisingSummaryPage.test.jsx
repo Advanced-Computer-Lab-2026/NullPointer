@@ -103,6 +103,23 @@ describe('Advising summary: the summary of one student', () => {
     expect(screen.getByText('None')).toBeTruthy();
   });
 
+  it('explains why a student is eligible, including the failed courses that are allowed', async () => {
+    getAdvisingStudentSummary.mockResolvedValue(
+      summary({ bachelorProject: { eligible: true, reasons: [], failedCourses: ['CSEN 602'] } }),
+    );
+    renderAt('/advising-summary/s1');
+    expect(await screen.findByText('Why this student is eligible for the bachelor project')).toBeTruthy();
+    expect(screen.getByText(/1 failed \(CSEN 602\); up to two failed courses are allowed/)).toBeTruthy();
+  });
+
+  it('explains an eligible student with no failed courses', async () => {
+    getAdvisingStudentSummary.mockResolvedValue(
+      summary({ bachelorProject: { eligible: true, reasons: [], failedCourses: [] } }),
+    );
+    renderAt('/advising-summary/s1');
+    expect(await screen.findByText('All courses of semesters 1 to 6 are passed.')).toBeTruthy();
+  });
+
   it('lists why a student is not eligible for the bachelor project', async () => {
     getAdvisingStudentSummary.mockResolvedValue(
       summary({

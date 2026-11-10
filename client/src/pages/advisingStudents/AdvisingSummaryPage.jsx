@@ -141,6 +141,18 @@ function SummaryView({ id }) {
               </Stack>
             </InlineAlert>
           )}
+          {project?.eligible && (
+            <InlineAlert severity="success" title="Why this student is eligible for the bachelor project">
+              <Stack spacing={0.5}>
+                <Typography variant="body2">All English courses, including RPW, are passed.</Typography>
+                <Typography variant="body2">
+                  {project.failedCourses?.length
+                    ? `All other courses of semesters 1 to 6 are completed. ${project.failedCourses.length} failed (${project.failedCourses.join(', ')}); up to two failed courses are allowed.`
+                    : 'All courses of semesters 1 to 6 are passed.'}
+                </Typography>
+              </Stack>
+            </InlineAlert>
+          )}
         </Stack>
       </SectionCard>
     </PageContainer>
