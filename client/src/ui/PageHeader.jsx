@@ -11,24 +11,24 @@ export default function PageHeader({ title, description, actions, meta, headingC
       sx={{ justifyContent: 'space-between', alignItems: { md: 'flex-end' } }}
     >
       <Box sx={{ minWidth: 0 }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.75 }}>
           <Typography
             variant={headingComponent === 'h1' ? 'h4' : 'h5'}
             component={headingComponent}
-            sx={{ lineHeight: 1.15 }}
+            sx={{ lineHeight: 1.1 }}
           >
             {title}
           </Typography>
           {meta}
         </Stack>
         {description && (
-          <Typography color="text.secondary" sx={{ mt: 0.75, maxWidth: 680 }}>
+          <Typography color="text.secondary" sx={{ mt: 1, maxWidth: 720 }}>
             {description}
           </Typography>
         )}
       </Box>
       {actions && (
-        <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: 'wrap', rowGap: 1 }}>
+        <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           {actions}
         </Stack>
       )}
