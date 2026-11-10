@@ -21,4 +21,16 @@ export const env = {
   jwtSecret: required('JWT_SECRET', 'test-secret'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1d',
   seedPassword: process.env.SEED_PASSWORD || 'Password123!',
+  // REQ-116: Google Calendar OAuth client. Optional: without it the server runs and calendar sync says it is not set up.
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    redirectUri:
+      process.env.GOOGLE_REDIRECT_URI ||
+      `${process.env.CLIENT_URL || 'http://localhost:5173'}/my-schedule`,
+  },
 };
+
+// True when the Google Calendar OAuth client is filled in (REQ-116).
+export const isGoogleCalendarConfigured = () =>
+  Boolean(env.google.clientId && env.google.clientSecret && env.google.redirectUri);
