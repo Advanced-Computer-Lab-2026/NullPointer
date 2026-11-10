@@ -26,6 +26,12 @@ router.get('/filter',
   advisingStudentsController.filterAdvisingStudents
 ); // REQ-052
 
+router.get('/find',
+  authenticate,
+  authorize(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR),
+  advisingStudentsController.findAdvisingStudentByStudentId
+); // REQ-059
+
 router.get('/:id',
   authenticate,
   authorize(ROLES.ADVISOR),

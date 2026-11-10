@@ -1,6 +1,6 @@
 import Student from '../models/Student.js';
 import User from '../models/User.js';
-import { ADVISING_BLOCKING_STEPS, BLOCKING_STEP_NONE, ROLES } from '../config/constants.js';
+import { ADVISING_BLOCKING_STEPS, BLOCKING_STEP_NONE, ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
 import mongoose from 'mongoose';
 import { ApiError } from '../utils/ApiError.js';
 import Preference from '../models/Preference.js';
@@ -173,17 +173,39 @@ export const getAdvisingStudentSummary = async (studentId) => {
   if(!mongoose.isValidObjectId(studentId)) 
     throw ApiError.badRequest('Invalid student id');
 
-  const student = await Student.findById(studentId).populate('user', 'role').lean();
+  const student = await Student.findById(studentId).populate('user', 'fullName email role').lean();
 
   if(!student || student.user?.role !== ROLES.ADVISING_STUDENT) 
     throw ApiError.notFound('Advising student not found');
 
-  return {
-    advisingReason: student.advisingReasons ?? []
-    , creditHourAllowance: getCreditHourAllowance(student) ,
-    scheduleStatus: student.workflowStatus || 'Not Started', 
-    bachelorProject: await getBachelorProjectEligibility(student)
+   return {
+    student: {
+      studentId: student.studentId,
+      fullName: student.user.fullName,
+      email: student.user.email,
+      major: student.major,
+      currentSemester: student.currentSemester,
+    },
+    advisingReason: student.advisingReasons ?? [],
+    creditHourAllowance: getCreditHourAllowance(student),
+    scheduleStatus: student.workflowStatus || 'Not Started',
+    bachelorProject: await getBachelorProjectEligibility(student),
+  };
 
+};
+
+
+// REQ-059: find ONE advising student by exact student ID. It returns no list (the list is REQ-050, advisors only).
+export const findAdvisingStudentByStudentId = async (studentId) => {
+  const code = asText(studentId);
+  if (!code || !STUDENT_ID_REGEX.test(code)) {
+    throw ApiError.badRequest('Enter a student ID like 64-10001');
   }
 
+  const student = await Student.findOne({ studentId: code }).populate('user', 'fullName role').lean();
+  if (!student || student.user?.role !== ROLES.ADVISING_STUDENT) {
+    throw ApiError.notFound('No advising student has this student ID');
+  }
+
+  return { id: student._id, studentId: student.studentId, fullName: student.user.fullName };
 };
