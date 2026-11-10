@@ -4,10 +4,12 @@ import { Box, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { friendlyError } from '../../utils/friendlyError';
 import { getAcademicHistory } from '../../api/academicHistory';
+import DeleteDraftButton from './DeleteDraftButton';
 import {
   createGraduationPlan,
   getApprovedExitExam,
   getDraftGraduationPlan,
+  getPlanTerms,
   updateGraduationPlan,
 } from '../../api/graduationPlans';
 import {
@@ -23,9 +25,6 @@ import {
   useNotify,
 } from '../../ui';
 
-// The three terms of a plan, in order. The credit-hour limit is NOT known here: the server checks it and says so.
-const SEASONS = ['Winter', 'Spring', 'Summer'];
-
 // Cancel leaves the page for Home: it is the one page that always makes sense, whatever the advisor was doing.
 const HOME = '/';
 
@@ -38,22 +37,30 @@ const splitProblems = (message) =>
 
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : null);
 
-// The choices a saved draft holds (course code -> season), only for courses that are still remaining.
-function choicesFromDraft(draft, remainingCourses) {
+// A term is chosen as "Season|semester" (the value of a select); "Winter 9" is how it is shown.
+const termKey = (term) => `${term.season}|${term.semester}`;
+const termLabel = (term) => `${term.season} ${term.semester}`;
+
+// The choices a saved draft holds (course code -> term key), only for courses that are still remaining and terms
+// that are still ahead of the student.
+function choicesFromDraft(draft, remainingCourses, plannedTerms) {
   const codes = new Set(remainingCourses.map((course) => course.code));
+  const keys = new Set(plannedTerms.map(termKey));
   const choices = {};
   for (const term of draft?.terms ?? []) {
+    if (!keys.has(termKey(term))) continue;
     for (const code of term.courseCodes ?? []) {
-      if (codes.has(code)) choices[code] = term.season;
+      if (codes.has(code)) choices[code] = termKey(term);
     }
   }
   return choices;
 }
 
-// REQ-103 and REQ-104: an advisor creates, or later updates, the graduation plan of one of their advising students.
-// The advisor puts every remaining course in Winter, Spring or Summer (only the seasons the course is offered in); the
-// server checks the seasons, the prerequisite order and the credit-hour limit of each term and saves the plan as a
-// draft that only this advisor sees. When the student already has a draft, it opens here and can be changed and saved.
+// REQ-103 and REQ-104: an advisor creates, or later updates, the graduation plan of an advising student. The advisor
+// puts every remaining course in one of the student's remaining terms (from the semester after the current one up to
+// semester 10, with one Summer after each Spring); a course can only go in a term of a season it is offered in. The
+// server checks the prerequisite order and each term's credit-hour limit and saves the plan as a draft that only this
+// advisor sees. When this advisor already saved a draft for the student, it opens here and can be changed and saved.
 export default function NewGraduationPlanPage() {
   const navigate = useNavigate();
   const notify = useNotify();
@@ -62,8 +69,9 @@ export default function NewGraduationPlanPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState(null); // { studentName, remainingCourses, remainingNote, exitExam }
-  const [choices, setChoices] = useState({}); // course code -> season ('' = not assigned)
+  // { studentName, currentSemester, remainingCourses, remainingNote, exitExam, plannedTerms }
+  const [history, setHistory] = useState(null);
+  const [choices, setChoices] = useState({}); // course code -> term key ('' = not assigned)
   const [problems, setProblems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(null); // the saved draft plan: found when the student was loaded, or just saved
@@ -81,7 +89,16 @@ export default function NewGraduationPlanPage() {
     setFieldErrors({});
   };
 
-  // Step 1: the student's remaining courses (REQ-054), the approved exit exam and the draft saved earlier, if any.
+  // REQ-105: the draft was deleted, so the same student opens again in new-plan mode with nothing chosen.
+  const backToNewPlan = () => {
+    setDraft(null);
+    setFoundEarlier(false);
+    setChoices({});
+    setProblems([]);
+  };
+
+  // Step 1: the student's remaining courses (REQ-054), remaining terms with their limits, the approved exit exam and
+  // the draft this advisor saved earlier, if any.
   const loadCourses = async (event) => {
     event.preventDefault();
     const ref = studentId.trim();
@@ -96,19 +113,22 @@ export default function NewGraduationPlanPage() {
     setFoundEarlier(false);
     setProblems([]);
     try {
-      const [data, exitExam, saved] = await Promise.all([
+      const [data, plannedTerms, exitExam, saved] = await Promise.all([
         getAcademicHistory(ref),
+        getPlanTerms(ref),
         getApprovedExitExam(ref),
         getDraftGraduationPlan(ref),
       ]);
       const remainingCourses = data.remainingCourses ?? [];
       setHistory({
         studentName: data.student?.fullName ?? ref,
+        currentSemester: data.student?.currentSemester ?? null,
         remainingCourses,
         remainingNote: data.remainingNote ?? null,
         exitExam,
+        plannedTerms: plannedTerms ?? [],
       });
-      setChoices(choicesFromDraft(saved, remainingCourses));
+      setChoices(choicesFromDraft(saved, remainingCourses, plannedTerms ?? []));
       setDraft(saved);
       setFoundEarlier(Boolean(saved));
     } catch (error) {
@@ -120,6 +140,7 @@ export default function NewGraduationPlanPage() {
   };
 
   const remaining = history?.remainingCourses ?? [];
+  const plannedTerms = history?.plannedTerms ?? [];
   // An approved exit exam only counts for a FAILED remaining course (the server applies the same rule).
   const exitExam = history?.exitExam ?? null;
   const covered = exitExam
@@ -129,34 +150,39 @@ export default function NewGraduationPlanPage() {
           course.status === 'failed',
       )
     : null;
-  const chooseSeason = (code, season) => {
-    setChoices((current) => ({ ...current, [code]: season }));
+  const chooseTerm = (code, key) => {
+    setChoices((current) => ({ ...current, [code]: key }));
     setProblems([]);
   };
 
-  // Courses of the saved draft that are not remaining any more (for example passed since): saving drops them.
+  // Courses of the saved draft that are not remaining any more (for example passed since), or that sit in a term that
+  // is no longer ahead of the student: saving drops them.
   const remainingCodes = new Set(remaining.map((course) => course.code));
-  const staleCodes = (draft?.terms ?? [])
-    .flatMap((term) => term.courseCodes ?? [])
-    .filter((code) => !remainingCodes.has(code));
+  const plannedKeys = new Set(plannedTerms.map(termKey));
+  const staleCodes = (draft?.terms ?? []).flatMap((term) =>
+    (term.courseCodes ?? []).filter(
+      (code) => !remainingCodes.has(code) || !plannedKeys.has(termKey(term)),
+    ),
+  );
 
-  // What each term holds so far, from the choices.
-  const termSummaries = SEASONS.map((season) => {
-    const courses = remaining.filter((course) => choices[course.code] === season);
+  // What each remaining term holds so far, from the choices.
+  const termSummaries = plannedTerms.map((term) => {
+    const courses = remaining.filter((course) => choices[course.code] === termKey(term));
     return {
-      season,
+      ...term,
       courseCodes: courses.map((course) => course.code),
       creditHours: courses.reduce((sum, course) => sum + course.creditHours, 0),
     };
   });
 
-  // Step 2: create the plan, or save the changes of the draft. Empty seasons are not sent.
+  // Step 2: create the plan, or save the changes of the draft. Empty terms are not sent.
   const savePlan = async (event) => {
     event.preventDefault();
     const terms = termSummaries
       .filter((term) => term.courseCodes.length > 0)
-      .map(({ season, courseCodes }) => ({ season, courseCodes }));
-    // A draft may be unfinished (even empty); a new plan needs at least one course.
+      .map(({ season, semester, courseCodes }) => ({ season, semester, courseCodes }));
+    // Creating needs at least one course here. For an update the server decides, because the failed course of an
+    // approved exit exam may be the only one without a term. It lists every course that still needs one.
     if (!draft && terms.length === 0) {
       setProblems(['Assign at least one course to a term']);
       return;
@@ -164,11 +190,19 @@ export default function NewGraduationPlanPage() {
     setSaving(true);
     setProblems([]);
     try {
-      const saved = draft
-        ? await updateGraduationPlan(draft._id, terms)
-        : await createGraduationPlan(studentId.trim(), terms);
-      notify.success(draft ? 'Graduation plan updated' : 'Graduation plan created as a draft');
-      setDraft(saved);
+      if (draft) {
+        const { plan, changed } = await updateGraduationPlan(draft._id, terms);
+        if (changed) {
+          notify.success('Graduation plan updated');
+          setDraft(plan);
+        } else {
+          notify.info('Nothing to update: the plan already has these courses in these terms');
+        }
+      } else {
+        const created = await createGraduationPlan(studentId.trim(), terms);
+        notify.success('Graduation plan created as a draft');
+        setDraft(created);
+      }
     } catch (error) {
       const message = friendlyError(error);
       setProblems(splitProblems(message));
@@ -207,14 +241,14 @@ export default function NewGraduationPlanPage() {
     {
       key: 'term',
       header: 'Term',
-      width: 170,
+      width: 180,
       render: (course) => (
         <TextField
           select
           size="small"
           fullWidth
           value={choices[course.code] ?? ''}
-          onChange={(event) => chooseSeason(course.code, event.target.value)}
+          onChange={(event) => chooseTerm(course.code, event.target.value)}
           slotProps={{
             htmlInput: { 'aria-label': `Term for ${course.code}` },
             select: { displayEmpty: true },
@@ -223,19 +257,26 @@ export default function NewGraduationPlanPage() {
           <MenuItem value="">
             {course.code === covered?.code ? 'Covered by exit exam' : 'Not assigned'}
           </MenuItem>
-          {SEASONS.filter((season) => course.offeringSeasons?.includes(season)).map((season) => (
-            <MenuItem key={season} value={season}>
-              {season}
-            </MenuItem>
-          ))}
+          {/* Only the remaining terms of a season the course is offered in. */}
+          {plannedTerms
+            .filter((term) => course.offeringSeasons?.includes(term.season))
+            .map((term) => (
+              <MenuItem key={termKey(term)} value={termKey(term)}>
+                {termLabel(term)}
+              </MenuItem>
+            ))}
         </TextField>
       ),
     },
   ];
 
   const planColumns = [
-    { key: 'order', header: 'Term', width: 90, render: (row) => `Term ${row.order}` },
-    { key: 'season', header: 'Season' },
+    { key: 'order', header: 'Order', width: 90, render: (row) => `Term ${row.order}` },
+    {
+      key: 'term',
+      header: 'Term',
+      render: (row) => (row.semester ? termLabel(row) : row.season),
+    },
     { key: 'courses', header: 'Courses', render: (row) => row.courseCodes.join(', ') },
     { key: 'creditHours', header: 'Credit hours', align: 'right' },
   ];
@@ -244,6 +285,7 @@ export default function NewGraduationPlanPage() {
   // The course an approved exit exam covers needs no term, so it is not counted as left to assign.
   const needTermCount = remaining.length - (covered ? 1 : 0);
   const updating = Boolean(draft);
+  const canPlan = Boolean(history) && remaining.length > 0 && plannedTerms.length > 0;
 
   return (
     <PageContainer>
@@ -252,13 +294,13 @@ export default function NewGraduationPlanPage() {
         description={
           updating
             ? 'Change the term of any course and save. The plan stays a draft that only you can see.'
-            : 'Choose the term of every remaining course of one of your advising students. The plan is saved as a draft that only you can see.'
+            : 'Choose the term of every remaining course of an advising student. The plan is saved as a draft that only you can see.'
         }
       />
 
       <SectionCard
         title="Student"
-        description="Enter the student's ID to see the courses that still need a term, and the draft plan you saved for them, if any."
+        description="Enter the student's ID to see the courses that still need a term, the terms left until semester 10, and the draft plan you saved for them, if any."
       >
         <form onSubmit={loadCourses} noValidate>
           <Stack spacing={2.5}>
@@ -269,14 +311,11 @@ export default function NewGraduationPlanPage() {
               value={studentId}
               onChange={(event) => changeStudent(event.target.value)}
               error={Boolean(fieldErrors.studentId)}
-              helperText={
-                fieldErrors.studentId ??
-                'For example 64-10001. The student must be assigned to you.'
-              }
+              helperText={fieldErrors.studentId ?? 'For example 64-10001.'}
             />
             <FormActions
               onCancel={() => navigate(HOME)}
-              submitLabel="Show remaining courses"
+              submitLabel="Go to graduation plan"
               loading={loading}
             />
           </Stack>
@@ -291,6 +330,13 @@ export default function NewGraduationPlanPage() {
           {history.studentName} has no remaining courses, so there is nothing to plan.
         </InlineAlert>
       )}
+      {history && remaining.length > 0 && plannedTerms.length === 0 && (
+        <InlineAlert severity="warning" title="No term left to plan">
+          {history.studentName} is at the end of the program
+          {history.currentSemester ? ` (semester ${history.currentSemester})` : ''}, so there is no
+          term left to put the remaining courses in.
+        </InlineAlert>
+      )}
 
       {history && foundEarlier && draft && (
         <InlineAlert severity="info" title="Draft plan found">
@@ -300,21 +346,21 @@ export default function NewGraduationPlanPage() {
         </InlineAlert>
       )}
       {history && staleCodes.length > 0 && (
-        <InlineAlert severity="warning" title="Some courses are no longer remaining">
-          {staleCodes.join(', ')} {staleCodes.length === 1 ? 'is' : 'are'} in the saved plan but{' '}
-          {staleCodes.length === 1 ? 'is' : 'are'} no longer remaining for this student. Save to
-          take {staleCodes.length === 1 ? 'it' : 'them'} out of the plan.
+        <InlineAlert severity="warning" title="Some saved courses need a new term">
+          {staleCodes.join(', ')} {staleCodes.length === 1 ? 'is' : 'are'} in the saved plan but
+          either no longer remaining or in a term that has passed. Choose the terms again and save
+          to update the plan.
         </InlineAlert>
       )}
 
-      {history && remaining.length > 0 && exitExam && covered && (
+      {canPlan && exitExam && covered && (
         <InlineAlert severity="info" title="Approved exit exam">
           {covered.code} ({covered.name}) is a failed course with an approved exit exam, so it can
           stay without a term. Every other remaining course needs one.
           {exitExam.reason ? ` Reason given: ${exitExam.reason}` : ''}
         </InlineAlert>
       )}
-      {history && remaining.length > 0 && exitExam && !covered && (
+      {canPlan && exitExam && !covered && (
         <InlineAlert severity="warning" title="Approved exit exam does not apply">
           {history.studentName} has an approved exit exam for {exitExam.courseCode}, but it is not a
           failed course that is still remaining, so it replaces nothing: every remaining course
@@ -322,12 +368,12 @@ export default function NewGraduationPlanPage() {
         </InlineAlert>
       )}
 
-      {history && remaining.length > 0 && (
+      {canPlan && (
         <form onSubmit={savePlan} noValidate>
           <Stack spacing={3}>
             <SectionCard
               title="Assign the remaining courses"
-              description={`${history.studentName} has ${remaining.length} remaining courses; ${assignedCount} of the ${needTermCount} that need a term are assigned. Each course can only go in a season it is offered in.${exitExam ? '' : ' This student has no approved exit exam.'}`}
+              description={`${history.studentName}${history.currentSemester ? ` is in semester ${history.currentSemester} and` : ''} has ${remaining.length} remaining courses; ${assignedCount} of the ${needTermCount} that need a term are assigned. You can save before every course has a term, and each course can only go in a term of a season it is offered in.${exitExam ? '' : ' This student has no approved exit exam.'}`}
             >
               <DataTable
                 columns={courseColumns}
@@ -340,19 +386,28 @@ export default function NewGraduationPlanPage() {
 
             <SectionCard
               title="Terms"
-              description={`The credit hours chosen for each term so far. The server tells you if a term is above the limit.${updating ? ' A draft can be saved unfinished: courses without a term can be assigned later.' : ''}`}
+              description="The credit hours chosen for each remaining term, and its limit: the semester's allowance for Winter and Spring, 10 hours for a Summer (12 in the graduation year)."
             >
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gap: 2,
+                  gridTemplateColumns: {
+                    xs: '1fr',
+                    sm: 'repeat(2, minmax(0, 1fr))',
+                    md: 'repeat(3, minmax(0, 1fr))',
+                  },
+                }}
+              >
                 {termSummaries.map((term) => (
-                  <Box key={term.season} sx={{ flex: 1 }}>
-                    <StatCard
-                      label={term.season}
-                      value={`${term.creditHours} credit hours`}
-                      hint={`${term.courseCodes.length} ${term.courseCodes.length === 1 ? 'course' : 'courses'}`}
-                    />
-                  </Box>
+                  <StatCard
+                    key={termKey(term)}
+                    label={termLabel(term)}
+                    value={`${term.creditHours} of ${term.limit} credit hours`}
+                    hint={`${term.courseCodes.length} ${term.courseCodes.length === 1 ? 'course' : 'courses'}${term.creditHours > term.limit ? ' (above the limit)' : ''}`}
+                  />
                 ))}
-              </Stack>
+              </Box>
             </SectionCard>
 
             {problems.length > 0 && (
@@ -369,7 +424,7 @@ export default function NewGraduationPlanPage() {
 
             <FormActions
               onCancel={() => navigate(HOME)}
-              submitLabel={updating ? 'Save changes' : 'Create plan'}
+              submitLabel={updating ? 'Update plan' : 'Create plan'}
               loading={saving}
             />
           </Stack>
@@ -380,7 +435,12 @@ export default function NewGraduationPlanPage() {
         <SectionCard
           title="Draft plan"
           description="This is the plan that is saved. Only you can see this draft."
-          actions={<StatusChip status={draft.status} />}
+          actions={
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+              <StatusChip status={draft.status} />
+              <DeleteDraftButton planId={draft._id} onDeleted={backToNewPlan} />
+            </Stack>
+          }
         >
           <Stack spacing={2}>
             <DetailsList

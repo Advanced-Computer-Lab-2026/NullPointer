@@ -1,39 +1,71 @@
 import { ApiError } from '../utils/ApiError.js';
 import { codeKey } from '../utils/courseCode.js';
 
-// REQ-103 and REQ-104: checks the terms an advisor sends and returns them ready to save. Nothing is placed here:
-// the advisor chooses the term of every course, this function only says whether the choice is allowed.
-//
-// requestedTerms: [{ season, courseCodes: [...] }]. Order and credit hours are always worked out here, never trusted.
-// requireComplete: every remaining course must be placed (REQ-103 and REQ-107). Without it the plan may be unfinished.
+// REQ-103 and REQ-104: the terms a plan can use, and the checks of the terms an advisor sends. Nothing is placed
+// here: the advisor chooses the term of every course, these functions only say which terms exist and whether the
+// choice is allowed. Pure: no database.
+
+// The program is 5 years = 10 semesters. Odd semesters are in Winter, even ones in Spring, and one Summer follows
+// each Spring. A Summer is not a semester of its own: it keeps the number of the Spring before it.
+export const PROGRAM_SEMESTERS = 10;
+
+// "Winter 9", "Summer 10": how a term is named in messages and on the page.
+export const termLabel = (term) => `${term.season} ${term.semester}`;
+
+const keyOf = (term) => `${term.season}|${term.semester}`;
+
+// The terms still ahead of a student in `currentSemester`, in order. `currentSeason` is the season of the term the
+// student is in now (Winter, Spring or Summer). The Summer of the current year is still ahead only when the student
+// is in Spring now: an even semester alone is not enough. Example: semester 5 in Winter -> Spring 6, Summer 6,
+// Winter 7, Spring 8, Summer 8, Winter 9, Spring 10, Summer 10.
+export function remainingTerms(currentSemester, currentSeason) {
+  const terms = [];
+  if (
+    currentSeason === 'Spring' &&
+    currentSemester % 2 === 0 &&
+    currentSemester <= PROGRAM_SEMESTERS
+  ) {
+    terms.push({ season: 'Summer', semester: currentSemester });
+  }
+  for (let semester = currentSemester + 1; semester <= PROGRAM_SEMESTERS; semester += 1) {
+    if (semester % 2 === 1) terms.push({ season: 'Winter', semester });
+    else terms.push({ season: 'Spring', semester }, { season: 'Summer', semester });
+  }
+  return terms;
+}
+
+// requestedTerms: [{ season, semester, courseCodes: [...] }]. Order and credit hours are always worked out here.
+// plannedTerms: the student's remaining terms in order, each with its credit-hour `limit` ([{ season, semester, limit }]).
+// requireComplete: every remaining course must be placed (REQ-103, REQ-104 and REQ-107). Without it the plan may be
+// unfinished.
 // exitExamCourseCode: the course of an approved exit exam. It may stay unplaced only if it is the failed course.
 // Returns { terms, exitExamCourseCode }; the second value is the course the exit exam really replaced, or null.
 export function checkPlanTerms({
   requestedTerms,
   remainingCourses,
-  seasons,
-  limitFor,
+  plannedTerms,
   requireComplete = false,
   exitExamCourseCode = null,
 }) {
   const problems = [];
   const byKey = new Map(remainingCourses.map((course) => [codeKey(course.code), course]));
-  const placedIn = new Map(); // course key -> index of the season it is placed in
-  const coursesBySeason = seasons.map(() => []);
+  const termIndex = new Map(plannedTerms.map((term, index) => [keyOf(term), index]));
+  const placedIn = new Map(); // course key -> index of the planned term it is placed in
+  const coursesByTerm = plannedTerms.map(() => []);
 
-  const seenSeasons = new Set();
+  const seenTerms = new Set();
   for (const term of requestedTerms) {
-    if (!seasons.includes(term.season)) {
-      problems.push(`${term.season} is not one of the planned terms (${seasons.join(', ')})`);
-    } else if (seenSeasons.has(term.season)) {
-      problems.push(`${term.season} appears more than once`);
+    if (!termIndex.has(keyOf(term))) {
+      problems.push(`${termLabel(term)} is not one of the remaining terms of this student`);
+    } else if (seenTerms.has(keyOf(term))) {
+      problems.push(`${termLabel(term)} appears more than once`);
     }
-    seenSeasons.add(term.season);
+    seenTerms.add(keyOf(term));
   }
 
   // 1. Every code must be a remaining course of this student, placed only once.
-  seasons.forEach((season, index) => {
-    const requested = requestedTerms.filter((term) => term.season === season);
+  plannedTerms.forEach((planned, index) => {
+    const requested = requestedTerms.filter((term) => keyOf(term) === keyOf(planned));
     for (const code of requested.flatMap((term) => term.courseCodes ?? [])) {
       const course = byKey.get(codeKey(code));
       if (!course) {
@@ -42,28 +74,33 @@ export function checkPlanTerms({
         problems.push(`${course.code} is placed more than once`);
       } else {
         placedIn.set(codeKey(course.code), index);
-        coursesBySeason[index].push(course);
+        coursesByTerm[index].push(course);
       }
     }
   });
 
   // 2. Hours, offering season and prerequisite order of every placed course.
-  seasons.forEach((season, index) => {
-    const placed = coursesBySeason[index];
+  plannedTerms.forEach((planned, index) => {
+    const placed = coursesByTerm[index];
     const hours = placed.reduce((sum, course) => sum + course.creditHours, 0);
-    const limit = limitFor(index + 1, season);
-    if (hours > limit) problems.push(`${season} has ${hours} credit hours, above the limit of ${limit}`);
+    if (hours > planned.limit) {
+      problems.push(
+        `${termLabel(planned)} has ${hours} credit hours, which is above its limit of ${planned.limit} credit hours`,
+      );
+    }
 
     for (const course of placed) {
-      if (!(course.offeringSeasons ?? []).includes(season)) {
-        problems.push(`${course.code} is not offered in ${season}`);
+      if (!(course.offeringSeasons ?? []).includes(planned.season)) {
+        problems.push(`${course.code} is not offered in ${planned.season}`);
       }
       for (const prerequisite of course.prerequisites ?? []) {
         const key = codeKey(prerequisite);
         if (!byKey.has(key)) continue; // already passed or being taken now
         const at = placedIn.get(key);
         if (at === undefined) {
-          problems.push(`${course.code} needs ${prerequisite}, which is not placed in an earlier term`);
+          problems.push(
+            `${course.code} needs ${prerequisite}, which is not placed in an earlier term`,
+          );
         } else if (at >= index) {
           problems.push(`${course.code} must come after its prerequisite ${prerequisite}`);
         }
@@ -93,14 +130,15 @@ export function checkPlanTerms({
     throw ApiError.badRequest(`Cannot save the plan: ${problems.join('; ')}`);
   }
 
-  // 4. Empty terms are dropped.
+  // 4. Empty terms are dropped; the others keep the order of the timeline.
   const terms = [];
-  seasons.forEach((season, index) => {
-    const courses = [...coursesBySeason[index]].sort((a, b) => a.code.localeCompare(b.code));
+  plannedTerms.forEach((planned, index) => {
+    const courses = [...coursesByTerm[index]].sort((a, b) => a.code.localeCompare(b.code));
     if (courses.length === 0) return;
     terms.push({
       order: terms.length + 1,
-      season,
+      season: planned.season,
+      semester: planned.semester,
       courseCodes: courses.map((course) => course.code),
       creditHours: courses.reduce((sum, course) => sum + course.creditHours, 0),
     });

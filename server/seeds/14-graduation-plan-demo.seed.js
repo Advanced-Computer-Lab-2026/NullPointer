@@ -1,44 +1,50 @@
-// Demo data for REQ-103 (create a graduation plan): one good case and two ways a plan can fail.
-// Log in as advisor1@guc.edu.eg (Hana Adel); all three students belong to her. Password: SEED_PASSWORD.
+// Demo data for REQ-103 and REQ-104 (create and update a graduation plan): students in different semesters and seasons.
+// Log in as advisor1@guc.edu.eg (Hana Adel); every student belongs to her, and any advisor can plan for any of them.
+// Password: SEED_PASSWORD.
 //
-// The advisor assigns every remaining course to Winter, Spring or Summer by hand; the server only checks the choice
-// (server/src/services/graduationPlan.service.js and graduationPlanRules.js):
-//   - the plan has up to three terms, Winter then Spring then Summer, whatever semester the student is in;
-//   - every term is limited to the semester 9 allowance of allowedCreditHours: 24 hours, or 18 on probation (GPA 3.7+);
+// The advisor puts remaining courses in the student's REMAINING terms by hand; the server only checks the choice
+// (server/src/services/graduationPlan.service.js, graduationPlanSave.service.js and graduationPlanRules.js):
+//   - the remaining terms run from the semester after the student's current one up to semester 10: Winter for an odd
+//     semester, Spring and then Summer for an even one. This year's Summer of the current semester is included only
+//     when the current season is Spring and the semester is even;
+//   - the current season is the season of the LATEST academic term of the database, not of the student;
+//   - a Winter or Spring term is limited to the allowance of its own semester (allowedCreditHours: 18 on probation,
+//     GPA 3.7+); a Summer holds 10 hours, and 12 in semesters 9 and 10;
 //   - a course may only be placed in a season it is offered in, and after its prerequisites (passed, or placed in an
-//     EARLIER term); every remaining course must be placed;
-//   - an APPROVED exit exam lets the one FAILED course it names stay unplaced; it is ignored for any other course.
+//     EARLIER term). Saving does not need every course to be placed.
 //
 // The data is built from the catalogue that is IN THE DATABASE (the evaluation curriculum from `npm run seed:eval`, or the
-// small catalogue of seed 03): each student is in semester 9, has passed every CSEN core and humanities course of the
-// earlier semesters, is taking those of semester 9 now, and has NOT yet taken those of semester 10. On top of that:
+// small catalogue of seed 03): each student has passed every CSEN core and humanities course of the earlier semesters,
+// is taking those of the current semester now, and has NOT yet taken the later ones. On top of that:
 //
-// | studentId | Name          | Sem | Left to plan (besides semester 10)         | What to try on the create-plan page                                                      |
-// | --------- | ------------- | --- | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-// | 67-10001  | Laila Mansour | 9   | CSEN 6711 to 6714 (Winter-only, 7 h each)   | OK: 6711, 6712, 6713 in Winter, the semester 10 courses in Spring; the exit exam covers 6714 |
-// | 67-10002  | Reem Shaker   | 9   | CSEN 6801 Bachelor Project (20 hours)       | 400 in every season: "... has 20 credit hours, above the limit of 18"                    |
-// | 67-10003  | Hossam Ragab  | 9   | CSEN 6711 to 6714 (Winter-only), all failed | 400: all four in Winter is 28 hours (limit 24), and no other season offers them          |
+// | studentId | Name          | Sem | Left to plan (besides the later semesters)      | What to try on the plan page                                                   |
+// | --------- | ------------- | --- | ----------------------------------------------- | ------------------------------------------------------------------------------ |
+// | 67-10001  | Laila Mansour | 8   | CSEN 6711 to 6714 (Winter-only, 4 h each)        | OK: 6711 to 6713 in Winter 9; the exit exam covers the failed CSEN 6714        |
+// | 67-10002  | Reem Shaker   | 8   | CSEN 6801 Bachelor Project (20 hours)            | 400 in every term: "... above its limit of 18 credit hours" (12 in Summer 10)  |
+// | 67-10003  | Hossam Ragab  | 8   | CSEN 6711 to 6714 (Winter-only), all failed      | 400: "CSEN 6714 is not offered in Spring" (or Summer); Winter 9 is the only fit |
 //
 // Why each one behaves that way:
-//   67-10001  Four Winter-only courses are 28 hours and Winter holds 24. CSEN 6714 is failed and has an APPROVED exit exam,
-//             so it may stay unassigned and only 21 hours need a place. The same student without the exit exam is 67-10003.
-//   67-10002  On probation (every course passed with D grades, GPA 3.7 or more) every term holds 18 hours, and the
-//             20-hour project is above that in every term. A normal student (24) could take it.
-//   67-10003  The four Winter-only courses are all failed, with no exit exam: Winter fits three, and the fourth is not
-//             offered in Spring or Summer, so it cannot be placed. Leaving it unassigned is refused too.
-// The semester 10 courses of the evaluation curriculum (18 hours, all Spring) belong in Spring and fit there.
+//   67-10001  The four Winter-only courses are 16 hours and fit in Winter 9. CSEN 6714 is failed and has an APPROVED exit
+//             exam, which will let it stay unplaced when the plan is completed. The same student without it is 67-10003.
+//   67-10002  On probation (every course passed with D grades, GPA 3.7 or more) Winter and Spring hold 18 hours and a
+//             Summer of the graduation year 12, so the 20-hour project is above the limit of every term.
+//   67-10003  The four Winter-only courses are all failed, with no exit exam: they can only go in Winter 9, because
+//             Spring 10 and Summer 10 are not seasons they are offered in.
+//
+// The students 67-10004 to 67-10008 show the terms of other semesters and seasons (see PLAN_TERM_STUDENTS below).
 //
 // server/tests/graduation-plan-seed.test.js checks these outcomes on both catalogues with the real service rules.
 //
 // Scenario courses added (all core and CSEN, prerequisite CSEN 301; no existing course is changed):
-//   CSEN 6711 Software Quality Assurance        Winter only   7 h   recommended semester 5
-//   CSEN 6712 Computer Graphics Basics          Winter only   7 h   recommended semester 5
-//   CSEN 6713 Advanced Computer Networks        Winter only   7 h   recommended semester 7
-//   CSEN 6714 Information Security Fundamentals Winter only   7 h   recommended semester 7
+//   CSEN 6711 Software Quality Assurance        Winter only   4 h   recommended semester 5
+//   CSEN 6712 Computer Graphics Basics          Winter only   4 h   recommended semester 5
+//   CSEN 6713 Advanced Computer Networks        Winter only   4 h   recommended semester 7
+//   CSEN 6714 Information Security Fundamentals Winter only   4 h   recommended semester 7
+//   CSEN 6721 Software Project Management       every season  7 h   recommended semester 8
+//   CSEN 6722 Cloud Computing Basics            every season  7 h   recommended semester 8
 //   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8
-// NOTE: a core catalogue course is part of the remaining courses of EVERY CS student, so other CS students see CSEN 6801
-// (and the Winter-only ones) as remaining until the cleanup removes them. The semesters where they are recommended are
-// already near their credit-hour limit in the evaluation curriculum, so those semesters now recommend more than the limit.
+// NOTE: a core catalogue course is part of the remaining courses of EVERY CS student, so other CS students see the
+// scenario courses as remaining until the cleanup removes them.
 //
 // Consistency rules the seed follows (checked by the test):
 //   - GPA is computed from the grades (credit-weighted grade points, GUC scale: lower is better, F = 5); the standing is
@@ -48,8 +54,8 @@
 //   - a record's season is always one the course is offered in; courses that are "current" are in Winter 2026/2027.
 //
 // Safe to run twice: courses, accounts, records and the exit exam request are updated to the values here (upsert by
-// code, e-mail, student ID, the record's unique key and student + course). Nothing is dropped. Only the three 67-
-// students and the five scenario courses are touched.
+// code, e-mail, student ID, the record's unique key and student + course). Nothing is dropped. Only the eight 67-
+// students, the seven scenario courses and the two demo academic terms are touched.
 //
 //   npm run seed                                            runs every seed, this one included
 //   node seeds/14-graduation-plan-demo.seed.js              runs ONLY this one (from the server folder)
@@ -60,6 +66,8 @@ import { ADVISING_REASONS, EXIT_EXAM_STATUS, ROLES } from '../src/config/constan
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Course from '../src/models/Course.js';
+import Term from '../src/models/Term.js';
+import Offering from '../src/models/Offering.js';
 import AcademicRecord from '../src/models/AcademicRecord.js';
 import Advisor from '../src/models/Advisor.js';
 import AdvisorAssignment from '../src/models/AdvisorAssignment.js';
@@ -89,14 +97,27 @@ const scenarioCourse = ({ code, name, offeringSeasons, semester, lecture, tutori
   prerequisites: ['CSEN 301'],
 });
 
-// Four Winter-only courses of 7 hours (3 + 2 + 2, like CSEN 301). They are sorted by recommended semester, then code,
-// so CSEN 6714 is the last one the planner tries: it is the one left out when Winter is full.
+// Four Winter-only courses of 4 hours (2 + 1 + 1). A student of semester 8 has Winter 9 ahead (24 hours, 18 on
+// probation), so all four fit in it (16 hours) unless the semester 9 courses of the curriculum take its room.
 const winterOnly = (code, name, semester) =>
   scenarioCourse({
     code,
     name,
     offeringSeasons: WINTER_ONLY,
     semester,
+    lecture: 2,
+    tutorial: 1,
+    lab: 1,
+  });
+
+// Two courses of 7 hours (3 + 2 + 2, like CSEN 301) offered in every season, recommended in semester 8: a student who is
+// behind has them left to plan, and two of them break the 10-hour limit of a Summer.
+const everySeason = (code, name) =>
+  scenarioCourse({
+    code,
+    name,
+    offeringSeasons: EVERY_SEASON,
+    semester: 8,
     lecture: 3,
     tutorial: 2,
     lab: 2,
@@ -107,6 +128,8 @@ export const SCENARIO_COURSES = [
   winterOnly('CSEN 6712', 'Computer Graphics Basics', 5),
   winterOnly('CSEN 6713', 'Advanced Computer Networks', 7),
   winterOnly('CSEN 6714', 'Information Security Fundamentals', 7),
+  everySeason('CSEN 6721', 'Software Project Management'),
+  everySeason('CSEN 6722', 'Cloud Computing Basics'),
   // 20 hours: more than a probation term (18), less than a normal one (24).
   scenarioCourse({
     code: 'CSEN 6801',
@@ -129,10 +152,10 @@ export const GRADUATION_PLAN_STUDENTS = [
     studentId: '67-10001',
     fullName: 'Laila Mansour',
     email: 'laila.mansour@student.guc.edu.eg',
-    currentSemester: 9,
+    currentSemester: 8,
     grades: 'good',
     scenario:
-      'GOOD, with an exit exam: Winter-only courses (28 hours) and the exit exam covers the failed one',
+      'GOOD, with an exit exam: four Winter-only courses (16 hours) for Winter 9 and the exit exam covers the failed one',
     // CSEN 6711, 6712 and 6713 were registered and never attended; CSEN 6714 was failed.
     overrides: {
       'CSEN 6711': 'unattended',
@@ -150,26 +173,105 @@ export const GRADUATION_PLAN_STUDENTS = [
     studentId: '67-10002',
     fullName: 'Reem Shaker',
     email: 'reem.shaker@student.guc.edu.eg',
-    currentSemester: 9,
+    currentSemester: 8,
     grades: 'weak',
     scenario:
-      'REFUSED, hours: probation (18 hours a term), and the 20-hour Bachelor Project is above it',
+      'REFUSED, hours: probation (18 hours in Winter 9 and Spring 10, 12 in Summer 10), and the 20-hour Bachelor Project is above all of them',
     overrides: { 'CSEN 6801': 'remaining' },
   },
   {
     studentId: '67-10003',
     fullName: 'Hossam Ragab',
     email: 'hossam.ragab@student.guc.edu.eg',
-    currentSemester: 9,
+    currentSemester: 8,
     grades: 'good',
     scenario:
-      'REFUSED, season: four failed Winter-only courses (28 hours), Winter holds 24, no exit exam',
+      'REFUSED, season: four failed Winter-only courses, only Winter 9 is a Winter ahead; Spring 10 and Summer 10 refuse them, no exit exam',
     overrides: {
       'CSEN 6711': 'failed',
       'CSEN 6712': 'failed',
       'CSEN 6713': 'failed',
       'CSEN 6714': 'failed',
     },
+  },
+];
+
+// Advising students in EVEN semesters, which are Spring semesters: the latest academic term of the database is Spring
+// 2026/2027, and the plan treats the student as being in Spring now. Their history is the natural one: the earlier
+// semesters passed, this semester's courses current (in Spring 2026/2027), the later semesters still to plan. So the plan
+// offers each of them the Summer of their own semester first:
+//   67-10004  semester 4   Summer 4, Winter 5, Spring 6, Summer 6, Winter 7, Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
+//   67-10005  semester 6   Summer 6, Winter 7, Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
+//   67-10006  semester 8   Summer 8, Winter 9, Spring 10, Summer 10
+export const PLAN_TERM_STUDENTS = [
+  {
+    studentId: '67-10004',
+    fullName: 'Nadine Habib',
+    email: 'nadine.habib@student.guc.edu.eg',
+    currentSemester: 4,
+    currentSeason: 'Spring',
+    grades: 'good',
+    scenario: 'Spring of semester 4: the plan starts with Summer 4 and has 10 terms',
+  },
+  {
+    studentId: '67-10005',
+    fullName: 'Youssef Emad',
+    email: 'youssef.emad@student.guc.edu.eg',
+    currentSemester: 6,
+    currentSeason: 'Spring',
+    grades: 'good',
+    scenario: 'Spring of semester 6: the plan starts with Summer 6 and has 7 terms',
+  },
+  {
+    studentId: '67-10006',
+    fullName: 'Mariam Wael',
+    email: 'mariam.wael@student.guc.edu.eg',
+    currentSemester: 8,
+    currentSeason: 'Spring',
+    grades: 'good',
+    // The catalogue ends at semester 8, so nothing is left to plan by default. She is behind instead: she failed CSEN 702
+    // (Winter only), never took CSEN 703 (Winter only) and has not taken CSEN 6721 and 6722 (7 hours each, every season).
+    overrides: {
+      'CSEN 702': 'failed',
+      'CSEN 703': 'remaining',
+      'CSEN 6721': 'remaining',
+      'CSEN 6722': 'remaining',
+    },
+    scenario:
+      'Spring of semester 8: the plan starts with Summer 8 and has 4 terms; CSEN 702, 703, 6721 and 6722 are left (two 7-hour courses in Summer 8 break its 10-hour limit)',
+  },
+  // In Winter now (no currentSeason): an odd semester, so no Summer follows this semester and the plan starts with Spring 8.
+  //   67-10007  semester 7   Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
+  {
+    studentId: '67-10007',
+    fullName: 'Omar Sherif',
+    email: 'omar.sherif@student.guc.edu.eg',
+    currentSemester: 7,
+    grades: 'good',
+    scenario:
+      'Winter of semester 7: the plan starts with Spring 8 and has 5 terms; CSEN 6721, 6722 and the 20-hour Bachelor Project (CSEN 6801) are left',
+  },
+  // In Summer of semester 8: the Spring semester 8 is over (its courses are passed) and she takes the all-season
+  // Bachelor Project in Summer. No Summer 8 is left to plan, so the plan starts with Winter 9.
+  //   67-10008  semester 8, Summer   Winter 9, Spring 10, Summer 10
+  {
+    studentId: '67-10008',
+    fullName: 'Salma Khaled',
+    email: 'salma.khaled@student.guc.edu.eg',
+    currentSemester: 8,
+    currentSeason: 'Summer',
+    grades: 'good',
+    // Behind, like 67-10006: she failed CSEN 702 (Winter only), never took CSEN 703 (Winter only), and has not taken
+    // CSEN 6721 and 6722 (7 hours each, every season). The 20-hour Bachelor Project is her Summer course.
+    overrides: {
+      'CSEN 6801': 'current',
+      'CSEN 702': 'failed',
+      'CSEN 703': 'remaining',
+      'CSEN 6721': 'remaining',
+      'CSEN 6722': 'remaining',
+    },
+    scenario:
+      'Summer of semester 8: the plan starts with Winter 9 and has 3 terms; CSEN 702, 703, 6721 and 6722 are left',
   },
 ];
 
@@ -215,6 +317,14 @@ function termOf(course, back) {
   return earlier;
 }
 
+// The Summer a Summer student is in now: the Summer that follows Spring 2026/2027.
+function summerTerm(course) {
+  if (!course.offeringSeasons.includes('Summer')) {
+    throw new Error(`${course.code} is not offered in Summer, so it cannot be taken now`);
+  }
+  return { academicYear: '2026/2027', season: 'Summer' };
+}
+
 const termKey = (row) =>
   `${row.academicYear}|${['Winter', 'Spring', 'Summer'].indexOf(row.season)}`;
 
@@ -224,14 +334,21 @@ export function recordRows(student, courses) {
   const byCode = new Map(courses.map((course) => [course.code, course]));
   const status = new Map(); // course code -> passed | failed | unattended | current
 
+  // A student in Spring or Summer now (`currentSeason`) has the semester before in Winter 2026/2027; every other
+  // student is in Winter 2026/2027 now.
+  const inSummer = student.currentSeason === 'Summer';
+  const termShift = inSummer || student.currentSeason === 'Spring' ? 1 : 0;
+
   // 1. The natural history of the catalogue, then the scenario's changes.
   for (const course of courses.filter(inCatalogue)) {
     const forced = student.overrides?.[course.code];
     const semester = semesterOf(course);
     let value = null;
     if (forced) value = forced === 'remaining' ? null : forced;
-    else if (semester < student.currentSemester) value = 'passed';
-    else if (semester === student.currentSemester) value = 'current';
+    // A student in Summer has finished the Spring semester before it, so that semester's courses are passed too.
+    else if (semester < student.currentSemester || (inSummer && semester === student.currentSemester)) {
+      value = 'passed';
+    } else if (semester === student.currentSemester) value = 'current';
     if (value) status.set(course.code, value);
   }
 
@@ -261,13 +378,20 @@ export function recordRows(student, courses) {
 
   let passedIndex = 0;
   const rows = ordered.map(([course, value]) => {
+    // How many terms back: a Summer student's own semester is already over (0 back = Spring 2026/2027).
     const back =
-      value === 'current' ? 0 : Math.max(1, student.currentSemester - semesterOf(course));
+      value === 'current'
+        ? 0
+        : Math.max(inSummer ? 0 : 1, student.currentSemester - semesterOf(course));
     const row = {
       courseCode: course.code,
       courseName: course.name,
       creditHours: course.creditHours,
-      ...termOf(course, back),
+      // Current courses: Spring 2026/2027 for a Spring student, Summer 2026/2027 (the Summer after that Spring) for a
+      // Summer student, Winter 2026/2027 for everyone else. A Summer course must be offered in Summer.
+      ...(value === 'current' && inSummer
+        ? summerTerm(course)
+        : termOf(course, back - termShift)),
       sitting: 'regular',
       status: value,
     };
@@ -323,6 +447,47 @@ export function studentFacts(student, courses) {
 
 // Creates the course, or updates an existing one (found by code, ignoring case) to these values, like seed 03.
 // A hydrated document is saved so the cross-field hours validator sees the whole course.
+// The plan takes the season "we are in now" from the LATEST academic term (the one with the newest start date). The
+// database ends with Spring 2026/2027, so every student counted as being in Spring. This adds the term that really
+// follows it, Winter 2027/2028, so the latest term is a Winter and the plan treats every student as being in Winter.
+// An existing term is never changed: the term is only added when it is missing (unique on year + season).
+export const DEMO_TERM = {
+  academicYear: '2027/2028',
+  season: 'Winter',
+  termStart: new Date('2027-09-26T09:00:00+03:00'),
+  termEnd: new Date('2028-01-30T17:00:00+03:00'),
+  teachingStart: new Date('2027-09-29T09:00:00+03:00'),
+  teachingEnd: new Date('2028-01-20T17:00:00+03:00'),
+  advisingDeadline: new Date('2027-09-20T17:00:00+03:00'),
+  swapDeadline: new Date('2027-10-15T17:00:00+03:00'),
+};
+
+// A Summer term that starts after the Winter above, so the LATEST term is a Summer and the plan treats every student
+// as being in Summer. It comes last on purpose: to try Winter again, remove this one (the cleanup removes both).
+export const DEMO_SUMMER_TERM = {
+  academicYear: '2027/2028',
+  season: 'Summer',
+  termStart: new Date('2028-06-17T09:00:00+03:00'),
+  termEnd: new Date('2028-08-26T17:00:00+03:00'),
+  teachingStart: new Date('2028-06-20T09:00:00+03:00'),
+  teachingEnd: new Date('2028-08-18T17:00:00+03:00'),
+  advisingDeadline: new Date('2028-06-11T17:00:00+03:00'),
+  swapDeadline: new Date('2028-07-05T17:00:00+03:00'),
+};
+export const DEMO_TERMS = [DEMO_TERM, DEMO_SUMMER_TERM];
+
+// Adds the demo terms that are missing; returns the ones it added.
+async function ensureTerms() {
+  const added = [];
+  for (const term of DEMO_TERMS) {
+    const { academicYear, season } = term;
+    if (await Term.exists({ academicYear, season })) continue;
+    await Term.create(term);
+    added.push(`${season} ${academicYear}`);
+  }
+  return added;
+}
+
 async function ensureCourse(data) {
   const existing = await Course.findOne({ code: data.code }).collation(CODE_COLLATION);
   if (existing) {
@@ -462,8 +627,13 @@ export default async function seed() {
     );
   }
 
-  // 2. The five scenario courses, then the whole catalogue as the database holds it.
+  // 2. The scenario courses, then the whole catalogue as the database holds it.
   for (const data of SCENARIO_COURSES) await ensureCourse(data);
+  const termsAdded = await ensureTerms();
+  const latestTerm = await Term.findOne().sort({ termStart: -1 }).lean();
+  console.log(
+    `  academic terms: ${termsAdded.length ? `added ${termsAdded.join(', ')}` : 'demo terms already there'}; latest term (what the plan uses): ${latestTerm.season} ${latestTerm.academicYear}`,
+  );
   const courses = await Course.find().lean();
   const courseIds = new Map(courses.map((course) => [course.code, course._id]));
   console.log(
@@ -471,7 +641,7 @@ export default async function seed() {
   );
 
   // 3. The students, their advisor, their academic history and the exit exam request.
-  for (const spec of GRADUATION_PLAN_STUDENTS) {
+  for (const spec of [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS]) {
     const facts = studentFacts(spec, courses);
     const studentId = await ensureStudent(spec, facts, advisorUser);
     await ensureAssignment(studentId, advisor, coordinator);
@@ -481,10 +651,10 @@ export default async function seed() {
 
   // 4. What to try, as in the table at the top of this file.
   console.log(
-    `  graduation plan demo: ${SCENARIO_COURSES.length} courses and ${GRADUATION_PLAN_STUDENTS.length} students ensured`,
+    `  graduation plan demo: ${SCENARIO_COURSES.length} courses and ${GRADUATION_PLAN_STUDENTS.length + PLAN_TERM_STUDENTS.length} students ensured`,
   );
   console.log(`  Log in as ${advisorEmail} (password: SEED_PASSWORD) and create a plan for:`);
-  for (const spec of GRADUATION_PLAN_STUDENTS) {
+  for (const spec of [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS]) {
     const { gpa, academicStanding } = studentFacts(spec, courses);
     console.log(
       `    ${spec.studentId}  ${spec.fullName}  semester ${spec.currentSemester}, GPA ${gpa} (${academicStanding})`,
@@ -506,6 +676,15 @@ export async function cleanup() {
   const assignments = await AdvisorAssignment.deleteMany({ student: { $in: studentIds } });
   const removedStudents = await Student.deleteMany({ _id: { $in: studentIds } });
   const users = await User.deleteMany({ _id: { $in: userIds }, role: ROLES.ADVISING_STUDENT });
+
+  // The demo terms go too, unless an offering already uses one.
+  for (const { academicYear, season } of DEMO_TERMS) {
+    const demoTerm = await Term.findOne({ academicYear, season }).lean();
+    if (demoTerm && !(await Offering.exists({ term: demoTerm._id }))) {
+      await Term.deleteOne({ _id: demoTerm._id });
+      console.log(`  removed the demo academic term ${season} ${academicYear}`);
+    }
+  }
 
   let coursesRemoved = 0;
   for (const { code } of SCENARIO_COURSES) {

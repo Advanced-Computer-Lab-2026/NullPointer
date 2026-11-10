@@ -2,32 +2,39 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import mongoose from 'mongoose';
 import GraduationPlan from '../src/models/GraduationPlan.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
+import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { ROLES, TERM_SEASONS } from '../src/config/constants.js';
 import {
   buildAcademicHistory,
   findViewableStudent,
   getAcademicHistory,
 } from '../src/services/academicHistory.service.js';
-import { createGraduationPlan, PLAN_SEMESTER } from '../src/services/graduationPlan.service.js';
-import { allowedCreditHours } from '../src/services/graduationPlan.creditLimit.js';
+import { findLatestTerm } from '../src/services/termLookup.js';
+import { SUMMER_MAX_HOURS } from '../src/services/graduationPlan.service.js';
+import { createGraduationPlan } from '../src/services/graduationPlanSave.service.js';
+import { remainingTerms, termLabel } from '../src/services/graduationPlanRules.js';
+import { allowedCreditHours } from '../src/services/creditRules.service.js';
 import { validateSeedCourses, courses as seed03Courses } from '../seeds/03-courses.seed.js';
 import { evalCourses } from '../seeds/eval/curriculum.js';
 import {
   GRADUATION_PLAN_STUDENTS,
+  PLAN_TERM_STUDENTS,
   SCENARIO_COURSES,
   recordRows,
   studentFacts,
 } from '../seeds/14-graduation-plan-demo.seed.js';
 
-// REQ-103 demo seed: runs the REAL service (createGraduationPlan and the plan rules) on the seeded students, with the
-// terms an advisor would choose by hand. Only the database calls are mocked; the remaining courses come from the real
-// pure history builder. The seed builds the history from whatever catalogue is in the database, so every check runs on
-// both catalogues: the evaluation curriculum (npm run seed:eval) and the small catalogue of seed 03.
+// REQ-103 and REQ-104 demo seed: runs the REAL save service (createGraduationPlan and the plan rules) on the seeded
+// students, with the terms an advisor would choose by hand. Only the database calls are mocked; the remaining courses
+// come from the real pure history builder. The seed builds the history from whatever catalogue is in the database, so
+// every check runs on both catalogues: the evaluation curriculum (npm run seed:eval) and the small catalogue of seed 03.
 
 vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/services/termLookup.js', () => ({ findLatestTerm: vi.fn() }));
 vi.mock('../src/services/academicHistory.service.js', async (importOriginal) => ({
   ...(await importOriginal()),
   findViewableStudent: vi.fn(),
@@ -45,22 +52,22 @@ const CATALOGUES = [
   ['evaluation curriculum', [...evalCourses, ...SCENARIO_COURSES]],
   ['seed 03 catalogue', [...seed03Courses, ...SCENARIO_COURSES]],
 ];
+const [, EVAL_COURSES] = CATALOGUES[0];
 
 // The courses a CS student's remaining list is made from: the same filter as getAcademicHistory.
 const inCatalogue = (c) => c.majors.includes('CSEN') && ['core', 'huma'].includes(c.type);
 const semesterOf = (c) =>
   (c.recommendedSemesters.find((s) => s.major === 'CSEN') ?? c.recommendedSemesters[0]).semester;
+const hoursOf = (list) => list.reduce((sum, c) => sum + c.creditHours, 0);
 
 const chain = (value) => {
-  const query = { sort: () => query, lean: async () => value };
+  const query = { select: () => query, sort: () => query, lean: async () => value };
   return query;
 };
 
-const winter = (...courseCodes) => ({ season: 'Winter', courseCodes });
-const spring = (...courseCodes) => ({ season: 'Spring', courseCodes });
-const summer = (...courseCodes) => ({ season: 'Summer', courseCodes });
-// The terms the advisor sends; a season with no course is left out.
-const terms = (...list) => list.filter((term) => term.courseCodes.length > 0);
+// One term as the advisor chooses it; a term with no course is left out.
+const term = (season, semester, ...courseCodes) => ({ season, semester, courseCodes });
+const terms = (...list) => list.filter((t) => t.courseCodes.length > 0);
 
 // The student document and academic history the real services would build from this seeded student.
 function load(spec, courses) {
@@ -90,32 +97,43 @@ const create = (spec, courses, chosen) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The latest academic term is a Winter: the Summer of the current semester is not ahead of anybody.
+  findLatestTerm.mockResolvedValue({ season: 'Winter', academicYear: '2027/2028' });
   GraduationPlan.findOne.mockReturnValue(chain(null));
   ExitExamRequest.findOne.mockReturnValue(chain(null));
+  ExtraHoursRequest.findOne.mockReturnValue(chain(null));
   GraduationPlan.create.mockImplementation(async (doc) => ({ _id: id(0x701), ...doc }));
 });
 
 describe.each(CATALOGUES)('on the %s', (_name, courses) => {
-  // The courses of semester 10 are not taken yet, so they are left to plan for everybody.
-  const later = courses
-    .filter((c) => inCatalogue(c) && semesterOf(c) > PLAN_SEMESTER)
-    .map((c) => c.code);
+  // The courses of the later semesters are not taken yet, so they are left to plan: semester 9 (Winter) and 10 (Spring).
+  const later = courses.filter((c) => inCatalogue(c) && semesterOf(c) > 8);
+  const later9 = later.filter((c) => semesterOf(c) === 9);
+  const later10 = later.filter((c) => semesterOf(c) === 10);
+  const codes = (list) => list.map((c) => c.code);
   const winterOnly = ['CSEN 6711', 'CSEN 6712', 'CSEN 6713', 'CSEN 6714'];
+  // Winter 9 holds 24 hours (18 on probation): the four Winter-only courses are 16 hours, the semester 9 courses more.
+  const allFourInWinter = 16 + hoursOf(later9);
 
   describe('67-10001 Laila Mansour: good, with an exit exam', () => {
-    it('has the four Winter-only courses left (28 hours, Winter holds 24), one of them failed', () => {
+    it('is in semester 8 and has the four Winter-only courses left, one of them failed', () => {
+      expect(LAILA.currentSemester).toBe(8);
       const remaining = remainingOf(LAILA, courses);
-      expect(remaining.map((c) => c.code).sort()).toEqual([...winterOnly, ...later].sort());
+      expect(remaining.map((c) => c.code).sort()).toEqual([...winterOnly, ...codes(later)].sort());
       expect(remaining.filter((c) => c.status === 'failed').map((c) => c.code)).toEqual([
         'CSEN 6714',
       ]);
-      const winterHours = remaining
-        .filter((c) => winterOnly.includes(c.code))
-        .reduce((sum, c) => sum + c.creditHours, 0);
-      expect(winterHours).toBe(28);
     });
 
-    it('saves the plan with three courses in Winter and the rest later, and links the exit exam', async () => {
+    it('has Winter 9, Spring 10 and Summer 10 ahead', () => {
+      expect(remainingTerms(LAILA.currentSemester, 'Winter').map(termLabel)).toEqual([
+        'Winter 9',
+        'Spring 10',
+        'Summer 10',
+      ]);
+    });
+
+    it('saves the plan with three Winter-only courses in Winter 9 and the later courses in their own terms', async () => {
       ExitExamRequest.findOne.mockReturnValue(
         chain({ _id: EXIT_EXAM_ID, courseCode: 'CSEN 6714' }),
       );
@@ -123,93 +141,96 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
       const plan = await create(
         LAILA,
         courses,
-        terms(winter('CSEN 6711', 'CSEN 6712', 'CSEN 6713'), spring(...later)),
+        terms(
+          term('Winter', 9, 'CSEN 6711', 'CSEN 6712', 'CSEN 6713', ...codes(later9)),
+          term('Spring', 10, ...codes(later10)),
+        ),
       );
 
       expect(plan.status).toBe('draft');
       expect(plan.terms[0]).toEqual({
         order: 1,
         season: 'Winter',
-        courseCodes: ['CSEN 6711', 'CSEN 6712', 'CSEN 6713'],
-        creditHours: 21,
+        semester: 9,
+        courseCodes: ['CSEN 6711', 'CSEN 6712', 'CSEN 6713', ...codes(later9)].sort(),
+        creditHours: 12 + hoursOf(later9),
       });
       expect(plan.terms.flatMap((t) => t.courseCodes).sort()).toEqual(
-        [...later, 'CSEN 6711', 'CSEN 6712', 'CSEN 6713'].sort(),
+        [...codes(later), 'CSEN 6711', 'CSEN 6712', 'CSEN 6713'].sort(),
       );
-      expect(plan.exitExamRequest).toBe(EXIT_EXAM_ID);
     });
 
-    it('is refused without the exit exam: CSEN 6714 stays unassigned', async () => {
-      await expect(
-        create(
-          LAILA,
-          courses,
-          terms(winter('CSEN 6711', 'CSEN 6712', 'CSEN 6713'), spring(...later)),
-        ),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining(
-          'these remaining courses are not assigned to a term: CSEN 6714',
-        ),
-      });
+    it('saves an unfinished plan: CSEN 6714 and the later courses may stay unassigned', async () => {
+      const plan = await create(LAILA, courses, [term('Winter', 9, 'CSEN 6711')]);
+
+      expect(plan.terms).toEqual([
+        {
+          order: 1,
+          season: 'Winter',
+          semester: 9,
+          courseCodes: ['CSEN 6711'],
+          creditHours: 4,
+        },
+      ]);
     });
 
-    it('is refused when all four are put in Winter: 28 hours, and no other season offers CSEN 6714', async () => {
-      ExitExamRequest.findOne.mockReturnValue(
-        chain({ _id: EXIT_EXAM_ID, courseCode: 'CSEN 6714' }),
-      );
-      await expect(
-        create(LAILA, courses, terms(winter(...winterOnly), spring(...later))),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining('Winter has 28 credit hours, above the limit of 24'),
-      });
-    });
+    it.runIf(allFourInWinter > 24)(
+      'is refused when all four are put in Winter 9 next to the semester 9 courses: above 24 hours',
+      async () => {
+        await expect(
+          create(LAILA, courses, [term('Winter', 9, ...winterOnly, ...codes(later9))]),
+        ).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining(
+            `Winter 9 has ${allFourInWinter} credit hours, which is above its limit of 24 credit hours`,
+          ),
+        });
+      },
+    );
   });
 
   describe('67-10002 Reem Shaker: refused, credit hours', () => {
-    it('is on probation, so every term holds 18 hours', () => {
+    it('is on probation, so Winter and Spring hold 18 hours', () => {
       const { gpa, academicStanding } = studentFacts(REEM, courses);
       expect(gpa).toBeGreaterThanOrEqual(3.7);
       expect(academicStanding).toBe('Probation');
-      expect(allowedCreditHours({ gpa, currentSemester: PLAN_SEMESTER })).toBe(18);
+      expect(allowedCreditHours({ gpa, currentSemester: 9 })).toBe(18);
+      expect(allowedCreditHours({ gpa, currentSemester: 10 })).toBe(18);
     });
 
     it('has the 20-hour Bachelor Project left, which a normal student (24) could take', () => {
       const remaining = remainingOf(REEM, courses);
-      expect(remaining.map((c) => c.code).sort()).toEqual(['CSEN 6801', ...later].sort());
+      expect(remaining.map((c) => c.code).sort()).toEqual(['CSEN 6801', ...codes(later)].sort());
       expect(remaining.find((c) => c.code === 'CSEN 6801').creditHours).toBe(20);
-      expect(allowedCreditHours({ gpa: 2, currentSemester: PLAN_SEMESTER })).toBeGreaterThanOrEqual(
-        20,
-      );
+      expect(allowedCreditHours({ gpa: 2, currentSemester: 9 })).toBeGreaterThanOrEqual(20);
     });
 
     it.each([
-      ['Winter', (project) => terms(winter(project), spring(...later))],
-      ['Spring', (project) => terms(spring(project, ...later))],
-      ['Summer', (project) => terms(summer(project), spring(...later))],
-    ])('is refused with the project in %s: 20 hours, above 18', async (season, choose) => {
-      await expect(create(REEM, courses, choose('CSEN 6801'))).rejects.toMatchObject({
+      ['Winter', 9, 18],
+      ['Spring', 10, 18],
+      ['Summer', 10, 12],
+    ])('is refused with the project in %s %i: 20 hours, above %i', async (season, semester, limit) => {
+      await expect(
+        create(REEM, courses, [term(season, semester, 'CSEN 6801')]),
+      ).rejects.toMatchObject({
         statusCode: 400,
-        message: expect.stringContaining(`${season} has `),
-      });
-      await expect(create(REEM, courses, choose('CSEN 6801'))).rejects.toMatchObject({
-        message: expect.stringContaining('above the limit of 18'),
+        message: expect.stringContaining(
+          `${season} ${semester} has 20 credit hours, which is above its limit of ${limit} credit hours`,
+        ),
       });
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
-    it('is refused with the project left out: it must be assigned', async () => {
-      await expect(create(REEM, courses, terms(spring(...later), winter()))).rejects.toMatchObject({
-        message: expect.stringContaining('not assigned to a term: CSEN 6801'),
-      });
+    it('saves a plan that leaves the project out: it is an unfinished draft', async () => {
+      const plan = await create(REEM, courses, terms(term('Spring', 10, ...codes(later10))));
+      expect(plan.status).toBe('draft');
     });
   });
 
   describe('67-10003 Hossam Ragab: refused, offering season', () => {
     it('has only the four failed Winter-only courses left, and no exit exam', () => {
       const remaining = remainingOf(HOSSAM, courses);
-      expect(remaining.map((c) => c.code).sort()).toEqual([...winterOnly, ...later].sort());
+      expect(remaining.map((c) => c.code).sort()).toEqual([...winterOnly, ...codes(later)].sort());
       expect(
         remaining.filter((c) => winterOnly.includes(c.code)).every((c) => c.status === 'failed'),
       ).toBe(true);
@@ -221,59 +242,68 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
       expect(HOSSAM.exitExam).toBeUndefined();
     });
 
-    it('is refused with all four in Winter: 28 hours, Winter holds 24', async () => {
-      await expect(
-        create(HOSSAM, courses, terms(winter(...winterOnly), spring(...later))),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining('Winter has 28 credit hours, above the limit of 24'),
-      });
+    it('saves the four in Winter 9: 16 hours, the only Winter ahead', async () => {
+      const plan = await create(HOSSAM, courses, [term('Winter', 9, ...winterOnly)]);
+      expect(plan.terms).toEqual([
+        { order: 1, season: 'Winter', semester: 9, courseCodes: winterOnly, creditHours: 16 },
+      ]);
     });
 
-    it('is refused when the fourth is put in Spring or Summer: it is only given in Winter', async () => {
+    it('is refused when CSEN 6714 is put in Spring 10 or Summer 10: it is only given in Winter', async () => {
       await expect(
-        create(
-          HOSSAM,
-          courses,
-          terms(winter(...winterOnly.slice(0, 3)), spring('CSEN 6714', ...later)),
-        ),
+        create(HOSSAM, courses, [
+          term('Winter', 9, ...winterOnly.slice(0, 3)),
+          term('Spring', 10, 'CSEN 6714'),
+        ]),
       ).rejects.toMatchObject({
+        statusCode: 400,
         message: expect.stringContaining('CSEN 6714 is not offered in Spring'),
       });
       await expect(
-        create(
-          HOSSAM,
-          courses,
-          terms(winter(...winterOnly.slice(0, 3)), spring(...later), summer('CSEN 6714')),
-        ),
+        create(HOSSAM, courses, [
+          term('Winter', 9, ...winterOnly.slice(0, 3)),
+          term('Summer', 10, 'CSEN 6714'),
+        ]),
       ).rejects.toMatchObject({
         message: expect.stringContaining('CSEN 6714 is not offered in Summer'),
-      });
-    });
-
-    it('is refused with the fourth left out: no exit exam covers it', async () => {
-      await expect(
-        create(HOSSAM, courses, terms(winter(...winterOnly.slice(0, 3)), spring(...later))),
-      ).rejects.toMatchObject({
-        message: expect.stringContaining(
-          'these remaining courses are not assigned to a term: CSEN 6714',
-        ),
       });
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
-    it('is not on probation, so Winter holds the normal 24 hours', () => {
+    it('is refused with a term that is not ahead of him', async () => {
+      await expect(
+        create(HOSSAM, courses, [term('Winter', 7, 'CSEN 6711')]),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining('Winter 7 is not one of the remaining terms'),
+      });
+    });
+
+    it('is not on probation, so Winter 9 holds the normal 24 hours', () => {
       const { gpa, academicStanding } = studentFacts(HOSSAM, courses);
       expect(gpa).toBeLessThan(3.7);
       expect(academicStanding).toBe('Good Academic Standing');
-      expect(allowedCreditHours({ gpa, currentSemester: PLAN_SEMESTER })).toBe(24);
+      expect(allowedCreditHours({ gpa, currentSemester: 9 })).toBe(24);
     });
+
+    it.runIf(allFourInWinter > 24)(
+      'is refused with the four and the semester 9 courses together in Winter 9: above 24 hours',
+      async () => {
+        await expect(
+          create(HOSSAM, courses, [term('Winter', 9, ...winterOnly, ...codes(later9))]),
+        ).rejects.toMatchObject({
+          message: expect.stringContaining(
+            `Winter 9 has ${allFourInWinter} credit hours, which is above its limit of 24 credit hours`,
+          ),
+        });
+      },
+    );
   });
 
   describe('the data is consistent', () => {
     const key = (row) => `${row.academicYear}|${TERM_SEASONS.indexOf(row.season)}`;
 
-    it.each(GRADUATION_PLAN_STUDENTS.map((spec) => [spec.studentId, spec]))(
+    it.each([...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS].map((spec) => [spec.studentId, spec]))(
       '%s: records agree with the student',
       (_id, spec) => {
         const rows = recordRows(spec, courses);
@@ -300,10 +330,12 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
           expect(row.grade !== undefined, row.courseCode).toBe(
             ['passed', 'failed'].includes(row.status),
           );
-          // A record is always in a season the course is offered in, and a current course is in Winter 2026/2027.
+          // A record is always in a season the course is offered in.
           expect(byCode.get(row.courseCode).offeringSeasons, row.courseCode).toContain(row.season);
-          if (row.status === 'current')
+          // A current course of a student who is in Winter is in Winter 2026/2027.
+          if (row.status === 'current' && !spec.currentSeason) {
             expect([row.academicYear, row.season]).toEqual(['2026/2027', 'Winter']);
+          }
         }
 
         // A course was taken only after its prerequisites were passed in an EARLIER term.
@@ -324,6 +356,95 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
   });
 });
 
+describe('the students of other semesters and seasons (67-10004 to 67-10008)', () => {
+  const [NADINE, YOUSSEF, MARIAM, OMAR, SALMA] = PLAN_TERM_STUDENTS;
+  // The season of the student: the Spring and Summer students were seeded to be in that season now.
+  const termsOf = (spec) =>
+    remainingTerms(spec.currentSemester, spec.currentSeason ?? 'Winter').map(termLabel);
+  const remainingCodes = (spec) =>
+    remainingOf(spec, EVAL_COURSES)
+      .map((c) => c.code)
+      .sort();
+
+  it('has the five students the documentation lists', () => {
+    expect(PLAN_TERM_STUDENTS.map((s) => s.studentId)).toEqual([
+      '67-10004',
+      '67-10005',
+      '67-10006',
+      '67-10007',
+      '67-10008',
+    ]);
+  });
+
+  it('67-10004, semester 4 in Spring: the plan starts with Summer 4 and has 10 terms', () => {
+    expect(NADINE.currentSemester).toBe(4);
+    expect(termsOf(NADINE)).toEqual([
+      'Summer 4',
+      'Winter 5',
+      'Spring 6',
+      'Summer 6',
+      'Winter 7',
+      'Spring 8',
+      'Summer 8',
+      'Winter 9',
+      'Spring 10',
+      'Summer 10',
+    ]);
+  });
+
+  it('67-10005, semester 6 in Spring: the plan starts with Summer 6 and has 7 terms', () => {
+    expect(termsOf(YOUSSEF)).toEqual([
+      'Summer 6',
+      'Winter 7',
+      'Spring 8',
+      'Summer 8',
+      'Winter 9',
+      'Spring 10',
+      'Summer 10',
+    ]);
+  });
+
+  it('67-10006, semester 8 in Spring: the plan starts with Summer 8 and has 4 terms', () => {
+    expect(termsOf(MARIAM)).toEqual(['Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']);
+  });
+
+  it('67-10007, semester 7 in Winter: no Summer 7 follows, the plan starts with Spring 8 and has 5 terms', () => {
+    expect(termsOf(OMAR)).toEqual(['Spring 8', 'Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']);
+  });
+
+  it('67-10008, semester 8 in Summer: Summer 8 is now, the plan starts with Winter 9 and has 3 terms', () => {
+    expect(termsOf(SALMA)).toEqual(['Winter 9', 'Spring 10', 'Summer 10']);
+  });
+
+  it('67-10006 and 67-10008 are behind: CSEN 702 failed and CSEN 703, 6721 and 6722 not taken', () => {
+    for (const spec of [MARIAM, SALMA]) {
+      const remaining = remainingOf(spec, EVAL_COURSES);
+      expect(remainingCodes(spec)).toEqual(
+        expect.arrayContaining(['CSEN 702', 'CSEN 703', 'CSEN 6721', 'CSEN 6722']),
+      );
+      expect(remaining.find((c) => c.code === 'CSEN 702').status).toBe('failed');
+    }
+  });
+
+  it('the two 7-hour courses left to Mariam do not fit in a Summer of 10 hours', () => {
+    const [first, second] = ['CSEN 6721', 'CSEN 6722'].map((code) =>
+      SCENARIO_COURSES.find((c) => c.code === code),
+    );
+    expect(first.creditHours + second.creditHours).toBe(14);
+    expect(first.creditHours + second.creditHours).toBeGreaterThan(SUMMER_MAX_HOURS);
+    expect(first.creditHours).toBeLessThanOrEqual(SUMMER_MAX_HOURS);
+  });
+
+  it('67-10007 has CSEN 6721, 6722 and the Bachelor Project left, and 67-10008 is taking the project now', () => {
+    expect(remainingCodes(OMAR)).toEqual(
+      expect.arrayContaining(['CSEN 6721', 'CSEN 6722', 'CSEN 6801']),
+    );
+    expect(remainingCodes(SALMA)).not.toContain('CSEN 6801');
+    const current = recordRows(SALMA, EVAL_COURSES).find((r) => r.courseCode === 'CSEN 6801');
+    expect(current).toMatchObject({ status: 'current', academicYear: '2026/2027', season: 'Summer' });
+  });
+});
+
 describe('the scenario courses', () => {
   it('are valid catalogue courses with codes that do not clash with either catalogue', () => {
     expect(() => validateSeedCourses(SCENARIO_COURSES)).not.toThrow();
@@ -331,6 +452,19 @@ describe('the scenario courses', () => {
       const codes = courses.map((c) => c.code.toLowerCase());
       expect(new Set(codes).size).toBe(codes.length);
     }
+  });
+
+  it('are the four Winter-only courses of 4 hours, two all-season courses of 7 hours and the project', () => {
+    const summary = SCENARIO_COURSES.map((c) => [c.code, c.creditHours, c.offeringSeasons.join('/')]);
+    expect(summary).toEqual([
+      ['CSEN 6711', 4, 'Winter'],
+      ['CSEN 6712', 4, 'Winter'],
+      ['CSEN 6713', 4, 'Winter'],
+      ['CSEN 6714', 4, 'Winter'],
+      ['CSEN 6721', 7, 'Winter/Spring/Summer'],
+      ['CSEN 6722', 7, 'Winter/Spring/Summer'],
+      ['CSEN 6801', 20, 'Winter/Spring/Summer'],
+    ]);
   });
 
   it('give an approved exit exam only to the student whose failed course it covers', () => {

@@ -1,11 +1,18 @@
 import http from './http';
 
-// POST /api/graduation-plans { studentId, terms } -> the new draft plan
+// POST /api/graduation-plan-drafts { studentId, terms } -> the new draft plan
 //   { _id, status, terms: [{ order, season, courseCodes, creditHours }], exitExamRequest, history } (REQ-103)
-// `studentId` is a student ID such as 64-10001 or a Student _id. `terms` = [{ season, courseCodes }]: the term the
-// advisor chose for every remaining course (Winter, Spring or Summer); order and credit hours are worked out by the server.
+// `studentId` is a student ID such as 64-10001 or a Student _id. `terms` = [{ season, semester, courseCodes }]: the
+// remaining term the advisor chose for every remaining course; order and credit hours are worked out by the server.
 export const createGraduationPlan = (studentId, terms) =>
-  http.post('/graduation-plans', { studentId, terms }).then((res) => res.data.data);
+  http.post('/graduation-plan-drafts', { studentId, terms }).then((res) => res.data.data);
+
+// GET /api/graduation-plans/terms/:studentId -> the student's remaining terms in order, each with its credit-hour limit:
+//   [{ season, semester, limit }] (REQ-103, REQ-104). The limits come from the server; the page never guesses them.
+export const getPlanTerms = (studentId) =>
+  http
+    .get(`/graduation-plans/terms/${encodeURIComponent(studentId)}`)
+    .then((res) => res.data.data.terms);
 
 // GET /api/graduation-plans/exit-exam/:studentId -> the student's approved exit exam
 //   { _id, courseCode, reason, decidedAt, responseNote }, or null when there is none (REQ-103).
@@ -23,7 +30,11 @@ export const getDraftGraduationPlan = (studentId) =>
     .get(`/graduation-plans/draft/${encodeURIComponent(studentId)}`)
     .then((res) => res.data.data.plan);
 
-// PATCH /api/graduation-plans/:id { terms } -> the draft plan with its new terms (REQ-104)
-// Replaces all the terms of a draft; the draft may be unfinished (some courses left unassigned, even no term at all).
+// PATCH /api/graduation-plan-updates/:id { terms } -> { plan, changed } (REQ-104)
+// Replaces all the terms of a draft when something is new. `changed` is false when the same courses are in the same
+// terms: nothing was saved. Like creating, courses may stay unassigned; the other checks (seasons, prerequisites,
+// credit-hour limits) hold and the server answers 400 with every problem.
 export const updateGraduationPlan = (id, terms) =>
-  http.patch(`/graduation-plans/${encodeURIComponent(id)}`, { terms }).then((res) => res.data.data);
+  http
+    .patch(`/graduation-plan-updates/${encodeURIComponent(id)}`, { terms })
+    .then((res) => ({ plan: res.data.data, changed: res.data.meta?.changed ?? true }));

@@ -1,16 +1,22 @@
 import mongoose from 'mongoose';
-import { GRADUATION_PLAN_STATUS, GRADUATION_PLAN_STATUS_VALUES, SEASONS } from '../config/constants.js';
+import {
+  GRADUATION_PLAN_STATUS,
+  GRADUATION_PLAN_STATUS_VALUES,
+  SEASONS,
+} from '../config/constants.js';
 
 // REQ-103 to 107 and 110 to 114: an advisor's plan for the remaining courses of an advising student
 // (docs/schema.md, "Sprint 2 design"). A draft is visible only to its advisor. A rejection returns the plan to
 // draft and is kept in history[], which is append-only and is never rewritten.
 const { ObjectId } = mongoose.Schema.Types;
 
-// One planned term: its place in the plan, its season, the courses placed in it and their total credit hours.
+// One planned term: its place in the plan, its season and semester (a Summer keeps the number of the Spring before
+// it), the courses placed in it and their total credit hours.
 const termSchema = new mongoose.Schema(
   {
     order: { type: Number, min: 1, required: true },
     season: { type: String, enum: SEASONS, required: true },
+    semester: { type: Number, min: 1, max: 10, required: true },
     courseCodes: { type: [String], default: [] },
     creditHours: { type: Number, min: 0, required: true },
   },
