@@ -19,6 +19,10 @@ vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
 }));
+vi.mock('../src/api/advisingCourses', () => ({
+  getAdvisingCourses: vi.fn(() => new Promise(() => {})),
+  saveMandatoryCourses: vi.fn(),
+}));
 
 const VERSION = '2026-10-06T22:00:00.000Z';
 const TERM_ID = '64b0000000000000000000a1';
