@@ -16,3 +16,5 @@ coverage/
 .claude/
 docs/*.xlsx
 /codex-agent-notes/
+agents.md
+/docs/agents

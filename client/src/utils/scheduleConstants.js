@@ -1,5 +1,4 @@
 // Shared by the schedule pages and components (REQ-031, REQ-032, REQ-033).
-import { alpha } from '@mui/material/styles';
 
 // GUC teaching slots: the columns of the weekly calendar
 export const TIME_SLOTS = [
@@ -20,23 +19,16 @@ export const SLOT_TYPE_LABELS = {
 };
 export const SLOT_TYPE_ORDER = ['lecture', 'tutorial', 'lab'];
 
-// Base colour of each slot type for light and dark mode (the same hues as the printed PDF)
-const SLOT_HUES = {
-  lecture: { light: '#2563EB', dark: '#7AA7F7' },
-  tutorial: { light: '#15803D', dark: '#5BD48A' },
-  lab: { light: '#B45309', dark: '#F5B342' },
-};
-const FALLBACK_HUE = { light: '#6B7280', dark: '#9CA3AF' };
-
+// Colours of each slot type come from the theme (palette.slot in src/theme.js), so every timetable, legend and PDF
+// preview uses the same lecture, tutorial and lab colours in light and dark mode.
 /** Colours for one slot type in the current theme: text/border colour, soft background and stronger border. */
 export function slotTone(theme, type) {
-  const dark = theme.palette.mode === 'dark';
-  const hue = (SLOT_HUES[type] ?? FALLBACK_HUE)[dark ? 'dark' : 'light'];
-  return {
-    main: hue,
-    bg: alpha(hue, dark ? 0.16 : 0.09),
-    border: alpha(hue, dark ? 0.55 : 0.4),
-  };
+  const slots = (theme.vars ?? theme).palette.slot;
+  const tone = slots?.[type] ?? slots?.other;
+  if (tone) return { main: tone.main, bg: tone.bg, border: tone.border };
+  // A plain theme without the Wovn palette (some tests): neutral greys from the default palette.
+  const p = (theme.vars ?? theme).palette;
+  return { main: p.text.secondary, bg: p.action.hover, border: p.divider };
 }
 
 // Schedule statuses (standard schedules REQ-030, advising schedules REQ-062 on), with what each audience is told.

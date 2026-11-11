@@ -23,6 +23,13 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-040: nothing pending
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
+// REQ-063: the mandatory-course checks read the academic history and removal requests; none unless a test says so
+vi.mock('../src/models/AcademicRecord.js', () => ({
+  default: { find: vi.fn(() => ({ populate: () => ({ lean: async () => [] }) })) },
+}));
+vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
+  default: { find: vi.fn(() => ({ sort: () => ({ lean: async () => [] }) })) },
+}));
 // REQ-081/083: processingBlockers() asks for open extra-hours requests; none unless a test says so
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({
   default: { find: vi.fn(() => ({ lean: async () => [] })) },
