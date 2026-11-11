@@ -1,13 +1,11 @@
 [
   "src/components/AdvisorManagementPanel.jsx",
-  "src/components/ForgotPassword.jsx",
   "src/components/OfferingDetails.jsx",
   "src/components/RegisteredCoursesTable.jsx",
   "src/components/ScheduleTemplateEditor.jsx",
   "src/pages/OfferingsPage.jsx",
   "src/pages/academicHistory/HistoryTable.jsx",
   "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
-  "src/pages/auth/LoginPage.jsx",
   "src/pages/courses/CoursesPage.jsx",
   "src/pages/courses/ImportCoursesDialog.jsx",
   "src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx",

@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
-import { Alert, Box, Button, Container, Paper, TextField, Typography } from '@mui/material';
+import { Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import useAuth from '../../hooks/useAuth';
 import { getErrorMessage } from '../../api/http';
+import AuthLayout from '../../layouts/AuthLayout';
+import { InlineAlert } from '../../ui';
 
 // REQ-001. There is no sign-up: accounts already exist in the database.
 export default function LoginPage() {
@@ -11,6 +15,7 @@ export default function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [message] = useState(location.state?.message || '');
   const [submitting, setSubmitting] = useState(false);
@@ -32,55 +37,63 @@ export default function LoginPage() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ pt: 10 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h5" component="h1" gutterBottom>
-          University Scheduling System
-        </Typography>
-        <Typography color="text.secondary" sx={{ mb: 3 }}>
-          Log in with your GUC email and password.
-        </Typography>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" sx={{ mb: 2 }}>
-            {message}
-          </Alert>
-        )}
-        <Box component="form" onSubmit={handleSubmit}>
+    <AuthLayout>
+      <Typography variant="h4" component="h1">
+        Log in
+      </Typography>
+      <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
+        Use your GUC email and password.
+      </Typography>
+      <Stack spacing={2}>
+        {message && <InlineAlert severity="success">{message}</InlineAlert>}
+        {error && <InlineAlert severity="error">{error}</InlineAlert>}
+      </Stack>
+      <Box component="form" onSubmit={handleSubmit} noValidate={false} sx={{ mt: message || error ? 2 : 0 }}>
+        <Stack spacing={2.25}>
           <TextField
             label="GUC email"
             type="email"
-            fullWidth
             required
-            margin="normal"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="username"
+            autoFocus
+            placeholder="name@student.guc.edu.eg"
           />
           <TextField
             label="Password"
-            type="password"
-            fullWidth
+            type={showPassword ? 'text' : 'password'}
             required
-            margin="normal"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
+            slotProps={{
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((v) => !v)}
+                      edge="end"
+                      size="small"
+                    >
+                      {showPassword ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
-          <Button type="submit" variant="contained" fullWidth disabled={submitting} sx={{ mt: 2 }}>
-            {submitting ? 'Logging in...' : 'Log in'}
-          </Button>
-          <Box sx={{ mt: 2, textAlign: 'center' }}>
-            <RouterLink to="/forgot-password" style={{ color: '#1976d2', textDecoration: 'none' }}>
+          <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+            <Link component={RouterLink} to="/forgot-password" underline="hover" sx={{ fontSize: 14, fontWeight: 600, color: 'thread.ink' }}>
               Forgot your password?
-            </RouterLink>
-          </Box>
-        </Box>
-      </Paper>
-    </Container>
+            </Link>
+          </Stack>
+          <Button type="submit" variant="contained" size="large" fullWidth loading={submitting}>
+            Log in
+          </Button>
+        </Stack>
+      </Box>
+    </AuthLayout>
   );
 }
