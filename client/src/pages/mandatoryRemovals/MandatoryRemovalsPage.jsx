@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Stack, TextField } from '@mui/material';
+import { Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { listMandatoryRemovals } from '../../api/mandatoryRemovals';
 import { getAdvisorDropdownData } from '../../api/advisor';
@@ -89,22 +89,31 @@ export default function MandatoryRemovalsPage() {
       key: 'course',
       header: 'Course',
       render: (r) => (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <span>{r.courseName ? `${r.courseCode} - ${r.courseName}` : r.courseCode}</span>
-          {/* Extract the label property from the term object */}
-          {r.term?.label && <span style={{ fontSize: '0.85em', color: 'gray' }}>{r.term.label}</span>}
-        </div>
+        <Stack spacing={0.25}>
+          <Typography variant="body2">
+            {r.courseName ? `${r.courseCode} - ${r.courseName}` : r.courseCode}
+          </Typography>
+          {r.term?.label && (
+            <Typography variant="caption" color="text.secondary">
+              {r.term.label}
+            </Typography>
+          )}
+        </Stack>
       ),
     },
     { key: 'reason', header: 'Reason', render: (r) => reasonLabel(r.reason) },
-    { 
-      key: 'advisor', 
-      header: 'Advisor', 
+    {
+      key: 'advisor',
+      header: 'Advisor',
       render: (r) => (
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <span>{r.advisor?.fullName ?? '-'}</span>
-          {r.advisor?.email && <span style={{ fontSize: '0.85em', color: 'gray' }}>{r.advisor.email}</span>}
-        </div>
+        <Stack spacing={0.25}>
+          <Typography variant="body2">{r.advisor?.fullName ?? '-'}</Typography>
+          {r.advisor?.email && (
+            <Typography variant="caption" color="text.secondary">
+              {r.advisor.email}
+            </Typography>
+          )}
+        </Stack>
       ),
     },
     { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status} /> },
