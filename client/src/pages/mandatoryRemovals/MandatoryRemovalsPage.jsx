@@ -88,10 +88,25 @@ export default function MandatoryRemovalsPage() {
     {
       key: 'course',
       header: 'Course',
-      render: (r) => (r.courseName ? `${r.courseCode} - ${r.courseName}` : r.courseCode),
+      render: (r) => (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <span>{r.courseName ? `${r.courseCode} - ${r.courseName}` : r.courseCode}</span>
+          {/* Extract the label property from the term object */}
+          {r.term?.label && <span style={{ fontSize: '0.85em', color: 'gray' }}>{r.term.label}</span>}
+        </div>
+      ),
     },
     { key: 'reason', header: 'Reason', render: (r) => reasonLabel(r.reason) },
-    { key: 'advisor', header: 'Advisor', render: (r) => r.advisor?.fullName ?? '-' },
+    { 
+      key: 'advisor', 
+      header: 'Advisor', 
+      render: (r) => (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <span>{r.advisor?.fullName ?? '-'}</span>
+          {r.advisor?.email && <span style={{ fontSize: '0.85em', color: 'gray' }}>{r.advisor.email}</span>}
+        </div>
+      ),
+    },
     { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status} /> },
     { key: 'createdAt', header: 'Submitted', render: (r) => dayjs(r.createdAt).format('D MMM YYYY') },
   ];
