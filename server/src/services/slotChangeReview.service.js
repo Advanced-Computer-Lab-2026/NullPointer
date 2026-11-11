@@ -10,6 +10,14 @@ function searchPattern(value) {
   return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
 }
 
+// Turns one submitted calendar date into the UTC range used by request timestamps.
+function submittedOnRange(value) {
+  const start = new Date(value);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return { $gte: start, $lt: end };
+}
+
 // Reads each offering once and indexes it by id for the list response.
 async function offeringsById(ids) {
   const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
@@ -32,15 +40,28 @@ function slotDetails(offering, slotId) {
   };
 }
 
-// Lists requests visible to the staff member, optionally by student ID, student name or course code.
-export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
+// Lists requests visible to the staff member with optional search and request filters.
+export async function listSlotChangeReviews(
+  viewer,
+  { q = '', status, advisorId, courseCode = '', submittedOn, page, limit },
+) {
   let filter = {};
   let assignedStudentIds = null;
   if (viewer.role === ROLES.ADVISOR) {
     const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
     assignedStudentIds = assigned.map((student) => student._id);
     filter = { student: { $in: assignedStudentIds } };
+    if (advisorId && String(advisorId) !== String(viewer._id)) {
+      filter = { student: { $in: [] } };
+    }
+  } else if (advisorId) {
+    const assigned = await Student.find({ advisor: advisorId }).select('_id').lean();
+    assignedStudentIds = assigned.map((student) => student._id);
+    filter = { student: { $in: assignedStudentIds } };
   }
+  if (status) filter.status = status;
+  if (courseCode) filter.courseCode = searchPattern(courseCode);
+  if (submittedOn) filter.createdAt = submittedOnRange(submittedOn);
   if (q) {
     const pattern = searchPattern(q);
     const matchingUsers = await User.find({ fullName: pattern }).select('_id').lean();

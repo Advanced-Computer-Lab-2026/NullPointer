@@ -203,6 +203,40 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     });
   });
 
+  it('combines status, Advisor, course and submitted-date filters for a coordinator', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({
+        status: 'approved',
+        advisorId: VIEWER_ID.toString(),
+        courseCode: 'csen 704',
+        submittedOn: '2026-11-09',
+      })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(Student.find).toHaveBeenNthCalledWith(1, { advisor: VIEWER_ID.toString() });
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+      status: 'approved',
+      courseCode: /csen 704/i,
+      createdAt: {
+        $gte: new Date('2026-11-09T00:00:00.000Z'),
+        $lt: new Date('2026-11-10T00:00:00.000Z'),
+      },
+    });
+  });
+
+  it('does not let an Advisor widen their assigned-student boundary with an Advisor filter', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({ advisorId: OTHER_USER_ID.toString() })
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({ student: { $in: [] } });
+  });
+
   it('rejects search text longer than 100 characters', async () => {
     const response = await request(app)
       .get(BASE)
@@ -210,6 +244,20 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
       .set('Authorization', loginAs(ROLES.COORDINATOR));
 
     expect(response.status).toBe(400);
+  });
+
+  it('rejects invalid filter values', async () => {
+    const invalidStatus = await request(app)
+      .get(BASE)
+      .query({ status: 'open' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    const invalidDate = await request(app)
+      .get(BASE)
+      .query({ submittedOn: 'not-a-date' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(invalidStatus.status).toBe(400);
+    expect(invalidDate.status).toBe(400);
   });
 
   it('requires authentication and denies every role other than advisor or coordinator', async () => {

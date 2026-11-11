@@ -1,5 +1,5 @@
 import http from './http';
 
-// GET /api/slot-change-reviews?q=&page=<n> -> { items, meta }: staff-visible requests (REQ-043/044).
-export const listSlotChangeReviews = ({ q, page }) =>
-  http.get('/slot-change-reviews', { params: { q, page } }).then((res) => res.data.data);
+// GET /api/slot-change-reviews -> staff-visible requests filtered by search, status, Advisor, course and date.
+export const listSlotChangeReviews = (params) =>
+  http.get('/slot-change-reviews', { params }).then((res) => res.data.data);
