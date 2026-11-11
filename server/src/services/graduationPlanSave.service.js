@@ -2,7 +2,7 @@ import GraduationPlan from '../models/GraduationPlan.js';
 import { ApiError } from '../utils/ApiError.js';
 import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
-import { checkPlanTerms } from './graduationPlanRules.js';
+import { checkPlanTerms, exitExamCovers } from './graduationPlanRules.js';
 import {
   DRAFT_EXISTS,
   NO_TERM_LEFT,
@@ -69,8 +69,14 @@ export async function createGraduationPlan(
       advisor: viewer._id,
       status: GRADUATION_PLAN_STATUS.DRAFT,
       terms,
-      // Linked only when the advisor marked the course as covered by the approved exit exam.
-      exitExamRequest: coveredByExitExam && approved ? approved._id : null,
+      // Linked only when the advisor marked the course as covered AND the exam really can replace it: a failed
+      // remaining course that is not placed in a term. The client's flag alone is never enough.
+      exitExamRequest:
+        coveredByExitExam &&
+        approved &&
+        exitExamCovers({ exitExamCourseCode: approved.courseCode, remainingCourses, terms })
+          ? approved._id
+          : null,
       history: [
         {
           status: GRADUATION_PLAN_STATUS.DRAFT,

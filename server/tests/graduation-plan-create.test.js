@@ -430,6 +430,27 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       );
     });
 
+    it('is not linked when the covered course is also placed in a term, even if marked', async () => {
+      // The failed CSEN 803 is in Winter 9: a course in a term needs no exit exam.
+      ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
+      const res = await createCovered(true, [term('Winter', 9, 'CSEN 801', 'CSEN 803')]);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.exitExamRequest).toBeNull();
+      expect(GraduationPlan.create).toHaveBeenCalledWith(
+        expect.objectContaining({ exitExamRequest: null }),
+      );
+    });
+
+    it('is not linked when the exam is for a course that is not a failed remaining course, even if marked', async () => {
+      // CSEN 804 is remaining but was never taken, so an exit exam cannot replace it.
+      ExitExamRequest.findOne.mockReturnValue(chain({ ...approvedExam, courseCode: 'CSEN 804' }));
+      const res = await createCovered(true);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.exitExamRequest).toBeNull();
+    });
+
     it('is saved on an empty plan too', async () => {
       ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
       const res = await createCovered(true, []);

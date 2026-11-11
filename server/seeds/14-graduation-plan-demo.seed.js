@@ -67,8 +67,9 @@
 // students, the twelve scenario courses, their exit exam and extra-hours requests and the demo academic terms are
 // touched.
 //
-//   npm run seed                                            runs every seed, this one included
-//   node seeds/14-graduation-plan-demo.seed.js              runs ONLY this one (from the server folder)
+// Opt-in: `npm run seed` SKIPS this seed. Its scenario courses are core CSEN courses (every CS student would see them
+// as remaining) and its demo Winter 2027/2028 term becomes the latest term for every feature, so it only runs on its own:
+//   node seeds/14-graduation-plan-demo.seed.js              runs ONLY this one (from the server folder, after npm run seed)
 //   node seeds/14-graduation-plan-demo.seed.js --cleanup    removes ONLY what this seed made
 import { env } from '../src/config/env.js';
 import { connectDB, disconnectDB } from '../src/config/db.js';
@@ -604,8 +605,8 @@ export const DEMO_TERM = {
 };
 
 // A Summer term that starts after the Winter above. The seed no longer adds it (the latest term is the Winter above, so
-// the plan treats every student as being in Winter) and removes it when it is there and no offering uses it. The cleanup
-// still removes both terms.
+// the plan treats every student as being in Winter) and never removes it. Only `--cleanup` removes it, together with the
+// Winter above, when no offering uses it.
 export const DEMO_SUMMER_TERM = {
   academicYear: '2027/2028',
   season: 'Summer',
@@ -618,8 +619,9 @@ export const DEMO_SUMMER_TERM = {
 };
 export const DEMO_TERMS = [DEMO_TERM, DEMO_SUMMER_TERM];
 
-// Adds the demo Winter term when it is missing, so it is the latest term, and removes the demo Summer term (which would
-// make the latest term a Summer) unless an offering uses it. Returns what it added.
+// Adds the demo Winter term when it is missing, so it is the latest term. No other term is changed or removed: when a
+// later term is already there (for example Summer 2027/2028), the plan uses that one and a warning says so.
+// Returns what it added.
 async function ensureTerms() {
   const added = [];
   const { academicYear, season } = DEMO_TERM;
@@ -628,14 +630,13 @@ async function ensureTerms() {
     added.push(`${season} ${academicYear}`);
   }
 
-  const summer = await Term.findOne({
-    academicYear: DEMO_SUMMER_TERM.academicYear,
-    season: DEMO_SUMMER_TERM.season,
-  }).lean();
-  if (summer && !(await Offering.exists({ term: summer._id }))) {
-    await Term.deleteOne({ _id: summer._id });
-    console.log(
-      `  removed the demo academic term ${DEMO_SUMMER_TERM.season} ${DEMO_SUMMER_TERM.academicYear} so Winter is the latest`,
+  const later = await Term.findOne({ termStart: { $gt: DEMO_TERM.termStart } })
+    .sort({ termStart: -1 })
+    .lean();
+  if (later) {
+    console.warn(
+      `  warning: ${later.season} ${later.academicYear} starts after ${season} ${academicYear}, so the plan treats ` +
+        `every student as being in ${later.season}. Remove that term yourself if the demo table above should apply.`,
     );
   }
   return added;
@@ -836,7 +837,15 @@ async function ensureExtraHours(studentId, student, advisorUser, coordinator, co
   );
 }
 
+// `npm run seed` (seeds/index.js) calls the default export: this seed is opt-in, so it only says how to run it.
 export default async function seed() {
+  console.log(
+    '  skipped: the graduation plan demo is opt-in. Run `node seeds/14-graduation-plan-demo.seed.js` from the server folder.',
+  );
+}
+
+// The demo itself: scenario courses, the demo Winter term, the 67-1 students and their requests.
+export async function seedDemo() {
   // 1. What this seed needs from the earlier seeds (01 accounts, 02 advisors) and from the catalogue.
   const advisorEmail = staffAccounts.find(({ role }) => role === ROLES.ADVISOR).email;
   const advisorUser = await User.findOne({ email: advisorEmail });
@@ -945,7 +954,7 @@ export async function cleanup() {
 }
 
 // Run on its own: `node seeds/14-graduation-plan-demo.seed.js [--cleanup]`. When seeds/index.js imports this file,
-// nothing runs here.
+// nothing runs here and its default export only prints how to run the demo.
 const isMain =
   process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
 
@@ -957,7 +966,7 @@ if (isMain) {
   await connectDB();
   try {
     if (process.argv.includes('--cleanup')) await cleanup();
-    else await seed();
+    else await seedDemo();
   } finally {
     await disconnectDB();
   }

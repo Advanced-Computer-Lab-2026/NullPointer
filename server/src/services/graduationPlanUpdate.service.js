@@ -3,7 +3,7 @@ import GraduationPlan from '../models/GraduationPlan.js';
 import { ApiError } from '../utils/ApiError.js';
 import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
-import { checkPlanTerms } from './graduationPlanRules.js';
+import { checkPlanTerms, exitExamCovers } from './graduationPlanRules.js';
 import {
   NOT_A_DRAFT,
   NO_TERM_LEFT,
@@ -67,7 +67,13 @@ export async function updateGraduationPlan(
   });
 
   // Only save when there is something new: the same courses in the same terms (and the same exit exam link) change nothing.
-  const exitExamRequest = coveredByExitExam && approved ? approved._id : null;
+  // Linked only when the exam really can replace the course: a failed remaining course not placed in a term.
+  const exitExamRequest =
+    coveredByExitExam &&
+    approved &&
+    exitExamCovers({ exitExamCourseCode: approved.courseCode, remainingCourses, terms })
+      ? approved._id
+      : null;
   if (sameChoices(plan.terms, terms) && idOf(plan.exitExamRequest) === idOf(exitExamRequest)) {
     return { plan, changed: false };
   }

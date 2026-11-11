@@ -544,3 +544,67 @@ describe('the approved exit exam', () => {
     expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
   });
 });
+
+describe('warns when the remaining courses cannot all fit in the next 3 terms', () => {
+  const NEXT_3 = [
+    { season: 'Summer', semester: 8, limit: 10 },
+    { season: 'Winter', semester: 9, limit: 24 },
+    { season: 'Spring', semester: 10, limit: 24 },
+  ];
+  const WARNING = 'Not every course fits in the next 3 terms';
+
+  it('shows nothing when everything fits', async () => {
+    getPlanTerms.mockResolvedValue(NEXT_3);
+    renderPage();
+    await loadCourses();
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+
+  it('says how many credit hours are left and how many the next 3 terms allow, and still lets the advisor start', async () => {
+    // 16 hours left, but only 3 + 4 + 4 = 11 allowed.
+    getPlanTerms.mockResolvedValue([
+      { season: 'Summer', semester: 8, limit: 3 },
+      { season: 'Winter', semester: 9, limit: 4 },
+      { season: 'Spring', semester: 10, limit: 4 },
+    ]);
+    renderPage();
+    await loadCourses();
+
+    expect(await screen.findByText(WARNING)).toBeTruthy();
+    expect(
+      screen.getByText(/Ahmed Hassan has 16 credit hours left, but the next 3 terms allow 11/),
+    ).toBeTruthy();
+    expect(screen.getByText(/You can still save a draft/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
+  });
+
+  it('names a course that is offered in none of the seasons ahead', async () => {
+    // CSEN 803 is Winter only, and no Winter is ahead.
+    getPlanTerms.mockResolvedValue([
+      { season: 'Spring', semester: 10, limit: 24 },
+      { season: 'Summer', semester: 10, limit: 24 },
+    ]);
+    renderPage();
+    await loadCourses();
+
+    expect(await screen.findByText(WARNING)).toBeTruthy();
+    expect(screen.getByText(/CSEN 803 is not offered in any of the next 3 terms/)).toBeTruthy();
+  });
+
+  it('does not count the failed course an approved exit exam covers', async () => {
+    getPlanTerms.mockResolvedValue([
+      { season: 'Spring', semester: 10, limit: 24 },
+      { season: 'Summer', semester: 10, limit: 24 },
+    ]);
+    getApprovedExitExam.mockResolvedValue({
+      _id: 'e1',
+      courseCode: 'CSEN 803',
+      reason: 'Not offered before graduation',
+    });
+    renderPage();
+    await loadCourses();
+
+    expect(await screen.findByText('Approved exit exam')).toBeTruthy();
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+});

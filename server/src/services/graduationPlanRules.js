@@ -34,6 +34,19 @@ export function remainingTerms(currentSemester, currentSeason) {
   return terms.slice(0, PLAN_TERM_COUNT);
 }
 
+// The status of a failed remaining course (one of RECORD_STATUSES). Only a failed course can be covered by an exit exam.
+const FAILED = 'failed';
+
+// True when an approved exit exam for `exitExamCourseCode` may replace a course of this plan: the course is a FAILED
+// remaining course of the student and it is not placed in any of `terms` (a course in a term needs no exit exam).
+export function exitExamCovers({ exitExamCourseCode, remainingCourses, terms }) {
+  if (!exitExamCourseCode) return false;
+  const key = codeKey(exitExamCourseCode);
+  const course = remainingCourses.find((item) => codeKey(item.code) === key);
+  if (!course || course.status !== FAILED) return false;
+  return !terms.some((term) => (term.courseCodes ?? []).some((code) => codeKey(code) === key));
+}
+
 // requestedTerms: [{ season, semester, courseCodes: [...] }]. Order and credit hours are always worked out here.
 // plannedTerms: the student's remaining terms in order, each with its credit-hour `limit` ([{ season, semester, limit }]).
 // requireComplete: every remaining course must be placed (REQ-103, REQ-104 and REQ-107). Without it the plan may be
@@ -115,7 +128,7 @@ export function checkPlanTerms({
     const unassigned = [];
     for (const course of remainingCourses) {
       if (placedIn.has(codeKey(course.code))) continue;
-      if (exitKey && codeKey(course.code) === exitKey && course.status === 'failed') {
+      if (exitKey && codeKey(course.code) === exitKey && course.status === FAILED) {
         coveredByExitExam = course;
       } else {
         unassigned.push(course.code);

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PLAN_TERM_COUNT,
   checkPlanTerms,
+  exitExamCovers,
   remainingTerms,
   termLabel,
 } from '../src/services/graduationPlanRules.js';
@@ -442,5 +443,35 @@ describe('remainingTerms: past semester 10', () => {
     for (const season of ['Winter', 'Spring', 'Summer', null]) {
       expect(remainingTerms(9, season).map(termLabel)).toEqual(['Spring 10', 'Summer 10', 'Winter 11']);
     }
+  });
+});
+
+describe('exitExamCovers: when an approved exit exam may replace a course', () => {
+  const remainingCourses = [
+    { code: 'CSEN 801', status: 'not_taken' },
+    { code: 'CSEN 803', status: 'failed' },
+  ];
+  const covers = (exitExamCourseCode, terms = []) =>
+    exitExamCovers({ exitExamCourseCode, remainingCourses, terms });
+
+  it('covers a failed remaining course that is not placed in a term', () => {
+    expect(covers('CSEN 803', [{ courseCodes: ['CSEN 801'] }])).toBe(true);
+  });
+
+  it('matches the code whatever its case', () => {
+    expect(covers('csen 803')).toBe(true);
+  });
+
+  it('does not cover the course when it is also placed in a term', () => {
+    expect(covers('CSEN 803', [{ courseCodes: ['CSEN 801', 'CSEN 803'] }])).toBe(false);
+  });
+
+  it('does not cover a remaining course that is not failed', () => {
+    expect(covers('CSEN 801')).toBe(false);
+  });
+
+  it('does not cover a course that is not remaining, or when there is no exam', () => {
+    expect(covers('CSEN 999')).toBe(false);
+    expect(covers(null)).toBe(false);
   });
 });

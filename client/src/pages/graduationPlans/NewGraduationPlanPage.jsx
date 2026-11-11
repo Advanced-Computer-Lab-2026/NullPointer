@@ -317,6 +317,19 @@ export default function NewGraduationPlanPage() {
   const needTermCount = remaining.length - (covered ? 1 : 0);
   const updating = Boolean(draft);
   const canPlan = Boolean(history) && remaining.length > 0 && plannedTerms.length > 0;
+
+  // Does everything fit in the next terms? A hint only: the draft can still be saved, and the server checks the full
+  // plan on submit (REQ-107). The course an approved exit exam covers needs no term, so it is left out.
+  const needTerm = remaining.filter((course) => course.code !== covered?.code);
+  const hoursLeft = needTerm.reduce((sum, course) => sum + course.creditHours, 0);
+  const hoursAllowed = plannedTerms.reduce((sum, term) => sum + term.limit, 0);
+  const noTermCodes = needTerm
+    .filter(
+      (course) => !plannedTerms.some((term) => course.offeringSeasons?.includes(term.season)),
+    )
+    .map((course) => course.code);
+  const tooManyHours = hoursLeft > hoursAllowed;
+  const doesNotFit = canPlan && (tooManyHours || noTermCodes.length > 0);
   // The assign panel opens only after "Create plan" (a new plan) or "Update plan" (a saved draft) is pressed. Then the
   // same button reads "Save changes" and saves: it creates the plan, or updates the draft.
   const showPanel = editing;
@@ -419,6 +432,19 @@ export default function NewGraduationPlanPage() {
           {history.studentName} has an approved exit exam for {exitExam.courseCode}, but it is not a
           failed course that is still remaining, so it replaces nothing: every remaining course
           needs a term.
+        </InlineAlert>
+      )}
+
+      {doesNotFit && (
+        <InlineAlert severity="warning" title="Not every course fits in the next 3 terms">
+          {tooManyHours
+            ? `${history.studentName} has ${hoursLeft} credit hours left, but the next 3 terms allow ${hoursAllowed}. `
+            : ''}
+          {noTermCodes.length > 0
+            ? `${noTermCodes.join(', ')} ${noTermCodes.length === 1 ? 'is' : 'are'} not offered in any of the next 3 terms. `
+            : ''}
+          You can still save a draft, but the plan cannot be submitted until every course has a
+          term. If only one failed course cannot be placed, request an exit exam for it.
         </InlineAlert>
       )}
 

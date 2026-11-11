@@ -419,54 +419,64 @@ Files: `models/AcademicRecord.js`, `services/academicHistory.service.js` (rules 
 Rules: remaining courses = core and huma courses of the student's major that are not passed or in progress (electives are chosen by the student, so they are not listed). A course failed and then passed in a makeup counts as completed.
 How to test: `npm run seed`, log in as `ahmed.hassan@student.guc.edu.eg` -> Academic History -> pick a year -> Download PDF. Then log in as `advisor1@guc.edu.eg` -> Advising Students -> View.
 
-## Graduation plans (REQ-103, REQ-104)
+## Graduation plans (REQ-103 to REQ-106)
 
-An advisor puts every remaining course of one of their advising students in Winter, Spring or Summer, and saves the plan as a draft only they can see. The advisor chooses the term of each course; the server only checks the choice. Advisors only (401 without login, 403 for any other role).
+An advisor puts the remaining courses of an advising student in the student's **next 3 terms**: the next Winter, the next Spring and the next Summer, one year in total (confirmed with the PM; it matches REQ-107, 108 and 113). The advisor chooses the term of each course; the server only checks the choice. The plan is saved as a draft only its creator sees (REQ-106), and it may be unfinished: every remaining course must have a term only when the plan is submitted (REQ-107). Any advisor may plan for any advising student (REQ-053). Advisors only: 401 without login, 403 for any other role.
 
-| Endpoint                         | Request body                                                                                 | What it does                                                                                                                                                                                  |
-| -------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/graduation-plans`     | `{ studentId, terms: [{ season, courseCodes: [...] }] }`: 1 to 3 terms, at least 1 course each | Creates the draft (REQ-103) and answers 201 `{ success, data: plan }`. Every remaining course must be in a term, except the one failed course of an approved exit exam (then `exitExamRequest` is set). |
-| `PATCH /api/graduation-plans/:id` | `{ terms: [...] }`: 0 to 3 terms                                                             | Replaces the terms of a draft you created and adds the history entry "Plan updated" (REQ-104). Like creating, every remaining course must be in a term (400 lists the ones that are not), except the failed course of an approved exit exam; `exitExamRequest` is set or cleared to match. Answers 200 `{ success, data: plan }`.   |
+| Endpoint | Request body | What it does |
+| --- | --- | --- |
+| `GET /api/graduation-plans/terms/:studentId` | - | The next 3 terms `{ success, data: { terms: [{ season, semester, limit }] } }`, each with its credit-hour limit. |
+| `GET /api/graduation-plans/exit-exam/:studentId` | - | The latest APPROVED exit exam `{ _id, courseCode, reason, decidedAt, responseNote }` or `null`, in `data.exitExam`. |
+| `GET /api/graduation-plans/draft/:studentId` | - | The caller's own draft for the student (`_id`, `status`, `terms`, `exitExamRequest`, `history`, `updatedAt`) or `null`, in `data.plan`. Never another advisor's draft. |
+| `POST /api/graduation-plan-drafts` | `{ studentId, terms: [{ season, semester, courseCodes: [...] }], coveredByExitExam? }`: 0 to 3 terms, at least 1 course in each term sent | Creates the draft (REQ-103, 106) and answers 201 `{ success, data: plan }`. |
+| `PATCH /api/graduation-plan-updates/:id` | `{ terms: [...], coveredByExitExam? }`: 0 to 3 terms | Replaces the terms of a draft you created and adds the history entry "Plan updated" (REQ-104). Answers 200 `{ success, data: plan, meta: { changed } }`; `changed` is false when the same courses are in the same terms (nothing is written). |
+| `DELETE /api/graduation-plan-deletes/:id` | - | Deletes a draft you created (REQ-105) and answers 200 `{ success, data: { deleted: true } }`. |
 
-`studentId` is a student ID such as `64-10001` or a Student `_id`. `season` is `Winter`, `Spring` or `Summer`. Each course is sent once; `order` and `creditHours` are never sent: the server works them out and drops empty terms.
+`studentId` is a student ID such as `64-10001` or a Student `_id`. `season` is `Winter`, `Spring` or `Summer` and `semester` is a whole number of at least 1 (there is no last semester: a student may plan semesters 11, 12 and more). Each course is sent once; `order` and `creditHours` are never sent: the server works them out and drops empty terms.
 
-The create page also reads `GET /api/graduation-plans/exit-exam/:studentId` (advisor assigned to the student; `:studentId` is a student ID or a Student `_id`). It answers `{ success, data: { exitExam } }`, where `exitExam` is the latest APPROVED request `{ _id, courseCode, reason, decidedAt, responseNote }` or `null`. The page shows it, marks the failed course it covers, and does not count that course as left to assign. Errors: 400 malformed student, 403 not your student or not an advisor, 404 unknown student.
+Rules (`graduationPlanRules.js`; every problem is listed in one 400 message "Cannot save the plan: ...; ..."):
 
-The page also reads `GET /api/graduation-plans/draft/:studentId` (advisor assigned to the student) to find the draft this advisor saved earlier: `{ success, data: { plan } }`, where `plan` is the draft (`_id`, `status`, `terms`, `exitExamRequest`, `history`, `updatedAt`) or `null`. It only returns the caller's own draft, never another advisor's. When a draft exists the page fills in its terms and saves changes with `PATCH`; after a plan is created it turns into the same editor. Same errors as the exit-exam read (400, 403, 404). Cancel on the page goes Home (`/`).
-
-Rules (`graduationPlanRules.js`, every problem is listed in one 400 message "Cannot save the plan: ...; ..."):
-
-- a course must be a remaining course of the student (REQ-054) and placed only once; a season can appear only once;
+- the terms are the next 3 after the one the student is in now. This year's Summer comes first only when the student is in Spring now. "Now" is the season of the latest academic term (`findLatestTerm`);
+- a course must be a remaining course of the student (REQ-054) and placed only once; a term can appear only once;
 - a course goes only in a season it is offered in (`Course.offeringSeasons`);
 - a prerequisite that is still remaining must be placed in an EARLIER term (a prerequisite already passed or being taken is fine);
-- the credit hours of a term may not pass the semester 9 allowance of `allowedCreditHours` (`creditRules.service.js`, REQ-059): 24 hours, 18 on probation (GPA 3.7 or higher), the same for all three terms. The first term (Winter) also gets the hours of the student's latest APPROVED extra-hours request (REQ-083 onward), but only a last-year one (`eligibility.graduatingWithinYear` is true) whose settlement is not cancelled, refunded or failed;
-- creating and updating both require every remaining course to be placed. The one exception is the FAILED course named by an APPROVED `ExitExamRequest`; an approved exit exam for any other course is ignored.
+- the credit hours of a Winter or Spring term may not pass the allowance of its semester (`allowedCreditHours`, REQ-059; lower on probation, GPA 3.7 or higher). A Summer holds 10 hours, 12 from semester 9 on (to confirm with the PM). The first term also gets the hours of the student's latest APPROVED last-year extra-hours request (REQ-083 onward) whose settlement is not cancelled, refunded or failed;
+- an approved exit exam is linked to the plan (`exitExamRequest`) only when the advisor marks its course as covered (`coveredByExitExam: true`) AND that course is a FAILED remaining course that is not placed in any term (`exitExamCovers`). Otherwise `exitExamRequest` is `null`, whatever the client sends;
+- completeness (`requireComplete`: every remaining course in a term, except the course of a linked exit exam) is not checked when saving a draft; REQ-107 checks it on submit.
 
-| Status | When                                                                                                                                                                                                                                  |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | The body is invalid ("Validation failed" with the field details, including a malformed plan id); the student has no declared major; the student has no remaining courses; any rule above is broken.                                   |
-| 403    | The student is assigned to another advisor, or the user is not an advisor.                                                                                                                                                            |
-| 404    | POST: the student does not exist. PATCH: the plan does not exist, or another advisor created it (a draft is private, so the answer is the same).                                                                                    |
-| 409    | POST: you already have a draft for this student (also when two requests arrive at the same moment: unique index). PATCH: the plan is no longer a draft.                                                                              |
+| Status | When |
+| --- | --- |
+| 400 | The body is invalid ("Validation failed" with the field details, including a malformed plan id); the student has no declared major; POST: the student has no remaining courses; any rule above is broken. |
+| 403 | The user is not an advisor, or the student is not an advising student. |
+| 404 | The student does not exist. PATCH and DELETE: the plan does not exist, or another advisor created it (a draft is private, so the answer is the same). |
+| 409 | POST: you already have a draft for this student (also when two requests arrive at the same moment: unique index). PATCH and DELETE: the plan is no longer a draft. |
 
-How to test: `node server/seeds/14-graduation-plan-demo.seed.js` (needs `npm run seed` or `seed:eval` first), log in as `advisor1@guc.edu.eg`, open New graduation plan, enter `67-10001`. Remove the demo data with `node server/seeds/14-graduation-plan-demo.seed.js --cleanup`.
+The page warns, without blocking the draft, when the remaining courses cannot all fit in the next 3 terms: more credit hours than the three limits together, or a course offered in none of the seasons ahead.
 
-| Path                                                       | What it is                                                                                                                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/src/models/GraduationPlan.js`                      | The plan: student, advisor, status, terms, linked exit exam, history; one draft per advisor and student.                                    |
-| `server/src/models/ExitExamRequest.js`                     | The exit exam request (model only for now; REQ-108 and 109 add the endpoints). REQ-103 reads an approved one.                               |
-| `server/src/routes/graduation-plans.routes.js`             | The two URLs above, with role checks and the Joi schemas.                                                                                   |
-| `server/src/controllers/graduationPlan.controller.js`      | `create` and `update`: call the service and send `{ success: true, data }`.                                                                 |
-| `server/src/services/graduationPlan.service.js`            | `createGraduationPlan`, `updateGraduationPlan`: access, remaining courses, exit exam, limits, saving. Exports `PLAN_SEASONS`, `PLAN_SEMESTER`. |
-| `server/src/services/graduationPlanRules.js`               | `checkPlanTerms`: pure checks of the terms the advisor chose (seasons, prerequisites, hours, completeness, exit exam).                      |
-| `server/seeds/14-graduation-plan-demo.seed.js`             | Three demo students (67-10001 to 67-10003) built from the catalogue in the database, five scenario courses, an approved exit exam, and `--cleanup`. |
-| `server/tests/graduation-plan-rules.test.js`               | The rules, pure.                                                                                                                            |
-| `server/tests/graduation-plans.routes.test.js`             | POST and PATCH: access, validation, every error code, exit exam, extra hours, complete plans only.                                                         |
-| `server/tests/graduation-plan-seed.test.js`                | The demo seed on the evaluation curriculum and on seed 03's catalogue: outcomes and consistency of the data.                                |
-| `client/src/api/graduationPlans.js`                        | `createGraduationPlan(studentId, terms)` and `updateGraduationPlan(id, terms)` (no screen opens a draft yet: listing plans is another requirement). |
-| `client/src/pages/graduationPlans/NewGraduationPlanPage.jsx` | The graduation plan page (`/graduation-plans/new`): student ID, remaining courses with a term select each, hours per term, the exit exam, server problems; opens the draft saved earlier and saves changes to it (REQ-104). |
-| `client/src/areas/graduationPlans.jsx`                     | Registers the route and the sidebar item (group Students) for advisors.                                                                     |
-| `client/tests/graduationPlanPage.test.jsx`                 | The page: courses listed, only allowed seasons offered, the body sent, server errors shown.                                                 |
+How to test: run `npm run seed` (it skips the graduation plan demo), then `node server/seeds/14-graduation-plan-demo.seed.js`. Log in as `advisor1@guc.edu.eg`, open New graduation plan, enter `67-10001`; the table at the top of the seed lists every scenario. Seed 14 adds core CSEN scenario courses and a Winter 2027/2028 term, so remove it after the demo with `node server/seeds/14-graduation-plan-demo.seed.js --cleanup`. Students past semester 10: `node server/seeds/17-graduation-plan-late-semesters.seed.js --season=Spring` (or `Summer`, `Winter`), removed with `--cleanup`.
+
+| Path | What it is |
+| --- | --- |
+| `server/src/models/GraduationPlan.js` | The plan: student, advisor, status, terms (`order`, `season`, `semester`, `courseCodes`, `creditHours`), linked exit exam, history; one draft per advisor and student. |
+| `server/src/models/ExitExamRequest.js` | The exit exam request (model only for now; REQ-108 and 109 add the endpoints). REQ-103 reads an approved one. |
+| `server/src/routes/graduation-plans.routes.js` | The three reads above (terms, exit exam, draft). |
+| `server/src/routes/graduation-plan-drafts.routes.js` | `POST` (create) and the Joi term schema shared with the update route. |
+| `server/src/routes/graduation-plan-updates.routes.js` | `PATCH` (update a draft). |
+| `server/src/routes/graduation-plan-deletes.routes.js` | `DELETE` (delete a draft). |
+| `server/src/controllers/graduationPlan.controller.js`, `graduationPlanSave.controller.js`, `graduationPlanUpdate.controller.js`, `graduationPlanDelete.controller.js` | Call the service and send `{ success: true, data }`. |
+| `server/src/services/graduationPlan.service.js` | The reads, the terms and their limits (`plannedTermsFor`), approved extra hours and exit exam. Exports `PLAN_SEASONS`, `SUMMER_MAX_HOURS`. |
+| `server/src/services/graduationPlanSave.service.js`, `graduationPlanUpdate.service.js`, `graduationPlanDelete.service.js` | `createGraduationPlan`, `updateGraduationPlan`, `deleteGraduationPlan`: access, remaining courses, rules, saving. |
+| `server/src/services/graduationPlanRules.js` | Pure: `remainingTerms` (the next 3 terms), `checkPlanTerms` (seasons, prerequisites, hours, completeness) and `exitExamCovers`. |
+| `server/seeds/14-graduation-plan-demo.seed.js` | Opt-in demo (skipped by `npm run seed`): the 67-1 students built from the catalogue in the database, the scenario courses, approved exit exams and extra hours, and `--cleanup`. |
+| `server/seeds/17-graduation-plan-late-semesters.seed.js` | Demo students in semesters 10 and 11 (`--season` sets the latest term), and `--cleanup`. |
+| `server/tests/graduation-plan-rules.test.js` | The rules, pure. |
+| `server/tests/graduation-plan-create.test.js`, `graduation-plan-update.test.js`, `graduation-plan-delete.test.js`, `graduation-plans.routes.test.js` | Every endpoint: access, validation, every error code, exit exam, extra hours. |
+| `server/tests/graduation-plan-model.test.js`, `graduation-plan-services.test.js`, `graduation-plan-seed.test.js`, `helpers/graduationPlan.fixtures.js` | The model, the service helpers, the demo seed on both catalogues, shared fixtures. |
+| `client/src/api/graduationPlans.js`, `client/src/api/graduationPlanDelete.js` | The calls above. |
+| `client/src/pages/graduationPlans/NewGraduationPlanPage.jsx` | The page (`/graduation-plans/new`, `?student=` fills the ID): remaining courses with a term select each, hours per term, the fit warning, the exit exam, server problems; opens and updates the saved draft. |
+| `client/src/pages/graduationPlans/DeleteDraftButton.jsx` | Delete draft, with a confirmation. |
+| `client/src/areas/graduationPlans.jsx` | Registers the route and the sidebar item (group Students) for advisors. |
+| `client/tests/graduationPlanCreate.test.jsx`, `graduationPlanUpdate.test.jsx`, `graduationPlanDelete.test.jsx`, `graduationPlanView.test.jsx`, `helpers/graduationPlanPage.jsx` | The page. |
 
 ## Wallet: current implementation (REQ-089)
 An advising student views their own wallet balance and transaction history (refund credits and payment debits).

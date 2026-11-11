@@ -197,7 +197,18 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
 
   describe('the exit exam marker', () => {
     const approvedExam = { _id: EXIT_EXAM_ID, courseCode: 'CSEN 803', status: 'approved' };
-    const updateCovered = (coveredByExitExam, terms = validTerms) =>
+    // Every remaining course in a term except the failed CSEN 803, which the exit exam covers.
+    const termsWithoutExam = [
+      term('Summer', 8, 'CSEN 804'),
+      term('Winter', 9, 'CSEN 801'),
+      term('Spring', 10, 'CSEN 802'),
+    ];
+    const savedWithoutExam = [
+      { order: 1, season: 'Summer', semester: 8, courseCodes: ['CSEN 804'], creditHours: 5 },
+      { order: 2, season: 'Winter', semester: 9, courseCodes: ['CSEN 801'], creditHours: 6 },
+      { order: 3, season: 'Spring', semester: 10, courseCodes: ['CSEN 802'], creditHours: 6 },
+    ];
+    const updateCovered = (coveredByExitExam, terms = termsWithoutExam) =>
       patch(login(ROLES.ADVISOR), PLAN_ID, { terms, coveredByExitExam });
 
     beforeEach(() => {
@@ -205,7 +216,7 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
     });
 
     it('marking the course as covered saves the link, and that counts as a change', async () => {
-      // The same courses in the same terms, but the plan was not linked to the exit exam before.
+      GraduationPlan.findById.mockReturnValue(chain({ ...draftPlan, terms: savedWithoutExam }));
       const res = await updateCovered(true);
 
       expect(res.status).toBe(200);
@@ -215,9 +226,29 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(res.body.data.exitExamRequest).toBe(String(EXIT_EXAM_ID));
     });
 
+    it('is not linked when the covered course is also placed in a term, even if marked', async () => {
+      // validTerms puts the failed CSEN 803 in Winter 9: a course in a term needs no exit exam.
+      GraduationPlan.findById.mockReturnValue(chain({ ...draftPlan, terms: savedWithoutExam }));
+      const res = await updateCovered(true, validTerms);
+
+      expect(res.status).toBe(200);
+      const [, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
+      expect(change.$set.exitExamRequest).toBeNull();
+    });
+
+    it('is not linked when the exam is for a course that is not a failed remaining course, even if marked', async () => {
+      // CSEN 801 is remaining but was never taken, so an exit exam cannot replace it.
+      ExitExamRequest.findOne.mockReturnValue(chain({ ...approvedExam, courseCode: 'CSEN 801' }));
+      const res = await updateCovered(true, [term('Summer', 8, 'CSEN 804')]);
+
+      expect(res.status).toBe(200);
+      const [, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
+      expect(change.$set.exitExamRequest).toBeNull();
+    });
+
     it('saves nothing when the same courses are in the same terms and it is still marked', async () => {
       GraduationPlan.findById.mockReturnValue(
-        chain({ ...draftPlan, exitExamRequest: EXIT_EXAM_ID }),
+        chain({ ...draftPlan, terms: savedWithoutExam, exitExamRequest: EXIT_EXAM_ID }),
       );
       const res = await updateCovered(true);
 
