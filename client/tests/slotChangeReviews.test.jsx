@@ -3,11 +3,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SlotChangeReviewsPage from '../src/pages/slotChangeReviews/SlotChangeReviewsPage';
 import { getAdvisorDropdownData } from '../src/api/advisor';
-import { listSlotChangeReviews } from '../src/api/slotChangeReviews';
+import { listSlotChangeReviewCourses, listSlotChangeReviews } from '../src/api/slotChangeReviews';
 import { navItems, routes } from '../src/areas/slotChangeReviews';
 import { AuthContext } from '../src/context/AuthContext';
 
-vi.mock('../src/api/slotChangeReviews', () => ({ listSlotChangeReviews: vi.fn() }));
+vi.mock('../src/api/slotChangeReviews', () => ({
+  listSlotChangeReviewCourses: vi.fn(),
+  listSlotChangeReviews: vi.fn(),
+}));
 vi.mock('../src/api/advisor', () => ({ getAdvisorDropdownData: vi.fn() }));
 
 const REQUEST = {
@@ -35,6 +38,7 @@ const result = (items, meta = { page: 1, limit: 20, total: items.length, pages: 
 beforeEach(() => {
   vi.resetAllMocks();
   listSlotChangeReviews.mockResolvedValue(result([REQUEST]));
+  listSlotChangeReviewCourses.mockResolvedValue(['CSEN 704']);
   getAdvisorDropdownData.mockResolvedValue({ advisors: [] });
 });
 
@@ -79,6 +83,20 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect((await screen.findAllByText('Something went wrong')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     await waitFor(() => expect(listSlotChangeReviews).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the server validation detail instead of a generic validation error', async () => {
+    listSlotChangeReviews.mockRejectedValueOnce({
+      response: {
+        data: {
+          message: 'Validation failed',
+          details: [{ path: 'submittedOn', message: 'Submission date must be a valid ISO date' }],
+        },
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Submission date must be a valid ISO date')).toBeTruthy();
   });
 
   it('requests the selected pagination page', async () => {
@@ -126,7 +144,8 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     await screen.findByText('Mona Ali (64-12345)');
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Request status' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Approved' }));
-    fireEvent.change(screen.getByLabelText('Course'), { target: { value: 'CSEN 704' } });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Course' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'CSEN 704' }));
     fireEvent.change(screen.getByLabelText('Submission date'), { target: { value: '2026-11-09' } });
 
     await waitFor(() =>

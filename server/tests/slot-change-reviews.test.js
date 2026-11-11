@@ -16,7 +16,7 @@ vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({
-  default: { find: vi.fn(), countDocuments: vi.fn() },
+  default: { find: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() },
 }));
 
 const BASE = '/api/slot-change-reviews';
@@ -70,6 +70,7 @@ beforeEach(() => {
   );
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
+  SlotChangeRequest.distinct.mockResolvedValue(['DMET 704', 'CSEN 704']);
   User.find.mockReturnValue(
     chain([
       { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
@@ -96,6 +97,18 @@ beforeEach(() => {
 });
 
 describe('GET /api/slot-change-reviews (REQ-043)', () => {
+  it('returns only the Advisor-visible course codes for the Course dropdown', async () => {
+    const response = await request(app)
+      .get(`${BASE}/filter-options`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.distinct).toHaveBeenCalledWith('courseCode', {
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+    });
+    expect(response.body.data.courses).toEqual(['CSEN 704', 'DMET 704']);
+  });
+
   it('lets an advisor view only requests from students assigned to them', async () => {
     const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.ADVISOR));
 
@@ -219,7 +232,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(SlotChangeRequest.find).toHaveBeenCalledWith({
       student: { $in: [ASSIGNED_STUDENT_ID] },
       status: 'approved',
-      courseCode: /csen 704/i,
+      courseCode: 'csen 704',
       createdAt: {
         $gte: new Date('2026-11-09T00:00:00.000Z'),
         $lt: new Date('2026-11-10T00:00:00.000Z'),

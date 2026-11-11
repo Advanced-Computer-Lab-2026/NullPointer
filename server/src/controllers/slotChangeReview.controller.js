@@ -1,6 +1,13 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePage } from '../utils/pagination.js';
 import { listSlotChangeReviews as listSlotChangeReviewsService } from '../services/slotChangeReview.service.js';
+import { listSlotChangeReviewCourses as listSlotChangeReviewCoursesService } from '../services/slotChangeReview.service.js';
+
+// GET /api/slot-change-reviews/filter-options: course codes available to the authorized staff viewer.
+export const listSlotChangeReviewCourses = asyncHandler(async (req, res) => {
+  const courses = await listSlotChangeReviewCoursesService(req.user);
+  res.json({ success: true, data: { courses } });
+});
 
 // GET /api/slot-change-reviews?q=&status=&advisorId=&courseCode=&submittedOn=&page=&limit=: staff list filters.
 export const listSlotChangeReviews = asyncHandler(async (req, res) => {

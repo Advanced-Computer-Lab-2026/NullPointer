@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import { Stack, TextField } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { getAdvisorDropdownData } from '../../api/advisor';
-import { listSlotChangeReviews } from '../../api/slotChangeReviews';
+import { listSlotChangeReviewCourses, listSlotChangeReviews } from '../../api/slotChangeReviews';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import { SLOT_TYPE_LABELS } from '../../utils/constants';
@@ -43,6 +43,9 @@ const STATUS_OPTIONS = [
 
 const EMPTY_FILTERS = { q: '', status: '', advisorId: '', courseCode: '', submittedOn: '' };
 
+// Uses the field-level validation detail when the server provides one.
+const listErrorMessage = (error) => error.response?.data?.details?.[0]?.message ?? getErrorMessage(error);
+
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
   const { user } = useAuth() ?? {};
@@ -50,6 +53,7 @@ export default function SlotChangeReviewsPage() {
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({ key: '', items: [], meta: null, error: '' });
   const [advisorOptions, setAdvisorOptions] = useState([]);
+  const [courseOptions, setCourseOptions] = useState([]);
   const coordinator = user?.role === ROLES.COORDINATOR;
 
   // Loads Coordinator-visible Advisors for the optional Advisor filter.
@@ -73,6 +77,21 @@ export default function SlotChangeReviewsPage() {
     };
   }, [coordinator]);
 
+  // Loads course codes that the current staff member may use to filter this list.
+  useEffect(() => {
+    let active = true;
+    listSlotChangeReviewCourses()
+      .then((courses) => {
+        if (active) setCourseOptions(courses.map((course) => ({ value: course, label: course })));
+      })
+      .catch(() => {
+        if (active) setCourseOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Loads the current server-authorized page; cleanup prevents stale results replacing the newer page.
   useEffect(() => {
     let active = true;
@@ -82,7 +101,7 @@ export default function SlotChangeReviewsPage() {
         if (active) setState({ key, items: items ?? [], meta, error: '' });
       })
       .catch((error) => {
-        if (active) setState({ key, items: [], meta: null, error: getErrorMessage(error) });
+        if (active) setState({ key, items: [], meta: null, error: listErrorMessage(error) });
       });
     return () => {
       active = false;
@@ -132,6 +151,13 @@ export default function SlotChangeReviewsPage() {
                 onChange: (value) => setValue('status', value),
                 options: STATUS_OPTIONS,
               },
+              {
+                name: 'courseCode',
+                label: 'Course',
+                value: values.courseCode,
+                onChange: (value) => setValue('courseCode', value),
+                options: courseOptions,
+              },
               ...(coordinator
                 ? [
                     {
@@ -148,13 +174,6 @@ export default function SlotChangeReviewsPage() {
             onReset={reset}
           />
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
-            <TextField
-              label="Course"
-              value={values.courseCode}
-              onChange={(event) => setValue('courseCode', event.target.value)}
-              placeholder="Course code"
-              sx={{ maxWidth: { md: 220 } }}
-            />
             <TextField
               label="Submission date"
               type="date"

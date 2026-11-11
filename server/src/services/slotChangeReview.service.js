@@ -18,6 +18,17 @@ function submittedOnRange(value) {
   return { $gte: start, $lt: end };
 }
 
+// Lists the course codes that have requests inside the staff viewer's authorized scope.
+export async function listSlotChangeReviewCourses(viewer) {
+  const filter = {};
+  if (viewer.role === ROLES.ADVISOR) {
+    const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
+    filter.student = { $in: assigned.map((student) => student._id) };
+  }
+  const courses = await SlotChangeRequest.distinct('courseCode', filter);
+  return courses.sort((left, right) => left.localeCompare(right));
+}
+
 // Reads each offering once and indexes it by id for the list response.
 async function offeringsById(ids) {
   const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
@@ -60,7 +71,7 @@ export async function listSlotChangeReviews(
     filter = { student: { $in: assignedStudentIds } };
   }
   if (status) filter.status = status;
-  if (courseCode) filter.courseCode = searchPattern(courseCode);
+  if (courseCode) filter.courseCode = courseCode;
   if (submittedOn) filter.createdAt = submittedOnRange(submittedOn);
   if (q) {
     const pattern = searchPattern(q);
