@@ -10,6 +10,8 @@ vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findOne: vi.fn() } }));
 // approval.rule.js (REQ-083/087) finds no pending extra-hours request
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { exists: vi.fn(async () => null) } }));
+// mandatoryRemoval.rule.js finds no pending mandatory-removal request
+vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Schedule.js', () => ({ default: { exists: vi.fn() } }));
 // REQ-035: swap.rule.js also runs for normal students; with no swap requests it does not apply.
 vi.mock('../src/models/SwapRequest.js', () => ({

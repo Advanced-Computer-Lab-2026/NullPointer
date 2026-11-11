@@ -228,7 +228,13 @@ export const advisingStudents = [
     events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
     workflow: 'ready',
     draft: { group: 1 },
-    slotChanges: [{ pick: ['lecture', 0], status: 'pending', hoursAgo: 2, note: '' }],
+    // Three requests for the staff list (REQ-043): Tarek's advisor (the third) sees these, Ahmed's advisor (the first)
+    // sees his four, the other advisors see an empty list, and the coordinator sees all seven.
+    slotChanges: [
+      { pick: ['lecture', 0], status: 'pending', hoursAgo: 2, note: '' },
+      { pick: ['tutorial', 0], status: 'rejected', hoursAgo: 26, note: 'A Monday group, please.', response: 'The Monday groups are full.' },
+      { pick: ['lab', 0], status: 'pending', hoursAgo: 8, note: 'Any group after 12:00.' },
+    ],
     preferences: {
       items: [{ type: 'avoidedTimeRange', day: 'Wednesday', startTime: '13:45', endTime: '17:15' }],
       note: 'Training on Wednesday afternoons.',

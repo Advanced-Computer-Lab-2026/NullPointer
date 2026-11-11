@@ -1,7 +1,7 @@
 # AGENTS.md - rules for every AI tool working in this repo
 
 Read this file first. It applies to Claude Code, Copilot, Cursor, Gemma and any other assistant. Humans follow it too.
-Project: University Scheduling System (USS), MERN, plain JavaScript. Full structure: `docs/PROJECT_STRUCTURE.md`.
+Project: Wovn, the University Scheduling System (USS), MERN, plain JavaScript. Full structure: `docs/PROJECT_STRUCTURE.md`.
 Database: `docs/schema.md`. UI: `docs/UI_GUIDE.md`.
 
 ## Hard rules
@@ -33,7 +33,7 @@ So the rules below are strict.
 
 1. Import UI pieces ONLY from `src/ui` (`import { PageHeader, DataTable, StatusChip } from '../../ui'`). Do not build your own table, dialog, snackbar or status colour.
 2. Colours, fonts and spacing come from `src/theme.js`. No hex colours, no `style={{ }}`, no colour literals in `sx`. Use theme names: `primary.main`, `text.secondary`, `success.main`, `divider`.
-3. Every page: `PageContainer` > `PageHeader` (title, one-line description, actions) > `SectionCard`s. Pick the recipe in `docs/UI_GUIDE.md` (list, details, form, request and decision, dashboard) and copy its structure.
+3. Every page: `PageContainer` > `PageHeader` (title, one-line description, actions) > `SectionCard`s (flat, numbered sections). Pick the recipe in `docs/UI_GUIDE.md` (list, details, form, request and decision, dashboard) and copy its structure.
 4. Every data view handles loading, empty and error. `DataTable` does it for tables; use `LoadingState`, `EmptyState`, `ErrorState` (with retry) otherwise.
 5. Every action that changes data ends with `useNotify()` success or error, and disables its button while it runs (`loading` prop).
 6. Every destructive or irreversible action (delete, reject, withdraw, reverse, pay) uses `ConfirmDialog` that says what will happen. Never `alert()` or `window.confirm()`.
@@ -43,6 +43,8 @@ So the rules below are strict.
 10. Server errors shown to users use `getErrorMessage()` (`api/http.js`); field errors use `getFieldErrors()` (`utils/formErrors.js`).
 11. Texts: sentence case, plain words, say what happened and what to do next ("Could not save. Check the highlighted fields."). No "Error 400".
 12. Open `/ui-kit` in development to see every component.
+13. Weekly schedules are drawn ONLY by the shared timetable (`WeeklyCalendar`, `WeeklySchedule` or `Timetable` from `src/ui`). Never build another grid of days and slots.
+14. The product is called Wovn. Use `APP_NAME` / `APP_TAGLINE` from `src/ui` instead of typing the name, and never show "University Scheduling System" in the UI.
 
 ## Verify before you finish
 
