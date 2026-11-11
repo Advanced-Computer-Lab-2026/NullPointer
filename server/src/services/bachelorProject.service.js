@@ -1,9 +1,16 @@
 import AcademicRecord from '../models/AcademicRecord.js';
 import Course from '../models/Course.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import Student from '../models/Student.js';
 import Term from '../models/Term.js';
 import BachelorProject, { PROJECT_SEASONS } from '../models/BachelorProject.js';
-import { MAJOR_TO_CATALOGUE, ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
+import {
+  EXTRA_HOURS_DECISION,
+  MAJOR_TO_CATALOGUE,
+  ROLES,
+  SETTLEMENT_STATUS,
+  STUDENT_ID_REGEX,
+} from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getRequestOptions, requestExtraHours } from './extraHours.service.js';
 
@@ -136,6 +143,18 @@ export function checkProjectCourses(courses) {
   return { problems, items };
 }
 
+// A project added together with an extra-hours request only stands while that request stands.
+// Same idea as ACTIVE in extraHours.service.js: pending or approved, and not cancelled or refunded later.
+export const isActiveRequest = (request) =>
+  [EXTRA_HOURS_DECISION.PENDING, EXTRA_HOURS_DECISION.APPROVED].includes(request?.status) &&
+  ![SETTLEMENT_STATUS.CANCELLED, SETTLEMENT_STATUS.REFUNDED].includes(request?.settlement?.status);
+
+export async function isProjectActive(project) {
+  if (!project.extraHoursRequest) return true; // no extra courses: it depends on no request
+  const request = await ExtraHoursRequest.findById(project.extraHoursRequest, 'status settlement').lean();
+  return Boolean(request) && isActiveRequest(request);
+}
+
 async function advisingStudentByCode(studentId) {
   const code = typeof studentId === 'string' ? studentId.trim() : '';
   if (!STUDENT_ID_REGEX.test(code)) throw ApiError.badRequest('Enter a student ID like 64-10001');
@@ -146,12 +165,10 @@ async function advisingStudentByCode(studentId) {
   return student;
 }
 
-// ASSUMPTION: "Winter or Spring" means the most recent term of that season.
-async function termForSeason(season) {
+// ASSUMPTION: "Winter or Spring" means the most recent term of that season. null when that season has no term yet.
+async function findTermForSeason(season) {
   if (!PROJECT_SEASONS.includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
-  const term = await Term.findOne({ season }).sort({ termStart: -1 }).lean();
-  if (!term) throw ApiError.notFound(`No ${season} term has been set up yet`);
-  return term;
+  return Term.findOne({ season }).sort({ termStart: -1 }).lean();
 }
 
 const presentProject = (project) =>
@@ -166,25 +183,32 @@ const presentProject = (project) =>
 // GET: the student's eligibility, their project if any, and the courses that can be picked for a season
 export async function getBachelorProjectView(viewer, studentId, { season } = {}) {
   const student = await advisingStudentByCode(studentId);
-  const [eligibility, project] = await Promise.all([
+  const [eligibility, found] = await Promise.all([
     getBachelorProjectEligibility(student),
     BachelorProject.findOne({ student: student._id }).populate('term', 'academicYear season').lean(),
   ]);
+  const project = found && (await isProjectActive(found)) ? found : null; // a released project is not shown
 
   let courseOptions = [];
+  let optionsMessage = null;
   if (!project && season) {
-    const term = await termForSeason(season);
-    try {
-      // Eslam's list: offered, not passed, not already scheduled
-      const options = await getRequestOptions(viewer, student.studentId, { termId: String(term._id) });
-      const types = await Course.find({ _id: { $in: options.courses.map((c) => c.id) } }, 'type').lean();
-      const typeOf = new Map(types.map((c) => [String(c._id), c.type]));
-      courseOptions = options.courses
-        .map((c) => ({ ...c, group: courseGroup({ name: c.name, type: typeOf.get(c.id) }) }))
-        .filter((c) => c.group);
-    } catch (err) {
-      // Only the assigned advisor may request extra hours (Eslam's rule): others can still add the project itself
-      if (!(err instanceof ApiError)) throw err;
+    const term = await findTermForSeason(season);
+    if (!term) {
+      optionsMessage = `No ${season} term has been set up yet, so extra courses cannot be picked for ${season}. The project can still be added without courses.`;
+    } else {
+      try {
+        // Eslam's list: offered, not passed, not already scheduled
+        const options = await getRequestOptions(viewer, student.studentId, { termId: String(term._id) });
+        const types = await Course.find({ _id: { $in: options.courses.map((c) => c.id) } }, 'type').lean();
+        const typeOf = new Map(types.map((c) => [String(c._id), c.type]));
+        courseOptions = options.courses
+          .map((c) => ({ ...c, group: courseGroup({ name: c.name, type: typeOf.get(c.id) }) }))
+          .filter((c) => c.group);
+      } catch (err) {
+        // Only the assigned advisor may request extra hours (Eslam's rule): others can still add the project itself
+        if (!(err instanceof ApiError)) throw err;
+        optionsMessage = err.message;
+      }
     }
   }
 
@@ -193,6 +217,7 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
     eligibility,
     project: presentProject(project),
     courseOptions,
+    optionsMessage,
   };
 }
 
@@ -207,13 +232,20 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
       eligibility.reasons.map((message) => ({ path: 'eligibility', message })),
     );
   }
-  if (await BachelorProject.exists({ student: student._id })) {
-    throw ApiError.conflict('This student already has a bachelor project');
+
+  const existing = await BachelorProject.findOne({ student: student._id }).lean();
+  if (existing) {
+    if (await isProjectActive(existing)) throw ApiError.conflict('This student already has a bachelor project');
+    // released: its extra-hours request was withdrawn, rejected or cancelled, so the student can be given a new one
+    await BachelorProject.deleteOne({ _id: existing._id });
   }
 
-  const term = await termForSeason(season);
+  const term = await findTermForSeason(season);
 
   const ids = [...new Set(courseIds.map(String))];
+  if (ids.length && !term) {
+    throw ApiError.notFound(`No ${season} term has been set up yet, so extra courses cannot be requested`);
+  }
   const courses = ids.length ? await Course.find({ _id: { $in: ids } }, 'code name type').lean() : [];
   if (courses.length !== ids.length) throw ApiError.badRequest('One of the courses was not found');
   const { problems, items } = checkProjectCourses(courses);
@@ -230,7 +262,7 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
 
   const project = await BachelorProject.create({
     student: student._id,
-    term: term._id,
+    term: term?._id,
     season,
     courses: items,
     extraHoursRequest: request?.id,
