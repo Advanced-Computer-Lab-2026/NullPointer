@@ -16,6 +16,7 @@ import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
 import { isAdvisingOpen } from './preference.service.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
+import { allowedCreditHours } from './creditRules.service.js';
 
 // REQ-063: choose the mandatory courses of an advising student's schedule.
 // REQ-073: the credit hours the advisor can see while building it (the allowance comes from here, the rest is
@@ -238,7 +239,7 @@ function present(student, term, schedule, { candidates, removed }) {
     status: schedule.status,
     // only an open draft can change which courses are mandatory
     isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
-    allowedHours: allowedCreditHours(student),
+    allowedHours: allowedCreditHours(student) ?? CREDIT_HOUR_LIMITS.maximumHours,
     maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
     mandatoryHours: rows.filter((r) => r.selected).reduce((sum, r) => sum + (r.creditHours ?? 0), 0),
     candidates: rows,
