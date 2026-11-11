@@ -159,7 +159,8 @@ export const advisingStudents = [
     active: true,
     advisor: 1,
     profile: 'strong',
-    events: { 'PHYSt 301': 'unattended' },
+    events: {},
+    transfer: true,
     workflow: 'processed',
     draft: { group: 1 },
     wallet: [
