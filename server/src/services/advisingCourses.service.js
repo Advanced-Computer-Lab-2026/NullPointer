@@ -319,7 +319,8 @@ export async function saveMandatoryCourses(viewer, studentId, { termId, courseCo
         },
       },
     ],
-    { returnDocument: 'after', timestamps: false },
+    // updatePipeline: Mongoose 9 refuses an update written as a pipeline (an array) unless it is asked for
+    { returnDocument: 'after', timestamps: false, updatePipeline: true },
   ).lean();
   if (!saved) {
     throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');

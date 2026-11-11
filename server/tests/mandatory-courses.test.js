@@ -212,7 +212,8 @@ describe('REQ-063 choose the mandatory courses (PUT)', () => {
     expect(update[0].$set.mandatoryCourses).toEqual({ $literal: ['CSEN 301'] });
     expect(update[0].$set.updatedBy).toBe(ADVISOR_ID);
     expect(update[0].$set.entries.$map.input).toBe('$entries');
-    expect(options).toMatchObject({ returnDocument: 'after', timestamps: false });
+    // the update is a pipeline: Mongoose 9 throws "Cannot pass an array to query updates" without updatePipeline
+    expect(options).toMatchObject({ returnDocument: 'after', timestamps: false, updatePipeline: true });
     const chosen = res.body.data.candidates.find((c) => c.courseCode === 'CSEN 301');
     expect(chosen.selected).toBe(true);
     expect(res.body.data.mandatoryHours).toBe(6);
