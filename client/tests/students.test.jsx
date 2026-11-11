@@ -407,7 +407,7 @@ describe('Students navigation and route guard', () => {
       expect(screen.getAllByRole('link', { name: 'Students' }).length).toBeGreaterThan(0);
     } else {
       expect(
-        await screen.findByRole('heading', { level: 1, name: 'Welcome, Test User' }),
+        await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Test$/ }),
       ).toBeTruthy();
       expect(screen.queryByRole('heading', { level: 1, name: 'Students' })).toBeNull();
       expect(screen.queryAllByRole('link', { name: 'Students' })).toHaveLength(0);
@@ -624,7 +624,7 @@ describe('Student details route guard (REQ-009)', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeTruthy();
     } else {
       expect(
-        await screen.findByRole('heading', { level: 1, name: 'Welcome, Test User' }),
+        await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Test$/ }),
       ).toBeTruthy();
       expect(screen.queryByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeNull();
       expect(http.get).not.toHaveBeenCalledWith('/students/s1');
