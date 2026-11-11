@@ -357,6 +357,7 @@ that file for Sprint 2 constants)
 | `ScheduleActivity` | Omar Elhousseiny | Append-only log of processing and reopening an advising schedule. | `student`, `term`, `schedule` (-> AdvisingSchedule), `action`, `version`, `performedBy` (-> User), a snapshot of `staffName`, `staffEmail`, `staffRole` taken at the time, `reason` (required for `reopened`) | 081, 082, 123-126 |
 | `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. **Built** (see "Built" and "Implemented calendar sync contract"). | `user`, `provider`, `accountEmail`, tokens (encrypted, hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
 | `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique), `sentAt` | 118, 121 |
+| `BachelorProject` | Abdulrahman Mohamed | A bachelor project added to an eligible advising student, in Winter or Spring, with up to four extra courses. | `student` (-> Student, unique), `term` (-> Term), `season` (Winter or Spring), `courses[]` (`course`, `courseCode`, `group`), `extraHoursRequest` (-> ExtraHoursRequest), `createdBy` (-> User) | 060 |
 
 **Changes to built models**
 

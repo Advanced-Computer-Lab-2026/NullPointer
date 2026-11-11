@@ -1,0 +1,208 @@
+import { useState } from 'react';
+import { Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { getErrorMessage } from '../../api/http';
+import { createBachelorProject, getBachelorProject } from '../../api/bachelorProjects';
+import { ConfirmDialog, DetailsList, InlineAlert, PageContainer, PageHeader, SectionCard, useNotify } from '../../ui';
+
+const SEASONS = ['Winter', 'Spring'];
+const MAX = { core: 2, humanities: 2 };
+const GROUP_LABEL = { core: 'Core courses (up to 2)', humanities: 'Humanities courses (up to 2)' };
+
+// REQ-060: advisors and coordinators add the bachelor project to an eligible student, in Winter or Spring.
+export default function BachelorProjectPage() {
+  const notify = useNotify();
+  const [code, setCode] = useState('');
+  const [season, setSeason] = useState('Winter');
+  const [selected, setSelected] = useState([]);
+  const [view, setView] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // keepView: when a reload fails (for example after changing the season), the form on screen stays
+  const load = async (studentCode, chosenSeason, keepView = false) => {
+    setBusy(true);
+    setError('');
+    try {
+      setView(await getBachelorProject(studentCode, chosenSeason));
+    } catch (err) {
+      if (!keepView) setView(null);
+      setError(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const find = (event) => {
+    event.preventDefault();
+    const studentCode = code.trim();
+    if (!studentCode) {
+      setError('Enter a student ID');
+      return;
+    }
+    setSelected([]);
+    load(studentCode, season);
+  };
+
+  const changeSeason = (value) => {
+    setSeason(value);
+    setSelected([]);
+    if (view) load(view.student.studentId, value, true);
+  };
+
+  const toggle = (id) =>
+    setSelected((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]));
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      await createBachelorProject({ studentId: view.student.studentId, season, courseIds: selected });
+      notify.success('Bachelor project added');
+      setConfirmOpen(false);
+      setSelected([]);
+      await load(view.student.studentId, season, true);
+    } catch (err) {
+      setConfirmOpen(false);
+      notify.error(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const options = view?.courseOptions ?? [];
+  const countIn = (group) => options.filter((c) => c.group === group && selected.includes(c.id)).length;
+  const project = view?.project;
+
+  return (
+    <PageContainer maxWidth="md">
+      <PageHeader
+        title="Bachelor project"
+        description="Add the bachelor project to an eligible advising student and choose Winter or Spring."
+      />
+
+      <SectionCard>
+        <form onSubmit={find} noValidate>
+          <Stack spacing={2.5} sx={{ maxWidth: 360 }}>
+            <TextField
+              label="Student ID"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              helperText="For example 64-10001"
+              autoFocus
+            />
+            <Button type="submit" variant="contained" disabled={busy}>
+              Find student
+            </Button>
+          </Stack>
+        </form>
+      </SectionCard>
+
+      {error && <InlineAlert severity="error">{error}</InlineAlert>}
+
+      {view && (
+        <SectionCard title={view.student.fullName}>
+          <Stack spacing={2}>
+            <DetailsList
+              items={[
+                { label: 'Student ID', value: view.student.studentId },
+                { label: 'Bachelor-project eligibility', value: view.eligibility.eligible ? 'Eligible' : 'Not eligible' },
+              ]}
+            />
+            {!view.eligibility.eligible && (
+              <InlineAlert severity="info" title="Why this student is not eligible">
+                <Stack spacing={0.5}>
+                  {view.eligibility.reasons.map((reason) => (
+                    <Typography key={reason} variant="body2">
+                      {reason}
+                    </Typography>
+                  ))}
+                </Stack>
+              </InlineAlert>
+            )}
+          </Stack>
+        </SectionCard>
+      )}
+
+      {project && (
+        <SectionCard title="Bachelor project" description="This student already has a bachelor project.">
+          <DetailsList
+            items={[
+              { label: 'Term', value: project.term ? `${project.term.season} ${project.term.academicYear}` : project.season },
+              { label: 'Extra courses', value: project.courses.map((c) => c.courseCode).join(', ') || 'None' },
+              {
+                label: 'Extra hours',
+                value: project.hasExtraHoursRequest ? 'Requested (approval and payment follow the extra-hours flow)' : '—',
+              },
+            ]}
+          />
+        </SectionCard>
+      )}
+
+      {view && !project && view.eligibility.eligible && (
+        <SectionCard
+          title="Add the bachelor project"
+          description="The courses you pick are requested as extra hours and follow the extra-hours approval and payment flow."
+        >
+          <Stack spacing={2.5}>
+            <TextField select label="Taken in" value={season} onChange={(e) => changeSeason(e.target.value)} sx={{ maxWidth: 240 }}>
+              {SEASONS.map((s) => (
+                <MenuItem key={s} value={s}>
+                  {s}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            {view.optionsMessage && <InlineAlert severity="info">{view.optionsMessage}</InlineAlert>}
+            {!view.optionsMessage && options.length === 0 && (
+              <InlineAlert severity="info">
+                No courses can be picked for {season}. Only the student&apos;s assigned advisor can request extra courses, and
+                the courses must be offered in that term.
+              </InlineAlert>
+            )}
+
+            {['core', 'humanities'].map((group) => {
+              const list = options.filter((c) => c.group === group);
+              if (!list.length) return null;
+              return (
+                <Stack key={group}>
+                  <Typography variant="subtitle2">{GROUP_LABEL[group]}</Typography>
+                  {list.map((c) => (
+                    <FormControlLabel
+                      key={c.id}
+                      label={`${c.code} ${c.name} (${c.hours} hours)`}
+                      control={
+                        <Checkbox
+                          checked={selected.includes(c.id)}
+                          disabled={!selected.includes(c.id) && countIn(group) >= MAX[group]}
+                          onChange={() => toggle(c.id)}
+                        />
+                      }
+                    />
+                  ))}
+                </Stack>
+              );
+            })}
+
+            <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy} sx={{ alignSelf: 'flex-start' }}>
+              Add bachelor project
+            </Button>
+          </Stack>
+        </SectionCard>
+      )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Add the bachelor project?"
+        description={`The project is added for ${season}. ${
+          selected.length
+            ? `${selected.length} course(s) are requested as extra hours and need the Coordinator's approval and payment.`
+            : 'No extra courses are requested.'
+        }`}
+        confirmLabel="Add project"
+        loading={busy}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={create}
+      />
+    </PageContainer>
+  );
+}
