@@ -15,6 +15,7 @@ import { ROLES } from '../src/config/constants.js';
 import {
   ADVISOR_ID,
   ALL_SEASONS,
+  EXIT_EXAM_ID,
   OTHER_ADVISOR_ID,
   PLAN_ID,
   SPRING_TERM,
@@ -24,6 +25,7 @@ import {
   chain,
   draftPlan,
   id,
+  record,
   records,
   student,
   term,
@@ -93,8 +95,20 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.meta).toEqual({ changed: true });
       expect(res.body.data.terms).toEqual([
-        { order: 1, season: 'Winter', semester: 9, courseCodes: ['CSEN 801', 'CSEN 804'], creditHours: 11 },
-        { order: 2, season: 'Spring', semester: 10, courseCodes: ['CSEN 802', 'CSEN 803'], creditHours: 10 },
+        {
+          order: 1,
+          season: 'Winter',
+          semester: 9,
+          courseCodes: ['CSEN 801', 'CSEN 804'],
+          creditHours: 11,
+        },
+        {
+          order: 2,
+          season: 'Spring',
+          semester: 10,
+          courseCodes: ['CSEN 802', 'CSEN 803'],
+          creditHours: 10,
+        },
       ]);
       // Only a draft of this advisor can change, and the history grows by one entry.
       const [filter, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
@@ -181,6 +195,71 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
     });
   });
 
+  describe('the exit exam marker', () => {
+    const approvedExam = { _id: EXIT_EXAM_ID, courseCode: 'CSEN 803', status: 'approved' };
+    const updateCovered = (coveredByExitExam, terms = validTerms) =>
+      patch(login(ROLES.ADVISOR), PLAN_ID, { terms, coveredByExitExam });
+
+    beforeEach(() => {
+      ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
+    });
+
+    it('marking the course as covered saves the link, and that counts as a change', async () => {
+      // The same courses in the same terms, but the plan was not linked to the exit exam before.
+      const res = await updateCovered(true);
+
+      expect(res.status).toBe(200);
+      expect(res.body.meta.changed).toBe(true);
+      const [, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
+      expect(change.$set.exitExamRequest).toEqual(EXIT_EXAM_ID);
+      expect(res.body.data.exitExamRequest).toBe(String(EXIT_EXAM_ID));
+    });
+
+    it('saves nothing when the same courses are in the same terms and it is still marked', async () => {
+      GraduationPlan.findById.mockReturnValue(
+        chain({ ...draftPlan, exitExamRequest: EXIT_EXAM_ID }),
+      );
+      const res = await updateCovered(true);
+
+      expect(res.status).toBe(200);
+      expect(res.body.meta.changed).toBe(false);
+      expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('un-marking the course removes the link, and that counts as a change', async () => {
+      GraduationPlan.findById.mockReturnValue(
+        chain({ ...draftPlan, exitExamRequest: EXIT_EXAM_ID }),
+      );
+      const res = await updateCovered(false);
+
+      expect(res.status).toBe(200);
+      expect(res.body.meta.changed).toBe(true);
+      const [, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
+      expect(change.$set.exitExamRequest).toBeNull();
+    });
+
+    it('is not linked when the student has no approved exit exam, even if marked', async () => {
+      ExitExamRequest.findOne.mockReturnValue(chain(null));
+      const res = await updateCovered(true, [term('Winter', 9, 'CSEN 801')]);
+
+      expect(res.status).toBe(200);
+      const [, change] = GraduationPlan.findOneAndUpdate.mock.calls[0];
+      expect(change.$set.exitExamRequest).toBeNull();
+    });
+
+    it('400 when coveredByExitExam is not true or false', async () => {
+      const res = await patch(login(ROLES.ADVISOR), PLAN_ID, {
+        terms: validTerms,
+        coveredByExitExam: 'maybe',
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.details[0]).toMatchObject({
+        path: 'coveredByExitExam',
+        message: 'Covered by exit exam must be true or false',
+      });
+    });
+  });
+
   describe('who can update', () => {
     it('401 without a login', async () => {
       const res = await request(app).patch(`${BASE}/${PLAN_ID}`).send({ terms: validTerms });
@@ -223,7 +302,7 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(GraduationPlan.findById).not.toHaveBeenCalled();
     });
 
-    it('404 when the plan\'s student does not exist any more', async () => {
+    it("404 when the plan's student does not exist any more", async () => {
       Student.findOne.mockReturnValue(chain(null));
       const res = await update(changedTerms);
       expect(res.status).toBe(404);
@@ -267,7 +346,7 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('offers this year\'s Summer only when the latest academic term is a Spring', async () => {
+    it("offers this year's Summer only when the latest academic term is a Spring", async () => {
       Term.findOne.mockReturnValue(chain(WINTER_TERM));
       const res = await update([term('Summer', 8, 'CSEN 804')]);
       expect(res.status).toBe(400);
@@ -321,6 +400,36 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(later.body.message).toContain(
         'Winter 9 has 27 credit hours, which is above its limit of 24 credit hours',
       );
+    });
+
+    it('400 for a student with no declared major, with the reason', async () => {
+      Student.findOne.mockReturnValue(chain({ ...student, major: undefined }));
+      const res = await update(changedTerms);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(
+        'Remaining courses cannot be listed until the student has a declared major.',
+      );
+      expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('lets a student with no term left and no remaining course save an empty plan', async () => {
+      // Semester 10 in Winter has no term ahead; every course is passed, so nothing needs a term.
+      Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 10 }));
+      Term.findOne.mockReturnValue(chain(WINTER_TERM));
+      Course.find.mockReturnValue(chain(catalogue)); // only the five courses that are passed below
+      AcademicRecord.find.mockReturnValue(
+        chain(
+          ['CSEN 301', 'CSEN 801', 'CSEN 802', 'CSEN 803', 'CSEN 804'].map((code) =>
+            record(code, 'passed'),
+          ),
+        ),
+      );
+      const res = await update([]);
+
+      expect(res.status).toBe(200);
+      expect(res.body.meta.changed).toBe(true);
+      expect(res.body.data.terms).toEqual([]);
     });
 
     it('400 for a student with no term left while courses remain', async () => {

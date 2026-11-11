@@ -18,7 +18,11 @@ import {
 // Any advisor may create a plan for any advising student.
 
 // `terms` = [{ season, semester, courseCodes }]: the advisor's choice so far.
-export async function createGraduationPlan(viewer, studentId, { terms: requestedTerms = [] } = {}) {
+export async function createGraduationPlan(
+  viewer,
+  studentId,
+  { terms: requestedTerms = [], coveredByExitExam = false } = {},
+) {
   if (viewer.role !== ROLES.ADVISOR) {
     throw ApiError.forbidden('Only advisors can create a graduation plan');
   }
@@ -50,7 +54,7 @@ export async function createGraduationPlan(viewer, studentId, { terms: requested
   const approved = await findApprovedExitExam(student._id);
 
   // 5. Check the advisor's choice: seasons, prerequisites and hours respected. Unassigned courses are allowed.
-  const { terms, exitExamCourseCode } = checkPlanTerms({
+  const { terms } = checkPlanTerms({
     requestedTerms,
     remainingCourses,
     plannedTerms,
@@ -65,7 +69,8 @@ export async function createGraduationPlan(viewer, studentId, { terms: requested
       advisor: viewer._id,
       status: GRADUATION_PLAN_STATUS.DRAFT,
       terms,
-      exitExamRequest: exitExamCourseCode ? approved._id : null,
+      // Linked only when the advisor marked the course as covered by the approved exit exam.
+      exitExamRequest: coveredByExitExam && approved ? approved._id : null,
       history: [
         {
           status: GRADUATION_PLAN_STATUS.DRAFT,

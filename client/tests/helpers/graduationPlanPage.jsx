@@ -73,13 +73,29 @@ export const renderPage = (url = '/graduation-plans/new') =>
     </MemoryRouter>,
   );
 
-// Types a student ID and opens that student's plan page.
+// Types a student ID and opens that student's plan page. The page is ready when its main button shows: "Create plan"
+// (the assign panel is open at once) or "Update plan" (a saved draft: the panel is closed until that button is pressed).
 export async function loadCourses(studentId = '64-10001') {
   fireEvent.change(screen.getByLabelText(/Student ID/), { target: { value: studentId } });
   fireEvent.click(screen.getByRole('button', { name: 'Go to graduation plan' }));
+  await screen.findByRole('button', { name: /^(Create plan|Update plan)$/ });
+}
+
+// For a saved draft: presses "Update plan", which only opens the assign panel (nothing is saved).
+export async function openUpdate() {
+  fireEvent.click(screen.getByRole('button', { name: 'Update plan' }));
   // CSEN 801 is also the prerequisite of CSEN 802, so wait for the course's own select instead of its code.
   await screen.findByRole('combobox', { name: 'Term for CSEN 801' });
 }
+
+// For a new plan: presses "Create plan", which only opens the assign panel (nothing is saved).
+export async function openCreate() {
+  fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+  await screen.findByRole('combobox', { name: 'Term for CSEN 801' });
+}
+
+// The Cancel of the open assign panel: the second Cancel on the page (the first belongs to the student form).
+export const panelCancel = () => screen.getAllByRole('button', { name: 'Cancel' })[1];
 
 // Chooses a term (for example "Winter 9") in the select of one course, through MUI's combobox and listbox.
 export function assign(code, termLabel) {

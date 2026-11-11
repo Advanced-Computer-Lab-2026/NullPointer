@@ -68,14 +68,16 @@ const createGraduationPlanSchema = Joi.object({
   }),
   terms: Joi.array()
     .items(termSchema)
-    .min(1)
     .max(MAX_PLAN_TERMS)
     .required()
     .messages({
       ...termsMessages,
-      'array.min': 'Assign at least one course to a term',
-      'any.required': 'Assign courses to terms',
+      'any.required': 'Send the terms of the plan',
     }),
+  // true when the advisor marked the failed course of the approved exit exam as covered
+  coveredByExitExam: Joi.boolean().messages({
+    'boolean.base': 'Covered by exit exam must be true or false',
+  }),
 });
 
 router.post(

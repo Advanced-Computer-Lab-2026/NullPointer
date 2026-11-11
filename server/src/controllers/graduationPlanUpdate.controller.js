@@ -7,7 +7,7 @@ export const update = asyncHandler(async (req, res) => {
   const { plan, changed } = await graduationPlanUpdateService.updateGraduationPlan(
     req.user,
     req.params.id,
-    { terms: req.body.terms },
+    { terms: req.body.terms, coveredByExitExam: req.body.coveredByExitExam },
   );
   res.json({ success: true, data: plan, meta: { changed } });
 });

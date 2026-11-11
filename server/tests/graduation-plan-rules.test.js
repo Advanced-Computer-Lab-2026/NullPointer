@@ -43,7 +43,7 @@ describe('remainingTerms: the terms ahead of a student', () => {
     expect(remainingTerms(1, null)).toContainEqual({ season: 'Summer', semester: 6 });
   });
 
-  it('semester 4 in Spring: this year\'s Summer 4 is still ahead and comes first', () => {
+  it("semester 4 in Spring: this year's Summer 4 is still ahead and comes first", () => {
     expect(labels(4, 'Spring').slice(0, 3)).toEqual(['Summer 4', 'Winter 5', 'Spring 6']);
   });
 
@@ -118,10 +118,7 @@ const failure = (requestedTerms, over) => {
 describe('checkPlanTerms: a valid choice', () => {
   it('returns the terms with order and credit hours worked out by the function', () => {
     const { terms, exitExamCourseCode } = check(
-      [
-        term('Spring', 10, 'CSEN 802'),
-        term('Winter', 9, 'CSEN 801', 'CSEN 804', 'CSEN 803'),
-      ],
+      [term('Spring', 10, 'CSEN 802'), term('Winter', 9, 'CSEN 801', 'CSEN 804', 'CSEN 803')],
       { requireComplete: true },
     );
 
@@ -139,9 +136,7 @@ describe('checkPlanTerms: a valid choice', () => {
   });
 
   it('never trusts the order or hours a client sends', () => {
-    const { terms } = check([
-      { ...term('Winter', 9, 'CSEN 801'), order: 9, creditHours: 99 },
-    ]);
+    const { terms } = check([{ ...term('Winter', 9, 'CSEN 801'), order: 9, creditHours: 99 }]);
     expect(terms).toEqual([
       { order: 1, season: 'Winter', semester: 9, courseCodes: ['CSEN 801'], creditHours: 6 },
     ]);
@@ -248,7 +243,7 @@ describe('checkPlanTerms: a choice that is refused', () => {
     expect(error.message).toContain('Winter 5 is not one of the remaining terms of this student');
   });
 
-  it('refuses a Summer that is not ahead, such as this year\'s Summer when the student is not in Spring', () => {
+  it("refuses a Summer that is not ahead, such as this year's Summer when the student is not in Spring", () => {
     const error = failure([term('Summer', 8, 'CSEN 804')], { plannedTerms: plannedTerms.slice(1) });
     expect(error.message).toContain('Summer 8 is not one of the remaining terms of this student');
   });
@@ -372,5 +367,85 @@ describe('checkPlanTerms: the saved terms', () => {
   it('matches course codes without regard to case and saves the catalogue spelling', () => {
     const { terms } = check([term('Winter', 9, 'csen 801')]);
     expect(terms[0].courseCodes).toEqual(['CSEN 801']);
+  });
+});
+
+describe('checkPlanTerms: input with missing parts', () => {
+  it('a term sent without courseCodes places nothing', () => {
+    const { terms } = check([{ season: 'Winter', semester: 9 }]);
+    expect(terms).toEqual([]);
+  });
+
+  it('a course without offeringSeasons is not offered in any season', () => {
+    const error = failure([term('Winter', 9, 'CSEN 901')], {
+      remainingCourses: [{ code: 'CSEN 901', creditHours: 4, status: 'not_taken' }],
+    });
+    expect(error.message).toContain('CSEN 901 is not offered in Winter');
+  });
+
+  it('a course without a prerequisites list has nothing to check', () => {
+    const { terms } = check([term('Winter', 9, 'CSEN 902')], {
+      remainingCourses: [
+        { code: 'CSEN 902', creditHours: 4, offeringSeasons: ['Winter'], status: 'not_taken' },
+      ],
+    });
+    expect(terms).toHaveLength(1);
+  });
+
+  it('a prerequisite given in another case is still found among the remaining courses', () => {
+    const error = failure([term('Spring', 10, 'CSEN 802')], {
+      remainingCourses: [
+        course('CSEN 801'),
+        course('CSEN 802', { prerequisites: ['csen 801'], offeringSeasons: ['Spring'] }),
+      ],
+    });
+    expect(error.message).toContain(
+      'CSEN 802 needs csen 801, which is not placed in an earlier term',
+    );
+  });
+});
+
+describe('checkPlanTerms: the exit exam does not hide other unassigned courses', () => {
+  it('lists the course that is not covered, and not the one the exit exam covers', () => {
+    const courses = remaining.map((c) => (c.code === 'CSEN 803' ? { ...c, status: 'failed' } : c));
+    const error = failure([term('Winter', 9, 'CSEN 801'), term('Spring', 10, 'CSEN 802')], {
+      remainingCourses: courses,
+      requireComplete: true,
+      exitExamCourseCode: 'CSEN 803',
+    });
+    expect(error.message).toContain('these remaining courses are not assigned to a term: CSEN 804');
+    expect(error.message).not.toContain('CSEN 803');
+  });
+
+  it('with no exit exam, a failed course left out is reported like any other', () => {
+    const courses = remaining.map((c) => (c.code === 'CSEN 803' ? { ...c, status: 'failed' } : c));
+    const error = failure(
+      [term('Winter', 9, 'CSEN 801', 'CSEN 804'), term('Spring', 10, 'CSEN 802')],
+      {
+        remainingCourses: courses,
+        requireComplete: true,
+      },
+    );
+    expect(error.message).toContain('not assigned to a term: CSEN 803');
+  });
+
+  it('the exit exam course is covered only when it is really left out, even without requireComplete', () => {
+    const { exitExamCourseCode } = check([term('Winter', 9, 'CSEN 801')], {
+      exitExamCourseCode: 'CSEN 803',
+    });
+    expect(exitExamCourseCode).toBeNull();
+  });
+});
+
+describe('remainingTerms: the edges of the program', () => {
+  it('a semester beyond the program has no term left, even in Spring', () => {
+    expect(remainingTerms(12, 'Spring')).toEqual([]);
+    expect(remainingTerms(11, 'Spring')).toEqual([]);
+  });
+
+  it('semester 9 in any season has Spring 10 and Summer 10 ahead', () => {
+    for (const season of ['Winter', 'Spring', 'Summer', null]) {
+      expect(remainingTerms(9, season).map(termLabel)).toEqual(['Spring 10', 'Summer 10']);
+    }
   });
 });

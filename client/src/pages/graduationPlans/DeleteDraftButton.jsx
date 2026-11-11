@@ -34,7 +34,7 @@ export default function DeleteDraftButton({ planId, onDeleted }) {
       <ConfirmDialog
         open={open}
         title="Delete this draft plan?"
-        description="The draft plan will be deleted for good and you will start a new plan. The student's courses are not changed. This cannot be undone."
+        description="This cannot be undone. Are you sure you want to delete this draft?"
         confirmLabel="Delete draft"
         tone="error"
         loading={deleting}

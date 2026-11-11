@@ -13,7 +13,7 @@ import {
 import { findViewableStudent } from './academicHistory.service.js';
 import { remainingTerms, PROGRAM_SEMESTERS } from './graduationPlanRules.js';
 import { findLatestTerm } from './termLookup.js';
-import { allowedCreditHours } from './creditRules.service.js'; // REQ-059
+import { getCreditHourAllowance } from './creditRules.service.js'; // REQ-059 (the one the advising summary uses)
 
 // REQ-103 and REQ-104 (Advisor): what the plan page reads: the student's remaining terms with their limits, the approved
 // exit exam and the draft saved earlier. Saving a plan (create and update) is in graduationPlanSave.service.js.
@@ -63,7 +63,8 @@ function termLimit(student, { season, semester }) {
       : SUMMER_MAX_HOURS;
   }
   return (
-    allowedCreditHours({ ...student, currentSemester: semester }) ?? CREDIT_HOUR_LIMITS.maximumHours
+    getCreditHourAllowance({ ...student, currentSemester: semester }).hours ??
+    CREDIT_HOUR_LIMITS.maximumHours
   );
 }
 

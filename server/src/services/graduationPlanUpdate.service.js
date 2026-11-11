@@ -30,7 +30,11 @@ const sameChoices = (savedTerms, newTerms) => {
 };
 
 // `terms` = [{ season, semester, courseCodes }]. Returns { plan, changed }: `changed` is false when nothing was new.
-export async function updateGraduationPlan(viewer, planId, { terms: requestedTerms = [] } = {}) {
+export async function updateGraduationPlan(
+  viewer,
+  planId,
+  { terms: requestedTerms = [], coveredByExitExam = false } = {},
+) {
   if (viewer.role !== ROLES.ADVISOR) {
     throw ApiError.forbidden('Only advisors can update a graduation plan');
   }
@@ -54,7 +58,7 @@ export async function updateGraduationPlan(viewer, planId, { terms: requestedTer
   }
 
   const approved = await findApprovedExitExam(student._id);
-  const { terms, exitExamCourseCode } = checkPlanTerms({
+  const { terms } = checkPlanTerms({
     requestedTerms,
     remainingCourses,
     plannedTerms,
@@ -63,11 +67,8 @@ export async function updateGraduationPlan(viewer, planId, { terms: requestedTer
   });
 
   // Only save when there is something new: the same courses in the same terms (and the same exit exam link) change nothing.
-  const exitExamRequest = exitExamCourseCode ? approved._id : null;
-  if (
-    sameChoices(plan.terms, terms) &&
-    idOf(plan.exitExamRequest) === idOf(exitExamRequest)
-  ) {
+  const exitExamRequest = coveredByExitExam && approved ? approved._id : null;
+  if (sameChoices(plan.terms, terms) && idOf(plan.exitExamRequest) === idOf(exitExamRequest)) {
     return { plan, changed: false };
   }
 

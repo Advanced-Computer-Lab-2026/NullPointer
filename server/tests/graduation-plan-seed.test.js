@@ -209,17 +209,20 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
       ['Winter', 9, 18],
       ['Spring', 10, 18],
       ['Summer', 10, 12],
-    ])('is refused with the project in %s %i: 20 hours, above %i', async (season, semester, limit) => {
-      await expect(
-        create(REEM, courses, [term(season, semester, 'CSEN 6801')]),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining(
-          `${season} ${semester} has 20 credit hours, which is above its limit of ${limit} credit hours`,
-        ),
-      });
-      expect(GraduationPlan.create).not.toHaveBeenCalled();
-    });
+    ])(
+      'is refused with the project in %s %i: 20 hours, above %i',
+      async (season, semester, limit) => {
+        await expect(
+          create(REEM, courses, [term(season, semester, 'CSEN 6801')]),
+        ).rejects.toMatchObject({
+          statusCode: 400,
+          message: expect.stringContaining(
+            `${season} ${semester} has 20 credit hours, which is above its limit of ${limit} credit hours`,
+          ),
+        });
+        expect(GraduationPlan.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('saves a plan that leaves the project out: it is an unfinished draft', async () => {
       const plan = await create(REEM, courses, terms(term('Spring', 10, ...codes(later10))));
@@ -271,12 +274,12 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
     });
 
     it('is refused with a term that is not ahead of him', async () => {
-      await expect(
-        create(HOSSAM, courses, [term('Winter', 7, 'CSEN 6711')]),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining('Winter 7 is not one of the remaining terms'),
-      });
+      await expect(create(HOSSAM, courses, [term('Winter', 7, 'CSEN 6711')])).rejects.toMatchObject(
+        {
+          statusCode: 400,
+          message: expect.stringContaining('Winter 7 is not one of the remaining terms'),
+        },
+      );
     });
 
     it('is not on probation, so Winter 9 holds the normal 24 hours', () => {
@@ -303,56 +306,60 @@ describe.each(CATALOGUES)('on the %s', (_name, courses) => {
   describe('the data is consistent', () => {
     const key = (row) => `${row.academicYear}|${TERM_SEASONS.indexOf(row.season)}`;
 
-    it.each([...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS].map((spec) => [spec.studentId, spec]))(
-      '%s: records agree with the student',
-      (_id, spec) => {
-        const rows = recordRows(spec, courses);
-        const facts = studentFacts(spec, courses);
-        const byCode = new Map(courses.map((c) => [c.code, c]));
+    it.each(
+      [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS].map((spec) => [spec.studentId, spec]),
+    )('%s: records agree with the student', (_id, spec) => {
+      const rows = recordRows(spec, courses);
+      const facts = studentFacts(spec, courses);
+      const byCode = new Map(courses.map((c) => [c.code, c]));
 
-        // GPA, hours and standing come from the grades.
-        const graded = rows.filter((r) => r.gradePoint !== undefined);
-        const gpa =
-          graded.reduce((s, r) => s + r.gradePoint * r.creditHours, 0) /
-          graded.reduce((s, r) => s + r.creditHours, 0);
-        expect(facts.gpa).toBeCloseTo(gpa, 2);
-        expect(facts.completedHours).toBe(
-          rows.filter((r) => r.status === 'passed').reduce((s, r) => s + r.creditHours, 0),
-        );
-        expect(facts.academicStanding).toBe(
-          facts.gpa >= 3.7 ? 'Probation' : 'Good Academic Standing',
-        );
+      // GPA, hours and standing come from the grades.
+      const graded = rows.filter((r) => r.gradePoint !== undefined);
+      const gpa =
+        graded.reduce((s, r) => s + r.gradePoint * r.creditHours, 0) /
+        graded.reduce((s, r) => s + r.creditHours, 0);
+      expect(facts.gpa).toBeCloseTo(gpa, 2);
+      expect(facts.completedHours).toBe(
+        rows.filter((r) => r.status === 'passed').reduce((s, r) => s + r.creditHours, 0),
+      );
+      expect(facts.academicStanding).toBe(
+        facts.gpa >= 3.7 ? 'Probation' : 'Good Academic Standing',
+      );
 
-        // One record per course and term, a grade exactly where a grade belongs.
-        const keys = rows.map((r) => `${r.courseCode}|${key(r)}|${r.sitting}`);
-        expect(new Set(keys).size).toBe(keys.length);
-        for (const row of rows) {
-          expect(row.grade !== undefined, row.courseCode).toBe(
-            ['passed', 'failed'].includes(row.status),
-          );
-          // A record is always in a season the course is offered in.
-          expect(byCode.get(row.courseCode).offeringSeasons, row.courseCode).toContain(row.season);
-          // A current course of a student who is in Winter is in Winter 2026/2027.
-          if (row.status === 'current' && !spec.currentSeason) {
-            expect([row.academicYear, row.season]).toEqual(['2026/2027', 'Winter']);
-          }
+      // One record per course and term, a grade exactly where a grade belongs.
+      const keys = rows.map((r) => `${r.courseCode}|${key(r)}|${r.sitting}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      for (const row of rows) {
+        expect(row.grade !== undefined, row.courseCode).toBe(
+          ['passed', 'failed'].includes(row.status),
+        );
+        // A record is always in a season the course is offered in.
+        expect(byCode.get(row.courseCode).offeringSeasons, row.courseCode).toContain(row.season);
+        // A current course of a student who is in Winter is in Winter 2026/2027 (a course not given in Winter, such as
+        // a Spring-only semester 10 course, is moved to a term of a season it is given in).
+        if (
+          row.status === 'current' &&
+          !spec.currentSeason &&
+          byCode.get(row.courseCode).offeringSeasons.includes('Winter')
+        ) {
+          expect([row.academicYear, row.season]).toEqual(['2026/2027', 'Winter']);
         }
+      }
 
-        // A course was taken only after its prerequisites were passed in an EARLIER term.
-        const passed = new Map(
-          rows.filter((r) => r.status === 'passed').map((r) => [r.courseCode, r]),
-        );
-        for (const row of rows) {
-          for (const prerequisite of byCode.get(row.courseCode).prerequisites) {
-            expect(passed.has(prerequisite), `${row.courseCode} needs ${prerequisite}`).toBe(true);
-            expect(
-              key(passed.get(prerequisite)) < key(row),
-              `${prerequisite} before ${row.courseCode}`,
-            ).toBe(true);
-          }
+      // A course was taken only after its prerequisites were passed in an EARLIER term.
+      const passed = new Map(
+        rows.filter((r) => r.status === 'passed').map((r) => [r.courseCode, r]),
+      );
+      for (const row of rows) {
+        for (const prerequisite of byCode.get(row.courseCode).prerequisites) {
+          expect(passed.has(prerequisite), `${row.courseCode} needs ${prerequisite}`).toBe(true);
+          expect(
+            key(passed.get(prerequisite)) < key(row),
+            `${prerequisite} before ${row.courseCode}`,
+          ).toBe(true);
         }
-      },
-    );
+      }
+    });
   });
 });
 
@@ -366,14 +373,113 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
       .map((c) => c.code)
       .sort();
 
-  it('has the five students the documentation lists', () => {
+  it('has the students the documentation lists', () => {
     expect(PLAN_TERM_STUDENTS.map((s) => s.studentId)).toEqual([
       '67-10004',
       '67-10005',
       '67-10006',
       '67-10007',
       '67-10008',
+      '67-10009',
+      '67-10010',
+      '67-10011',
+      '67-10012',
+      '67-10013',
+      '67-10014',
     ]);
+  });
+
+  it('67-10014 has extra hours, and an exit exam for CSEN 6751, which CSEN 6752 needs', async () => {
+    const karim = PLAN_TERM_STUDENTS.find((s) => s.studentId === '67-10014');
+    expect(karim.extraHours).toEqual({ hours: 4 });
+    expect(karim.exitExam.courseCode).toBe('CSEN 6751');
+
+    const remaining = remainingOf(karim, EVAL_COURSES);
+    expect(remaining.find((c) => c.code === 'CSEN 6751').status).toBe('failed');
+    expect(remaining.find((c) => c.code === 'CSEN 6752').prerequisites).toEqual(['CSEN 6751']);
+    expect(termsOf(karim)).toEqual(['Spring 10', 'Summer 10']);
+
+    // CSEN 6751 stays without a term (the exit exam covers it), so the course that needs it is refused for now.
+    await expect(
+      create(karim, EVAL_COURSES, [term('Spring', 10, 'CSEN 6752')]),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(
+        'CSEN 6752 needs CSEN 6751, which is not placed in an earlier term',
+      ),
+    });
+  });
+
+  it('67-10013 has no remaining course, so there is nothing to plan, on every catalogue', () => {
+    const hala = PLAN_TERM_STUDENTS.find((s) => s.studentId === '67-10013');
+    expect(hala.currentSemester).toBe(10);
+    for (const [, courses] of CATALOGUES) {
+      expect(remainingOf(hala, courses)).toEqual([]);
+    }
+  });
+
+  describe('the special cases in Winter', () => {
+    const byId = (studentId) => PLAN_TERM_STUDENTS.find((s) => s.studentId === studentId);
+    const [TAREK, DINA, HANY, RANA] = ['67-10009', '67-10010', '67-10011', '67-10012'].map(byId);
+
+    it('67-10009 is on probation only: no exit exam, no extra hours, no failed course', () => {
+      const { gpa, academicStanding } = studentFacts(TAREK, EVAL_COURSES);
+      expect(gpa).toBeGreaterThanOrEqual(3.7);
+      expect(academicStanding).toBe('Probation');
+      expect(TAREK.exitExams).toBeUndefined();
+      expect(TAREK.extraHours).toBeUndefined();
+      expect(remainingOf(TAREK, EVAL_COURSES).some((c) => c.status === 'failed')).toBe(false);
+      expect(allowedCreditHours({ gpa, currentSemester: 8 })).toBe(18);
+      expect(termsOf(TAREK)).toEqual(termsOf(OMAR));
+    });
+
+    it('67-10010 has two approved exit exams for two failed courses, the second decided later', () => {
+      expect(DINA.exitExams.map((e) => e.courseCode)).toEqual(['CSEN 6711', 'CSEN 6712']);
+      expect(new Date(DINA.exitExams[1].decidedOn) > new Date(DINA.exitExams[0].decidedOn)).toBe(
+        true,
+      );
+      const failed = remainingOf(DINA, EVAL_COURSES)
+        .filter((c) => c.status === 'failed')
+        .map((c) => c.code)
+        .sort();
+      expect(failed).toEqual(['CSEN 6711', 'CSEN 6712']);
+      expect(termsOf(DINA)).toEqual(termsOf(OMAR));
+    });
+
+    it('67-10011 has approved extra hours and the project left for Spring 10 and Summer 10', () => {
+      expect(HANY.extraHours).toEqual({ hours: 3 });
+      expect(remainingCodes(HANY)).toEqual(
+        expect.arrayContaining(['CSEN 6721', 'CSEN 6722', 'CSEN 6801']),
+      );
+      expect(termsOf(HANY)).toEqual(['Spring 10', 'Summer 10']);
+    });
+
+    it('67-10012 has CSEN 6733 left together with both of its prerequisites', () => {
+      const remaining = remainingOf(RANA, EVAL_COURSES);
+      const codes = remaining.map((c) => c.code);
+      expect(codes).toEqual(expect.arrayContaining(['CSEN 6731', 'CSEN 6732', 'CSEN 6733']));
+      const target = remaining.find((c) => c.code === 'CSEN 6733');
+      expect(target.prerequisites.sort()).toEqual(['CSEN 6731', 'CSEN 6732']);
+      expect(termsOf(RANA)).toEqual(termsOf(OMAR));
+    });
+
+    it('67-10012 is refused when CSEN 6733 is in the same term as a prerequisite, and accepted after both', async () => {
+      await expect(
+        create(RANA, EVAL_COURSES, [term('Spring', 8, 'CSEN 6731', 'CSEN 6732', 'CSEN 6733')]),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining('CSEN 6733 must come after its prerequisite CSEN 6731'),
+      });
+
+      const plan = await create(RANA, EVAL_COURSES, [
+        term('Spring', 8, 'CSEN 6731', 'CSEN 6732'),
+        term('Summer', 8, 'CSEN 6733'),
+      ]);
+      expect(plan.terms.map((t) => t.courseCodes)).toEqual([
+        ['CSEN 6731', 'CSEN 6732'],
+        ['CSEN 6733'],
+      ]);
+    });
   });
 
   it('67-10004, semester 4 in Spring: the plan starts with Summer 4 and has 10 terms', () => {
@@ -441,7 +547,11 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
     );
     expect(remainingCodes(SALMA)).not.toContain('CSEN 6801');
     const current = recordRows(SALMA, EVAL_COURSES).find((r) => r.courseCode === 'CSEN 6801');
-    expect(current).toMatchObject({ status: 'current', academicYear: '2026/2027', season: 'Summer' });
+    expect(current).toMatchObject({
+      status: 'current',
+      academicYear: '2026/2027',
+      season: 'Summer',
+    });
   });
 });
 
@@ -454,8 +564,12 @@ describe('the scenario courses', () => {
     }
   });
 
-  it('are the four Winter-only courses of 4 hours, two all-season courses of 7 hours and the project', () => {
-    const summary = SCENARIO_COURSES.map((c) => [c.code, c.creditHours, c.offeringSeasons.join('/')]);
+  it('are the four Winter-only courses of 4 hours, the all-season courses, the prerequisite courses and the project', () => {
+    const summary = SCENARIO_COURSES.map((c) => [
+      c.code,
+      c.creditHours,
+      c.offeringSeasons.join('/'),
+    ]);
     expect(summary).toEqual([
       ['CSEN 6711', 4, 'Winter'],
       ['CSEN 6712', 4, 'Winter'],
@@ -463,8 +577,23 @@ describe('the scenario courses', () => {
       ['CSEN 6714', 4, 'Winter'],
       ['CSEN 6721', 7, 'Winter/Spring/Summer'],
       ['CSEN 6722', 7, 'Winter/Spring/Summer'],
+      ['CSEN 6731', 4, 'Winter/Spring/Summer'],
+      ['CSEN 6732', 4, 'Winter/Spring/Summer'],
+      ['CSEN 6733', 4, 'Winter/Spring/Summer'],
+      ['CSEN 6751', 4, 'Winter/Spring/Summer'],
+      ['CSEN 6752', 4, 'Winter/Spring/Summer'],
       ['CSEN 6801', 20, 'Winter/Spring/Summer'],
     ]);
+  });
+
+  it('CSEN 6733 needs two prerequisites, both scenario courses listed before it', () => {
+    const codes = SCENARIO_COURSES.map((c) => c.code);
+    const target = SCENARIO_COURSES.find((c) => c.code === 'CSEN 6733');
+    expect(target.prerequisites).toEqual(['CSEN 6731', 'CSEN 6732']);
+    for (const prerequisite of target.prerequisites) {
+      expect(codes.indexOf(prerequisite)).toBeGreaterThanOrEqual(0);
+      expect(codes.indexOf(prerequisite)).toBeLessThan(codes.indexOf('CSEN 6733'));
+    }
   });
 
   it('give an approved exit exam only to the student whose failed course it covers', () => {

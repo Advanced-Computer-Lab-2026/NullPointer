@@ -87,7 +87,13 @@ export const validTerms = [
 // The same choice as the server saves it (order and credit hours worked out).
 export const savedTerms = [
   { order: 1, season: 'Summer', semester: 8, courseCodes: ['CSEN 804'], creditHours: 5 },
-  { order: 2, season: 'Winter', semester: 9, courseCodes: ['CSEN 801', 'CSEN 803'], creditHours: 10 },
+  {
+    order: 2,
+    season: 'Winter',
+    semester: 9,
+    courseCodes: ['CSEN 801', 'CSEN 803'],
+    creditHours: 10,
+  },
   { order: 3, season: 'Spring', semester: 10, courseCodes: ['CSEN 802'], creditHours: 6 },
 ];
 

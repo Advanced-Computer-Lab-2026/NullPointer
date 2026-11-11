@@ -17,6 +17,10 @@ const updateGraduationPlanSchema = Joi.object({
     .max(MAX_PLAN_TERMS)
     .required()
     .messages({ ...termsMessages, 'any.required': 'Send the terms of the plan' }),
+  // true when the advisor marked the failed course of the approved exit exam as covered
+  coveredByExitExam: Joi.boolean().messages({
+    'boolean.base': 'Covered by exit exam must be true or false',
+  }),
 });
 
 const planIdParams = Joi.object({

@@ -4,8 +4,10 @@ import http from './http';
 //   { _id, status, terms: [{ order, season, courseCodes, creditHours }], exitExamRequest, history } (REQ-103)
 // `studentId` is a student ID such as 64-10001 or a Student _id. `terms` = [{ season, semester, courseCodes }]: the
 // remaining term the advisor chose for every remaining course; order and credit hours are worked out by the server.
-export const createGraduationPlan = (studentId, terms) =>
-  http.post('/graduation-plan-drafts', { studentId, terms }).then((res) => res.data.data);
+export const createGraduationPlan = (studentId, terms, coveredByExitExam = false) =>
+  http
+    .post('/graduation-plan-drafts', { studentId, terms, coveredByExitExam })
+    .then((res) => res.data.data);
 
 // GET /api/graduation-plans/terms/:studentId -> the student's remaining terms in order, each with its credit-hour limit:
 //   [{ season, semester, limit }] (REQ-103, REQ-104). The limits come from the server; the page never guesses them.
@@ -34,7 +36,7 @@ export const getDraftGraduationPlan = (studentId) =>
 // Replaces all the terms of a draft when something is new. `changed` is false when the same courses are in the same
 // terms: nothing was saved. Like creating, courses may stay unassigned; the other checks (seasons, prerequisites,
 // credit-hour limits) hold and the server answers 400 with every problem.
-export const updateGraduationPlan = (id, terms) =>
+export const updateGraduationPlan = (id, terms, coveredByExitExam = false) =>
   http
-    .patch(`/graduation-plan-updates/${encodeURIComponent(id)}`, { terms })
+    .patch(`/graduation-plan-updates/${encodeURIComponent(id)}`, { terms, coveredByExitExam })
     .then((res) => ({ plan: res.data.data, changed: res.data.meta?.changed ?? true }));

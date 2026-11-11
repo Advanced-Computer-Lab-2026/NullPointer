@@ -12,6 +12,8 @@ import {
   SAVED,
   chosenTerm,
   loadCourses,
+  openCreate,
+  openUpdate,
   renderPage,
   serverError,
 } from './helpers/graduationPlanPage';
@@ -53,11 +55,11 @@ describe('the saved draft of the advisor', () => {
     await loadCourses();
 
     expect(screen.getByText('Draft plan')).toBeTruthy();
-    expect(screen.getByText('This is the plan that is saved. Only you can see this draft.')).toBeTruthy();
+    expect(
+      screen.getByText('This is the plan that is saved. Only you can see this draft.'),
+    ).toBeTruthy();
     expect(screen.getByText('Draft')).toBeTruthy(); // the status chip
     // 2 terms, 2 courses and 12 credit hours.
-    expect(screen.getByText('Terms')).toBeTruthy();
-    expect(screen.getByText('Courses')).toBeTruthy();
     expect(screen.getAllByText('2')).toHaveLength(2);
     expect(screen.getByText('12')).toBeTruthy();
   });
@@ -73,13 +75,14 @@ describe('the saved draft of the advisor', () => {
     expect(screen.getAllByText('Spring 10').length).toBeGreaterThan(0);
   });
 
-  it('says when the draft was last saved and that its terms are filled in', async () => {
+  it('says when the draft was last saved, and fills in its terms once "Update plan" opens the panel', async () => {
     getDraftGraduationPlan.mockResolvedValue(SAVED);
     renderPage();
     await loadCourses();
 
     expect(screen.getByText('Draft plan found')).toBeTruthy();
     expect(screen.getByText(/last saved 5 Nov 2026/)).toBeTruthy();
+    await openUpdate();
     expect(chosenTerm('CSEN 801')).toBe('Winter 9');
   });
 
@@ -92,7 +95,41 @@ describe('the saved draft of the advisor', () => {
     expect(screen.queryByText('Draft plan found')).toBeNull();
     expect(screen.getByText('New graduation plan')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
+    await openCreate();
     expect(chosenTerm('CSEN 801')).toBe('Not assigned');
+  });
+
+  describe('the exit exam in the draft', () => {
+    const EXIT_EXAM = { _id: 'x1', courseCode: 'CSEN 803', reason: 'Failed once', decidedAt: null };
+
+    it('shows "2 + 1 exit exam" and the covered course when the draft is linked to the exit exam', async () => {
+      getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+      getDraftGraduationPlan.mockResolvedValue({ ...SAVED, exitExamRequest: 'x1' });
+      renderPage();
+      await loadCourses();
+
+      expect(screen.getByText('2 + 1 exit exam')).toBeTruthy();
+      expect(screen.getByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
+    });
+
+    it('shows nothing about the exit exam when the course was left "Not assigned" (the draft is not linked)', async () => {
+      getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+      getDraftGraduationPlan.mockResolvedValue({ ...SAVED, exitExamRequest: null });
+      renderPage();
+      await loadCourses();
+
+      expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
+      expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
+    });
+
+    it('shows nothing when the draft is linked to a different exit exam than the approved one', async () => {
+      getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+      getDraftGraduationPlan.mockResolvedValue({ ...SAVED, exitExamRequest: 'other' });
+      renderPage();
+      await loadCourses();
+
+      expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
+    });
   });
 
   it('forgets the draft when the student ID is changed', async () => {

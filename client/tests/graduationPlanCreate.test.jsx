@@ -17,13 +17,15 @@ import {
   assign,
   chosenTerm,
   loadCourses,
+  openCreate,
+  panelCancel,
   renderPage,
   serverError,
 } from './helpers/graduationPlanPage';
 
-// REQ-103: the advisor creates a graduation plan. The first page takes the student ID; the plan page lists the remaining
-// courses and the remaining terms, and "Create plan" saves a draft. The rules (seasons, prerequisites, credit hours)
-// are checked by the server and tested in server/tests/graduation-plan-create.test.js.
+// REQ-103: the advisor creates a graduation plan. The first page takes the student ID; the plan page shows "Create plan",
+// which opens the assign panel, and "Save as draft" saves the draft. The rules (seasons, prerequisites, credit hours) are
+// checked by the server and tested in server/tests/graduation-plan-create.test.js.
 
 vi.mock('../src/api/academicHistory', () => ({ getAcademicHistory: vi.fn() }));
 vi.mock('../src/api/graduationPlans', () => ({
@@ -42,6 +44,8 @@ beforeEach(() => {
   getApprovedExitExam.mockResolvedValue(null); // no exit exam unless a test says so
   getDraftGraduationPlan.mockResolvedValue(null); // no saved draft unless a test says so
 });
+
+const saveAsDraft = () => fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
 
 describe('the first page: the student ID', () => {
   it('has a "Go to graduation plan" button next to the student ID', () => {
@@ -80,14 +84,14 @@ describe('the first page: the student ID', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to graduation plan' }));
 
     expect(await screen.findByText('Student not found')).toBeTruthy();
-    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
   });
 
-  it('forgets the courses when the student ID is changed', async () => {
+  it('forgets the plan page when the student ID is changed', async () => {
     renderPage();
     await loadCourses();
     fireEvent.change(screen.getByLabelText(/Student ID/), { target: { value: '64-1' } });
-    expect(screen.queryByText('Machine Learning')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
   });
 
   describe('Cancel', () => {
@@ -111,104 +115,35 @@ describe('the first page: the student ID', () => {
       expect(screen.queryByText('Advising students page')).toBeNull();
     });
 
-    it('goes Home from the plan form too', async () => {
-      renderWithHome();
+    it('has no Cancel beside "Create plan": the only Cancel is the one of the student form', async () => {
+      renderPage();
       await loadCourses();
-      fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[1]);
-      expect(screen.getByText('Home page')).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
     });
   });
 });
 
-describe('the plan page without a saved draft', () => {
-  it('lists the remaining courses with their seasons and status', async () => {
-    renderPage();
-    await loadCourses();
-
-    for (const text of ['Machine Learning', 'CSEN 802', 'Computer Vision', 'CSEN 803', 'Seminar']) {
-      expect(screen.getByText(text)).toBeTruthy();
-    }
-    // CSEN 801 is shown twice: as a course and as the prerequisite of CSEN 802.
-    expect(screen.getAllByText('CSEN 801')).toHaveLength(2);
-    expect(screen.getByText('Winter, Spring')).toBeTruthy();
-    expect(screen.getByText('Spring, Summer')).toBeTruthy();
-    expect(screen.getByText('Failed')).toBeTruthy();
-    expect(screen.getByText(/is in semester 8 and has 3 remaining courses/)).toBeTruthy();
-  });
-
-  it('is a new plan: "New graduation plan", a "Create plan" button and nothing to update or delete', async () => {
+describe('the plan page before "Create plan" is pressed', () => {
+  it('is a new plan with only "Create plan", and the assign panel is closed', async () => {
     renderPage();
     await loadCourses();
 
     expect(screen.getByText('New graduation plan')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save as draft' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Update plan' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
     expect(screen.queryByText('Draft plan found')).toBeNull();
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Term for CSEN 801' })).toBeNull();
   });
 
-  it('shows every remaining term with its limit', async () => {
+  it('"Create plan" is in the page header, next to the title', async () => {
     renderPage();
     await loadCourses();
-
-    for (const label of ['Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']) {
-      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    }
-    expect(screen.getByText('0 of 10 credit hours')).toBeTruthy();
-    expect(screen.getByText('0 of 12 credit hours')).toBeTruthy();
-    expect(screen.getAllByText('0 of 24 credit hours')).toHaveLength(2);
-  });
-
-  it('offers a course only the remaining terms of a season it is offered in, plus "Not assigned"', async () => {
-    renderPage();
-    await loadCourses();
-
-    const optionsOf = (code) => {
-      fireEvent.mouseDown(screen.getByRole('combobox', { name: `Term for ${code}` }));
-      const names = within(screen.getByRole('listbox'))
-        .getAllByRole('option')
-        .map((option) => option.textContent);
-      fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
-      return names;
-    };
-
-    expect(optionsOf('CSEN 801')).toEqual(['Not assigned', 'Winter 9', 'Spring 10']);
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(optionsOf('CSEN 802')).toEqual([
-      'Not assigned',
-      'Summer 8',
-      'Spring 10',
-      'Summer 10',
-    ]);
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(optionsOf('CSEN 803')).toEqual(['Not assigned', 'Winter 9']);
-  });
-
-  it('shows the credit hours chosen so far for each term against its limit', async () => {
-    renderPage();
-    await loadCourses();
-
-    assign('CSEN 801', 'Winter 9');
-    assign('CSEN 803', 'Winter 9');
-    assign('CSEN 802', 'Spring 10');
-
-    expect(screen.getByText('10 of 24 credit hours')).toBeTruthy(); // Winter 9: 6 + 4
-    expect(screen.getByText('6 of 24 credit hours')).toBeTruthy(); // Spring 10
-    expect(screen.getByText('2 courses')).toBeTruthy();
-  });
-
-  it('warns when a term holds more than its limit', async () => {
-    getPlanTerms.mockResolvedValue([{ season: 'Winter', semester: 9, limit: 8 }]);
-    renderPage();
-    await loadCourses();
-    expect(screen.queryByText(/above the limit/)).toBeNull();
-
-    assign('CSEN 801', 'Winter 9');
-    assign('CSEN 803', 'Winter 9');
-
-    expect(screen.getByText('10 of 8 credit hours')).toBeTruthy();
-    expect(screen.getByText('2 courses (above the limit)')).toBeTruthy();
+    const heading = screen.getByRole('heading', { name: 'New graduation plan' });
+    const header = heading.parentElement.parentElement.parentElement;
+    expect(within(header).getByRole('button', { name: 'Create plan' })).toBeTruthy();
   });
 
   it('explains when there is no term left to plan', async () => {
@@ -240,7 +175,126 @@ describe('the plan page without a saved draft', () => {
   });
 });
 
-describe('Create plan', () => {
+describe('"Create plan" opens the assign panel', () => {
+  it('only opens it: nothing is saved, and the button becomes "Save as draft" with a Cancel', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    expect(createGraduationPlan).not.toHaveBeenCalled();
+    expect(screen.getByText('Assign the remaining courses')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(2);
+  });
+
+  it('puts the buttons in the "Assign the remaining courses" card', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    const card = screen
+      .getByRole('heading', { name: 'Assign the remaining courses' })
+      .closest('.MuiCard-root');
+    expect(within(card).getByRole('button', { name: 'Save as draft' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('lists the remaining courses with their seasons and status', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    for (const text of ['Machine Learning', 'CSEN 802', 'Computer Vision', 'CSEN 803', 'Seminar']) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+    // CSEN 801 is shown twice: as a course and as the prerequisite of CSEN 802.
+    expect(screen.getAllByText('CSEN 801')).toHaveLength(2);
+    expect(screen.getByText('Winter, Spring')).toBeTruthy();
+    expect(screen.getByText('Spring, Summer')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText(/is in semester 8 and has 3 remaining courses/)).toBeTruthy();
+  });
+
+  it('shows every remaining term with its limit', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    for (const label of ['Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText('0 of 10 credit hours')).toBeTruthy();
+    expect(screen.getByText('0 of 12 credit hours')).toBeTruthy();
+    expect(screen.getAllByText('0 of 24 credit hours')).toHaveLength(2);
+  });
+
+  it('offers a course only the remaining terms of a season it is offered in, plus "Not assigned"', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    const optionsOf = (code) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: `Term for ${code}` }));
+      const names = within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+      return names;
+    };
+
+    expect(optionsOf('CSEN 801')).toEqual(['Not assigned', 'Winter 9', 'Spring 10']);
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(optionsOf('CSEN 802')).toEqual(['Not assigned', 'Summer 8', 'Spring 10', 'Summer 10']);
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(optionsOf('CSEN 803')).toEqual(['Not assigned', 'Winter 9']);
+  });
+
+  it('shows the credit hours chosen so far for each term against its limit', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    assign('CSEN 801', 'Winter 9');
+    assign('CSEN 803', 'Winter 9');
+    assign('CSEN 802', 'Spring 10');
+
+    expect(screen.getByText('10 of 24 credit hours')).toBeTruthy(); // Winter 9: 6 + 4
+    expect(screen.getByText('6 of 24 credit hours')).toBeTruthy(); // Spring 10
+    expect(screen.getByText('2 courses')).toBeTruthy();
+  });
+
+  it('warns when a term holds more than its limit', async () => {
+    getPlanTerms.mockResolvedValue([{ season: 'Winter', semester: 9, limit: 8 }]);
+    renderPage();
+    await loadCourses();
+    await openCreate();
+    expect(screen.queryByText(/above the limit/)).toBeNull();
+
+    assign('CSEN 801', 'Winter 9');
+    assign('CSEN 803', 'Winter 9');
+
+    expect(screen.getByText('10 of 8 credit hours')).toBeTruthy();
+    expect(screen.getByText('2 courses (above the limit)')).toBeTruthy();
+  });
+
+  it('Cancel closes the panel and clears the choices, without saving', async () => {
+    renderPage();
+    await loadCourses();
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+    fireEvent.click(panelCancel());
+
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
+    expect(createGraduationPlan).not.toHaveBeenCalled();
+
+    await openCreate();
+    expect(chosenTerm('CSEN 801')).toBe('Not assigned');
+  });
+});
+
+describe('Save as draft', () => {
   const CREATED = {
     _id: 'p1',
     status: 'draft',
@@ -251,15 +305,20 @@ describe('Create plan', () => {
     createGraduationPlan.mockResolvedValue(CREATED);
     renderPage();
     await loadCourses();
+    await openCreate();
     assign('CSEN 801', 'Winter 9');
     assign('CSEN 802', 'Spring 10');
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    saveAsDraft();
 
     await waitFor(() =>
-      expect(createGraduationPlan).toHaveBeenCalledWith('64-10001', [
-        { season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] },
-        { season: 'Spring', semester: 10, courseCodes: ['CSEN 802'] },
-      ]),
+      expect(createGraduationPlan).toHaveBeenCalledWith(
+        '64-10001',
+        [
+          { season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] },
+          { season: 'Spring', semester: 10, courseCodes: ['CSEN 802'] },
+        ],
+        false,
+      ),
     );
     expect(await screen.findByText('Graduation plan created as a draft')).toBeTruthy();
   });
@@ -268,37 +327,46 @@ describe('Create plan', () => {
     createGraduationPlan.mockResolvedValue(CREATED);
     renderPage();
     await loadCourses();
+    await openCreate();
     assign('CSEN 801', 'Winter 9');
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    saveAsDraft();
 
     await waitFor(() =>
-      expect(createGraduationPlan).toHaveBeenCalledWith('64-10001', [
-        { season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] },
-      ]),
+      expect(createGraduationPlan).toHaveBeenCalledWith(
+        '64-10001',
+        [{ season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] }],
+        false,
+      ),
     );
     expect(screen.queryByText(/not assigned to a term/)).toBeNull();
   });
 
-  it('needs at least one course in a term, and does not call the server without one', async () => {
+  it('saves an empty plan: no course has to be chosen', async () => {
+    createGraduationPlan.mockResolvedValue({ _id: 'p1', status: 'draft', terms: [] });
     renderPage();
     await loadCourses();
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    await openCreate();
+    saveAsDraft();
 
-    expect(await screen.findByText('Assign at least one course to a term')).toBeTruthy();
-    expect(createGraduationPlan).not.toHaveBeenCalled();
+    await waitFor(() => expect(createGraduationPlan).toHaveBeenCalledWith('64-10001', [], false));
+    expect(await screen.findByText('Graduation plan created as a draft')).toBeTruthy();
+    expect(screen.queryByText('Assign at least one course to a term')).toBeNull();
   });
 
-  it('turns into an update page right after the plan is created', async () => {
+  it('turns into an update page after the plan is created: the panel closes and "Update plan" shows', async () => {
     createGraduationPlan.mockResolvedValue(CREATED);
     renderPage();
     await loadCourses();
+    await openCreate();
     assign('CSEN 801', 'Winter 9');
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    saveAsDraft();
 
     expect(await screen.findByRole('button', { name: 'Update plan' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save as draft' })).toBeNull();
     expect(screen.getByText('Update graduation plan')).toBeTruthy();
     expect(screen.getByText('Draft plan')).toBeTruthy();
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
     expect(screen.queryByText('Draft plan found')).toBeNull();
   });
 
@@ -310,8 +378,9 @@ describe('Create plan', () => {
     );
     renderPage();
     await loadCourses();
+    await openCreate();
     assign('CSEN 802', 'Spring 10');
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    saveAsDraft();
 
     expect(await screen.findByText('The plan could not be saved')).toBeTruthy();
     expect(screen.getByText('CSEN 802 must come after its prerequisite CSEN 801')).toBeTruthy();
@@ -319,7 +388,7 @@ describe('Create plan', () => {
       screen.getByText('Winter 9 has 30 credit hours, which is above its limit of 24 credit hours'),
     ).toBeTruthy();
     expect(chosenTerm('CSEN 802')).toBe('Spring 10');
-    expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
     expect(updateGraduationPlan).not.toHaveBeenCalled();
   });
 
@@ -329,8 +398,9 @@ describe('Create plan', () => {
     );
     renderPage();
     await loadCourses();
+    await openCreate();
     assign('CSEN 801', 'Winter 9');
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    saveAsDraft();
 
     expect(
       (await screen.findAllByText('You already have a draft graduation plan for this student'))
@@ -350,6 +420,7 @@ describe('the approved exit exam', () => {
   it('shows nothing about an exit exam when the student has none', async () => {
     renderPage();
     await loadCourses();
+    await openCreate();
 
     expect(screen.queryByText('Approved exit exam')).toBeNull();
     expect(screen.queryByText('Exit exam approved')).toBeNull();
@@ -357,7 +428,7 @@ describe('the approved exit exam', () => {
     expect(screen.getByText(/This student has no approved exit exam/)).toBeTruthy();
   });
 
-  it('explains the exit exam, marks the course it covers and does not count it as left to assign', async () => {
+  it('explains the exit exam and marks the course it covers', async () => {
     getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
     renderPage();
     await loadCourses();
@@ -367,10 +438,91 @@ describe('the approved exit exam', () => {
       screen.getByText(/CSEN 803 \(Seminar\) is a failed course with an approved exit exam/),
     ).toBeTruthy();
     expect(screen.getByText(/Reason given: Failed the course once/)).toBeTruthy();
+
+    await openCreate();
     expect(screen.getByText('Exit exam approved')).toBeTruthy();
     expect(screen.getByText(/0 of the 2 that need a term are assigned/)).toBeTruthy();
-    expect(chosenTerm('CSEN 803')).toBe('Covered by exit exam');
-    expect(chosenTerm('CSEN 801')).toBe('Not assigned');
+    expect(chosenTerm('CSEN 803')).toBe('Not assigned');
+  });
+
+  it('gives the covered course the option "Covered by exit exam" next to "Not assigned" and its terms', async () => {
+    getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+    renderPage();
+    await loadCourses();
+    await openCreate();
+
+    const optionsOf = (code) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: `Term for ${code}` }));
+      const names = within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+      return names;
+    };
+
+    expect(optionsOf('CSEN 803')).toEqual(['Not assigned', 'Covered by exit exam', 'Winter 9']);
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    // The other courses have no such option.
+    expect(optionsOf('CSEN 801')).toEqual(['Not assigned', 'Winter 9', 'Spring 10']);
+  });
+
+  it('saves the plan marked as covered when "Covered by exit exam" is chosen, and shows it in the draft', async () => {
+    getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+    createGraduationPlan.mockResolvedValue({
+      _id: 'p1',
+      status: 'draft',
+      exitExamRequest: 'x1',
+      terms: [
+        { order: 1, season: 'Winter', semester: 9, courseCodes: ['CSEN 801'], creditHours: 6 },
+      ],
+    });
+    renderPage();
+    await loadCourses();
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+    assign('CSEN 803', 'Covered by exit exam');
+    // A course marked as covered is not counted as left to assign, nor as assigned.
+    expect(screen.getByText(/1 of the 2 that need a term are assigned/)).toBeTruthy();
+    saveAsDraft();
+
+    await waitFor(() =>
+      expect(createGraduationPlan).toHaveBeenCalledWith(
+        '64-10001',
+        [{ season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] }],
+        true,
+      ),
+    );
+    // The saved draft shows the exit exam: "1 + 1 exit exam" courses and the covered course.
+    expect(await screen.findByText('1 + 1 exit exam')).toBeTruthy();
+    expect(screen.getByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
+  });
+
+  it('saves nothing about the exit exam when the course is left "Not assigned"', async () => {
+    getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
+    createGraduationPlan.mockResolvedValue({
+      _id: 'p1',
+      status: 'draft',
+      exitExamRequest: null,
+      terms: [
+        { order: 1, season: 'Winter', semester: 9, courseCodes: ['CSEN 801'], creditHours: 6 },
+      ],
+    });
+    renderPage();
+    await loadCourses();
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+    saveAsDraft();
+
+    await waitFor(() =>
+      expect(createGraduationPlan).toHaveBeenCalledWith(
+        '64-10001',
+        [{ season: 'Winter', semester: 9, courseCodes: ['CSEN 801'] }],
+        false,
+      ),
+    );
+    expect(await screen.findByText('Draft plan')).toBeTruthy();
+    expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
+    expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
   });
 
   it('warns that an exit exam for a course that is not a failed remaining course replaces nothing', async () => {
@@ -379,6 +531,7 @@ describe('the approved exit exam', () => {
     await loadCourses();
 
     expect(screen.getByText('Approved exit exam does not apply')).toBeTruthy();
+    await openCreate();
     expect(screen.queryByText('Exit exam approved')).toBeNull();
     expect(chosenTerm('CSEN 801')).toBe('Not assigned');
     expect(screen.getByText(/0 of the 3 that need a term are assigned/)).toBeTruthy();
@@ -391,6 +544,6 @@ describe('the approved exit exam', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to graduation plan' }));
 
     expect(await screen.findByText('Student not found')).toBeTruthy();
-    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
   });
 });

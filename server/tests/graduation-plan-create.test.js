@@ -216,7 +216,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
-    it('offers this year\'s Summer only when the latest academic term is a Spring', async () => {
+    it("offers this year's Summer only when the latest academic term is a Spring", async () => {
       Term.findOne.mockReturnValue(chain(WINTER_TERM));
       const res = await create([term('Summer', 8, 'CSEN 804')]);
       expect(res.status).toBe(400);
@@ -287,6 +287,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
           ...catalogue,
           catalogueCourse('CSEN 811', 6, ALL_SEASONS),
           catalogueCourse('CSEN 812', 12, ALL_SEASONS),
+          catalogueCourse('CSEN 813', 4, ALL_SEASONS),
         ]),
       );
     });
@@ -301,7 +302,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('a Summer of exactly 10 credit hours is accepted', async () => {
-      const res = await create([term('Summer', 8, 'CSEN 811', 'CSEN 803')]);
+      const res = await create([term('Summer', 8, 'CSEN 811', 'CSEN 813')]);
       expect(res.status).toBe(201);
       expect(res.body.data.terms[0].creditHours).toBe(10);
     });
@@ -356,7 +357,9 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(first.status).toBe(201);
 
       // Winter 9 is not the first term: 27 hours are above its limit of 24 (they would fit in 24 + 3).
-      const later = await create([term('Winter', 9, 'CSEN 801', 'CSEN 803', 'CSEN 804', 'CSEN 812')]);
+      const later = await create([
+        term('Winter', 9, 'CSEN 801', 'CSEN 803', 'CSEN 804', 'CSEN 812'),
+      ]);
       expect(later.status).toBe(400);
       expect(later.body.message).toContain(
         'Winter 9 has 27 credit hours, which is above its limit of 24 credit hours',
@@ -393,9 +396,47 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(res.body.data.exitExamRequest).toBeNull();
     });
 
-    it('is not linked while the plan is unfinished (the completeness check is a later requirement)', async () => {
+    it('is not linked when the advisor did not mark the course as covered', async () => {
       ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
       const res = await create([term('Winter', 9, 'CSEN 801')]);
+      expect(res.status).toBe(201);
+      expect(res.body.data.exitExamRequest).toBeNull();
+    });
+
+    const createCovered = (coveredByExitExam, terms = [term('Winter', 9, 'CSEN 801')]) =>
+      post(login(ROLES.ADVISOR), { studentId: STUDENT_NUMBER, terms, coveredByExitExam });
+
+    it('is saved with the plan when the advisor marked the course as covered', async () => {
+      ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
+      const res = await createCovered(true);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.exitExamRequest).toBe(String(EXIT_EXAM_ID));
+      expect(GraduationPlan.create).toHaveBeenCalledWith(
+        expect.objectContaining({ exitExamRequest: EXIT_EXAM_ID }),
+      );
+    });
+
+    it('is saved on an empty plan too', async () => {
+      ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
+      const res = await createCovered(true, []);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.terms).toEqual([]);
+      expect(res.body.data.exitExamRequest).toBe(String(EXIT_EXAM_ID));
+    });
+
+    it('is not linked when coveredByExitExam is false', async () => {
+      ExitExamRequest.findOne.mockReturnValue(chain(approvedExam));
+      const res = await createCovered(false);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.exitExamRequest).toBeNull();
+    });
+
+    it('is not linked when the student has no approved exit exam, even if marked', async () => {
+      const res = await createCovered(true);
+
       expect(res.status).toBe(201);
       expect(res.body.data.exitExamRequest).toBeNull();
     });
@@ -410,7 +451,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
-    it('looks only at this advisor\'s own draft for this student', async () => {
+    it("looks only at this advisor's own draft for this student", async () => {
       await create(validTerms);
       expect(GraduationPlan.findOne).toHaveBeenCalledWith({
         student: STUDENT_ID,
@@ -438,14 +479,30 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(res.body.details[0].path).toBe('studentId');
     });
 
-    it('400 without terms or with an empty list', async () => {
+    it('400 without terms', async () => {
       const missing = await post(auth(), { studentId: STUDENT_NUMBER });
       expect(missing.status).toBe(400);
       expect(missing.body.details[0].path).toBe('terms');
+      expect(missing.body.details[0].message).toBe('Send the terms of the plan');
+    });
 
-      const empty = await post(auth(), { studentId: STUDENT_NUMBER, terms: [] });
-      expect(empty.status).toBe(400);
-      expect(empty.body.details[0].message).toBe('Assign at least one course to a term');
+    it('accepts an empty list of terms: an empty plan can be saved as a draft', async () => {
+      const res = await post(auth(), { studentId: STUDENT_NUMBER, terms: [] });
+      expect(res.status).toBe(201);
+    });
+
+    it('400 when coveredByExitExam is not true or false', async () => {
+      const res = await post(auth(), {
+        studentId: STUDENT_NUMBER,
+        terms: validTerms,
+        coveredByExitExam: 'maybe',
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.details[0]).toMatchObject({
+        path: 'coveredByExitExam',
+        message: 'Covered by exit exam must be true or false',
+      });
+      expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
     it('400 for more terms than a plan can have', async () => {
@@ -456,7 +513,10 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('400 for a season that is not Winter, Spring or Summer', async () => {
-      const res = await create([{ season: 'Autumn', semester: 9, courseCodes: ['CSEN 801'] }], auth());
+      const res = await create(
+        [{ season: 'Autumn', semester: 9, courseCodes: ['CSEN 801'] }],
+        auth(),
+      );
       expect(res.status).toBe(400);
       expect(res.body.details[0].message).toBe('Season must be one of Winter, Spring, Summer');
     });
@@ -482,7 +542,10 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('does not save anything when the body is invalid', async () => {
-      await post(auth(), { studentId: STUDENT_NUMBER, terms: [] });
+      await post(auth(), {
+        studentId: STUDENT_NUMBER,
+        terms: [{ season: 'Autumn', semester: 9, courseCodes: ['CSEN 801'] }],
+      });
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
   });

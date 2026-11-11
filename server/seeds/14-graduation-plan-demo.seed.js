@@ -32,6 +32,10 @@
 //             Spring 10 and Summer 10 are not seasons they are offered in.
 //
 // The students 67-10004 to 67-10008 show the terms of other semesters and seasons (see PLAN_TERM_STUDENTS below).
+// 67-10009 to 67-10011 are in Winter now, one special case each: probation only (67-10009), two approved exit exams
+// (67-10010) and approved extra hours (67-10011). 67-10012 has a course with two prerequisites that are both still to
+// be taken (CSEN 6733 needs CSEN 6731 and 6732). 67-10013 has no remaining course at all. 67-10014 has approved extra hours and an
+// exit exam for a course (CSEN 6751) that another remaining course (CSEN 6752) needs.
 //
 // server/tests/graduation-plan-seed.test.js checks these outcomes on both catalogues with the real service rules.
 //
@@ -42,6 +46,11 @@
 //   CSEN 6714 Information Security Fundamentals Winter only   4 h   recommended semester 7
 //   CSEN 6721 Software Project Management       every season  7 h   recommended semester 8
 //   CSEN 6722 Cloud Computing Basics            every season  7 h   recommended semester 8
+//   CSEN 6731 Discrete Structures II            every season  4 h   recommended semester 7
+//   CSEN 6732 Probability and Statistics II     every season  4 h   recommended semester 7
+//   CSEN 6733 Applied Machine Learning          every season  4 h   recommended semester 8, needs CSEN 6731 AND 6732
+//   CSEN 6751 Software Security                 every season  4 h   recommended semester 7
+//   CSEN 6752 Secure Systems Project            every season  4 h   recommended semester 8, needs CSEN 6751
 //   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8
 // NOTE: a core catalogue course is part of the remaining courses of EVERY CS student, so other CS students see the
 // scenario courses as remaining until the cleanup removes them.
@@ -54,15 +63,24 @@
 //   - a record's season is always one the course is offered in; courses that are "current" are in Winter 2026/2027.
 //
 // Safe to run twice: courses, accounts, records and the exit exam request are updated to the values here (upsert by
-// code, e-mail, student ID, the record's unique key and student + course). Nothing is dropped. Only the eight 67-
-// students, the seven scenario courses and the two demo academic terms are touched.
+// code, e-mail, student ID, the record's unique key and student + course). Nothing is dropped. Only the fourteen 67-
+// students, the twelve scenario courses, their exit exam and extra-hours requests and the demo academic terms are
+// touched.
 //
 //   npm run seed                                            runs every seed, this one included
 //   node seeds/14-graduation-plan-demo.seed.js              runs ONLY this one (from the server folder)
 //   node seeds/14-graduation-plan-demo.seed.js --cleanup    removes ONLY what this seed made
 import { env } from '../src/config/env.js';
 import { connectDB, disconnectDB } from '../src/config/db.js';
-import { ADVISING_REASONS, EXIT_EXAM_STATUS, ROLES } from '../src/config/constants.js';
+import {
+  ADVISING_REASONS,
+  CREDIT_HOUR_LIMITS,
+  EXIT_EXAM_STATUS,
+  EXTRA_HOURS_DECISION,
+  EXTRA_HOURS_RATES,
+  ROLES,
+} from '../src/config/constants.js';
+import { allowedCreditHours } from '../src/services/creditRules.service.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Course from '../src/models/Course.js';
@@ -73,6 +91,7 @@ import Advisor from '../src/models/Advisor.js';
 import AdvisorAssignment from '../src/models/AdvisorAssignment.js';
 import GraduationPlan from '../src/models/GraduationPlan.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
+import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { CODE_COLLATION } from '../src/utils/courseCode.js';
 import { staffAccounts } from './01-users.seed.js';
 import { termBack } from './05-academic-records.seed.js';
@@ -83,7 +102,16 @@ const EVERY_SEASON = ['Winter', 'Spring', 'Summer'];
 const WINTER_ONLY = ['Winter'];
 
 // A scenario course: core, CSEN, prerequisite CSEN 301 (it exists in the evaluation curriculum and in seed 03).
-const scenarioCourse = ({ code, name, offeringSeasons, semester, lecture, tutorial, lab }) => ({
+const scenarioCourse = ({
+  code,
+  name,
+  offeringSeasons,
+  semester,
+  lecture,
+  tutorial,
+  lab,
+  prerequisites = ['CSEN 301'],
+}) => ({
   code,
   name,
   creditHours: lecture + tutorial + lab,
@@ -94,7 +122,7 @@ const scenarioCourse = ({ code, name, offeringSeasons, semester, lecture, tutori
   majors: ['CSEN'],
   recommendedSemesters: [{ major: 'CSEN', semester }],
   offeringSeasons,
-  prerequisites: ['CSEN 301'],
+  prerequisites,
 });
 
 // Four Winter-only courses of 4 hours (2 + 1 + 1). A student of semester 8 has Winter 9 ahead (24 hours, 18 on
@@ -123,6 +151,21 @@ const everySeason = (code, name) =>
     lab: 2,
   });
 
+// Three courses of 4 hours (2 + 1 + 1) offered in every season, for the prerequisite demo (67-10012): CSEN 6731 and
+// 6732 are recommended in semester 7, and CSEN 6733 (semester 8) needs BOTH of them. A student who has all three left
+// must put 6731 and 6732 in terms before the term of 6733.
+const prerequisiteCourse = (code, name, semester, prerequisites) =>
+  scenarioCourse({
+    code,
+    name,
+    offeringSeasons: EVERY_SEASON,
+    semester,
+    lecture: 2,
+    tutorial: 1,
+    lab: 1,
+    prerequisites,
+  });
+
 export const SCENARIO_COURSES = [
   winterOnly('CSEN 6711', 'Software Quality Assurance', 5),
   winterOnly('CSEN 6712', 'Computer Graphics Basics', 5),
@@ -130,6 +173,12 @@ export const SCENARIO_COURSES = [
   winterOnly('CSEN 6714', 'Information Security Fundamentals', 7),
   everySeason('CSEN 6721', 'Software Project Management'),
   everySeason('CSEN 6722', 'Cloud Computing Basics'),
+  prerequisiteCourse('CSEN 6731', 'Discrete Structures II', 7, ['CSEN 301']),
+  prerequisiteCourse('CSEN 6732', 'Probability and Statistics II', 7, ['CSEN 301']),
+  prerequisiteCourse('CSEN 6733', 'Applied Machine Learning', 8, ['CSEN 6731', 'CSEN 6732']),
+  // For 67-10014: CSEN 6751 is failed and covered by an exit exam, and CSEN 6752 needs it.
+  prerequisiteCourse('CSEN 6751', 'Software Security', 7, ['CSEN 301']),
+  prerequisiteCourse('CSEN 6752', 'Secure Systems Project', 8, ['CSEN 6751']),
   // 20 hours: more than a probation term (18), less than a normal one (24).
   scenarioCourse({
     code: 'CSEN 6801',
@@ -273,6 +322,97 @@ export const PLAN_TERM_STUDENTS = [
     scenario:
       'Summer of semester 8: the plan starts with Winter 9 and has 3 terms; CSEN 702, 703, 6721 and 6722 are left',
   },
+  // Three students in Winter now (odd semesters, like 67-10007), one special case each:
+  //   67-10009  semester 7  on probation only      Spring 8 (18 h), Summer 8 (10 h), Winter 9 (18 h), Spring 10 (18 h), Summer 10 (12 h)
+  //   67-10010  semester 7  two approved exit exams Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
+  //   67-10011  semester 9  approved extra hours    Spring 10 (24 + 3 = 27 h), Summer 10 (12 h)
+  {
+    studentId: '67-10009',
+    fullName: 'Tarek Fouad',
+    email: 'tarek.fouad@student.guc.edu.eg',
+    currentSemester: 7,
+    grades: 'weak',
+    scenario:
+      'Winter of semester 7, on probation (GPA 3.7 or more) and nothing else: Winter and Spring terms hold 18 hours, so the 20-hour Bachelor Project (CSEN 6801) is above the limit; CSEN 6721, 6722 and 6801 are left',
+  },
+  {
+    studentId: '67-10010',
+    fullName: 'Dina Samir',
+    email: 'dina.samir@student.guc.edu.eg',
+    currentSemester: 7,
+    grades: 'good',
+    // Two failed courses (semester 5, so their prerequisites were passed long before), each with its own APPROVED exit
+    // exam. The plan uses only the newest approved one (CSEN 6712).
+    overrides: { 'CSEN 6711': 'failed', 'CSEN 6712': 'failed' },
+    exitExams: [
+      {
+        courseCode: 'CSEN 6711',
+        reason: 'Failed the course once; the exit exam is a way to finish it.',
+        decidedOn: '2026-10-14T12:00:00+03:00',
+      },
+      {
+        courseCode: 'CSEN 6712',
+        reason: 'Failed the course once; asked after the first exit exam was approved.',
+        decidedOn: '2026-10-20T12:00:00+03:00',
+      },
+    ],
+    scenario:
+      'Winter of semester 7 with TWO approved exit exams (CSEN 6711 and CSEN 6712, both failed): only the newest one, CSEN 6712, is used by a plan',
+  },
+  {
+    studentId: '67-10011',
+    fullName: 'Hany Adel',
+    email: 'hany.adel@student.guc.edu.eg',
+    currentSemester: 9,
+    grades: 'good',
+    // Behind on semester 8: CSEN 6721, 6722 and the Bachelor Project are left (7 + 7 + 20 hours).
+    overrides: { 'CSEN 6721': 'remaining', 'CSEN 6722': 'remaining', 'CSEN 6801': 'remaining' },
+    // An APPROVED extra-hours request for the last year: its hours are added to the first remaining term (Spring 10).
+    extraHours: { hours: 3 },
+    scenario:
+      'Winter of semester 9 with 3 approved extra hours: Spring 10 holds 24 + 3 = 27 hours, just enough for the Bachelor Project and CSEN 6721 (20 + 7); CSEN 6722 goes in Summer 10',
+  },
+  // A course with TWO prerequisites, both still to be taken (Winter now, semester 7: Spring 8, Summer 8, Winter 9, ...).
+  {
+    studentId: '67-10012',
+    fullName: 'Rana Mostafa',
+    email: 'rana.mostafa@student.guc.edu.eg',
+    currentSemester: 7,
+    grades: 'good',
+    // CSEN 6731 and 6732 are not taken yet (recommended in semester 7), and CSEN 6733 (semester 8) needs both.
+    overrides: { 'CSEN 6731': 'remaining', 'CSEN 6732': 'remaining' },
+    scenario:
+      'Winter of semester 7 with CSEN 6733 left, which needs CSEN 6731 AND CSEN 6732, both left too: they must be in earlier terms than 6733 (same term, or after it, is refused)',
+  },
+  // Nothing left: every course of the catalogue is passed (the catalogue has no core course beyond semester 8, and the
+  // evaluation curriculum's semester 10 courses are being taken now), so the plan page says there is nothing to plan.
+  {
+    studentId: '67-10013',
+    fullName: 'Hala Fawzy',
+    email: 'hala.fawzy@student.guc.edu.eg',
+    currentSemester: 10,
+    grades: 'good',
+    scenario:
+      'Semester 10 with no remaining course: the plan page says "no remaining courses, so there is nothing to plan"',
+  },
+  // Approved extra hours AND an exit exam for a course that is a prerequisite of another remaining course.
+  {
+    studentId: '67-10014',
+    fullName: 'Karim Ezzat',
+    email: 'karim.ezzat@student.guc.edu.eg',
+    currentSemester: 9,
+    grades: 'good',
+    // CSEN 6751 is failed (covered by the exit exam) and CSEN 6752, which needs it, is not taken yet.
+    overrides: { 'CSEN 6751': 'failed', 'CSEN 6752': 'remaining' },
+    exitExam: {
+      courseCode: 'CSEN 6751',
+      reason: 'Failed the course once; the exit exam is the last step to graduate.',
+    },
+    // An APPROVED extra-hours request for the last year: its hours are added to the first remaining term (Spring 10).
+    extraHours: { hours: 4 },
+    scenario:
+      'Winter of semester 9 with 4 approved extra hours (Spring 10 holds 24 + 4 = 28) and an exit exam for CSEN 6751, which CSEN 6752 needs: CSEN 6751 stays without a term, so CSEN 6752 is refused ("needs CSEN 6751, which is not placed in an earlier term")',
+  },
 ];
 
 // ---------- records ----------
@@ -346,7 +486,10 @@ export function recordRows(student, courses) {
     let value = null;
     if (forced) value = forced === 'remaining' ? null : forced;
     // A student in Summer has finished the Spring semester before it, so that semester's courses are passed too.
-    else if (semester < student.currentSemester || (inSummer && semester === student.currentSemester)) {
+    else if (
+      semester < student.currentSemester ||
+      (inSummer && semester === student.currentSemester)
+    ) {
       value = 'passed';
     } else if (semester === student.currentSemester) value = 'current';
     if (value) status.set(course.code, value);
@@ -389,9 +532,7 @@ export function recordRows(student, courses) {
       creditHours: course.creditHours,
       // Current courses: Spring 2026/2027 for a Spring student, Summer 2026/2027 (the Summer after that Spring) for a
       // Summer student, Winter 2026/2027 for everyone else. A Summer course must be offered in Summer.
-      ...(value === 'current' && inSummer
-        ? summerTerm(course)
-        : termOf(course, back - termShift)),
+      ...(value === 'current' && inSummer ? summerTerm(course) : termOf(course, back - termShift)),
       sitting: 'regular',
       status: value,
     };
@@ -462,8 +603,9 @@ export const DEMO_TERM = {
   swapDeadline: new Date('2027-10-15T17:00:00+03:00'),
 };
 
-// A Summer term that starts after the Winter above, so the LATEST term is a Summer and the plan treats every student
-// as being in Summer. It comes last on purpose: to try Winter again, remove this one (the cleanup removes both).
+// A Summer term that starts after the Winter above. The seed no longer adds it (the latest term is the Winter above, so
+// the plan treats every student as being in Winter) and removes it when it is there and no offering uses it. The cleanup
+// still removes both terms.
 export const DEMO_SUMMER_TERM = {
   academicYear: '2027/2028',
   season: 'Summer',
@@ -476,14 +618,25 @@ export const DEMO_SUMMER_TERM = {
 };
 export const DEMO_TERMS = [DEMO_TERM, DEMO_SUMMER_TERM];
 
-// Adds the demo terms that are missing; returns the ones it added.
+// Adds the demo Winter term when it is missing, so it is the latest term, and removes the demo Summer term (which would
+// make the latest term a Summer) unless an offering uses it. Returns what it added.
 async function ensureTerms() {
   const added = [];
-  for (const term of DEMO_TERMS) {
-    const { academicYear, season } = term;
-    if (await Term.exists({ academicYear, season })) continue;
-    await Term.create(term);
+  const { academicYear, season } = DEMO_TERM;
+  if (!(await Term.exists({ academicYear, season }))) {
+    await Term.create(DEMO_TERM);
     added.push(`${season} ${academicYear}`);
+  }
+
+  const summer = await Term.findOne({
+    academicYear: DEMO_SUMMER_TERM.academicYear,
+    season: DEMO_SUMMER_TERM.season,
+  }).lean();
+  if (summer && !(await Offering.exists({ term: summer._id }))) {
+    await Term.deleteOne({ _id: summer._id });
+    console.log(
+      `  removed the demo academic term ${DEMO_SUMMER_TERM.season} ${DEMO_SUMMER_TERM.academicYear} so Winter is the latest`,
+    );
   }
   return added;
 }
@@ -581,9 +734,14 @@ async function ensureRecords(studentId, rows, courseIds) {
 }
 
 // The approved exit exam request of one student: asked by the advisor, approved by the Coordinator (like REQ-108/109).
-async function ensureExitExam(studentId, advisorUser, coordinator, { courseCode, reason }) {
+async function ensureExitExam(
+  studentId,
+  advisorUser,
+  coordinator,
+  { courseCode, reason, decidedOn },
+) {
   const asked = new Date('2026-10-12T10:00:00+03:00');
-  const decided = new Date('2026-10-14T12:00:00+03:00');
+  const decided = new Date(decidedOn ?? '2026-10-14T12:00:00+03:00');
   const responseNote = 'Approved: this is the only failed course left.';
   await ExitExamRequest.updateOne(
     { student: studentId, courseCode },
@@ -599,6 +757,74 @@ async function ensureExitExam(studentId, advisorUser, coordinator, { courseCode,
           { status: EXIT_EXAM_STATUS.PENDING, by: advisorUser._id, at: asked, note: reason },
           {
             status: EXIT_EXAM_STATUS.APPROVED,
+            by: coordinator._id,
+            at: decided,
+            note: responseNote,
+          },
+        ],
+      },
+    },
+    { upsert: true },
+  );
+}
+
+// The approved extra-hours request of one student (REQ-083 to 087): the Advisor asked for `hours` more hours, the
+// Coordinator approved, and no settlement exists yet. The plan adds these hours to the first remaining term. The
+// request is for a course of exactly `hours` credit hours from the catalogue.
+async function ensureExtraHours(studentId, student, advisorUser, coordinator, courses, { hours }) {
+  const course = courses.find((c) => c.creditHours === hours && inCatalogue(c));
+  if (!course)
+    throw new Error(`Graduation plan demo: no ${hours}-hour course for the extra-hours request`);
+  const term = await Term.findOne({
+    academicYear: DEMO_TERM.academicYear,
+    season: DEMO_TERM.season,
+  }).lean();
+
+  const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
+  const asked = new Date('2026-10-12T10:00:00+03:00');
+  const decided = new Date('2026-10-14T12:00:00+03:00');
+  const responseNote = 'Approved: the student graduates within a year.';
+  await ExtraHoursRequest.updateOne(
+    { student: studentId, term: term._id, status: EXTRA_HOURS_DECISION.APPROVED },
+    {
+      $set: {
+        requestedBy: advisorUser._id,
+        courses: [
+          {
+            course: course._id,
+            courseCode: course.code,
+            hours,
+            isRepeat: false,
+            rate,
+            subtotal: hours * rate,
+          },
+        ],
+        totalHours: hours,
+        totalCost: hours * rate,
+        eligibility: {
+          notOnProbation: true,
+          graduatingWithinYear: true,
+          allowance: allowedCreditHours(student),
+          scheduledHours: 0,
+          otherExtraHours: 0,
+          projectedHours: hours,
+          maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
+          hoursAboveAllowance: hours,
+          hoursAboveAllowanceLimit: null,
+          passed: true,
+        },
+        decidedBy: coordinator._id,
+        decidedAt: decided,
+        responseNote,
+        history: [
+          {
+            status: EXTRA_HOURS_DECISION.PENDING,
+            by: advisorUser._id,
+            at: asked,
+            note: 'Extra hours',
+          },
+          {
+            status: EXTRA_HOURS_DECISION.APPROVED,
             by: coordinator._id,
             at: decided,
             note: responseNote,
@@ -647,6 +873,20 @@ export default async function seed() {
     await ensureAssignment(studentId, advisor, coordinator);
     await ensureRecords(studentId, recordRows(spec, courses), courseIds);
     if (spec.exitExam) await ensureExitExam(studentId, advisorUser, coordinator, spec.exitExam);
+    for (const exam of spec.exitExams ?? []) {
+      await ensureExitExam(studentId, advisorUser, coordinator, exam);
+    }
+    if (spec.extraHours) {
+      const student = { currentSemester: spec.currentSemester, gpa: facts.gpa };
+      await ensureExtraHours(
+        studentId,
+        student,
+        advisorUser,
+        coordinator,
+        courses,
+        spec.extraHours,
+      );
+    }
   }
 
   // 4. What to try, as in the table at the top of this file.
@@ -672,6 +912,7 @@ export async function cleanup() {
 
   const plans = await GraduationPlan.deleteMany({ student: { $in: studentIds } });
   const exams = await ExitExamRequest.deleteMany({ student: { $in: studentIds } });
+  await ExtraHoursRequest.deleteMany({ student: { $in: studentIds } });
   const records = await AcademicRecord.deleteMany({ student: { $in: studentIds } });
   const assignments = await AdvisorAssignment.deleteMany({ student: { $in: studentIds } });
   const removedStudents = await Student.deleteMany({ _id: { $in: studentIds } });

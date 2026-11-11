@@ -13,8 +13,10 @@ import {
   HISTORY,
   PLAN_TERMS,
   SAVED,
+  assign,
   chosenTerm,
   loadCourses,
+  openCreate,
   renderPage,
   serverError,
 } from './helpers/graduationPlanPage';
@@ -72,9 +74,9 @@ describe('the "Delete draft" button', () => {
     createGraduationPlan.mockResolvedValue(SAVED);
     renderPage();
     await loadCourses();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Term for CSEN 801' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Winter 9' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     expect(await screen.findByRole('button', { name: 'Delete draft' })).toBeTruthy();
   });
@@ -87,7 +89,11 @@ describe('the confirmation', () => {
     const dialog = await openDialog();
 
     expect(within(dialog).getByText('Delete this draft plan?')).toBeTruthy();
-    expect(within(dialog).getByText(/will be deleted for good/)).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        'This cannot be undone. Are you sure you want to delete this draft?',
+      ),
+    ).toBeTruthy();
     expect(deleteGraduationPlan).not.toHaveBeenCalled();
   });
 
@@ -100,7 +106,7 @@ describe('the confirmation', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(deleteGraduationPlan).not.toHaveBeenCalled();
     expect(screen.getByText('Draft plan')).toBeTruthy();
-    expect(chosenTerm('CSEN 801')).toBe('Winter 9');
+    expect(screen.getByRole('button', { name: 'Update plan' })).toBeTruthy();
   });
 });
 
@@ -129,8 +135,10 @@ describe('deleting the draft', () => {
     expect(screen.queryByText('Draft plan')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Update plan' })).toBeNull();
-    // The same student is still open, with no course in a term.
+    // The same student is still open, the assign panel is closed again, and no course is in a term.
     expect(screen.getByLabelText(/Student ID/).value).toBe('64-10001');
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    await openCreate();
     expect(chosenTerm('CSEN 801')).toBe('Not assigned');
     expect(chosenTerm('CSEN 802')).toBe('Not assigned');
     expect(screen.getByText(/0 of the 3 that need a term are assigned/)).toBeTruthy();
@@ -147,7 +155,6 @@ describe('deleting the draft', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('Draft plan')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Update plan' })).toBeTruthy();
-    expect(chosenTerm('CSEN 801')).toBe('Winter 9');
     expect(screen.queryByText('Draft plan deleted')).toBeNull();
   });
 
