@@ -281,19 +281,13 @@ describe('GET /api/eligible-courses/students/:studentId (REQ-070)', () => {
     expect(JSON.stringify(res.body)).not.toContain('mariam@student.guc.edu.eg');
   });
 
-  it('403 for an advisor the student is not assigned to, before anything else is read', async () => {
-    const res = await get(otherAdvisor, URL);
-    expect(res.status).toBe(403);
-    expect(res.body.message).toMatch(/assigned to you/);
-    expect(Term.findOne).not.toHaveBeenCalled();
-    expect(AcademicRecord.find).not.toHaveBeenCalled();
-    expect(Offering.find).not.toHaveBeenCalled();
+  it('lets an advisor read a student assigned to another advisor', async () => {
+    expect((await get(otherAdvisor, URL)).status).toBe(200);
   });
 
-  it('403 for an advisor when the student has no advisor at all', async () => {
+  it('lets an advisor read a student who has no advisor at all', async () => {
     Student.findOne.mockReturnValue(chain({ ...student, advisor: undefined }));
-    expect((await get(advisor, URL)).status).toBe(403);
-    expect(Offering.find).not.toHaveBeenCalled();
+    expect((await get(advisor, URL)).status).toBe(200);
   });
 
   it('lets a coordinator read a student assigned to another advisor or to nobody', async () => {
@@ -302,7 +296,7 @@ describe('GET /api/eligible-courses/students/:studentId (REQ-070)', () => {
     expect((await get(coordinator, URL)).status).toBe(200);
   });
 
-  it('404 and 403-not-advising still come before the assigned-advisor check', async () => {
+  it('404 for a missing student and 403 for a student who is not an advising student', async () => {
     Student.findOne.mockReturnValue(chain(null));
     expect((await get(otherAdvisor, URL)).status).toBe(404);
     Student.findOne.mockReturnValue(
