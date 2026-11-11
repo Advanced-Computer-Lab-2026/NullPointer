@@ -65,11 +65,12 @@ describe('the GraduationPlan schema', () => {
       expect(errorsOf(withTerm({ season: 'Autumn' }))).toContain('terms.0.season');
     });
 
-    it('has a semester from 1 to 10', () => {
+    it('has a semester of at least 1 and no upper limit: a student may go past semester 10', () => {
       expect(errorsOf(withTerm({ semester: 1 }))).toEqual([]);
       expect(errorsOf(withTerm({ semester: 10 }))).toEqual([]);
+      expect(errorsOf(withTerm({ semester: 11 }))).toEqual([]);
+      expect(errorsOf(withTerm({ semester: 13 }))).toEqual([]);
       expect(errorsOf(withTerm({ semester: 0 }))).toContain('terms.0.semester');
-      expect(errorsOf(withTerm({ semester: 11 }))).toContain('terms.0.semester');
     });
 
     it('has an order of at least 1 and credit hours of at least 0', () => {

@@ -397,7 +397,7 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
     const remaining = remainingOf(karim, EVAL_COURSES);
     expect(remaining.find((c) => c.code === 'CSEN 6751').status).toBe('failed');
     expect(remaining.find((c) => c.code === 'CSEN 6752').prerequisites).toEqual(['CSEN 6751']);
-    expect(termsOf(karim)).toEqual(['Spring 10', 'Summer 10']);
+    expect(termsOf(karim)).toEqual(['Spring 10', 'Summer 10', 'Winter 11']);
 
     // CSEN 6751 stays without a term (the exit exam covers it), so the course that needs it is refused for now.
     await expect(
@@ -451,7 +451,7 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
       expect(remainingCodes(HANY)).toEqual(
         expect.arrayContaining(['CSEN 6721', 'CSEN 6722', 'CSEN 6801']),
       );
-      expect(termsOf(HANY)).toEqual(['Spring 10', 'Summer 10']);
+      expect(termsOf(HANY)).toEqual(['Spring 10', 'Summer 10', 'Winter 11']);
     });
 
     it('67-10012 has CSEN 6733 left together with both of its prerequisites', () => {
@@ -482,40 +482,21 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
     });
   });
 
-  it('67-10004, semester 4 in Spring: the plan starts with Summer 4 and has 10 terms', () => {
+  it('67-10004, semester 4 in Spring: the plan starts with Summer 4 and covers the next 3 terms', () => {
     expect(NADINE.currentSemester).toBe(4);
-    expect(termsOf(NADINE)).toEqual([
-      'Summer 4',
-      'Winter 5',
-      'Spring 6',
-      'Summer 6',
-      'Winter 7',
-      'Spring 8',
-      'Summer 8',
-      'Winter 9',
-      'Spring 10',
-      'Summer 10',
-    ]);
+    expect(termsOf(NADINE)).toEqual(['Summer 4', 'Winter 5', 'Spring 6']);
   });
 
-  it('67-10005, semester 6 in Spring: the plan starts with Summer 6 and has 7 terms', () => {
-    expect(termsOf(YOUSSEF)).toEqual([
-      'Summer 6',
-      'Winter 7',
-      'Spring 8',
-      'Summer 8',
-      'Winter 9',
-      'Spring 10',
-      'Summer 10',
-    ]);
+  it('67-10005, semester 6 in Spring: the plan starts with Summer 6 and covers the next 3 terms', () => {
+    expect(termsOf(YOUSSEF)).toEqual(['Summer 6', 'Winter 7', 'Spring 8']);
   });
 
-  it('67-10006, semester 8 in Spring: the plan starts with Summer 8 and has 4 terms', () => {
-    expect(termsOf(MARIAM)).toEqual(['Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']);
+  it('67-10006, semester 8 in Spring: the plan starts with Summer 8 and covers the next 3 terms', () => {
+    expect(termsOf(MARIAM)).toEqual(['Summer 8', 'Winter 9', 'Spring 10']);
   });
 
-  it('67-10007, semester 7 in Winter: no Summer 7 follows, the plan starts with Spring 8 and has 5 terms', () => {
-    expect(termsOf(OMAR)).toEqual(['Spring 8', 'Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']);
+  it('67-10007, semester 7 in Winter: no Summer 7 follows, the plan starts with Spring 8', () => {
+    expect(termsOf(OMAR)).toEqual(['Spring 8', 'Summer 8', 'Winter 9']);
   });
 
   it('67-10008, semester 8 in Summer: Summer 8 is now, the plan starts with Winter 9 and has 3 terms', () => {

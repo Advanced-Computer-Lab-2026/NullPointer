@@ -210,7 +210,7 @@ describe('"Create plan" opens the assign panel', () => {
     expect(screen.getByText('Winter, Spring')).toBeTruthy();
     expect(screen.getByText('Spring, Summer')).toBeTruthy();
     expect(screen.getByText('Failed')).toBeTruthy();
-    expect(screen.getByText(/is in semester 8 and has 3 remaining courses/)).toBeTruthy();
+    expect(screen.getByText(/is in Spring 8 and has 3 remaining courses/)).toBeTruthy();
   });
 
   it('shows every remaining term with its limit', async () => {

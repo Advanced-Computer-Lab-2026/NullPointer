@@ -34,7 +34,7 @@ import {
 
 // REQ-104: an advisor updates a draft plan they created. Like the other route tests, the models are mocked, so no
 // database is needed; the route, validation, controller, service and rules are the real ones. The terms ahead of the
-// student (Summer 8, Winter 9, Spring 10, Summer 10) are described in helpers/graduationPlan.fixtures.js.
+// student (Summer 8, Winter 9, Spring 10) are described in helpers/graduationPlan.fixtures.js.
 
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
@@ -374,6 +374,9 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
     });
 
     it('lets the Summer of the graduation year hold 12 credit hours', async () => {
+      // A student in semester 9 in Winter: the next terms are Spring 10, Summer 10 and Winter 11.
+      Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 9 }));
+      Term.findOne.mockReturnValue(chain(WINTER_TERM));
       const res = await update([term('Summer', 10, 'CSEN 812')]);
       expect(res.status).toBe(200);
     });
@@ -413,8 +416,8 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('lets a student with no term left and no remaining course save an empty plan', async () => {
-      // Semester 10 in Winter has no term ahead; every course is passed, so nothing needs a term.
+    it('lets a student with no remaining course save an empty plan', async () => {
+      // Semester 10 in Winter; every course is passed, so nothing needs a term.
       Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 10 }));
       Term.findOne.mockReturnValue(chain(WINTER_TERM));
       Course.find.mockReturnValue(chain(catalogue)); // only the five courses that are passed below
@@ -432,12 +435,21 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(res.body.data.terms).toEqual([]);
     });
 
-    it('400 for a student with no term left while courses remain', async () => {
+    it('a student in semester 10 can put courses in semesters 11 and 12: there is no last semester', async () => {
       Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 10 }));
       Term.findOne.mockReturnValue(chain(WINTER_TERM));
-      const res = await update(changedTerms);
+      const res = await update([term('Winter', 11, 'CSEN 801'), term('Spring', 12, 'CSEN 802')]);
+      expect(res.status).toBe(200);
+      expect(res.body.data.terms.map((t) => `${t.season} ${t.semester}`)).toEqual([
+        'Winter 11',
+        'Spring 12',
+      ]);
+    });
+
+    it('a plan covers only the next 3 terms: a later term is refused', async () => {
+      const res = await update([term('Winter', 11, 'CSEN 801')]);
       expect(res.status).toBe(400);
-      expect(res.body.message).toBe('This student has no term left to plan');
+      expect(res.body.message).toContain('Winter 11 is not one of the remaining terms');
     });
   });
 
@@ -451,10 +463,10 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
     });
 
     it('400 for more terms than a plan can have', async () => {
-      const terms = Array.from({ length: 15 }, () => term('Winter', 9, 'CSEN 801'));
+      const terms = Array.from({ length: 4 }, () => term('Winter', 9, 'CSEN 801'));
       const res = await patch(auth(), PLAN_ID, { terms });
       expect(res.status).toBe(400);
-      expect(res.body.details[0].message).toBe('A plan has at most 14 terms');
+      expect(res.body.details[0].message).toBe('A plan has at most 3 terms');
     });
 
     it('400 for a season that is not Winter, Spring or Summer', async () => {

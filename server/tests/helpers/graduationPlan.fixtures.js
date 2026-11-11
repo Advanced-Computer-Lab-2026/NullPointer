@@ -23,7 +23,7 @@ export const chain = (value) => {
 };
 
 // An advising CS student in semester 8, assigned to ADVISOR_ID, not on probation. With Spring as the latest academic
-// term, the terms ahead are Summer 8 (10 hours), Winter 9 (24), Spring 10 (24) and Summer 10 (12, graduation year).
+// term, the next 3 terms are Summer 8 (10 hours), Winter 9 (24) and Spring 10 (24).
 export const student = {
   _id: STUDENT_ID,
   studentId: STUDENT_NUMBER,

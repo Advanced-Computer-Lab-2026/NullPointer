@@ -49,6 +49,15 @@ const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') 
 const termKey = (term) => `${term.season}|${term.semester}`;
 const termLabel = (term) => `${term.season} ${term.semester}`;
 
+// The season the student is in now, read from the first term ahead: this year's Summer comes first only in Spring,
+// a Spring comes first only in Winter, and a Winter comes first after a Summer.
+const currentSeasonOf = (plannedTerms, semester) => {
+  const first = plannedTerms[0];
+  if (!first) return null;
+  if (first.season === 'Summer' && first.semester === semester) return 'Spring';
+  return first.season === 'Spring' ? 'Winter' : 'Summer';
+};
+
 // The choices a saved draft holds (course code -> term key), only for courses that are still remaining and terms
 // that are still ahead of the student.
 function choicesFromDraft(draft, remainingCourses, plannedTerms, exitExam) {
@@ -345,7 +354,7 @@ export default function NewGraduationPlanPage() {
 
       <SectionCard
         title="Student"
-        description="Enter the student's ID to see the courses that still need a term, the terms left until semester 10, and the draft plan you saved for them, if any."
+        description="Enter the student's ID to see the courses that still need a term, the next 3 terms, and the draft plan you saved for them, if any."
       >
         <form onSubmit={loadCourses} noValidate>
           <Stack spacing={2.5}>
@@ -430,7 +439,7 @@ export default function NewGraduationPlanPage() {
                       </Button>
                     </Stack>
                   }
-                  description={`${history.studentName}${history.currentSemester ? ` is in semester ${history.currentSemester} and` : ''} has ${remaining.length} remaining courses; ${assignedCount} of the ${needTermCount} that need a term are assigned. You can save before every course has a term, and each course can only go in a term of a season it is offered in.${exitExam ? '' : ' This student has no approved exit exam.'}`}
+                  description={`${history.studentName}${history.currentSemester ? ` is in ${currentSeasonOf(plannedTerms, history.currentSemester) ?? 'semester'} ${history.currentSemester} and` : ''} has ${remaining.length} remaining courses; ${assignedCount} of the ${needTermCount} that need a term are assigned. You can save before every course has a term, and each course can only go in a term of a season it is offered in.${exitExam ? '' : ' This student has no approved exit exam.'}`}
                 >
                   <DataTable
                     columns={courseColumns}

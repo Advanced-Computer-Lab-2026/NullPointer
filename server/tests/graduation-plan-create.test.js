@@ -35,7 +35,7 @@ import {
 
 // REQ-103: an advisor creates a graduation plan as a draft. Like the other route tests, the models are mocked, so no
 // database is needed; the route, validation, controller, service and rules are the real ones. The terms ahead of the
-// student (Summer 8, Winter 9, Spring 10, Summer 10) are described in helpers/graduationPlan.fixtures.js.
+// student (Summer 8, Winter 9, Spring 10) are described in helpers/graduationPlan.fixtures.js.
 
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
@@ -198,12 +198,22 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(res.body.message).toBe('This student has no remaining courses');
     });
 
-    it('400 for a student at the end of the program, with no term left', async () => {
+    it('a student in semester 10 is not at the end: the plan goes on to semesters 11 and 12', async () => {
+      // There is no last semester: the next 3 terms of semester 10 in Winter are Winter 11, Spring 12 and Summer 12.
       Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 10 }));
       Term.findOne.mockReturnValue(chain(WINTER_TERM));
-      const res = await create(validTerms);
+      const res = await create([term('Winter', 11, 'CSEN 801'), term('Spring', 12, 'CSEN 802')]);
+      expect(res.status).toBe(201);
+      expect(res.body.data.terms.map((t) => `${t.season} ${t.semester}`)).toEqual([
+        'Winter 11',
+        'Spring 12',
+      ]);
+    });
+
+    it('a plan covers only the next 3 terms: a later term is refused', async () => {
+      const res = await create([term('Winter', 11, 'CSEN 801')]);
       expect(res.status).toBe(400);
-      expect(res.body.message).toBe('This student has no term left to plan');
+      expect(res.body.message).toContain('Winter 11 is not one of the remaining terms');
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
   });
@@ -259,7 +269,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('400 when a prerequisite is placed after the course', async () => {
-      const res = await create([term('Spring', 10, 'CSEN 802'), term('Summer', 10, 'CSEN 801')]);
+      const res = await create([term('Summer', 8, 'CSEN 802'), term('Winter', 9, 'CSEN 801')]);
       expect(res.status).toBe(400);
       expect(res.body.message).toContain('CSEN 802 must come after its prerequisite CSEN 801');
     });
@@ -308,6 +318,9 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('the Summer of the graduation year holds up to 12 credit hours', async () => {
+      // A student in semester 9 in Winter: the next terms are Spring 10, Summer 10 and Winter 11.
+      Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 9 }));
+      Term.findOne.mockReturnValue(chain(WINTER_TERM));
       const ok = await create([term('Summer', 10, 'CSEN 812')]);
       expect(ok.status).toBe(201);
 
@@ -506,10 +519,10 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
 
     it('400 for more terms than a plan can have', async () => {
-      const terms = Array.from({ length: 15 }, () => term('Winter', 9, 'CSEN 801'));
+      const terms = Array.from({ length: 4 }, () => term('Winter', 9, 'CSEN 801'));
       const res = await post(auth(), { studentId: STUDENT_NUMBER, terms });
       expect(res.status).toBe(400);
-      expect(res.body.details[0].message).toBe('A plan has at most 14 terms');
+      expect(res.body.details[0].message).toBe('A plan has at most 3 terms');
     });
 
     it('400 for a season that is not Winter, Spring or Summer', async () => {
@@ -521,14 +534,18 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       expect(res.body.details[0].message).toBe('Season must be one of Winter, Spring, Summer');
     });
 
-    it('400 for a term without a semester or with a semester outside 1 to 10', async () => {
+    it('400 for a term without a semester or with a semester below 1, and no upper limit', async () => {
       const missing = await create([{ season: 'Winter', courseCodes: ['CSEN 801'] }], auth());
       expect(missing.status).toBe(400);
       expect(missing.body.details[0].message).toBe('Choose the semester of every term');
 
-      const outside = await create([term('Winter', 11, 'CSEN 801')], auth());
-      expect(outside.status).toBe(400);
-      expect(outside.body.details[0].message).toBe('Semester must be a whole number from 1 to 10');
+      const below = await create([term('Winter', 0, 'CSEN 801')], auth());
+      expect(below.status).toBe(400);
+      expect(below.body.details[0].message).toBe('Semester must be a whole number of at least 1');
+
+      // Semester 13 passes the request validation (the service refuses it because it is not ahead of this student).
+      const past = await create([term('Winter', 13, 'CSEN 801')], auth());
+      expect(past.body.details).toBeUndefined();
     });
 
     it('400 for a term without courses or with a malformed course code', async () => {

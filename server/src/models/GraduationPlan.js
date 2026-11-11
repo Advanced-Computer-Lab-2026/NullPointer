@@ -16,7 +16,7 @@ const termSchema = new mongoose.Schema(
   {
     order: { type: Number, min: 1, required: true },
     season: { type: String, enum: SEASONS, required: true },
-    semester: { type: Number, min: 1, max: 10, required: true },
+    semester: { type: Number, min: 1, required: true }, // no upper limit: a student may go past semester 10
     courseCodes: { type: [String], default: [] },
     creditHours: { type: Number, min: 0, required: true },
   },

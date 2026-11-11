@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  PROGRAM_SEMESTERS,
+  PLAN_TERM_COUNT,
   checkPlanTerms,
   remainingTerms,
   termLabel,
@@ -12,21 +12,19 @@ import {
 describe('remainingTerms: the terms ahead of a student', () => {
   const labels = (semester, season) => remainingTerms(semester, season).map(termLabel);
 
-  it('runs to semester 10: five years of two semesters', () => {
-    expect(PROGRAM_SEMESTERS).toBe(10);
+  it('a plan covers only the next 3 terms', () => {
+    expect(PLAN_TERM_COUNT).toBe(3);
+    for (const [semester, season] of [[1, null], [5, 'Winter'], [8, 'Spring'], [10, 'Summer'], [12, 'Spring']]) {
+      expect(remainingTerms(semester, season)).toHaveLength(3);
+    }
   });
 
-  it('semester 5 in Winter: Spring 6, Summer 6, Winter 7, Spring 8, Summer 8, Winter 9, Spring 10, Summer 10', () => {
-    expect(labels(5, 'Winter')).toEqual([
-      'Spring 6',
-      'Summer 6',
-      'Winter 7',
-      'Spring 8',
-      'Summer 8',
-      'Winter 9',
-      'Spring 10',
-      'Summer 10',
-    ]);
+  it('semester 5 in Winter: Spring 6, Summer 6, Winter 7', () => {
+    expect(labels(5, 'Winter')).toEqual(['Spring 6', 'Summer 6', 'Winter 7']);
+  });
+
+  it('semester 7 in Winter: Spring 8, Summer 8, Winter 9', () => {
+    expect(labels(7, 'Winter')).toEqual(['Spring 8', 'Summer 8', 'Winter 9']);
   });
 
   it('puts Winter on odd semesters, Spring on even ones, and one Summer after every Spring', () => {
@@ -40,7 +38,7 @@ describe('remainingTerms: the terms ahead of a student', () => {
   });
 
   it('a Summer keeps the number of the Spring before it', () => {
-    expect(remainingTerms(1, null)).toContainEqual({ season: 'Summer', semester: 6 });
+    expect(remainingTerms(1, null)).toContainEqual({ season: 'Summer', semester: 2 });
   });
 
   it("semester 4 in Spring: this year's Summer 4 is still ahead and comes first", () => {
@@ -57,21 +55,15 @@ describe('remainingTerms: the terms ahead of a student', () => {
     expect(labels(5, 'Spring')[0]).toBe('Spring 6');
   });
 
-  it('semester 8 in Spring: Summer 8, Winter 9, Spring 10, Summer 10', () => {
-    expect(labels(8, 'Spring')).toEqual(['Summer 8', 'Winter 9', 'Spring 10', 'Summer 10']);
+  it('semester 8 in Spring: Summer 8, Winter 9, Spring 10', () => {
+    expect(labels(8, 'Spring')).toEqual(['Summer 8', 'Winter 9', 'Spring 10']);
   });
 
-  it('semester 10 in Spring: only Summer 10 is left', () => {
-    expect(labels(10, 'Spring')).toEqual(['Summer 10']);
-  });
-
-  it('semester 10 in Winter or Summer: nothing is left', () => {
-    expect(labels(10, 'Winter')).toEqual([]);
-    expect(labels(10, 'Summer')).toEqual([]);
-  });
-
-  it('semester 1 has every term of the program ahead: 14 terms', () => {
-    expect(remainingTerms(1, null)).toHaveLength(14);
+  it('there is no last semester: semester 10 goes on to 11, 12 and 13', () => {
+    expect(labels(10, 'Spring')).toEqual(['Summer 10', 'Winter 11', 'Spring 12']);
+    expect(labels(10, 'Summer')).toEqual(['Winter 11', 'Spring 12', 'Summer 12']);
+    expect(labels(10, 'Winter')).toEqual(['Winter 11', 'Spring 12', 'Summer 12']);
+    expect(labels(11, 'Winter')).toEqual(['Spring 12', 'Summer 12', 'Winter 13']);
   });
 });
 
@@ -437,15 +429,18 @@ describe('checkPlanTerms: the exit exam does not hide other unassigned courses',
   });
 });
 
-describe('remainingTerms: the edges of the program', () => {
-  it('a semester beyond the program has no term left, even in Spring', () => {
-    expect(remainingTerms(12, 'Spring')).toEqual([]);
-    expect(remainingTerms(11, 'Spring')).toEqual([]);
+describe('remainingTerms: past semester 10', () => {
+  it('semester 12 in Spring still has this year\'s Summer first', () => {
+    expect(remainingTerms(12, 'Spring').map(termLabel)).toEqual(['Summer 12', 'Winter 13', 'Spring 14']);
   });
 
-  it('semester 9 in any season has Spring 10 and Summer 10 ahead', () => {
+  it('an odd semester in Spring has no Summer of its own', () => {
+    expect(remainingTerms(11, 'Spring').map(termLabel)).toEqual(['Spring 12', 'Summer 12', 'Winter 13']);
+  });
+
+  it('semester 9 in any season has Spring 10, Summer 10 and Winter 11 ahead', () => {
     for (const season of ['Winter', 'Spring', 'Summer', null]) {
-      expect(remainingTerms(9, season).map(termLabel)).toEqual(['Spring 10', 'Summer 10']);
+      expect(remainingTerms(9, season).map(termLabel)).toEqual(['Spring 10', 'Summer 10', 'Winter 11']);
     }
   });
 });

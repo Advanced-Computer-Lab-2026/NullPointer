@@ -231,7 +231,6 @@ describe('the reads of the plan page', () => {
       'Summer 8: 10',
       'Winter 9: 24',
       'Spring 10: 24',
-      'Summer 10: 12',
     ]);
   });
 });

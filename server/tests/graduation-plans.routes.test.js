@@ -180,8 +180,8 @@ describe('GET /api/graduation-plans/terms/:studentId (REQ-103 and REQ-104)', () 
     const res = await get(path(), login(ROLES.ADVISOR));
 
     expect(res.status).toBe(200);
-    // Spring is the latest term, so this year's Summer 8 is still ahead. A Summer holds 10 hours, 12 in semesters 9 and 10.
-    expect(labels(res)).toEqual(['Summer 8: 10', 'Winter 9: 24', 'Spring 10: 24', 'Summer 10: 12']);
+    // Spring is the latest term, so this year's Summer 8 is still ahead. Only the next 3 terms are offered.
+    expect(labels(res)).toEqual(['Summer 8: 10', 'Winter 9: 24', 'Spring 10: 24']);
   });
 
   it("leaves out this year's Summer when the latest academic term is a Winter", async () => {
@@ -195,14 +195,14 @@ describe('GET /api/graduation-plans/terms/:studentId (REQ-103 and REQ-104)', () 
     Student.findOne.mockReturnValue(chain({ ...student, gpa: 3.9 }));
     const res = await get(path(), login(ROLES.ADVISOR));
 
-    expect(labels(res)).toEqual(['Summer 8: 10', 'Winter 9: 18', 'Spring 10: 18', 'Summer 10: 12']);
+    expect(labels(res)).toEqual(['Summer 8: 10', 'Winter 9: 18', 'Spring 10: 18']);
   });
 
   it('adds the approved extra hours to the first term only', async () => {
     ExtraHoursRequest.findOne.mockReturnValue(chain({ totalHours: 3 }));
     const res = await get(path(), login(ROLES.ADVISOR));
 
-    expect(labels(res)).toEqual(['Summer 8: 13', 'Winter 9: 24', 'Spring 10: 24', 'Summer 10: 12']);
+    expect(labels(res)).toEqual(['Summer 8: 13', 'Winter 9: 24', 'Spring 10: 24']);
   });
 
   it('gives the maximum of 34 hours to a term whose semester has no allowance in the workbook', async () => {
@@ -210,12 +210,7 @@ describe('GET /api/graduation-plans/terms/:studentId (REQ-103 and REQ-104)', () 
     Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 1 }));
     const res = await get(path(), login(ROLES.ADVISOR));
 
-    expect(labels(res).slice(0, 4)).toEqual([
-      'Spring 2: 34',
-      'Summer 2: 10',
-      'Winter 3: 34',
-      'Spring 4: 34',
-    ]);
+    expect(labels(res)).toEqual(['Spring 2: 34', 'Summer 2: 10', 'Winter 3: 34']);
   });
 
   it('treats the student as in no season when there is no academic term at all', async () => {
@@ -226,13 +221,19 @@ describe('GET /api/graduation-plans/terms/:studentId (REQ-103 and REQ-104)', () 
     expect(labels(res)).toEqual(['Winter 9: 24', 'Spring 10: 24', 'Summer 10: 12']);
   });
 
-  it('answers no term for a student at the end of the program', async () => {
+  it('goes on past semester 10: there is no last semester', async () => {
     Student.findOne.mockReturnValue(chain({ ...student, currentSemester: 10 }));
-    Term.findOne.mockReturnValue(chain(WINTER_TERM));
-    const res = await get(path(), login(ROLES.ADVISOR));
 
-    expect(res.status).toBe(200);
-    expect(res.body.data.terms).toEqual([]);
+    // Winter: the next terms are Winter 11, Spring 12 and Summer 12 (12 hours: a Summer from semester 9 on).
+    Term.findOne.mockReturnValue(chain(WINTER_TERM));
+    const winter = await get(path(), login(ROLES.ADVISOR));
+    expect(winter.status).toBe(200);
+    expect(labels(winter)).toEqual(['Winter 11: 24', 'Spring 12: 24', 'Summer 12: 12']);
+
+    // Spring: this year's Summer 10 comes first.
+    Term.findOne.mockReturnValue(chain(SPRING_TERM));
+    const spring = await get(path(), login(ROLES.ADVISOR));
+    expect(labels(spring)).toEqual(['Summer 10: 12', 'Winter 11: 24', 'Spring 12: 24']);
   });
 
   accessRules(path);

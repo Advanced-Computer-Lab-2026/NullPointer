@@ -14,24 +14,24 @@ export const termLabel = (term) => `${term.season} ${term.semester}`;
 
 const keyOf = (term) => `${term.season}|${term.semester}`;
 
-// The terms still ahead of a student in `currentSemester`, in order. `currentSeason` is the season of the term the
-// student is in now (Winter, Spring or Summer). The Summer of the current year is still ahead only when the student
-// is in Spring now: an even semester alone is not enough. Example: semester 5 in Winter -> Spring 6, Summer 6,
-// Winter 7, Spring 8, Summer 8, Winter 9, Spring 10, Summer 10.
+// A plan covers only the next 3 terms after the one the student is in now.
+export const PLAN_TERM_COUNT = 3;
+
+// The next PLAN_TERM_COUNT terms of a student in `currentSemester`, in order. `currentSeason` is the season of the term
+// the student is in now (Winter, Spring or Summer). The Summer of the current year is still ahead only when the student
+// is in Spring now: an even semester alone is not enough. There is no last semester: a student may go past semester 10.
+// Examples: Winter 7 -> Spring 8, Summer 8, Winter 9. Spring 8 -> Summer 8, Winter 9, Spring 10.
+// Summer 10 -> Winter 11, Spring 12, Summer 12.
 export function remainingTerms(currentSemester, currentSeason) {
   const terms = [];
-  if (
-    currentSeason === 'Spring' &&
-    currentSemester % 2 === 0 &&
-    currentSemester <= PROGRAM_SEMESTERS
-  ) {
+  if (currentSeason === 'Spring' && currentSemester % 2 === 0) {
     terms.push({ season: 'Summer', semester: currentSemester });
   }
-  for (let semester = currentSemester + 1; semester <= PROGRAM_SEMESTERS; semester += 1) {
+  for (let semester = currentSemester + 1; terms.length < PLAN_TERM_COUNT; semester += 1) {
     if (semester % 2 === 1) terms.push({ season: 'Winter', semester });
     else terms.push({ season: 'Spring', semester }, { season: 'Summer', semester });
   }
-  return terms;
+  return terms.slice(0, PLAN_TERM_COUNT);
 }
 
 // requestedTerms: [{ season, semester, courseCodes: [...] }]. Order and credit hours are always worked out here.

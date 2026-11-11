@@ -4,7 +4,7 @@ import { COURSE_CODE_REGEX, ROLES } from '../config/constants.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
-import { PLAN_SEASONS, PROGRAM_SEMESTERS } from '../services/graduationPlan.service.js';
+import { PLAN_SEASONS } from '../services/graduationPlan.service.js';
 import { remainingTerms } from '../services/graduationPlanRules.js';
 import * as controller from '../controllers/graduationPlanSave.controller.js';
 
@@ -13,8 +13,7 @@ import * as controller from '../controllers/graduationPlanSave.controller.js';
 // graduation-plans.routes.js. The term schema below is shared with the update route.
 const router = Router();
 
-// The most terms a plan can have: everything after semester 1 (Spring and Summer of every even semester, Winter of
-// every odd one).
+// The most terms a plan can have: the next 3 terms (PLAN_TERM_COUNT).
 export const MAX_PLAN_TERMS = remainingTerms(1, null).length;
 
 // One planned term as the advisor chooses it: its season and semester. Order and credit hours are never sent: the
@@ -28,14 +27,14 @@ export const termSchema = Joi.object({
       'any.required': 'Choose a season for every term',
       'string.base': 'Season must be text',
     }),
+  // No upper limit: a student may go past semester 10. The service checks it is one of the student's next terms.
   semester: Joi.number()
     .integer()
     .min(1)
-    .max(PROGRAM_SEMESTERS)
     .required()
     .messages({
       'any.required': 'Choose the semester of every term',
-      '*': `Semester must be a whole number from 1 to ${PROGRAM_SEMESTERS}`,
+      '*': 'Semester must be a whole number of at least 1',
     }),
   courseCodes: Joi.array()
     .items(
