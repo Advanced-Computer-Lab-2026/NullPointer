@@ -6,10 +6,11 @@
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Term from '../src/models/Term.js';
-import AcademicRecord from '../src/models/AcademicRecord.js';
 import MandatoryRemovalRequest from '../src/models/MandatoryRemovalRequest.js';
 import { MANDATORY_REMOVAL_REASONS, MANDATORY_REMOVAL_STATUS } from '../src/config/constants.js';
+import { mandatoryCandidatesFor } from '../src/services/advisingCourses.service.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
+import { codeKey } from '../src/utils/courseCode.js';
 
 const { PENDING, APPROVED, REJECTED } = MANDATORY_REMOVAL_STATUS;
 const TERM = { academicYear: '2026/2027', season: 'Winter' }; // 04-terms.seed.js
@@ -60,12 +61,15 @@ export default async function seed() {
       console.log(`  skipped ${demo.email}: needs an advising student with an advisor`);
       continue;
     }
+    // only a course that really is mandatory for the student (still a candidate, or already removed)
+    const { candidates, removed } = await mandatoryCandidatesFor(student, term);
+    const all = [...candidates, ...removed];
     const record =
       demo.course === 'failed'
-        ? await AcademicRecord.findOne({ student: student._id, status: 'failed' }).sort({ academicYear: -1 }).lean()
-        : await AcademicRecord.findOne({ student: student._id, courseCode: demo.course }).lean();
+        ? all.find((c) => c.reason === 'failed')
+        : all.find((c) => codeKey(c.courseCode) === codeKey(demo.course));
     if (!record) {
-      console.log(`  skipped ${demo.email}: no ${demo.course} record (run the academic record seeds first)`);
+      console.log(`  skipped ${demo.email}: ${demo.course} is not a mandatory course (run the academic record seeds first)`);
       continue;
     }
     if (await MandatoryRemovalRequest.exists({ student: student._id, term: term._id, courseCode: record.courseCode })) {
@@ -100,6 +104,12 @@ export default async function seed() {
   }
 
   // a student with a pending request is "Pending Approval" (workflow rule mandatoryRemoval)
-  for (const id of touched) await recomputeWorkflowState(id);
+  for (const id of touched) {
+    try {
+      await recomputeWorkflowState(id);
+    } catch (err) {
+      console.log(`  could not update the workflow status of ${id} (${err.message})`);
+    }
+  }
   console.log(`  ${created} mandatory removal requests created`);
 }

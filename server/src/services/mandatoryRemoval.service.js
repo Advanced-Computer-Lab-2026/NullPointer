@@ -86,7 +86,8 @@ export async function createRemovalRequest(viewer, { studentId, termId, courseCo
         [{ path: 'reason', message: 'Both makeups were already used for this course' }],
       );
     }
-    const failedCourses = candidates.filter((c) => c.reason === 'failed').length;
+    // a failed course taken out by an approved removal is still a failed course, so it is counted too
+    const failedCourses = [...candidates, ...removed].filter((c) => c.reason === 'failed').length;
     if (candidate.sitting === 'first_makeup' && failedCourses > 2) {
       throw ApiError.badRequest(
         `${candidate.courseCode} had its first makeup, and a second makeup needs one or two failed courses (the student has ${failedCourses})`,

@@ -42,7 +42,7 @@ const listOf = (items, meta) => ({
   meta: meta ?? { page: 1, limit: 20, total: items.length, pages: 1 },
 });
 const lastParams = () => listMandatoryRemovals.mock.calls.at(-1)[0];
-const SEARCH = 'Search by student ID, course code or advisor';
+const SEARCH = 'Search by student ID, course code, or advisor name or GUC email';
 
 const renderAt = (url = '/mandatory-removals') =>
   render(
@@ -72,6 +72,12 @@ describe('REQ-065 list of removal requests', () => {
       expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
     }
     expect(lastParams()).toEqual({ page: 1 });
+  });
+
+  it("shows the request's term and the advisor's GUC email", async () => {
+    renderAt();
+    expect(await screen.findByText('Winter 2026/2027')).toBeTruthy();
+    expect(screen.getByText('advisor1@guc.edu.eg')).toBeTruthy();
   });
 
   it('shows the course code alone when the course has no name', async () => {
@@ -220,5 +226,7 @@ describe('the page in the app', () => {
     expect(navItems.map((nav) => [nav.path, nav.roles, nav.group])).toEqual([
       ['/mandatory-removals', ['coordinator'], 'Scheduling'],
     ]);
+    // the menu item and the page title use the same name
+    expect(navItems[0].label).toBe('Mandatory course removals');
   });
 });

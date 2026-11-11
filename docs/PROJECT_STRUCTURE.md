@@ -260,7 +260,7 @@ offered in the term is not chosen, and the draft cannot be marked ready while on
 no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved
 removal takes a course out; a pending or rejected one leaves it mandatory.
 
-The Coordinator's page is `/mandatory-removals` ("Mandatory removals" in the Scheduling menu): `areas/mandatoryRemovals.jsx` and
+The Coordinator's page is `/mandatory-removals` ("Mandatory course removals" in the Scheduling menu): `areas/mandatoryRemovals.jsx` and
 `pages/mandatoryRemovals/MandatoryRemovalsPage.jsx`. Search, filters and page are kept in the URL (`?q=&advisor=&status=&from=&to=&page=`).
 Opening a request and deciding it come with REQ-068/069.
 

@@ -9,7 +9,7 @@ export const routes = [
 ];
 export const navItems = [
   {
-    label: 'Mandatory removals',
+    label: 'Mandatory course removals',
     path: '/mandatory-removals',
     roles: [ROLES.COORDINATOR],
     group: 'Scheduling',

@@ -29,7 +29,8 @@ const STATUS_OPTIONS = [
 export default function MandatoryRemovalsPage() {
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
   const [advisorOptions, setAdvisorOptions] = useState([]);
-  const [result, setResult] = useState({ loading: true, data: null, error: '' });
+  // `key` says which search the answer belongs to, so the page is loading while it differs from the current one
+  const [result, setResult] = useState({ key: null, data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
 
   // the advisors for the "Advisor" filter; if this fails the list still works
@@ -64,24 +65,28 @@ export default function MandatoryRemovalsPage() {
     [page, q, advisor, status, from, to],
   );
 
+  const requestKey = `${JSON.stringify(params)}#${reloadKey}`;
+
   useEffect(() => {
-    if (invalidRange) {
-      setResult({ loading: false, data: { items: [], meta: undefined }, error: '' });
-      return undefined;
-    }
+    if (invalidRange) return undefined; // the warning is shown instead, and nothing is asked
     let active = true;
-    setResult((previous) => ({ ...previous, loading: true, error: '' }));
     listMandatoryRemovals(params)
       .then((data) => {
-        if (active) setResult({ loading: false, data, error: '' });
+        if (active) setResult({ key: requestKey, data, error: '' });
       })
       .catch((err) => {
-        if (active) setResult({ loading: false, data: null, error: getErrorMessage(err) });
+        if (active) setResult({ key: requestKey, data: null, error: getErrorMessage(err) });
       });
     return () => {
       active = false;
     };
-  }, [params, invalidRange, reloadKey]);
+  }, [params, invalidRange, requestKey]);
+
+  // an end date before the start date shows an empty table, without asking the server
+  const answered = result.key === requestKey;
+  const shown = invalidRange
+    ? { loading: false, data: { items: [] }, error: '' }
+    : { loading: !answered, data: answered ? result.data : null, error: answered ? result.error : '' };
 
   const columns = [
     { key: 'student', header: 'Student', render: (r) => `${r.student.fullName} (${r.student.studentId})` },
@@ -137,7 +142,7 @@ export default function MandatoryRemovalsPage() {
             search={{
               value: q,
               onChange: (v) => setValue('q', v),
-              placeholder: 'Search by student ID, course code or advisor',
+              placeholder: 'Search by student ID, course code, or advisor name or GUC email',
             }}
             filters={filters}
             showReset={hasFilters}
@@ -168,11 +173,11 @@ export default function MandatoryRemovalsPage() {
           )}
           <DataTable
             columns={columns}
-            rows={result.loading ? [] : (result.data?.items ?? [])}
-            loading={result.loading}
-            error={result.error}
+            rows={shown.loading ? [] : (shown.data?.items ?? [])}
+            loading={shown.loading}
+            error={shown.error}
             onRetry={() => setReloadKey((key) => key + 1)}
-            meta={result.data?.meta}
+            meta={shown.data?.meta}
             onPageChange={setPage}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No removal requests'}
             emptyDescription={

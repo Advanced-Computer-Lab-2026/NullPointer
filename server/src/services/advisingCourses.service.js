@@ -238,7 +238,7 @@ function present(student, term, schedule, { candidates, removed }) {
     status: schedule.status,
     // only an open draft can change which courses are mandatory
     isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
-    allowedHours: allowedCreditHours(student) ?? CREDIT_HOUR_LIMITS.maximumHours,
+    allowedHours: allowedCreditHours(student),
     maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
     mandatoryHours: rows.filter((r) => r.selected).reduce((sum, r) => sum + (r.creditHours ?? 0), 0),
     candidates: rows,

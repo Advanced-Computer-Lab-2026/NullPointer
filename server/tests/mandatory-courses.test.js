@@ -284,24 +284,31 @@ describe('REQ-063 choose the mandatory courses (PUT)', () => {
   });
 });
 
-describe('REQ-073 allowed hours in the answer (the rule itself is tested in bachelor-project.test.js)', () => {
-  const allowedFor = async (student) => {
+describe('REQ-073 allowed credit hours (the allowance of the hours summary)', () => {
+  // The allowance is allowedCreditHours() of REQ-059 (creditRules.service.js), so the editor and the advising
+  // summary always show the same number.
+  const allowanceOf = async (student) => {
     Student.findOne.mockReturnValue(chain({ ...ahmed, ...student }));
     const res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
     return res.body.data.allowedHours;
   };
 
-  it('gives the allowance of the semester', async () => {
-    expect(await allowedFor({ currentSemester: 5 })).toBe(30);
-    expect(await allowedFor({ currentSemester: 8 })).toBe(24);
+  it('follows the semester table', async () => {
+    expect(await allowanceOf({ currentSemester: 5 })).toBe(30);
+    expect(await allowanceOf({ currentSemester: 8 })).toBe(24);
   });
 
-  it('gives a student on probation 25% fewer hours, rounded up', async () => {
-    expect(await allowedFor({ currentSemester: 3, gpa: 3.7 })).toBe(26);
+  it('is empty when the semester has no allowance (semesters 1 and 2)', async () => {
+    expect(await allowanceOf({ currentSemester: 2 })).toBeNull();
   });
 
-  it('uses the maximum below semester 3, where the workbook gives no allowance', async () => {
-    expect(await allowedFor({ currentSemester: 1 })).toBe(34);
+  it('gives a student with a GPA of 3.70 or above 25% fewer hours, rounded up', async () => {
+    expect(await allowanceOf({ currentSemester: 3, gpa: 3.7 })).toBe(26);
+  });
+
+  it('does not reduce it for the advising reason alone, like the advising summary', async () => {
+    expect(await allowanceOf({ currentSemester: 3, gpa: 2.1, advisingReasons: ['probation'] })).toBe(34);
   });
 });
 
