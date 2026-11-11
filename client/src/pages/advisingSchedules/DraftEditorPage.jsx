@@ -29,6 +29,7 @@ import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import PageHeader from '../../components/PageHeader';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
+import EligibleCoursesPanel from '../../components/draft/EligibleCoursesPanel';
 import { getDraft, saveDraft, markReady, processSchedule } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
 import { SLOT_TYPE_LABELS, SLOT_TYPE_ORDER } from '../../utils/scheduleConstants';
@@ -40,6 +41,7 @@ import {
   setPickWeek,
   togglePick,
 } from '../../utils/draftSchedule';
+import MandatoryCoursesPanel from '../../components/draft/MandatoryCoursesPanel';
 
 const DATE_TIME = 'D MMM YYYY, HH:mm';
 const STATUS_LABELS = {
@@ -416,6 +418,13 @@ export default function DraftEditorPage() {
           this.
         </Alert>
       )}
+      <MandatoryCoursesPanel
+        studentId={studentId}
+        termId={term.id}
+        editable={editable}
+        entries={picks}
+        offerings={offerings}
+      />
 
       <Box
         sx={{
@@ -538,6 +547,10 @@ export default function DraftEditorPage() {
             </Stack>
           )}
         </Paper>
+      </Box>
+
+      <Box component="section">
+        <EligibleCoursesPanel studentId={student.studentId} termId={term.id} />
       </Box>
 
       <Box component="section">

@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
+    "jobs:run": "node src/jobs/run.js",
     "seed": "node seeds/index.js",
     "seed:reset": "node seeds/index.js --reset",
     "seed:eval": "node seeds/eval/index.js",
