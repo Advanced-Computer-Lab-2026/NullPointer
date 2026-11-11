@@ -1,82 +1,55 @@
-import { Link as RouterLink } from 'react-router-dom';
-import { Box, Card, CardActionArea, Chip, Stack, Typography } from '@mui/material';
-import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import AdvisorInfo from '../components/AdvisorInfo';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import useAuth from '../hooks/useAuth';
 import { areaHomeWidgets } from '../areas';
 import navItems, { NAV_GROUPS } from '../layouts/navItems';
-import { PageContainer, SectionCard } from '../ui';
-import { palette } from '../ui/themeVars';
+import { PageContainer } from '../ui';
 import { ROLES, ROLE_LABELS } from '../utils/constants';
+import { HomeHeader, QuickLinks } from './home/HomeParts';
+import StudentHome from './home/StudentHome';
+import { AdminHome, AdvisorHome, CoordinatorHome } from './home/StaffHome';
 
-const greeting = () => {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
+// The main actions of each role, shown as buttons in the home header (the first one is the primary action).
+// Only paths this role can open are shown, so a renamed or removed page simply drops out.
+const ACTIONS = {
+  [ROLES.NORMAL_STUDENT]: ['/my-schedule', '/swap-destinations', '/notifications'],
+  [ROLES.ADVISING_STUDENT]: ['/preferences', '/my-schedule', '/academic-history'],
+  [ROLES.ADVISOR]: ['/advising-schedules', '/advising-students', '/student-schedules'],
+  [ROLES.COORDINATOR]: ['/schedule-assignments', '/schedule-templates', '/students'],
+  [ROLES.ADMINISTRATOR]: ['/offerings', '/courses', '/users'],
 };
 
-// The landing page after login: a welcome banner, the widgets each area registers for this role, and quick links
-// to every page this role may open (the same links as the sidebar, grouped the same way).
+const ROLE_HOME = {
+  [ROLES.NORMAL_STUDENT]: () => <StudentHome advising={false} />,
+  [ROLES.ADVISING_STUDENT]: () => <StudentHome advising />,
+  [ROLES.ADVISOR]: AdvisorHome,
+  [ROLES.COORDINATOR]: CoordinatorHome,
+  [ROLES.ADMINISTRATOR]: AdminHome,
+};
+
+// The landing page after login: a compact greeting with the role's main actions, then a dashboard made for the
+// role (today's classes for students, what is waiting for staff), the widgets each area registers, and an index of
+// every page the role can open.
 export default function HomePage() {
   const { user } = useAuth();
-  const items = navItems.filter((item) => item.group !== 'Account' && (!item.roles || item.roles.includes(user.role)));
+  const items = navItems.filter((item) => !item.roles || item.roles.includes(user.role));
+  const actions = (ACTIONS[user.role] ?? [])
+    .map((path) => items.find((item) => item.path === path))
+    .filter(Boolean)
+    .map((item) => ({ ...item, icon: item.icon ?? CalendarMonthOutlinedIcon }));
   const widgets = areaHomeWidgets.filter((widget) => !widget.roles || widget.roles.includes(user.role));
-  const firstName = user.fullName?.split(' ')[0] ?? '';
+  const groups = NAV_GROUPS.map((group) => ({ group, items: items.filter((item) => item.group === group) })).filter(
+    (g) => g.items.length > 0,
+  );
+  const RoleHome = ROLE_HOME[user.role];
 
   return (
-    <PageContainer>
-      <Box
-        sx={{
-          p: { xs: 3, md: 4 },
-          borderRadius: 4,
-          color: 'primary.contrastText',
-          background: (t) => `linear-gradient(135deg, ${palette(t).primary.dark}, ${palette(t).primary.main})`,
-        }}
-      >
-        <Typography variant="overline" sx={{ opacity: 0.85 }}>
-          {greeting()}, {firstName}
-        </Typography>
-        <Typography variant="h4" component="h1" sx={{ color: 'inherit' }}>
-          Welcome, {user.fullName}
-        </Typography>
-        <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-          <Chip
-            size="small"
-            label={ROLE_LABELS[user.role] ?? user.role}
-            sx={{ bgcolor: 'rgba(255,255,255,0.18)', color: 'inherit', fontWeight: 700 }}
-          />
-          <Typography sx={{ opacity: 0.9 }}>Everything you can do in the scheduling system, in one place.</Typography>
-        </Stack>
-      </Box>
-
-      {user.role === ROLES.ADVISING_STUDENT && <AdvisorInfo />}
-
+    <PageContainer maxWidth="xl">
+      <HomeHeader user={user} roleLabel={ROLE_LABELS[user.role] ?? user.role} actions={actions} />
+      {RoleHome && <RoleHome />}
       {widgets.map(({ key, component: Widget }) => (
         <Widget key={key} />
       ))}
-
-      {NAV_GROUPS.filter((group) => group !== 'Account').map((group) => {
-        const groupItems = items.filter((item) => item.group === group);
-        if (groupItems.length === 0) return null;
-        return (
-          <SectionCard key={group} title={group}>
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))' }}>
-              {groupItems.map(({ label, path, icon: Icon }) => (
-                <Card key={path}>
-                  <CardActionArea component={RouterLink} to={path} sx={{ p: 2 }}>
-                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                      {Icon && <Icon color="primary" />}
-                      <Typography sx={{ fontWeight: 600, flexGrow: 1 }}>{label}</Typography>
-                      <ArrowForwardIcon fontSize="small" color="disabled" />
-                    </Stack>
-                  </CardActionArea>
-                </Card>
-              ))}
-            </Box>
-          </SectionCard>
-        );
-      })}
+      <QuickLinks groups={groups} />
     </PageContainer>
   );
 }
