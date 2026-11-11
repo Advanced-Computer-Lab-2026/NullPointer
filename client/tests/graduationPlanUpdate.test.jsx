@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { getAcademicHistory } from '../src/api/academicHistory';
 import {
   createGraduationPlan,
@@ -14,6 +14,7 @@ import {
   SAVED,
   assign,
   chosenTerm,
+  expectInAssignCard,
   loadCourses,
   openCreate,
   openUpdate,
@@ -97,11 +98,7 @@ describe('opening a saved draft', () => {
     await openUpdate();
 
     expect(screen.queryByRole('button', { name: 'Update plan' })).toBeNull();
-    const card = screen
-      .getByRole('heading', { name: 'Assign the remaining courses' })
-      .closest('.MuiCard-root');
-    expect(within(card).getByRole('button', { name: 'Save changes' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expectInAssignCard('Save changes', 'Cancel');
   });
 
   it('shows the credit hours of the saved terms against their limits once the panel is open', async () => {

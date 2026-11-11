@@ -1,3 +1,4 @@
+import { expect } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AxiosError } from 'axios';
@@ -92,6 +93,22 @@ export async function openUpdate() {
 export async function openCreate() {
   fireEvent.click(screen.getByRole('button', { name: 'Create plan' }));
   await screen.findByRole('combobox', { name: 'Term for CSEN 801' });
+}
+
+// The buttons of the open assign panel are in the "Assign the remaining courses" card: after its heading and before the
+// next card ("Terms"), so not in the page header. This checks the order in the page, not the card's CSS classes.
+export function expectInAssignCard(...buttonNames) {
+  const heading = screen.getByRole('heading', { name: 'Assign the remaining courses' });
+  const nextCard = screen.getByRole('heading', { name: 'Terms' });
+  const isInside = (button) =>
+    Boolean(heading.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+    Boolean(button.compareDocumentPosition(nextCard) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  for (const name of buttonNames) {
+    // "Cancel" is also the Cancel of the student form, so look at every button with that name.
+    const buttons = screen.getAllByRole('button', { name });
+    expect(buttons.some(isInside), `${name} is in the assign card`).toBe(true);
+  }
 }
 
 // The Cancel of the open assign panel: the second Cancel on the page (the first belongs to the student form).

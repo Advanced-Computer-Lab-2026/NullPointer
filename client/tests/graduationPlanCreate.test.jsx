@@ -16,6 +16,7 @@ import {
   PLAN_TERMS,
   assign,
   chosenTerm,
+  expectInAssignCard,
   loadCourses,
   openCreate,
   panelCancel,
@@ -193,11 +194,7 @@ describe('"Create plan" opens the assign panel', () => {
     await loadCourses();
     await openCreate();
 
-    const card = screen
-      .getByRole('heading', { name: 'Assign the remaining courses' })
-      .closest('.MuiCard-root');
-    expect(within(card).getByRole('button', { name: 'Save as draft' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expectInAssignCard('Save as draft', 'Cancel');
   });
 
   it('lists the remaining courses with their seasons and status', async () => {
