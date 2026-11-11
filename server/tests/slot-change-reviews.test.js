@@ -161,6 +161,57 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(invalid.status).toBe(400);
   });
 
+  it('searches by a course code without widening an advisor\'s assigned-student boundary', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({ q: 'csen 704' })
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(User.find).toHaveBeenCalledWith({ fullName: /csen 704/i });
+    expect(Student.find).toHaveBeenNthCalledWith(2, {
+      _id: { $in: [ASSIGNED_STUDENT_ID] },
+      $or: [{ studentId: /csen 704/i }, { user: { $in: [ASSIGNED_USER_ID, OTHER_USER_ID] } }],
+    });
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+      $or: [
+        { courseCode: /csen 704/i },
+        { student: { $in: [ASSIGNED_STUDENT_ID, OTHER_STUDENT_ID] } },
+      ],
+    });
+  });
+
+  it('searches case-insensitively by student ID or full name for a coordinator', async () => {
+    const byId = await request(app)
+      .get(BASE)
+      .query({ q: '64-10002' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    const byName = await request(app)
+      .get(BASE)
+      .query({ q: 'mona' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(byId.status).toBe(200);
+    expect(byName.status).toBe(200);
+    expect(User.find).toHaveBeenCalledWith({ fullName: /mona/i });
+    expect(SlotChangeRequest.find).toHaveBeenLastCalledWith({
+      $or: [
+        { courseCode: /mona/i },
+        { student: { $in: [ASSIGNED_STUDENT_ID, OTHER_STUDENT_ID] } },
+      ],
+    });
+  });
+
+  it('rejects search text longer than 100 characters', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({ q: 'a'.repeat(101) })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(400);
+  });
+
   it('requires authentication and denies every role other than advisor or coordinator', async () => {
     expect((await request(app).get(BASE)).status).toBe(401);
     for (const role of [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADMINISTRATOR]) {

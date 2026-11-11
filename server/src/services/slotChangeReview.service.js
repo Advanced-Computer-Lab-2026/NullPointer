@@ -5,6 +5,11 @@ import Offering from '../models/Offering.js';
 import { ROLES } from '../config/constants.js';
 import { paginate } from '../utils/pagination.js';
 
+// Escapes user-entered text before it is used as a case-insensitive MongoDB substring search.
+function searchPattern(value) {
+  return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+}
+
 // Reads each offering once and indexes it by id for the list response.
 async function offeringsById(ids) {
   const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
@@ -27,12 +32,30 @@ function slotDetails(offering, slotId) {
   };
 }
 
-// Lists requests visible to the staff member: advisors see their assigned students and coordinators see all.
-export async function listSlotChangeReviews(viewer, { page, limit }) {
+// Lists requests visible to the staff member, optionally by student ID, student name or course code.
+export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
   let filter = {};
+  let assignedStudentIds = null;
   if (viewer.role === ROLES.ADVISOR) {
     const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
-    filter = { student: { $in: assigned.map((student) => student._id) } };
+    assignedStudentIds = assigned.map((student) => student._id);
+    filter = { student: { $in: assignedStudentIds } };
+  }
+  if (q) {
+    const pattern = searchPattern(q);
+    const matchingUsers = await User.find({ fullName: pattern }).select('_id').lean();
+    const studentSearchFilter = {
+      $or: [{ studentId: pattern }, { user: { $in: matchingUsers.map((user) => user._id) } }],
+    };
+    if (assignedStudentIds) studentSearchFilter._id = { $in: assignedStudentIds };
+    const matchingStudents = await Student.find(studentSearchFilter).select('_id').lean();
+    filter = {
+      ...filter,
+      $or: [
+        { courseCode: pattern },
+        { student: { $in: matchingStudents.map((student) => student._id) } },
+      ],
+    };
   }
   const { items, meta } = await paginate(SlotChangeRequest, filter, {
     page,

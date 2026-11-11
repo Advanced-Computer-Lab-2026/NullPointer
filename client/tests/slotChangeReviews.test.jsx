@@ -51,7 +51,7 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect(screen.getByText('Tuesday 10:00-11:30, C5.201 (group 2)')).toBeTruthy();
     expect(screen.getByText('A morning group would help')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
-    expect(listSlotChangeReviews).toHaveBeenCalledWith({ page: 1 });
+    expect(listSlotChangeReviews).toHaveBeenCalledWith({ q: '', page: 1 });
   });
 
   it('shows an explanatory empty state', async () => {
@@ -75,7 +75,20 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     renderPage();
     const next = await screen.findByRole('button', { name: /next page/i });
     fireEvent.click(next);
-    await waitFor(() => expect(listSlotChangeReviews).toHaveBeenLastCalledWith({ page: 2 }));
+    await waitFor(() => expect(listSlotChangeReviews).toHaveBeenLastCalledWith({ q: '', page: 2 }));
+  });
+
+  it('searches by student ID, student name or course code through the URL-backed filter', async () => {
+    renderPage();
+    await screen.findByText('Mona Ali (64-12345)');
+    fireEvent.change(screen.getByRole('textbox', { name: /search by student id/i }), {
+      target: { value: 'CSEN 704' },
+    });
+
+    await waitFor(
+      () => expect(listSlotChangeReviews).toHaveBeenLastCalledWith({ q: 'CSEN 704', page: 1 }),
+      { timeout: 1000 },
+    );
   });
 
   it('registers the route and sidebar link for advisors and coordinators only', () => {
