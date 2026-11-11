@@ -16,7 +16,6 @@ import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
 import { isAdvisingOpen } from './preference.service.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
-import { allowedCreditHours } from './creditRules.service.js';
 
 // REQ-063: choose the mandatory courses of an advising student's schedule.
 // REQ-073: the credit hours the advisor can see while building it (the allowance comes from here, the rest is

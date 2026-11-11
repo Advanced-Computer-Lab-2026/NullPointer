@@ -50,32 +50,8 @@ const createBody = Joi.object({
     }),
 });
 
-// REQ-065/066/067: page, search and filters (all optional, they combine)
-const objectId = (name) =>
-  Joi.string()
-    .hex()
-    .length(24)
-    .messages({ 'string.hex': `${name} must be a valid id`, 'string.length': `${name} must be a valid id` });
-const day = (name) =>
-  Joi.string().custom((value, helpers) => (isCalendarDate(value) ? value : helpers.message(`${name} must be a date like 2026-11-03`)));
-const listQuery = Joi.object({
-  page: Joi.number().integer().min(1),
-  limit: Joi.number().integer().min(1).max(100),
-  q: Joi.string().trim().max(100).allow(''),
-  advisorId: objectId('advisorId'),
-  status: Joi.string().valid(...MANDATORY_REMOVAL_STATUS_VALUES),
-  dateFrom: day('The start date'),
-  dateTo: day('The end date').custom((value, helpers) => {
-    const from = helpers.state.ancestors[0].dateFrom;
-    return from && value < from ? helpers.message('The end date must not be before the start date') : value;
-  }),
-});
-
 // REQ-064: an Advisor (for an assigned student) asks to remove a mandatory course
 router.post('/', authenticate, authorize(ROLES.ADVISOR), validate(createBody), controller.createRequest);
-
-// REQ-065/066/067: the Coordinator sees every request, newest first, and can search and filter them
-router.get('/', authenticate, authorize(ROLES.COORDINATOR), validate(listQuery, 'query'), controller.listRequests);
 
 // REQ-065/066/067: page, search and filters (all optional, they combine)
 const removalListId = (name) =>
