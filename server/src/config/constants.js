@@ -184,6 +184,8 @@ export const MANDATORY_REMOVAL_REASONS = Object.freeze({
   RESTRICTED_COURSE_PAIR: 'restricted_course_pair',
 });
 export const MANDATORY_REMOVAL_REASON_VALUES = Object.values(MANDATORY_REMOVAL_REASONS);
+// REQ-064: a mandatory course can be deferred when the student completed more than this many hours.
+export const MANDATORY_REMOVAL_DEFERRAL_HOURS = 157;
 
 // REQ-083 to 087, 096: the coordinator's decision on an extra-hours request.
 export const EXTRA_HOURS_DECISION = Object.freeze({

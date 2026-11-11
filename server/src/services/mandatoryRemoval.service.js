@@ -1,7 +1,13 @@
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import MandatoryRemovalRequest from '../models/MandatoryRemovalRequest.js';
 import { ApiError } from '../utils/ApiError.js';
 import { codeKey } from '../utils/courseCode.js';
-import { MANDATORY_REMOVAL_REASONS, MANDATORY_REMOVAL_STATUS } from '../config/constants.js';
+import {
+  ADVISING_SCHEDULE_STATUS,
+  MANDATORY_REMOVAL_DEFERRAL_HOURS,
+  MANDATORY_REMOVAL_REASONS,
+  MANDATORY_REMOVAL_STATUS,
+} from '../config/constants.js';
 import { isAdvisingOpen } from './preference.service.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
@@ -12,10 +18,21 @@ import { advisingStudentFor, mandatoryCandidatesFor, termFor } from './advisingC
 // second makeup, or a deferral because the student completed more than 157 hours or would take a restricted pair of
 // CS, Math or Physics courses in the same term. Whether a case really applies is the Coordinator's decision (REQ-069);
 // only the one rule that can be checked from the student's record is checked here.
-// TODO: ask Khalid to move this number to constants.js (it is "the Sprint 2 block", which is not ours to edit).
-export const DEFERRAL_HOURS_THRESHOLD = 157;
+const DEFERRAL_HOURS_THRESHOLD = MANDATORY_REMOVAL_DEFERRAL_HOURS;
 
 const idOf = (value) => String(value?._id ?? value ?? '');
+
+// REQ-064: students always receive a first makeup; a second makeup only when they have one or two failed courses.
+// `course.sitting` is the sitting of the course's latest attempt. Returns why the makeup case does not apply, or null.
+export function makeupProblem(course, mandatoryCourses) {
+  if (course.sitting === 'regular' || !course.sitting) return null; // the first makeup is still available
+  if (course.sitting === 'first_makeup') {
+    const failed = mandatoryCourses.filter((c) => c.reason === 'failed').length;
+    if (failed >= 1 && failed <= 2) return null; // the second makeup is available
+    return `${course.courseCode}: the first makeup was used and a second makeup needs one or two failed courses (the student has ${failed})`;
+  }
+  return `${course.courseCode}: the first and second makeups were already used`;
+}
 
 const present = (request, candidate, term) => ({
   id: idOf(request),
@@ -39,6 +56,14 @@ export async function createRemovalRequest(viewer, { studentId, termId, courseCo
       `The advising deadline for ${term.season} ${term.academicYear} has passed. A removal can no longer be requested`,
     );
   }
+  // Only while the schedule is still a draft: a request must not turn a reviewed or processed schedule into
+  // Pending Approval. Without a draft the removal can still be asked for before the draft is created.
+  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id }, 'status').lean();
+  if (schedule && schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
+    throw ApiError.conflict(
+      'A removal can only be requested while the schedule is a draft. Reopen the schedule first',
+    );
+  }
 
   const { candidates, removed } = await mandatoryCandidatesFor(student, term);
   const key = codeKey(courseCode);
@@ -53,6 +78,10 @@ export async function createRemovalRequest(viewer, { studentId, termId, courseCo
     throw ApiError.conflict(
       `A removal request for ${candidate.courseCode} is already waiting for the Coordinator`,
     );
+  }
+  if (reason === MANDATORY_REMOVAL_REASONS.MAKEUP_ELIGIBILITY) {
+    const problem = makeupProblem(candidate, [...candidates, ...removed]);
+    if (problem) throw ApiError.badRequest(problem, [{ path: 'reason', message: problem }]);
   }
   if (
     reason === MANDATORY_REMOVAL_REASONS.DEFERRAL_OVER_157_HOURS &&

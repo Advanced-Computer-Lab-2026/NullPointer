@@ -18,6 +18,7 @@ import CreditHoursSummary from './CreditHoursSummary';
 import RemovalRequestForm from './RemovalRequestForm';
 
 const selectedCodes = (data) => new Set(data.candidates.filter((c) => c.selected).map((c) => c.courseCode));
+const codeKey = (code) => String(code).trim().toLowerCase();
 const sameSet = (a, b) => a.size === b.size && [...a].every((code) => b.has(code));
 
 // REQ-063 (choose the mandatory courses), REQ-064 (request the removal of one) and REQ-073 (the hours summary)
@@ -43,7 +44,6 @@ export default function MandatoryCoursesPanel({
 
   useEffect(() => {
     let active = true;
-    setLoad((previous) => ({ ...previous, loading: true, error: '' }));
     // Promise.resolve().then(): a failure while starting the request is shown as an error, not thrown into the page
     Promise.resolve()
       .then(() => getAdvisingCourses(studentId, { termId }))
@@ -60,28 +60,37 @@ export default function MandatoryCoursesPanel({
     };
   }, [studentId, termId, reloadKey]);
 
+  // load again (after a failure or a sent removal request)
+  function reload() {
+    setLoad((previous) => ({ ...previous, loading: true, error: '' }));
+    setReloadKey((key) => key + 1);
+  }
+
   const { data } = load;
   const candidates = useMemo(
     () => (data ? data.candidates.map((c) => ({ ...c, selected: chosen.has(c.courseCode) })) : []),
     [data, chosen],
   );
   const summary = useMemo(
-    () => summarizeHours({ allowedHours: data?.allowedHours ?? 0, candidates, offerings, entries }),
+    () => summarizeHours({ allowedHours: data ? data.allowedHours : null, candidates, offerings, entries }),
     [data, candidates, offerings, entries],
   );
 
   if (load.loading && !data) return <LoadingState variant="list" rows={3} />;
   if (load.error && !data) {
+    // the hours of the picked slots are still shown; only the allowance and the mandatory courses are missing
     return (
-      <ErrorState
-        title="Could not load the mandatory courses"
-        message={load.error}
-        onRetry={() => setReloadKey((key) => key + 1)}
-      />
+      <Stack spacing={3}>
+        <CreditHoursSummary summary={summary} allowance="unavailable" />
+        <ErrorState title="Could not load the mandatory courses" message={load.error} onRetry={reload} />
+      </Stack>
     );
   }
 
   const canEdit = editable && data.isEditable;
+  // REQ-061/063: saved as not chosen, but offered this term, so the schedule still needs it (or an approved removal)
+  const offeredCodes = new Set(offerings.map((o) => codeKey(o.code)));
+  const leftOut = data.candidates.filter((c) => !c.selected && offeredCodes.has(codeKey(c.courseCode)));
   const dirty = !sameSet(chosen, selectedCodes(data));
 
   function toggle(code) {
@@ -162,6 +171,18 @@ export default function MandatoryCoursesPanel({
         }
       >
         <Stack spacing={2}>
+          {canEdit && leftOut.length > 0 && (
+            <InlineAlert severity="info" title="Mandatory courses come first">
+              Include {leftOut.map((c) => c.courseCode).join(', ')} or request {leftOut.length === 1 ? 'its' : 'their'}{' '}
+              removal. Until then no other course can be added and the schedule cannot be marked ready.
+            </InlineAlert>
+          )}
+          {canEdit && dirty && (
+            <InlineAlert severity="warning">
+              Your choice of mandatory courses is not saved yet. Select Save mandatory courses: saving the draft does
+              not save it.
+            </InlineAlert>
+          )}
           {!canEdit && (
             <InlineAlert severity="info">
               The mandatory courses can only be changed while the schedule is an open draft.
@@ -191,7 +212,7 @@ export default function MandatoryCoursesPanel({
           onClose={() => setRemoving(null)}
           onSent={() => {
             setRemoving(null);
-            setReloadKey((key) => key + 1);
+            reload();
           }}
         />
       )}

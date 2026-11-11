@@ -7,7 +7,13 @@ import AcademicRecord from '../src/models/AcademicRecord.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import MandatoryRemovalRequest from '../src/models/MandatoryRemovalRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
-import { allowedCreditHours } from '../src/services/advisingCourses.service.js';
+import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
+import {
+  creditHourBlockers,
+  mandatoryCourseIssues,
+  mandatoryFirstProblem,
+  scheduleHours,
+} from '../src/services/advisingCourses.service.js';
 import { signToken } from '../src/utils/jwt.js';
 
 // REQ-063 (choose the mandatory courses) and REQ-073 (the allowance the hours summary uses).
@@ -20,6 +26,7 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -277,28 +284,146 @@ describe('REQ-063 choose the mandatory courses (PUT)', () => {
 });
 
 describe('REQ-073 allowed credit hours (the allowance of the hours summary)', () => {
-  const hours = (currentSemester, extra = {}) => allowedCreditHours({ currentSemester, ...extra });
+  // The allowance is allowedCreditHours() of REQ-059 (creditRules.service.js), so the editor and the advising
+  // summary always show the same number.
+  const allowanceOf = async (student) => {
+    Student.findOne.mockReturnValue(chain({ ...ahmed, ...student }));
+    const res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    return res.body.data.allowedHours;
+  };
 
-  it('follows the semester table', () => {
-    expect([3, 4].map((s) => hours(s))).toEqual([34, 34]);
-    expect([5, 6].map((s) => hours(s))).toEqual([30, 30]);
-    expect(hours(7)).toBe(28);
-    expect([8, 9, 10].map((s) => hours(s))).toEqual([24, 24, 24]);
+  it('follows the semester table', async () => {
+    expect(await allowanceOf({ currentSemester: 5 })).toBe(30);
+    expect(await allowanceOf({ currentSemester: 8 })).toBe(24);
   });
 
-  it('uses the maximum below semester 3 until the PM decides', () => {
-    expect(hours(1)).toBe(34);
+  it('is empty when the semester has no allowance (semesters 1 and 2)', async () => {
+    expect(await allowanceOf({ currentSemester: 2 })).toBeNull();
   });
 
-  it('gives a student on probation 25% fewer hours, rounded up', () => {
-    expect(hours(3, { advisingReasons: ['Probation'] })).toBe(26); // 25.5
-    expect(hours(5, { advisingReasons: ['Probation'] })).toBe(23); // 22.5
-    expect(hours(7, { advisingReasons: ['Probation'] })).toBe(21);
-    expect(hours(8, { advisingReasons: ['Probation'] })).toBe(18);
+  it('gives a student with a GPA of 3.70 or above 25% fewer hours, rounded up', async () => {
+    expect(await allowanceOf({ currentSemester: 3, gpa: 3.7 })).toBe(26);
   });
 
-  it('also treats a GPA of 3.70 or above as probation', () => {
-    expect(hours(3, { gpa: 3.7 })).toBe(26);
-    expect(hours(3, { gpa: 3.69 })).toBe(34);
+  it('does not reduce it for the advising reason alone, like the advising summary', async () => {
+    expect(await allowanceOf({ currentSemester: 3, gpa: 2.1, advisingReasons: ['probation'] })).toBe(34);
+  });
+});
+
+describe('REQ-063 hours above the allowance block processing', () => {
+  // two offerings: CSEN 301 (6 hours, two slots picked) and MATH 201 (4 hours)
+  const catalogue = {
+    offeringsById: new Map([
+      ['o1', { _id: 'o1', course: 'c1' }],
+      ['o2', { _id: 'o2', course: 'c2' }],
+    ]),
+    coursesById: new Map([
+      ['c1', { _id: 'c1', code: 'CSEN 301', creditHours: 6 }],
+      ['c2', { _id: 'c2', code: 'MATH 201', creditHours: 4 }],
+    ]),
+  };
+  const schedule = draft({
+    entries: [
+      { offering: 'o1', courseCode: 'CSEN 301' },
+      { offering: 'o1', courseCode: 'CSEN 301' },
+      { offering: 'o2', courseCode: 'MATH 201' },
+    ],
+  });
+  const student = (currentSemester, gpa = 2.1) => ({ ...ahmed, currentSemester, gpa });
+  const approved = (...hours) =>
+    ExtraHoursRequest.find.mockReturnValue(chain(hours.map((totalHours) => ({ totalHours }))));
+
+  it('counts each course once, however many slots it has', () => {
+    expect(scheduleHours(schedule, catalogue)).toBe(10);
+  });
+
+  it('does not block a schedule within the allowance and does not look for extra hours', async () => {
+    expect(await creditHourBlockers(student(3), schedule, catalogue)).toEqual([]);
+    expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
+  });
+
+  it('blocks hours above the allowance without approved extra hours', async () => {
+    approved();
+    const big = {
+      offeringsById: catalogue.offeringsById,
+      coursesById: new Map([
+        ['c1', { _id: 'c1', code: 'CSEN 301', creditHours: 20 }],
+        ['c2', { _id: 'c2', code: 'MATH 201', creditHours: 10 }],
+      ]),
+    };
+    const issues = await creditHourBlockers(student(8), schedule, big); // 30 hours, 24 allowed
+    expect(issues).toEqual([
+      expect.objectContaining({ code: 'CREDIT_HOURS_OVER', message: expect.stringMatching(/30 hours but 24/) }),
+    ]);
+    expect(ExtraHoursRequest.find).toHaveBeenCalledWith(
+      { student: STUDENT_PROFILE_ID, term: TERM_ID, status: 'approved' },
+      'totalHours',
+    );
+  });
+
+  it('accepts the hours covered by approved extra hours', async () => {
+    approved(4, 2);
+    const big = {
+      offeringsById: catalogue.offeringsById,
+      coursesById: new Map([
+        ['c1', { _id: 'c1', code: 'CSEN 301', creditHours: 20 }],
+        ['c2', { _id: 'c2', code: 'MATH 201', creditHours: 10 }],
+      ]),
+    };
+    expect(await creditHourBlockers(student(8), schedule, big)).toEqual([]);
+  });
+
+  it('does not check a semester without an allowance', async () => {
+    expect(await creditHourBlockers(student(1), schedule, catalogue)).toEqual([]);
+  });
+});
+
+describe('REQ-061/063 mandatory courses come first and stay in the schedule', () => {
+  // CSEN 301 and MATH 201 are mandatory; CSEN 401 is another course. PHYS 101 is mandatory but not offered this term.
+  const offering = (id, courseId, extra = {}) => [id, { _id: id, course: courseId, term: TERM_ID, isPublished: true, ...extra }];
+  const catalogue = {
+    offeringsById: new Map([offering('o1', 'c1'), offering('o2', 'c2'), offering('o3', 'c3')]),
+    coursesById: new Map([
+      ['c1', { _id: 'c1', code: 'CSEN 301' }],
+      ['c2', { _id: 'c2', code: 'MATH 201' }],
+      ['c3', { _id: 'c3', code: 'CSEN 401' }],
+    ]),
+    mandatory: [{ courseCode: 'CSEN 301' }, { courseCode: 'MATH 201' }, { courseCode: 'PHYS 101' }],
+  };
+  const term = { _id: TERM_ID };
+  const entry = (courseCode, offeringId) => ({ courseCode, offering: offeringId });
+
+  it('refuses to add another course before the mandatory ones are chosen', () => {
+    const message = mandatoryFirstProblem(draft(), term, [entry('CSEN 401', 'o3')], catalogue);
+    expect(message).toMatch(/Choose the mandatory courses before adding CSEN 401: CSEN 301, MATH 201/);
+    expect(message).not.toMatch(/PHYS 101/); // not offered, so it cannot be required
+  });
+
+  it('allows the mandatory courses themselves, and another course once they are chosen', () => {
+    expect(mandatoryFirstProblem(draft(), term, [entry('CSEN 301', 'o1')], catalogue)).toBeNull();
+    const chosen = draft({ mandatoryCourses: ['CSEN 301', 'MATH 201'] });
+    expect(mandatoryFirstProblem(chosen, term, [entry('CSEN 401', 'o3')], catalogue)).toBeNull();
+  });
+
+  it('never refuses a course that was already in the draft, so courses can still be removed', () => {
+    const old = draft({ entries: [entry('CSEN 401', 'o3'), entry('MATH 201', 'o2')] });
+    expect(mandatoryFirstProblem(old, term, [entry('CSEN 401', 'o3')], catalogue)).toBeNull();
+  });
+
+  it('blocks marking ready while a mandatory course is left out or has no slots', () => {
+    const schedule = draft({ mandatoryCourses: ['CSEN 301'], entries: [entry('CSEN 401', 'o3')] });
+    expect(mandatoryCourseIssues(schedule, term, catalogue)).toEqual([
+      { code: 'MANDATORY_LEFT_OUT', message: 'MATH 201 is mandatory: include it in the schedule or request its removal' },
+      { code: 'MANDATORY_NO_SLOTS', message: 'CSEN 301 is a mandatory course: pick its slots' },
+    ]);
+  });
+
+  it('has no issue when every offered mandatory course is chosen and picked', () => {
+    const schedule = draft({
+      mandatoryCourses: ['CSEN 301', 'MATH 201'],
+      entries: [entry('CSEN 301', 'o1'), entry('MATH 201', 'o2')],
+    });
+    expect(mandatoryCourseIssues(schedule, term, catalogue)).toEqual([]);
   });
 });

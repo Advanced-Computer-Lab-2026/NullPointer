@@ -1,5 +1,6 @@
 import AcademicRecord from '../models/AcademicRecord.js';
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import MandatoryRemovalRequest from '../models/MandatoryRemovalRequest.js';
 import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -7,9 +8,11 @@ import { codeKey } from '../utils/courseCode.js';
 import {
   ADVISING_SCHEDULE_STATUS,
   CREDIT_HOUR_LIMITS,
+  EXTRA_HOURS_DECISION,
   MANDATORY_REMOVAL_STATUS,
   ROLES,
 } from '../config/constants.js';
+import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
 import { isAdvisingOpen } from './preference.service.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
@@ -48,24 +51,101 @@ export async function termFor(termId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Allowed credit hours.
-// TODO(REQ-059): the one calculation is allowedCreditHours(student) in creditRules.service.js (Abdulrahman Mohamed).
-// It is not merged yet, so this is the same rule written from CREDIT_HOUR_LIMITS. When REQ-059 is merged, delete this
-// function and import his: `import { allowedCreditHours } from './creditRules.service.js';`
+// REQ-063: credit-hour limit of the schedule. The allowance is allowedCreditHours() of REQ-059 (null when the
+// student's semester has none). Hours above it need approved extra hours (REQ-083 to 087).
 // ---------------------------------------------------------------------------------------------------------------
-export function allowedCreditHours(student) {
-  const { allowanceBySemester, maximumHours, probation } = CREDIT_HOUR_LIMITS;
-  const semester = student.currentSemester ?? 0;
-  const band = allowanceBySemester.find(
-    (row) => semester >= row.fromSemester && (row.toSemester === null || semester <= row.toSemester),
+
+// The hours of the courses in the schedule, each course counted once however many slots it has.
+export function scheduleHours(schedule, { offeringsById, coursesById }) {
+  const hoursByCourse = new Map();
+  for (const entry of schedule.entries ?? []) {
+    const offering = offeringsById.get(idOf(entry.offering));
+    const course = coursesById.get(idOf(offering?.course));
+    const key = codeKey(course?.code ?? entry.courseCode);
+    if (!hoursByCourse.has(key)) hoursByCourse.set(key, course?.creditHours ?? 0);
+  }
+  return [...hoursByCourse.values()].reduce((sum, hours) => sum + hours, 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// REQ-061/063: failed and unattended courses are mandatory unless an approved removal applies, and they are chosen
+// before the other courses. Only a course with a published offering in the term can be required: one that is not
+// offered cannot be taken.
+// ---------------------------------------------------------------------------------------------------------------
+
+// The codes (as keys) of the courses with a published offering in the term.
+function offeredKeys(term, { offeringsById, coursesById }) {
+  const keys = new Set();
+  for (const offering of offeringsById.values()) {
+    if (!offering.isPublished || idOf(offering.term) !== idOf(term)) continue;
+    const code = coursesById.get(idOf(offering.course))?.code;
+    if (code) keys.add(codeKey(code));
+  }
+  return keys;
+}
+
+// The mandatory courses that can be taken this term but are not chosen yet: [{ courseCode, ... }].
+export function missingMandatoryCourses(schedule, term, { offeringsById, coursesById, mandatory = [] }) {
+  const offered = offeredKeys(term, { offeringsById, coursesById });
+  const chosen = new Set((schedule.mandatoryCourses ?? []).map(codeKey));
+  return mandatory.filter((c) => offered.has(codeKey(c.courseCode)) && !chosen.has(codeKey(c.courseCode)));
+}
+
+// The issues that stop marking the draft ready: a mandatory course left out, or chosen without slots.
+export function mandatoryCourseIssues(schedule, term, catalogue) {
+  const issues = missingMandatoryCourses(schedule, term, catalogue).map((c) => ({
+    code: 'MANDATORY_LEFT_OUT',
+    message: `${c.courseCode} is mandatory: include it in the schedule or request its removal`,
+  }));
+  const offered = offeredKeys(term, catalogue);
+  const picked = new Set((schedule.entries ?? []).map((e) => codeKey(e.courseCode)));
+  for (const code of schedule.mandatoryCourses ?? []) {
+    if (offered.has(codeKey(code)) && !picked.has(codeKey(code))) {
+      issues.push({ code: 'MANDATORY_NO_SLOTS', message: `${code} is a mandatory course: pick its slots` });
+    }
+  }
+  return issues;
+}
+
+// The draft save is refused when it adds a course that is not mandatory while a mandatory course is not chosen yet.
+// Courses already in the draft are left alone, so removing courses is always possible.
+export function mandatoryFirstProblem(schedule, term, entries, catalogue) {
+  const missing = missingMandatoryCourses(schedule, term, catalogue);
+  if (!missing.length) return null;
+  const mandatoryKeys = new Set((catalogue.mandatory ?? []).map((c) => codeKey(c.courseCode)));
+  const before = new Set((schedule.entries ?? []).map((e) => codeKey(e.courseCode)));
+  const other = entries.find(
+    (e) => !mandatoryKeys.has(codeKey(e.courseCode)) && !before.has(codeKey(e.courseCode)),
   );
-  // Semesters below 3 are not in the workbook table (open question for the PM): the maximum is used until it is decided.
-  const normal = band ? band.hours : maximumHours;
-  const onProbation =
-    (student.advisingReasons ?? []).some((reason) => String(reason).toLowerCase() === 'probation') ||
-    (typeof student.gpa === 'number' && student.gpa >= probation.gpaThreshold);
-  // 25% fewer hours, any decimal rounded up
-  return onProbation ? Math.ceil((normal * (100 - probation.reductionPercent)) / 100) : normal;
+  if (!other) return null;
+  const codes = missing.map((c) => c.courseCode).join(', ');
+  return `Choose the mandatory courses before adding ${other.courseCode}: ${codes}. Include them or request their removal`;
+}
+
+// The blocking issue when the schedule has more hours than the allowance plus the approved extra hours: [{ code, message }].
+// The advising schedule service runs it before processing (REQ-081), next to the extra-hours blockers.
+export async function creditHourBlockers(student, schedule, catalogue) {
+  const allowed = allowedCreditHours(student);
+  if (allowed === null) return []; // no allowance for this semester yet (REQ-059)
+  const selected = scheduleHours(schedule, catalogue);
+  if (selected <= allowed) return [];
+
+  const approved = await ExtraHoursRequest.find(
+    { student: schedule.student, term: schedule.term, status: EXTRA_HOURS_DECISION.APPROVED },
+    'totalHours',
+  ).lean();
+  const approvedHours = approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);
+  if (selected <= allowed + approvedHours) return [];
+
+  const over = selected - allowed - approvedHours;
+  return [
+    {
+      code: 'CREDIT_HOURS_OVER',
+      message: `The schedule has ${selected} hours but ${allowed + approvedHours} are allowed${
+        approvedHours ? ` (including ${approvedHours} approved extra hours)` : ''
+      }. Remove ${over} ${over === 1 ? 'hour' : 'hours'} or request extra hours.`,
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

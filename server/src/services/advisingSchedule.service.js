@@ -17,6 +17,12 @@ import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js'
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
 import { extraHoursProcessingBlockers } from './extraHours.service.js';
+import {
+  creditHourBlockers,
+  mandatoryCandidatesFor,
+  mandatoryCourseIssues,
+  mandatoryFirstProblem,
+} from './advisingCourses.service.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -249,13 +255,15 @@ async function draftFor(viewer, studentId, termId) {
 }
 
 // The term's published offerings (what can be picked) plus any offering the draft already uses.
-async function offeringsFor(term, entries = []) {
+// With `student`, also the student's mandatory courses for the term (REQ-061/063), which the checks below need.
+async function offeringsFor(term, entries = [], student = null) {
   const usedIds = entries.map((e) => e.offering);
   const offerings = await Offering.find({
     $or: [{ term: term._id, isPublished: true }, { _id: { $in: usedIds } }],
   }).lean();
   const courses = await Course.find({ _id: { $in: offerings.map((o) => o.course) } }).lean();
-  return { offeringsById: byId(offerings), coursesById: byId(courses) };
+  const mandatory = student ? (await mandatoryCandidatesFor(student, term)).candidates : [];
+  return { offeringsById: byId(offerings), coursesById: byId(courses), mandatory };
 }
 
 const slotView = (slot) => ({
@@ -270,7 +278,7 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-function presentDraft(student, term, schedule, { offeringsById, coursesById, blockers }) {
+function presentDraft(student, term, schedule, { offeringsById, coursesById, mandatory, blockers }) {
   const sessions = toSessions(schedule, offeringsById, coursesById);
   const catalogue = [...offeringsById.values()]
     .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
@@ -309,16 +317,17 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById, blo
     registered: summarizeCourses(sessions),
     offerings: catalogue,
     // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
-    readiness: readinessOf(schedule, term, { offeringsById, coursesById, blockers }),
+    readiness: readinessOf(schedule, term, { offeringsById, coursesById, mandatory, blockers }),
   };
 }
 
 // GET: the draft as saved so far, with the term's offerings to pick from.
 export async function getDraft(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
+  const catalogue = await offeringsFor(term, schedule.entries, student);
   return presentDraft(student, term, schedule, {
-    ...(await offeringsFor(term, schedule.entries)),
-    blockers: await processingBlockers(schedule),
+    ...catalogue,
+    blockers: await processingBlockers(schedule, student, catalogue),
   });
 }
 
@@ -368,13 +377,16 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
   }
 
-  const catalogue = await offeringsFor(term, schedule.entries);
+  const catalogue = await offeringsFor(term, schedule.entries, student);
   const missing = picks.filter((p) => !catalogue.offeringsById.has(String(p.offeringId)));
   if (missing.length) {
     const extra = await Offering.find({ _id: { $in: missing.map((p) => p.offeringId) } }).lean();
     extra.forEach((o) => catalogue.offeringsById.set(idOf(o), o));
   }
   const entries = toEntries(picks, term, catalogue);
+  // REQ-063: mandatory courses are chosen before the other courses
+  const notFirst = mandatoryFirstProblem(schedule, term, entries, catalogue);
+  if (notFirst) throw ApiError.badRequest(notFirst, [{ path: 'entries', message: notFirst }]);
 
   // Atomic: only a draft that nobody else saved since this editor loaded it is overwritten.
   const filter = { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT };
@@ -390,14 +402,21 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.DRAFT);
-  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
+  return presentDraft(student, term, saved, {
+    ...catalogue,
+    blockers: await processingBlockers(saved, student, catalogue),
+  });
 }
 
 // REQ-081: things outside the schedule itself that must be settled before it can be processed.
 // Extra hours (REQ-083 to 092): a request waiting for the Coordinator or for the student's payment choice.
 // Pending slot-change requests (REQ-040) are checked by pendingSlotChangeBlockers() in processSchedule.
-async function processingBlockers(schedule) {
-  return extraHoursProcessingBlockers(schedule.student, schedule.term);
+// REQ-063: hours above the allowance that no approved extra-hours request covers.
+async function processingBlockers(schedule, student, catalogue) {
+  return [
+    ...(await extraHoursProcessingBlockers(schedule.student, schedule.term)),
+    ...(await creditHourBlockers(student, schedule, catalogue)),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -463,7 +482,8 @@ export function slotCountIssues(code, course, offering, picks) {
 }
 
 /** The blocking issues of a draft: [{ code, message }]. An empty list means it can be marked ready. */
-export function validateDraft(schedule, term, { offeringsById, coursesById }) {
+// `mandatory` (the student's mandatory courses, REQ-061/063) is optional: without it they are not checked.
+export function validateDraft(schedule, term, { offeringsById, coursesById, mandatory = [] }) {
   const issues = [];
   const entries = schedule.entries ?? [];
   if (!entries.length) {
@@ -499,6 +519,7 @@ export function validateDraft(schedule, term, { offeringsById, coursesById }) {
       issues.push({ code: 'CLASH', message: `Clash on ${day.day}: ${names}` });
     }
   }
+  issues.push(...mandatoryCourseIssues(schedule, term, { offeringsById, coursesById, mandatory }));
   return issues;
 }
 
@@ -522,7 +543,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (!isAdvisingOpen(term)) {
     throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
   }
-  const catalogue = await offeringsFor(term, schedule.entries);
+  const catalogue = await offeringsFor(term, schedule.entries, student);
   const issues = validateDraft(schedule, term, catalogue);
   if (issues.length) {
     throw ApiError.badRequest(
@@ -549,7 +570,10 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW);
-  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
+  return presentDraft(student, term, saved, {
+    ...catalogue,
+    blockers: await processingBlockers(saved, student, catalogue),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -567,10 +591,10 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
         : 'Mark the schedule ready for student review before processing it',
     );
   }
-  const catalogue = await offeringsFor(term, schedule.entries);
+  const catalogue = await offeringsFor(term, schedule.entries, student);
   const issues = [
     ...validateDraft(schedule, term, catalogue),
-    ...(await processingBlockers(schedule)), // REQ-083 to 092: open extra-hours requests
+    ...(await processingBlockers(schedule, student, catalogue)), // REQ-083 to 092 open extra-hours requests, REQ-063 hours
     ...(await pendingSlotChangeBlockers(schedule._id)), // REQ-040
   ];
   if (issues.length) {
@@ -609,5 +633,8 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
-  return presentDraft(student, term, saved, { ...catalogue, blockers: await processingBlockers(saved) });
+  return presentDraft(student, term, saved, {
+    ...catalogue,
+    blockers: await processingBlockers(saved, student, catalogue),
+  });
 }

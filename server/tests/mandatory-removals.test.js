@@ -4,6 +4,7 @@ import app from '../src/app.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import AcademicRecord from '../src/models/AcademicRecord.js';
+import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import MandatoryRemovalRequest from '../src/models/MandatoryRemovalRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
 import { notifyEvent } from '../src/services/notification.service.js';
@@ -17,6 +18,7 @@ vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), updateOne: vi.fn() } }));
 vi.mock('../src/models/AcademicRecord.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
   default: { find: vi.fn(), create: vi.fn(), exists: vi.fn() },
 }));
@@ -96,6 +98,7 @@ beforeEach(() => {
   Student.findOne.mockReturnValue(chain(ahmed));
   AcademicRecord.find.mockReturnValue(chain(records));
   MandatoryRemovalRequest.find.mockReturnValue(chain([]));
+  AdvisingSchedule.findOne.mockReturnValue(chain({ status: 'draft' }));
   MandatoryRemovalRequest.create.mockImplementation(async (doc) => ({
     _id: REQUEST_ID,
     ...doc,
@@ -213,6 +216,66 @@ describe('REQ-064 request the removal of a mandatory course (POST)', () => {
     expect(res.status).toBe(403);
   });
 
+  it.each(['ready_for_review', 'processed'])(
+    'refuses a request once the schedule is %s (409)',
+    async (status) => {
+      AdvisingSchedule.findOne.mockReturnValue(chain({ status }));
+      const res = await request(app).post(URL).set('Authorization', advisor()).send(body());
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/only be requested while the schedule is a draft/);
+      expect(MandatoryRemovalRequest.create).not.toHaveBeenCalled();
+      expect(recomputeWorkflowState).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts a request before the draft is created', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(chain(null));
+    const res = await request(app).post(URL).set('Authorization', advisor()).send(body());
+    expect(res.status).toBe(201);
+  });
+
+  describe('makeup eligibility (first makeup always, second only with one or two failed courses)', () => {
+    const send = (records) => {
+      AcademicRecord.find.mockReturnValue(chain(records));
+      return request(app).post(URL).set('Authorization', advisor()).send(body());
+    };
+
+    it('accepts a course whose first makeup is still available', async () => {
+      expect((await send([rec('CSEN 301', 'failed')])).status).toBe(201);
+    });
+
+    it('accepts a second makeup when the student has one or two failed courses', async () => {
+      const res = await send([{ ...rec('CSEN 301', 'failed'), sitting: 'first_makeup' }, rec('MATH 201', 'failed')]);
+      expect(res.status).toBe(201);
+    });
+
+    it('refuses a second makeup with three failed courses (400)', async () => {
+      const res = await send([
+        { ...rec('CSEN 301', 'failed'), sitting: 'first_makeup' },
+        rec('MATH 201', 'failed'),
+        rec('PHYS 101', 'failed'),
+      ]);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/second makeup needs one or two failed courses \(the student has 3\)/);
+      expect(MandatoryRemovalRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a course whose two makeups were used (400)', async () => {
+      const res = await send([{ ...rec('CSEN 301', 'failed'), sitting: 'second_makeup' }]);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/first and second makeups were already used/);
+    });
+
+    it('does not apply to the deferral reasons', async () => {
+      AcademicRecord.find.mockReturnValue(chain([{ ...rec('CSEN 301', 'failed'), sitting: 'second_makeup' }]));
+      const res = await request(app)
+        .post(URL)
+        .set('Authorization', advisor())
+        .send(body({ reason: 'restricted_course_pair' }));
+      expect(res.status).toBe(201);
+    });
+  });
+
   it('returns 404 when no term is open', async () => {
     findOpenAdvisingTerm.mockResolvedValue(null);
     const res = await request(app).post(URL).set('Authorization', advisor()).send(body());
@@ -267,6 +330,10 @@ describe('REQ-064 workflow rule (Pending Approval)', () => {
   it('steps aside when nothing waits, so the schedule rule decides again', async () => {
     MandatoryRemovalRequest.exists.mockResolvedValue(null);
     expect(await mandatoryRemovalRule.evaluate(context())).toBeNull();
+  });
+
+  it('has the priority of an open request (50), below "Reopened" (60)', () => {
+    expect(mandatoryRemovalRule.priority).toBe(50);
   });
 
   it('does not apply to other roles', async () => {

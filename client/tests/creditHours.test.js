@@ -56,6 +56,12 @@ describe('REQ-073 summarizeHours', () => {
     expect(summarizeHours({ allowedHours: 7, candidates }).mandatoryUsesAllHours).toBe(false);
   });
 
+  it('leaves allowed, extra and remaining empty when there is no allowance', () => {
+    const summary = summarizeHours({ allowedHours: null, candidates });
+    expect(summary).toMatchObject({ allowed: null, extra: null, remaining: null, mandatoryUsesAllHours: false });
+    expect(summary.selected).toBe(6);
+  });
+
   it('ignores picks whose offering is unknown', () => {
     const entries = [{ offeringId: 'gone', slotId: 's1' }];
     expect(summarizeHours({ allowedHours: 34, offerings, entries }).selected).toBe(0);

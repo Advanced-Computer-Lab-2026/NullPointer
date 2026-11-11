@@ -88,6 +88,16 @@ describe('REQ-063 choose the mandatory courses', () => {
       }),
     );
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save mandatory courses' }).disabled).toBe(true));
+    expect(screen.queryByText(/choice of mandatory courses is not saved yet/)).toBeNull();
+  });
+
+  it('warns while the choice is not saved', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('CSEN 301');
+    expect(screen.queryByText(/choice of mandatory courses is not saved yet/)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Include CSEN 301 in the schedule' }));
+    expect(screen.getByText(/choice of mandatory courses is not saved yet/)).toBeTruthy();
   });
 
   it('keeps the choice when saving fails', async () => {
@@ -100,6 +110,23 @@ describe('REQ-063 choose the mandatory courses', () => {
     await waitFor(() => expect(saveMandatoryCourses).toHaveBeenCalled());
     expect(screen.getByRole('checkbox', { name: 'Include CSEN 301 in the schedule' }).checked).toBe(true);
     expect(screen.getByRole('button', { name: 'Save mandatory courses' }).disabled).toBe(false);
+  });
+
+  it('says which offered mandatory courses are still left out', async () => {
+    // CSEN 301 is offered this term; MATH 201 is not, so it cannot be required
+    renderPanel({ offerings: [{ id: 'o1', code: 'csen 301', creditHours: 6 }] });
+    await screen.findByText('CSEN 301');
+    expect(screen.getByText(/Include CSEN 301 or request its removal/)).toBeTruthy();
+    expect(screen.queryByText(/MATH 201 or request/)).toBeNull();
+  });
+
+  it('does not ask for anything once the offered mandatory courses are chosen', async () => {
+    getAdvisingCourses.mockResolvedValue(
+      courses({ candidates: [course('CSEN 301', 6, { selected: true }), course('MATH 201', 4)] }),
+    );
+    renderPanel({ offerings: [{ id: 'o1', code: 'CSEN 301', creditHours: 6 }] });
+    await screen.findByText('CSEN 301');
+    expect(screen.queryByText('Mandatory courses come first')).toBeNull();
   });
 
   it('is read-only when the schedule is not an open draft', async () => {
@@ -134,6 +161,17 @@ describe('REQ-063 choose the mandatory courses', () => {
     expect(await screen.findByText('CSEN 301')).toBeTruthy();
     expect(getAdvisingCourses).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the hours of the picked slots visible when loading fails', async () => {
+    getAdvisingCourses.mockRejectedValueOnce({ response: { data: { message: 'Server down' } } });
+    renderPanel({
+      entries: [{ offeringId: 'o1', slotId: 's1', week: null }],
+      offerings: [{ id: 'o1', code: 'CSEN 401', creditHours: 6 }],
+    });
+    expect(await screen.findByText('Server down')).toBeTruthy();
+    expect(cardValue('Selected hours').getByText('6')).toBeTruthy();
+    expect(screen.getAllByText('Could not load the allowance').length).toBeGreaterThan(0);
+  });
 });
 
 describe('REQ-073 credit-hours summary', () => {
@@ -155,6 +193,15 @@ describe('REQ-073 credit-hours summary', () => {
     });
     expect(await screen.findByText('Over the allowed hours')).toBeTruthy();
     expect(cardValue('Extra hours').getByText('2')).toBeTruthy();
+  });
+
+  it('shows no allowance for a semester that has none', async () => {
+    getAdvisingCourses.mockResolvedValue(courses({ allowedHours: null }));
+    renderPanel();
+    await screen.findByText('CSEN 301');
+    expect(cardValue('Allowed hours').getByText('-')).toBeTruthy();
+    expect(screen.getAllByText('No allowance set for this semester').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Over the allowed hours')).toBeNull();
   });
 
   it('warns when the mandatory courses use all the allowed hours', async () => {

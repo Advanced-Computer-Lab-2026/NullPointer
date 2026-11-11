@@ -11,7 +11,7 @@ import {
 // The extra-hours requests (Eslam, approval.rule.js) give the same status, so the two never disagree.
 export default {
   name: 'mandatoryRemoval',
-  priority: 60,
+  priority: 50, // docs/schema.md: a rule for an open request uses 50 ("Reopened" uses 60)
   async evaluate({ student, role }) {
     if (role !== ROLES.ADVISING_STUDENT) return null;
     const waiting = await MandatoryRemovalRequest.exists({

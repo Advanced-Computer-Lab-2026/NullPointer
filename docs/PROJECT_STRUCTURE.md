@@ -244,12 +244,20 @@ and filters (REQ-050/052) and the profile (REQ-004) read these values.
 | --- | --- | --- |
 | `GET /api/advising-courses/students/:studentId` | Advisor, coordinator | The student's mandatory candidates (failed and unattended courses, REQ-061) for the term, each with `selected`, its latest removal request (`pending` or `rejected`), and the courses taken out by an approved removal. Also the student's allowed credit hours and the hours of the chosen mandatory courses (REQ-063, REQ-073). Optional `termId`; without it the term being advised, otherwise the latest schedule. |
 | `PUT /api/advising-courses/students/:studentId/mandatory` | Advisor, coordinator | Choose the mandatory courses of the draft: `{ termId?, courseCodes[] }` replaces the earlier choice. Only open drafts; every code must be a current candidate (REQ-063). |
-| `POST /api/mandatory-removals` | Advisor | Ask the Coordinator to remove a mandatory course: `{ studentId, termId?, courseCode, reason, note }`. `reason` is one of `MANDATORY_REMOVAL_REASONS`; `deferral_over_157_hours` needs more than 157 completed hours. One pending request per student, term and course. The student becomes Pending Approval and the Coordinators are notified (REQ-064). |
+| `POST /api/mandatory-removals` | Advisor | Ask the Coordinator to remove a mandatory course: `{ studentId, termId?, courseCode, reason, note }`. `reason` is one of `MANDATORY_REMOVAL_REASONS`; `makeup_eligibility` needs a makeup left (the first always; the second only when the student has one or two failed courses); `deferral_over_157_hours` needs more than `MANDATORY_REMOVAL_DEFERRAL_HOURS` (157) completed hours. Only while the term's schedule is a draft (or before it exists). One pending request per student, term and course. The student becomes Pending Approval and the Coordinators are notified (REQ-064). |
 
 Advisors work only on their assigned students; coordinators on any advising student. The mandatory courses are stored on the
 schedule (`AdvisingSchedule.mandatoryCourses`, the source of truth); `entries[].isMandatory` is kept in step by the REQ-063 save.
 Choosing them does not change the editor's `version`, so an unsaved slot selection is never made outdated. The hours summary
 (REQ-073) is calculated in the editor (`utils/creditHours.js`) from the server's allowance and what is picked right now.
+The allowance is `allowedCreditHours()` of REQ-059 (`creditRules.service.js`); it is `null` for semesters without one.
+Processing (REQ-081) is blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code `CREDIT_HOURS_OVER`) while the
+schedule's hours are above the allowance plus the student's approved extra hours (REQ-063). Demo data:
+`seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael).
+Mandatory courses come first (REQ-061/063): a draft save that adds a non-mandatory course is refused while a mandatory course
+offered in the term is not chosen, and the draft cannot be marked ready while one is left out (`MANDATORY_LEFT_OUT`) or has
+no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved
+removal takes a course out; a pending or rejected one leaves it mandatory.
 
 ## Course offerings: current implementation (REQ-022 / REQ-023 / USS-35)
 
