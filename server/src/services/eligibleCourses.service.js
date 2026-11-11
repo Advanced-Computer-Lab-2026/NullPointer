@@ -12,8 +12,8 @@ import {
 } from './academicHistory.service.js';
 
 // REQ-070 (Advisor / Coordinator): the courses an advising student is eligible to take in a term,
-// besides the mandatory ones (REQ-061). An advisor sees only the advising students assigned to them
-// (like REQ-062); a coordinator sees any advising student. The student lookup is the one REQ-061 uses.
+// besides the mandatory ones (REQ-061). Any advisor or coordinator
+// sees any advising student, not only the assigned ones. The student lookup is the one REQ-061 uses.
 //
 // A course is eligible when its offering is published in the term and:
 //   1. the student has not completed it (and is not taking it now),
@@ -82,13 +82,8 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
 export async function getEligibleCourses(viewer, studentId, { termId, ...pageQuery } = {}) {
   if (![ROLES.ADVISOR, ROLES.COORDINATOR].includes(viewer.role)) throw ApiError.forbidden();
 
+  // Any advisor or coordinator may view any advising student (findViewableStudent refuses other students).
   const student = await findViewableStudent(viewer, studentId);
-  // An advisor sees only the advising students assigned to them; a coordinator sees any (like REQ-062).
-  if (viewer.role === ROLES.ADVISOR && idOf(student.advisor) !== idOf(viewer._id)) {
-    throw ApiError.forbidden(
-      'You can only view eligible courses of advising students assigned to you',
-    );
-  }
   const term = termId ? await findTermById(termId) : await findOpenAdvisingTerm();
   if (!term) {
     throw ApiError.notFound(
