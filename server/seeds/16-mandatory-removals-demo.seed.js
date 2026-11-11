@@ -1,117 +1,105 @@
-// REQ-064 to 069 demo data: mandatory-course removal requests in every state, so the draft editor shows
-// "Removal pending", "Removal rejected" (with "Request again") and "Removed from the mandatory courses".
-// Owner: Abdelrahman Ossama (seed number 16). Approved and rejected are normally written by the Coordinator's
-// decision (REQ-069); they are seeded so these states can be shown before that flow exists.
-// The mandatory courses come from 05-academic-records (Mariam Khaled's failed course) and 06-unattended-records
-// (Mariam's CSEN 802 and Tarek Wael's CSEN 801). Safe to run twice: a course that already has a request is skipped.
+// Mandatory-course removal requests (REQ-064 to 069) in every state the evaluator must see: pending, approved and rejected,
+// sent by different advisors on different days, so the Coordinator's list, search and filters (REQ-065 to 067) have data.
+// Owner: Abdelrahman Ossama (seed number 16). Safe to run twice: a request for the same student, term and course is skipped.
+// The courses are the mandatory candidates of 05-academic-records and 06-unattended-records (a failed course and an
+// unattended one for Mariam Khaled, an unattended one for Tarek Wael), so each request is one the app could have taken.
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Term from '../src/models/Term.js';
+import AcademicRecord from '../src/models/AcademicRecord.js';
 import MandatoryRemovalRequest from '../src/models/MandatoryRemovalRequest.js';
-import {
-  MANDATORY_REMOVAL_DEFERRAL_HOURS,
-  MANDATORY_REMOVAL_REASONS,
-  MANDATORY_REMOVAL_STATUS,
-  ROLES,
-} from '../src/config/constants.js';
-import { mandatoryCandidatesFor } from '../src/services/advisingCourses.service.js';
+import { MANDATORY_REMOVAL_REASONS, MANDATORY_REMOVAL_STATUS } from '../src/config/constants.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
-import { codeKey } from '../src/utils/courseCode.js';
 
 const { PENDING, APPROVED, REJECTED } = MANDATORY_REMOVAL_STATUS;
 const TERM = { academicYear: '2026/2027', season: 'Winter' }; // 04-terms.seed.js
+const at = (day, hour) => new Date(Date.UTC(2026, 9, day, hour, 0, 0)); // October 2026
 
-// `course`: a course code, or 'failed' for the student's first failed mandatory course
+// `course`: a course code, or 'failed' for the student's failed course that is not repeated.
 const demos = [
   {
     email: 'mariam.khaled@student.guc.edu.eg',
     course: 'failed',
     reason: MANDATORY_REMOVAL_REASONS.MAKEUP_ELIGIBILITY,
-    note: 'Mariam has only one failed course, so she can still sit the first makeup this term.',
-    status: PENDING,
+    note: 'The student can still sit the first makeup, so the course should not be mandatory yet.',
+    day: 5,
+    decision: null,
   },
   {
     email: 'mariam.khaled@student.guc.edu.eg',
     course: 'CSEN 802',
     reason: MANDATORY_REMOVAL_REASONS.RESTRICTED_COURSE_PAIR,
-    note: 'Taking CSEN 802 with her other CS courses this term would be a restricted pair.',
-    status: REJECTED,
-    decisionNote: 'Rejected: CSEN 802 is not part of a restricted pair with her courses this term.',
+    note: 'Taking it together with another restricted CS course in the same term.',
+    day: 12,
+    decision: { status: REJECTED, note: 'Not a restricted pair: the course stays mandatory.' },
   },
   {
     email: 'tarek.wael@student.guc.edu.eg',
     course: 'CSEN 801',
     reason: MANDATORY_REMOVAL_REASONS.MAKEUP_ELIGIBILITY,
-    note: 'Tarek missed CSEN 801 for a medical reason and is eligible for its first makeup.',
-    status: APPROVED,
-    decisionNote: 'Approved: the first makeup applies, so CSEN 801 is not mandatory this term.',
+    note: 'First makeup is still open for this student.',
+    day: 19,
+    decision: { status: APPROVED, note: 'Approved: the first makeup applies, remove it from the mandatory courses.' },
   },
 ];
 
 export default async function seed() {
-  const [term, coordinator] = await Promise.all([
-    Term.findOne(TERM).lean(),
-    User.findOne({ role: ROLES.COORDINATOR }).lean(),
-  ]);
+  const term = await Term.findOne(TERM);
+  const coordinator = await User.findOne({ email: 'coordinator@guc.edu.eg' });
   if (!term || !coordinator) {
-    console.log('  mandatory removal demo: term or coordinator missing (run 01 and 04 first)');
+    console.log('  skipped: the Winter 2026/2027 term and the coordinator are needed first');
     return;
   }
 
   let created = 0;
-  const pendingFor = new Set();
+  const touched = new Set();
   for (const demo of demos) {
-    const user = await User.findOne({ email: demo.email }).lean();
+    const user = await User.findOne({ email: demo.email });
     const student = user && (await Student.findOne({ user: user._id }).lean());
-    if (!student?.advisor) continue;
-
-    const { candidates, removed } = await mandatoryCandidatesFor(student, term);
-    const all = [...candidates, ...removed];
-    const course =
+    if (!student?.advisor) {
+      console.log(`  skipped ${demo.email}: needs an advising student with an advisor`);
+      continue;
+    }
+    const record =
       demo.course === 'failed'
-        ? all.find((c) => c.reason === 'failed')
-        : all.find((c) => codeKey(c.courseCode) === codeKey(demo.course));
-    if (!course) continue;
-    if (await MandatoryRemovalRequest.exists({ student: student._id, term: term._id, courseCode: course.courseCode })) {
+        ? await AcademicRecord.findOne({ student: student._id, status: 'failed' }).sort({ academicYear: -1 }).lean()
+        : await AcademicRecord.findOne({ student: student._id, courseCode: demo.course }).lean();
+    if (!record) {
+      console.log(`  skipped ${demo.email}: no ${demo.course} record (run the academic record seeds first)`);
+      continue;
+    }
+    if (await MandatoryRemovalRequest.exists({ student: student._id, term: term._id, courseCode: record.courseCode })) {
       continue;
     }
 
-    const requestedAt = new Date(Date.now() - (demos.indexOf(demo) + 2) * 24 * 3600 * 1000);
-    const decided = demo.status !== PENDING;
-    const decidedAt = decided ? new Date(requestedAt.getTime() + 24 * 3600 * 1000) : undefined;
-    await MandatoryRemovalRequest.create({
+    const requested = at(demo.day, 9);
+    const doc = {
       student: student._id,
       term: term._id,
-      courseCode: course.courseCode,
+      courseCode: record.courseCode,
       reason: demo.reason,
       note: demo.note,
       requestedBy: student.advisor,
-      status: demo.status,
-      ...(decided && { decidedBy: coordinator._id, decidedAt, decisionNote: demo.decisionNote }),
-      history: [
-        { action: 'requested', by: student.advisor, at: requestedAt, note: demo.note },
-        ...(decided ? [{ action: demo.status, by: coordinator._id, at: decidedAt, note: demo.decisionNote }] : []),
-      ],
-      createdAt: requestedAt,
-    });
-    created += 1;
-    if (demo.status === PENDING) pendingFor.add(String(student._id));
-  }
-
-  // A waiting request makes the student Pending Approval (mandatoryRemoval.rule.js)
-  for (const studentId of pendingFor) {
-    try {
-      await recomputeWorkflowState(studentId);
-    } catch (err) {
-      console.log(`  mandatory removal demo: could not update the workflow status (${err.message})`);
+      status: PENDING,
+      history: [{ action: 'requested', by: student.advisor, at: requested, note: demo.note }],
+      createdAt: requested,
+    };
+    if (demo.decision) {
+      const decided = at(demo.day + 1, 11);
+      Object.assign(doc, {
+        status: demo.decision.status,
+        decidedBy: coordinator._id,
+        decidedAt: decided,
+        decisionNote: demo.decision.note,
+      });
+      doc.history.push({ action: demo.decision.status, by: coordinator._id, at: decided, note: demo.decision.note });
     }
+    await MandatoryRemovalRequest.create(doc);
+    touched.add(String(student._id));
+    created += 1;
   }
 
-  // The deferral reason needs more than 157 completed hours: say which seeded students can show it
-  const seniors = await Student.find({ completedHours: { $gt: MANDATORY_REMOVAL_DEFERRAL_HOURS } }, 'studentId').lean();
-  console.log(
-    `  mandatory removal demo: ${created} requests created; more than ${MANDATORY_REMOVAL_DEFERRAL_HOURS} completed hours: ${
-      seniors.map((s) => s.studentId).join(', ') || 'none'
-    }`,
-  );
+  // a student with a pending request is "Pending Approval" (workflow rule mandatoryRemoval)
+  for (const id of touched) await recomputeWorkflowState(id);
+  console.log(`  ${created} mandatory removal requests created`);
 }
