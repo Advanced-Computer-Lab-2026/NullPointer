@@ -24,6 +24,11 @@ export const createSlotChangeRequestSchema = Joi.object({
 
 // REQ-041: the page of my requests (parsePage applies the defaults and the limit cap).
 export const listSlotChangeRequestsQuerySchema = Joi.object({
+  q: Joi.string()
+    .trim()
+    .allow('')
+    .max(100)
+    .messages({ 'string.base': 'Search must be text', 'string.max': 'Search can be at most 100 characters' }),
   page: Joi.number().integer().min(1).messages({ '*': 'Page must be a whole number of 1 or more' }),
   limit: Joi.number()
     .integer()

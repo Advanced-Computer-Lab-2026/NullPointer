@@ -41,6 +41,7 @@ import {
   setPickWeek,
   togglePick,
 } from '../../utils/draftSchedule';
+import MandatoryCoursesPanel from '../../components/draft/MandatoryCoursesPanel';
 
 const DATE_TIME = 'D MMM YYYY, HH:mm';
 const STATUS_LABELS = {
@@ -417,6 +418,13 @@ export default function DraftEditorPage() {
           this.
         </Alert>
       )}
+      <MandatoryCoursesPanel
+        studentId={studentId}
+        termId={term.id}
+        editable={editable}
+        entries={picks}
+        offerings={offerings}
+      />
 
       <Box
         sx={{
