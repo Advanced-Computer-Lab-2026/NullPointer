@@ -70,6 +70,10 @@ export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday'
 export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
 export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
 
+// Slot-change requests (REQ-040 to 042). Keep aligned with server/src/config/constants.js.
+export const SLOT_CHANGE_STATUS = { PENDING: 'pending' };
+export const PREFERENCE_NOTE_MAX = 500;
+
 export const TEMPLATE_STATUS_LABELS = { draft: 'Draft', published: 'Published' };
 
 // Keep season choices aligned with server/src/config/constants.js.

@@ -7,6 +7,8 @@ import Preference from '../src/models/Preference.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import Offering from '../src/models/Offering.js';
 import Course from '../src/models/Course.js';
+import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
+import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
 import { signToken } from '../src/utils/jwt.js';
 
@@ -19,7 +21,19 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-040: nothing pending
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
+// REQ-063: the mandatory-course checks read the academic history and removal requests; none unless a test says so
+vi.mock('../src/models/AcademicRecord.js', () => ({
+  default: { find: vi.fn(() => ({ populate: () => ({ lean: async () => [] }) })) },
+}));
+vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
+  default: { find: vi.fn(() => ({ sort: () => ({ lean: async () => [] }) })) },
+}));
+// REQ-081/083: processingBlockers() asks for open extra-hours requests; none unless a test says so
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({
+  default: { find: vi.fn(() => ({ lean: async () => [] })) },
+}));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -738,6 +752,17 @@ describe('REQ-081 process the schedule', () => {
     );
   });
 
+  it('refuses to process while a slot-change request is pending (REQ-040)', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toContain('pendingSlotChange');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('makes a reviewed schedule final, recording who processed it and when', async () => {
     const res = await request(app)
       .post(PROCESS_URL)
@@ -809,6 +834,45 @@ describe('REQ-081 process the schedule', () => {
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('MISSING_SLOT');
     expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  // REQ-081 + REQ-083 to 092: open extra-hours requests must be settled first
+  it('refuses while an extra-hours request waits for a decision or a payment choice (400)', async () => {
+    ExtraHoursRequest.find.mockReturnValueOnce({
+      lean: async () => [
+        { status: 'pending', totalHours: 2 },
+        { status: 'approved', totalHours: 3, settlement: { status: 'awaiting_payment_choice' } },
+      ],
+    });
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toEqual(['EXTRA_HOURS_PENDING', 'EXTRA_HOURS_PAYMENT']);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+    // only the requests of this student and term, still pending or awaiting the payment choice
+    expect(ExtraHoursRequest.find.mock.calls[0][0]).toEqual({
+      student: STUDENT_PROFILE_ID,
+      term: TERM_ID,
+      $or: [
+        { status: 'pending' },
+        { status: 'approved', 'settlement.status': 'awaiting_payment_choice' },
+      ],
+    });
+  });
+
+  it('shows the extra-hours blockers on a reviewed schedule but still lets a draft be marked ready', async () => {
+    ExtraHoursRequest.find.mockReturnValue({ lean: async () => [{ status: 'pending', totalHours: 2 }] });
+    const reviewed = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(reviewed.body.data.readiness.canProcess).toBe(false);
+    expect(reviewed.body.data.readiness.issues[0].code).toBe('EXTRA_HOURS_PENDING');
+
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'draft')));
+    const drafted = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(drafted.body.data.readiness).toMatchObject({ canMarkReady: true, issues: [] });
+    ExtraHoursRequest.find.mockReturnValue({ lean: async () => [] });
   });
 
   it('refuses when the schedule changed since it was opened (409)', async () => {
