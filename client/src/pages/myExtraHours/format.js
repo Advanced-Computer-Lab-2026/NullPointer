@@ -15,9 +15,6 @@ export const formatDateTime = (value) => (value ? dayjs(value).format('D MMM YYY
 // { academicYear: '2026/2027', season: 'Winter' } -> "2026/2027 Winter"; nothing -> "-"
 export const termLabel = (term) => (term ? `${term.academicYear} ${term.season}` : '-');
 
-// 3 -> "3 hours", 1 -> "1 hour"
-export const formatHours = (hours) => `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-
 // REQ-097: how a settlement option and a payment method are named to the student.
 const OPTION_LABELS = { pay_now: 'Pay now', next_installment: 'Next installment' };
 const METHOD_LABELS = { wallet: 'Wallet', gateway: 'Card (online)' };
