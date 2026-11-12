@@ -2,9 +2,20 @@ import { useState } from 'react';
 import { Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { createBachelorProject, getBachelorProject } from '../../api/bachelorProjects';
-import { ConfirmDialog, DetailsList, InlineAlert, PageContainer, PageHeader, SectionCard, useNotify } from '../../ui';
+import {
+  ConfirmDialog,
+  DetailsList,
+  ErrorState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+} from '../../ui';
 
-const SEASONS = ['Winter', 'Spring'];
+const SEASONS = ['Winter', 'Spring']; // the first two entries of TERM_SEASONS (server/src/config/constants.js)
 const MAX = { core: 2, humanities: 2 };
 const GROUP_LABEL = { core: 'Core courses (up to 2)', humanities: 'Humanities courses (up to 2)' };
 
@@ -15,31 +26,37 @@ export default function BachelorProjectPage() {
   const [season, setSeason] = useState('Winter');
   const [selected, setSelected] = useState([]);
   const [view, setView] = useState(null);
-  const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [lastLookup, setLastLookup] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // keepView: when a reload fails (for example after changing the season), the form on screen stays
   const load = async (studentCode, chosenSeason, keepView = false) => {
     setBusy(true);
-    setError('');
+    setLoadError('');
+    setLastLookup({ code: studentCode, season: chosenSeason, keepView });
     try {
       setView(await getBachelorProject(studentCode, chosenSeason));
     } catch (err) {
       if (!keepView) setView(null);
-      setError(getErrorMessage(err));
+      setLoadError(getErrorMessage(err));
     } finally {
       setBusy(false);
     }
   };
 
+  const retry = () => load(lastLookup.code, lastLookup.season, lastLookup.keepView);
+
   const find = (event) => {
     event.preventDefault();
     const studentCode = code.trim();
     if (!studentCode) {
-      setError('Enter a student ID');
+      setFieldError('Enter a student ID');
       return;
     }
+    setFieldError('');
     setSelected([]);
     load(studentCode, season);
   };
@@ -48,6 +65,12 @@ export default function BachelorProjectPage() {
     setSeason(value);
     setSelected([]);
     if (view) load(view.student.studentId, value, true);
+  };
+
+  const cancel = () => {
+    setView(null);
+    setSelected([]);
+    setLoadError('');
   };
 
   const toggle = (id) =>
@@ -71,6 +94,7 @@ export default function BachelorProjectPage() {
 
   const options = view?.courseOptions ?? [];
   const countIn = (group) => options.filter((c) => c.group === group && selected.includes(c.id)).length;
+  const selectedHours = options.filter((c) => selected.includes(c.id)).reduce((total, c) => total + c.hours, 0);
   const project = view?.project;
 
   return (
@@ -87,7 +111,8 @@ export default function BachelorProjectPage() {
               label="Student ID"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              helperText="For example 64-10001"
+              error={!!fieldError}
+              helperText={fieldError || 'For example 64-10001'}
               autoFocus
             />
             <Button type="submit" variant="contained" disabled={busy}>
@@ -97,7 +122,8 @@ export default function BachelorProjectPage() {
         </form>
       </SectionCard>
 
-      {error && <InlineAlert severity="error">{error}</InlineAlert>}
+      {busy && !view && <LoadingState />}
+      {loadError && <ErrorState message={loadError} onRetry={retry} />}
 
       {view && (
         <SectionCard title={view.student.fullName}>
@@ -105,7 +131,10 @@ export default function BachelorProjectPage() {
             <DetailsList
               items={[
                 { label: 'Student ID', value: view.student.studentId },
-                { label: 'Bachelor-project eligibility', value: view.eligibility.eligible ? 'Eligible' : 'Not eligible' },
+                {
+                  label: 'Bachelor-project eligibility',
+                  value: <StatusChip status={view.eligibility.eligible ? 'Eligible' : 'Not eligible'} />,
+                },
               ]}
             />
             {!view.eligibility.eligible && (
@@ -130,8 +159,8 @@ export default function BachelorProjectPage() {
               { label: 'Term', value: project.term ? `${project.term.season} ${project.term.academicYear}` : project.season },
               { label: 'Extra courses', value: project.courses.map((c) => c.courseCode).join(', ') || 'None' },
               {
-                label: 'Extra hours',
-                value: project.hasExtraHoursRequest ? 'Requested (approval and payment follow the extra-hours flow)' : '—',
+                label: 'Extra hours request',
+                value: project.extraHours ? <StatusChip status={project.extraHours.status ?? 'unknown'} /> : '—',
               },
             ]}
           />
@@ -155,8 +184,7 @@ export default function BachelorProjectPage() {
             {view.optionsMessage && <InlineAlert severity="info">{view.optionsMessage}</InlineAlert>}
             {!view.optionsMessage && options.length === 0 && (
               <InlineAlert severity="info">
-                No courses can be picked for {season}. Only the student&apos;s assigned advisor can request extra courses, and
-                the courses must be offered in that term.
+                No courses can be picked for {season}. The courses must be offered in that term.
               </InlineAlert>
             )}
 
@@ -183,9 +211,18 @@ export default function BachelorProjectPage() {
               );
             })}
 
-            <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy} sx={{ alignSelf: 'flex-start' }}>
-              Add bachelor project
-            </Button>
+            <Typography variant="body2" color="text.secondary">
+              Selected: {selected.length} course(s), {selectedHours} hours
+            </Typography>
+
+            <Stack direction="row" spacing={1.5}>
+              <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy}>
+                Add bachelor project
+              </Button>
+              <Button onClick={cancel} disabled={busy}>
+                Cancel
+              </Button>
+            </Stack>
           </Stack>
         </SectionCard>
       )}
@@ -195,7 +232,7 @@ export default function BachelorProjectPage() {
         title="Add the bachelor project?"
         description={`The project is added for ${season}. ${
           selected.length
-            ? `${selected.length} course(s) are requested as extra hours and need the Coordinator's approval and payment.`
+            ? `${selected.length} course(s) (${selectedHours} hours) are requested as extra hours and need the Coordinator's approval and payment.`
             : 'No extra courses are requested.'
         }`}
         confirmLabel="Add project"

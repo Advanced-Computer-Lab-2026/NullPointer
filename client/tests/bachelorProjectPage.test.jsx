@@ -50,6 +50,14 @@ vi.mock('../src/ui', () => ({
       </div>
     ) : null,
   useNotify: () => notify,
+    ErrorState: ({ message, onRetry }) => (
+    <div role="alert">
+      {message}
+      <button onClick={onRetry}>Retry</button>
+    </div>
+  ),
+  LoadingState: () => <p>Loading</p>,
+  StatusChip: ({ status }) => <span>{status}</span>,
 }));
 
 const ELIGIBLE = {
@@ -101,7 +109,7 @@ describe('BachelorProjectPage (REQ-060)', () => {
     getBachelorProject.mockResolvedValueOnce({
       ...ELIGIBLE,
       courseOptions: [],
-      project: { id: 'p1', season: 'Winter', term: null, courses: [{ courseCode: 'CSEN 701', group: 'core' }], hasExtraHoursRequest: true },
+      project: { id: 'p1', season: 'Winter', term: null, courses: [{ courseCode: 'CSEN 701', group: 'core' }], extraHours: { status: 'pending', settlementStatus: null } },
     });
     fireEvent.click(await screen.findByLabelText(/CSEN 701/));
     fireEvent.click(screen.getByLabelText(/DE 101/));
@@ -124,7 +132,7 @@ describe('BachelorProjectPage (REQ-060)', () => {
     findStudent({
       ...ELIGIBLE,
       courseOptions: [],
-      project: { id: 'p1', season: 'Spring', term: null, courses: [], hasExtraHoursRequest: false },
+      project: { id: 'p1', season: 'Spring', term: null, courses: [], extraHours: null },
     });
     expect(await screen.findByText('This student already has a bachelor project.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /add bachelor project/i })).toBeNull();
@@ -148,5 +156,24 @@ describe('BachelorProjectPage (REQ-060)', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Spring' }));
     expect(await screen.findByText('Could not load courses for Spring')).toBeTruthy();
     expect(screen.getByRole('button', { name: /add bachelor project/i })).toBeTruthy();
+  });
+
+    it('goes back to the student ID field when Cancel is pressed', async () => {
+    findStudent(ELIGIBLE);
+    await screen.findByLabelText(/CSEN 701/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: /add bachelor project/i })).toBeNull();
+    expect(screen.getByLabelText(/student id/i)).toBeTruthy();
+  });
+
+  it('shows an error with Retry when the lookup fails, and retries it', async () => {
+    getBachelorProject.mockRejectedValueOnce(new Error('Could not load the student'));
+    render(<BachelorProjectPage />);
+    fireEvent.change(screen.getByLabelText(/student id/i), { target: { value: '64-10001' } });
+    fireEvent.click(screen.getByRole('button', { name: /find student/i }));
+    expect(await screen.findByText(/Could not load the student/)).toBeTruthy();
+    getBachelorProject.mockResolvedValueOnce(ELIGIBLE);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText(/CSEN 701/)).toBeTruthy();
   });
 });
