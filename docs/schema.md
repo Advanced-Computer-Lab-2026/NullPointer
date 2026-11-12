@@ -509,6 +509,12 @@ These are read by several features. Adding a field is fine; renaming, removing o
     change, an approved extra-hours request awaiting the payment choice, a submitted graduation plan). Sprint 2 seed files
     use the numbers 10 to 19, one per slot: Khalid 10, Eslam 11, Omar Elhousseiny 12, Aly 13, Zeiad 14, Omar Ahmed 15,
     Youssef Rafik 16, Youssef Roshdy 17, Abdulrahman Mohamed 18, Abdelrahman Ossama 19, named `NN-area-demo.seed.js`.
+22. **Next installment (REQ-092, confirmed by Khalid).** Installments have fixed due dates per season and never depend on
+    when a term starts, so `Term` is not read. A deferral goes to the season after the request's term (Winter -> Spring ->
+    Summer -> Winter of the next academic year), due on 1 Oct (Winter), 1 Feb (Spring) or 1 Jun (Summer), 00:00 UTC.
+    Winter falls in the first year of `YYYY/YYYY`, Spring and Summer in the second. `FinancialRecord.installment` stores
+    `{ label: "<Season> <Year> installment", dueDate }`, for example "Spring 2027 installment", 1 Feb 2027. One function
+    holds the rule: `nextInstallment()` in `settlement.service.js`.
 
 ## Open questions (decide once, then update constants and this file)
 
@@ -518,8 +524,6 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.
 - Swap destinations (REQ-034): the workbook only says groups "whose registered course-code set exactly matches the student's subjects". The code also excludes the student's own group and offers groups of another major or semester when the course set is identical. Both points are provisional until the PO confirms them and live in `isEligibleDestination` (`swapDestination.service.js`). No model change.
 - **Eligible courses (REQ-070).** The requirement says eligibility "follows the student's semester progression", but the workbook defines no rule. The code returns `recommendedSemester` as information and does not filter on it (decided by the team; confirm with the PO). Failed and unattended courses are never listed (they are the REQ-061 mandatory candidates), so a course whose mandatory status is removed by an approved REQ-069 request is listed nowhere until the PO says otherwise; Abdelrahman Ossama decides how REQ-069 records the approval. No model change.
-- **Next installment (REQ-092).** The workbook talks about "the next university installment" but no installment data
-  exists. Omar Ahmed proposes a fixed label and due date derived from the term (`FinancialRecord.installment`); the PO must confirm.
 - **Gateway (REQ-091).** A real sandbox gateway or a built-in mock. Either way no card data is stored.
 - **Cancelled extra-hours request (REQ-102).** The refund needs an "eligible cancelled request", but no requirement says how an
   approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
