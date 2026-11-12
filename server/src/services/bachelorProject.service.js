@@ -3,13 +3,14 @@ import Course from '../models/Course.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import Student from '../models/Student.js';
 import Term from '../models/Term.js';
-import BachelorProject, { PROJECT_SEASONS } from '../models/BachelorProject.js';
+import BachelorProject from '../models/BachelorProject.js';
 import {
   EXTRA_HOURS_DECISION,
   MAJOR_TO_CATALOGUE,
   ROLES,
   SETTLEMENT_STATUS,
   STUDENT_ID_REGEX,
+  TERM_SEASONS,
 } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getRequestOptions, requestExtraHours } from './extraHours.service.js';
@@ -109,6 +110,11 @@ export async function getBachelorProjectEligibility(student) {
 
 export const MAX_CORE_COURSES = 2;
 export const MAX_HUMANITIES_COURSES = 2;
+// The project is taken in Winter or Spring (the first two entries of TERM_SEASONS)
+const [WINTER, SPRING] = TERM_SEASONS;
+// The bachelor project is itself a catalogue course: its credit hours count towards the 34-hour maximum (REQ-060)
+export const BACHELOR_PROJECT_COURSE_CODE = 'CSEN 6801';
+
 
 // The workbook lists the humanities: German courses, Seminar, Introduction to Management and Project Management.
 // The catalogue types some of them as core (Seminar, Introduction to Management), so they are matched by name.
@@ -149,11 +155,15 @@ export const isActiveRequest = (request) =>
   [EXTRA_HOURS_DECISION.PENDING, EXTRA_HOURS_DECISION.APPROVED].includes(request?.status) &&
   ![SETTLEMENT_STATUS.CANCELLED, SETTLEMENT_STATUS.REFUNDED].includes(request?.settlement?.status);
 
-export async function isProjectActive(project) {
-  if (!project.extraHoursRequest) return true; // no extra courses: it depends on no request
-  const request = await ExtraHoursRequest.findById(project.extraHoursRequest, 'status settlement').lean();
-  return Boolean(request) && isActiveRequest(request);
+async function standingOf(project) {
+  const request = project.extraHoursRequest
+    ? await ExtraHoursRequest.findById(project.extraHoursRequest, 'status settlement').lean()
+    : null;
+  const active = project.extraHoursRequest ? Boolean(request) && isActiveRequest(request) : true;
+  return { request, active };
 }
+
+export const isProjectActive = async (project) => (await standingOf(project)).active;
 
 async function advisingStudentByCode(studentId) {
   const code = typeof studentId === 'string' ? studentId.trim() : '';
@@ -167,18 +177,31 @@ async function advisingStudentByCode(studentId) {
 
 // ASSUMPTION: "Winter or Spring" means the most recent term of that season. null when that season has no term yet.
 async function findTermForSeason(season) {
-  if (!PROJECT_SEASONS.includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
+  if (![WINTER, SPRING].includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
   return Term.findOne({ season }).sort({ termStart: -1 }).lean();
 }
 
-const presentProject = (project) =>
+const presentProject = (project, request = null) =>
   project && {
     id: String(project._id),
     season: project.season,
     term: project.term ? { academicYear: project.term.academicYear, season: project.term.season } : null,
     courses: project.courses.map(({ courseCode, group }) => ({ courseCode, group })),
-    hasExtraHoursRequest: Boolean(project.extraHoursRequest),
+    extraHours: project.extraHoursRequest
+      ? { status: request?.status ?? null, settlementStatus: request?.settlement?.status ?? null }
+      : null,
   };
+
+async function bachelorProjectHours() {
+  const project = await Course.findOne({ code: BACHELOR_PROJECT_COURSE_CODE })
+    .collation({ locale: 'en', strength: 2 }) // the same collation as CODE_COLLATION in utils/courseCode.js
+    .select('creditHours')
+    .lean();
+  if (!project) {
+    throw ApiError.notFound(`The bachelor project course ${BACHELOR_PROJECT_COURSE_CODE} is not in the catalogue`);
+  }
+  return project.creditHours;
+}
 
 // GET: the student's eligibility, their project if any, and the courses that can be picked for a season
 export async function getBachelorProjectView(viewer, studentId, { season } = {}) {
@@ -187,7 +210,9 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
     getBachelorProjectEligibility(student),
     BachelorProject.findOne({ student: student._id }).populate('term', 'academicYear season').lean(),
   ]);
-  const project = found && (await isProjectActive(found)) ? found : null; // a released project is not shown
+
+  const standing = found ? await standingOf(found) : null;
+  const project = standing?.active ? found : null; // a released project is not shown
 
   let courseOptions = [];
   let optionsMessage = null;
@@ -215,7 +240,7 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
   return {
     student: { studentId: student.studentId, fullName: student.user.fullName },
     eligibility,
-    project: presentProject(project),
+    project: presentProject(project, standing?.request),
     courseOptions,
     optionsMessage,
   };
@@ -256,9 +281,18 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
     );
   }
 
-  const request = ids.length
-    ? await requestExtraHours(viewer, student.studentId, { termId: String(term._id), courseIds: ids })
-    : null;
+  let request = null;
+  if (ids.length) {
+    // ASSUMPTION (REQ-060, PO not answered yet): all bachelor-project course hours are extra hours (option A).
+    // Eslam's requestExtraHours takes the project's own hours in bachelor-project mode (his change, see the message to him).
+    const projectHours = await bachelorProjectHours();
+    request = await requestExtraHours(
+      viewer,
+      student.studentId,
+      { termId: String(term._id), courseIds: ids },
+      { bachelorProject: true, projectHours },
+    );
+  }
 
   const project = await BachelorProject.create({
     student: student._id,

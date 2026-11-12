@@ -1,5 +1,5 @@
-import mongoose from "mongoose";
-
+import mongoose from 'mongoose';
+import { TERM_SEASONS } from '../config/constants.js';
 const { ObjectId } = mongoose.Schema.Types;
 
 export const PROJECT_SEASONS = ['Winter', 'Spring'];
@@ -19,7 +19,7 @@ const bachelorProjectSchema = new mongoose.Schema(
   {
     student: { type: ObjectId, ref: 'Student', required: true, unique: true },
     term: { type: ObjectId, ref: 'Term' }, // empty when that season has no term yet (extra courses then cannot be requested)
-    season: { type: String, enum: PROJECT_SEASONS, required: true },
+    season: { type: String, enum: TERM_SEASONS, required: true },
     courses: { type: [courseSchema], default: [] },
     extraHoursRequest: { type: ObjectId, ref: 'ExtraHoursRequest' },
     createdBy: { type: ObjectId, ref: 'User', required: true },
