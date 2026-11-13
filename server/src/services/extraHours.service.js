@@ -19,6 +19,7 @@ import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { allowedCreditHours, isOnProbation } from './creditRules.service.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
+import { bachelorTermOf } from './bachelorTerm.js';
 
 // Extra-hours requests (REQ-083 to 087, 095, 096, 120). Model and rules: docs/schema.md ("ExtraHoursRequest").
 
@@ -108,9 +109,11 @@ export function checkEligibility(
   // The bachelor project is a catalogue course: its hours count towards the 34-hour maximum (REQ-060 only)
   const projectCredit = bachelorProject ? Number(projectHours) || 0 : 0;
   const projectedHours = picture.scheduledHours + picture.otherExtraHours + courseHours + projectCredit;
+  // ASSUMPTION (REQ-060, PO not answered yet): all bachelor-project course hours are extra hours (option A), so in
+  // bachelor-project mode every course hour is above the allowance, whatever the allowance is.
   const hoursAboveAllowance =
-    allowance === null
-      ? picture.otherExtraHours + courseHours + projectCredit
+    allowance === null || bachelorProject
+      ? picture.otherExtraHours + courseHours
       : Math.max(0, projectedHours - allowance);
   const limit = graduating ? null : CREDIT_HOUR_LIMITS.extraHoursMaxNotGraduatingWithinYear;
   const max = CREDIT_HOUR_LIMITS.maximumHours;
@@ -120,17 +123,17 @@ export function checkEligibility(
   if (projectedHours > max) {
     problems.push(`The student would have ${projectedHours} credit hours this term; the absolute maximum is ${max}.`);
   }
-  // ASSUMPTION (REQ-060, PO not answered yet): all bachelor-project course hours are extra hours (option A).
+  // Not in bachelor-project mode: there the courses are extra hours even when they fit (option A above)
   if (onRequest && !bachelorProject && allowance !== null && projectedHours <= allowance) {
     problems.push(
       `These courses fit within the student's allowance of ${allowance} hours (${projectedHours} in total), ` +
-      'so add them to the draft schedule instead.',
+        'so add them to the draft schedule instead.',
     );
   }
   if (limit !== null && hoursAboveAllowance > limit) {
     problems.push(
       `The student would be ${hoursAboveAllowance} hours above their allowance of ${allowance ?? 'their semester'}; ` +
-      `a student not graduating within one year may take at most ${limit}.`,
+        `a student not graduating within one year may take at most ${limit}.`,
     );
   }
 
@@ -203,11 +206,22 @@ async function attemptsOf(student, courses) {
 // REQ-083: what the request form needs, and the request itself (Advisor)
 // ---------------------------------------------------------------------------------------------------------------
 
+// REQ-060: in the student's bachelor term every extra course goes through the bachelor project (at most two core and
+// two humanities), so a normal request there is refused (docs/schema.md, "Bachelor term").
+async function refuseInBachelorTerm(student, term) {
+  if (await bachelorTermOf(student._id, term)) {
+    throw ApiError.conflict(
+      `${term.season} ${term.academicYear} is ${student.user?.fullName ?? 'the student'}'s bachelor term: extra courses are picked on the Bachelor project page`,
+    );
+  }
+}
+
 // The student's hours picture for the term and the courses that can be requested: published in the term, not
 // passed, and not already in the draft or in another open request. Each course says whether it is a repeat and its rate.
 export async function getRequestOptions(viewer, studentId, { termId, bachelorProject = false } = {}) {
   const student = await assignedStudent(viewer, studentId, { bachelorProject });
   const term = await termFor(termId);
+  if (!bachelorProject) await refuseInBachelorTerm(student, term);
   const picture = await hoursPicture(student, term);
 
   const offerings = await Offering.find({ term: term._id, isPublished: true }, 'course').lean();
@@ -246,6 +260,7 @@ export async function requestExtraHours(
 ) {
   const student = await assignedStudent(viewer, studentId, { bachelorProject });
   const term = await termFor(termId);
+  if (!bachelorProject) await refuseInBachelorTerm(student, term);
 
   const ids = [...new Set(courseIds.map(String))];
   const courses = await Course.find({ _id: { $in: ids } }, 'code name creditHours').lean();
@@ -489,7 +504,7 @@ export async function decideRequest(viewer, id, { decision, note }) {
         );
       }
       const picture = await hoursPicture(owner, { _id: current.term }, { excludeRequestId: current._id, session });
-            const { problems } = checkEligibility(owner, picture, current.totalHours, {
+      const { problems } = checkEligibility(owner, picture, current.totalHours, {
         onRequest: false,
         bachelorProject: Boolean(current.bachelorProject),
         projectHours: current.projectHours ?? 0,
@@ -597,13 +612,13 @@ export async function extraHoursProcessingBlockers(studentId, termId) {
   return open.map((r) =>
     r.status === PENDING
       ? {
-        code: 'EXTRA_HOURS_PENDING',
-        message: `An extra-hours request (${r.totalHours} hours) is waiting for the Coordinator's decision.`,
-      }
+          code: 'EXTRA_HOURS_PENDING',
+          message: `An extra-hours request (${r.totalHours} hours) is waiting for the Coordinator's decision.`,
+        }
       : {
-        code: 'EXTRA_HOURS_PAYMENT',
-        message: `An approved extra-hours request (${r.totalHours} hours) is waiting for the student's payment choice.`,
-      },
+          code: 'EXTRA_HOURS_PAYMENT',
+          message: `An approved extra-hours request (${r.totalHours} hours) is waiting for the student's payment choice.`,
+        },
   );
 }
 

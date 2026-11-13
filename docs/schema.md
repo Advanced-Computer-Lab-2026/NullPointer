@@ -258,6 +258,7 @@ model, routes and service are not changed, except that `processingBlockers()` (R
 | `advisingSchedule` | Optional reference to the student's `AdvisingSchedule` for the term, when a draft exists. |
 | `courses[]` | At least one; no `_id`. `course` (-> Course), `courseCode` (copied), `hours` (the catalogue `creditHours`), `isRepeat` (true when the student has a `failed` or `unattended` `AcademicRecord` for the course), `rate` (`EXTRA_HOURS_RATES`: 1000 repeated, 800 new, EGP per hour), `subtotal` (`hours x rate`). |
 | `totalHours`, `totalCost` | Sums of `courses[].hours` and `courses[].subtotal`, whole hours and whole EGP. |
+| `bachelorProject`, `projectHours` | REQ-060 (decision 22): `true` and the bachelor project's credit hours when the request holds the courses taken with the bachelor project; `false` and `0` otherwise. In this mode every course hour is an extra hour (`hoursAboveAllowance` = the course hours, so the "fits within the allowance" rule does not apply), `projectHours` count towards the 34-hour maximum, and approval checks them again. Only the bachelor project service sets this mode; the route body cannot. |
 | `eligibility` | Each REQ-083 rule as checked when the request was made: `notOnProbation`, `graduatingWithinYear`, `allowance` (`allowedCreditHours(student)`, `null` when the semester has none), `scheduledHours` (hours in the term's draft), `otherExtraHours` (the student's other active requests), `projectedHours`, `maximumHours` (34), `hoursAboveAllowance`, `hoursAboveAllowanceLimit` (3, or `null` when graduating within one year), `passed`. |
 | `status` | `EXTRA_HOURS_DECISION`, default `pending`. `pending` -> `approved` or `rejected` (REQ-087), or `pending` -> `withdrawn` (REQ-096). |
 | `decidedBy`, `decidedAt`, `responseNote` | The decision fields (Sprint 2 convention). `responseNote` is required for a decision, at most 500 characters. A withdrawal sets only `decidedAt`. |
@@ -271,7 +272,8 @@ model, routes and service are not changed, except that `processingBlockers()` (R
   `academicStanding: 'Probation'`); `projected` is over 34; the courses fit within the allowance (`projected <= allowance`: add them to
   the draft instead); or the student is not graduating within one year and `above` is over 3. A course must exist, be published in the
   term, not be passed, and not already be in the draft or another active request. "Graduating within one year" is provisional, see
-  "Open questions".
+  "Open questions". In the student's bachelor term (decision 22) a normal request is refused; the bachelor project's own request
+  (bachelor-project mode) counts the project's hours in `projected` and every course hour in `above`.
 - **Race-safe.** The request and the approval run inside `runInTransaction()`: they first write the student document (`$currentDate:
   updatedAt`), so two at the same time conflict and MongoDB retries the second, which then sees the first. Decisions and withdrawals
   update only with the filter `status: 'pending'`, so a request is decided or withdrawn once.
@@ -360,7 +362,7 @@ that file for Sprint 2 constants)
 | `ScheduleActivity` | Omar Elhousseiny | Append-only log of processing and reopening an advising schedule. | `student`, `term`, `schedule` (-> AdvisingSchedule), `action`, `version`, `performedBy` (-> User), a snapshot of `staffName`, `staffEmail`, `staffRole` taken at the time, `reason` (required for `reopened`) | 081, 082, 123-126 |
 | `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. **Built** (see "Built" and "Implemented calendar sync contract"). | `user`, `provider`, `accountEmail`, tokens (encrypted, hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
 | `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique), `sentAt` | 118, 121 |
-| `BachelorProject` | Abdulrahman Mohamed | A bachelor project added to an eligible advising student, in Winter or Spring, with up to four extra courses. | `student` (-> Student, unique), `term` (-> Term), `season` (Winter or Spring), `courses[]` (`course`, `courseCode`, `group`), `extraHoursRequest` (-> ExtraHoursRequest), `createdBy` (-> User) | 060 |
+| `BachelorProject` | Abdulrahman Mohamed | A bachelor project added to an eligible advising student, in Winter or Spring, with up to four extra courses. | `student` (-> Student, unique), `term` (-> Term), `season` (Winter or Spring), `courses[]` (`course`, `courseCode`, `group`), `extraHoursRequest` (-> ExtraHoursRequest), `createdBy` (-> User). Its term is the student's bachelor term: see decision 22 | 060 |
 
 **Changes to built models**
 
@@ -509,8 +511,38 @@ These are read by several features. Adding a field is fine; renaming, removing o
     change, an approved extra-hours request awaiting the payment choice, a submitted graduation plan). Sprint 2 seed files
     use the numbers 10 to 19, one per slot: Khalid 10, Eslam 11, Omar Elhousseiny 12, Aly 13, Zeiad 14, Omar Ahmed 15,
     Youssef Rafik 16, Youssef Roshdy 17, Abdulrahman Mohamed 18, Abdelrahman Ossama 19, named `NN-area-demo.seed.js`.
+22. **Bachelor term (REQ-060). Every requirement that adds courses to a term or counts a term's hours follows it.**
+    The term a student's active `BachelorProject` is added to is the student's *bachelor term*. In that term the schedule
+    holds **only the bachelor project and the courses of its extra-hours request** (at most two core and two humanities:
+    German courses, Seminar, Introduction to Management, Project Management).
+    - The project is the catalogue course `CSEN 6801` Bachelor Project (seed 03 and the evaluation curriculum: 20 hours,
+      semester 8, Winter and Spring, CSEN and DMET). Its hours count towards the 34-hour maximum. It is never one of its own
+      courses and never a draft entry with slots; it is counted as hours.
+    - Its courses are picked only on the Bachelor project page and are requested in bachelor-project mode of
+      `requestExtraHours`. **Every hour of them is an extra hour** (option A, provisional until the PO answers: see
+      "Open questions"), so the "fits within the allowance" rule does not apply to them, and a Coordinator may request them too.
+    - The courses enter the draft only **after the Coordinator approves** the request (REQ-087); processing still waits for
+      the payment choice (REQ-081). No other course can be added in that term: not from the eligible courses (REQ-070), not
+      through the draft (REQ-071, REQ-074), and not with a normal extra-hours request (REQ-083, refused with 409).
+    - A mandatory course (REQ-061/063) in the bachelor term can only be taken as one of the project's courses; otherwise
+      its removal is requested (REQ-064).
+    - The project can be added only while that term's draft holds no courses. A project whose request is withdrawn,
+      rejected, cancelled or refunded is released: the term is a normal term again and a new project can be added.
+    - **How to follow it:** call `bachelorTermOf(studentId, term)` from `server/src/services/bachelorTerm.js`
+      (`docs/SERVER_HELPERS.md`, section 6). It returns `null` for a normal term. Its pure helpers give the draft-save problem
+      (`bachelorAddProblem`), the validation issues (`bachelorTermIssues`, code `BACHELOR_TERM`) and what the panels show
+      (`bachelorTermView`). Already wired into: REQ-063/073 (`advisingCourses.service.js`, `CreditHoursSummary.jsx`),
+      REQ-070 (`eligibleCourses.service.js`, `EligibleCoursesPanel.jsx`), REQ-074/080/081 (`advisingSchedule.service.js`:
+      `saveDraft` and `validateDraft`) and REQ-083/087 (`extraHours.service.js`). **Still to follow when built:** REQ-071 (an
+      "add course" endpoint that does not go through `saveDraft` must call `bachelorAddProblem`), REQ-079 (the validation
+      list must keep the `BACHELOR_TERM` issues of `validateDraft`, or call `bachelorTermIssues`), and any later feature
+      that adds a course to a term or counts its hours (for example slot assignment, REQ-076).
 
 ## Open questions (decide once, then update constants and this file)
+
+- Bachelor project courses (REQ-060, asked to the PO): are ALL their hours extra hours (option A), or only the hours above
+  the allowance once the project's hours are counted (option B)? The code follows A (decision 22); every place is marked
+  `ASSUMPTION (REQ-060, PO not answered yet)` in `extraHours.service.js` and `bachelorProject.service.js`.
 
 - Student ID format: the workbook says `XX-XXXX` but its example is `64-12345`. The code accepts 4 or 5 digits after the dash (`STUDENT_ID_REGEX`).
 - Course majors: `Course.majors` and `recommendedSemesters[].major` use `MAJORSCODE` (`CSEN`, `DMET`), while `Student.major` uses `MAJORS` (`CS`, `DMET`). Decide whether to merge them into one constant.

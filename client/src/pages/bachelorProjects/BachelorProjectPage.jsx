@@ -160,7 +160,12 @@ export default function BachelorProjectPage() {
               { label: 'Extra courses', value: project.courses.map((c) => c.courseCode).join(', ') || 'None' },
               {
                 label: 'Extra hours request',
-                value: project.extraHours ? <StatusChip status={project.extraHours.status ?? 'unknown'} /> : '—',
+                value: project.extraHours ? (
+                  // after approval the settlement says where it stands (awaiting payment choice, paid, ...)
+                  <StatusChip status={project.extraHours.settlementStatus ?? project.extraHours.status ?? 'unknown'} />
+                ) : (
+                  '—'
+                ),
               },
             ]}
           />
@@ -181,6 +186,11 @@ export default function BachelorProjectPage() {
               ))}
             </TextField>
 
+            {view.draftMessage && (
+              <InlineAlert severity="warning" title="The draft already has courses">
+                {view.draftMessage}
+              </InlineAlert>
+            )}
             {view.optionsMessage && <InlineAlert severity="info">{view.optionsMessage}</InlineAlert>}
             {!view.optionsMessage && options.length === 0 && (
               <InlineAlert severity="info">
@@ -216,7 +226,7 @@ export default function BachelorProjectPage() {
             </Typography>
 
             <Stack direction="row" spacing={1.5}>
-              <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy}>
+              <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy || Boolean(view.draftMessage)}>
                 Add bachelor project
               </Button>
               <Button onClick={cancel} disabled={busy}>

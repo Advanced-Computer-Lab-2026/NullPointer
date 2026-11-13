@@ -2,11 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
-import { requestExtraHours } from '../src/services/extraHours.service.js';
+import { getRequestOptions, requestExtraHours } from '../src/services/extraHours.service.js';
+import { bachelorTermOf } from '../src/services/bachelorTerm.js';
 import { ROLES } from '../src/config/constants.js';
-import { IDS, world, asAdvisor } from './helpers/extraHoursWorld.js';
+import { IDS, world, chain, storedRequest, asAdvisor, asCoordinator } from './helpers/extraHoursWorld.js';
 
 // REQ-060: the bachelor-project mode of requestExtraHours. Same mocks as extraHours.request.test.js.
+// bachelorTermOf is mocked: null (a normal term) unless a test gives the student a bachelor term.
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), find: vi.fn(), updateOne: vi.fn() } }));
@@ -72,5 +78,68 @@ describe('requestExtraHours in bachelor-project mode (REQ-060)', () => {
       .send({ courseIds: [IDS.newCourse], bachelorProject: true, projectHours: 20 });
     expect(sneaky.status).toBe(400);
     expect(ExtraHoursRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+// The bachelor term rule (docs/schema.md, "Bachelor term"): every extra course of that term goes through the project
+const BACHELOR_TERM = {
+  projectId: 'p1',
+  projectHours: 20,
+  courseCodes: ['CSEN 701'],
+  requestStatus: 'pending',
+  approved: false,
+  allowedCodes: [],
+};
+
+describe('normal extra-hours requests in the bachelor term (REQ-060)', () => {
+  it('refuses a normal request, and its course list, in the student bachelor term', async () => {
+    world({ draftHours: 28 });
+    bachelorTermOf.mockResolvedValue(BACHELOR_TERM);
+    await expect(requestExtraHours(advisor, '64-10001', input)).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringMatching(/bachelor term: extra courses are picked on the Bachelor project page/),
+    });
+    await expect(getRequestOptions(advisor, '64-10001', { termId: IDS.term })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(ExtraHoursRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse the bachelor project its own request', async () => {
+    world({ draftHours: 0 });
+    bachelorTermOf.mockResolvedValue(BACHELOR_TERM);
+    await requestExtraHours(advisor, '64-10001', input, bachelor);
+    expect(ExtraHoursRequest.create).toHaveBeenCalledTimes(1);
+    expect(bachelorTermOf).not.toHaveBeenCalled();
+  });
+});
+
+describe('approving a bachelor-project request (REQ-060 with REQ-087)', () => {
+  const DECIDE = `/api/extra-hours/${IDS.request}/decision`;
+  const stored = (overrides) => {
+    const doc = { ...storedRequest(), student: IDS.student, term: IDS.term, requestedBy: IDS.advisor, ...overrides };
+    ExtraHoursRequest.findOne.mockReturnValue(chain(doc));
+    ExtraHoursRequest.findOneAndUpdate.mockReturnValue(chain({ ...doc, status: 'approved' }));
+  };
+  const approve = () =>
+    request(app).post(DECIDE).set('Authorization', asCoordinator()).send({ decision: 'approved', note: 'ok' });
+
+  beforeEach(() => bachelorTermOf.mockResolvedValue(null));
+
+  it('checks the 34-hour maximum again with the project hours stored on the request', async () => {
+    world({ draftHours: 12 }); // 12 + 3 + 20 project hours = 35
+    stored({ bachelorProject: true, projectHours: 20 });
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/absolute maximum is 34.*Reject the request instead/);
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('approves the same request when it fits under 34 with the project hours', async () => {
+    world({ draftHours: 0 }); // 3 + 20 = 23
+    stored({ bachelorProject: true, projectHours: 20 });
+    const res = await approve();
+    expect(res.status).toBe(200);
+    expect(ExtraHoursRequest.findOneAndUpdate).toHaveBeenCalledTimes(1);
   });
 });

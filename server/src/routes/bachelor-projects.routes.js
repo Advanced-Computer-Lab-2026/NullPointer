@@ -4,7 +4,8 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/bachelorProject.controller.js';
-import { ROLES, STUDENT_ID_REGEX, TERM_SEASONS } from '../config/constants.js';
+import { ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
+import { BACHELOR_PROJECT_SEASONS } from '../services/bachelorTerm.js';
 
 // Mounted automatically at /api/bachelor-projects (REQ-060). Owner: Abdulrahman Mohamed.
 const router = Router();
@@ -22,12 +23,9 @@ const studentIdRule = Joi.string()
     'any.required': 'Student ID is required',
   });
 
-const BACHELOR_PROJECT_SEASONS = TERM_SEASONS.filter(
-  (season) => season !== 'Summer',
-);
 const season = Joi.string()
   .valid(...BACHELOR_PROJECT_SEASONS)
-  .messages({ 'any.only': 'Choose Winter or Spring' }); // Summer is refused by the service
+  .messages({ 'any.only': 'Choose Winter or Spring' });
 
 const studentParams = Joi.object({ studentId: studentIdRule });
 const seasonQuery = Joi.object({ season });

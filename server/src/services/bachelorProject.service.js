@@ -1,19 +1,23 @@
 import AcademicRecord from '../models/AcademicRecord.js';
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
-import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import Student from '../models/Student.js';
 import Term from '../models/Term.js';
 import BachelorProject from '../models/BachelorProject.js';
-import {
-  EXTRA_HOURS_DECISION,
-  MAJOR_TO_CATALOGUE,
-  ROLES,
-  SETTLEMENT_STATUS,
-  STUDENT_ID_REGEX,
-  TERM_SEASONS,
-} from '../config/constants.js';
+import { MAJOR_TO_CATALOGUE, ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getRequestOptions, requestExtraHours } from './extraHours.service.js';
+import { findOpenAdvisingTerm } from './termLookup.js';
+import {
+  BACHELOR_PROJECT_COURSE_CODE,
+  BACHELOR_PROJECT_SEASONS,
+  isProjectCourse,
+  projectCourseHours,
+  projectStanding,
+} from './bachelorTerm.js';
+
+// The release rule lives in bachelorTerm.js (shared with the draft, hours and extra-hours services)
+export { BACHELOR_PROJECT_COURSE_CODE, isActiveRequest, isProjectActive } from './bachelorTerm.js';
 
 // The English courses of the curriculum sheet ("MET and DMET Curriculum"). All of them, RPW included, must be passed.
 export const ENGLISH_COURSE_CODES = ['AS 102', 'SM 101', 'CPS 402', 'RPW 401'];
@@ -105,22 +109,19 @@ export async function getBachelorProjectEligibility(student) {
 
 
 // ---------------------------------------------------------------------------------------------------------------
-// REQ-060: add the bachelor project (Winter or Spring) and up to four courses with it
+// REQ-060: add the bachelor project (Winter or Spring) and up to four courses with it.
+// The term it is added to becomes the student's bachelor term (bachelorTerm.js, docs/schema.md "Bachelor term").
 // ---------------------------------------------------------------------------------------------------------------
 
 export const MAX_CORE_COURSES = 2;
 export const MAX_HUMANITIES_COURSES = 2;
-// The project is taken in Winter or Spring (the first two entries of TERM_SEASONS)
-const [WINTER, SPRING] = TERM_SEASONS;
-// The bachelor project is itself a catalogue course: its credit hours count towards the 34-hour maximum (REQ-060)
-export const BACHELOR_PROJECT_COURSE_CODE = 'CSEN 6801';
-
 
 // The workbook lists the humanities: German courses, Seminar, Introduction to Management and Project Management.
 // The catalogue types some of them as core (Seminar, Introduction to Management), so they are matched by name.
 const HUMANITIES_NAMES = [/^german\b/i, /^seminar$/i, /^introduction to management$/i, /^project management$/i];
 
 export const courseGroup = (course) => {
+  if (isProjectCourse(course?.code ?? '')) return null; // the project is never one of its own courses
   if (HUMANITIES_NAMES.some((re) => re.test(String(course?.name ?? '').trim()))) return 'humanities';
   return course?.type === 'core' ? 'core' : null;
 };
@@ -130,6 +131,10 @@ export function checkProjectCourses(courses) {
   const problems = [];
   const items = [];
   for (const course of courses) {
+    if (isProjectCourse(course.code)) {
+      problems.push(`${course.code} is the bachelor project itself, so it cannot be picked as one of its courses`);
+      continue;
+    }
     const group = courseGroup(course);
     if (!group) {
       problems.push(
@@ -149,22 +154,6 @@ export function checkProjectCourses(courses) {
   return { problems, items };
 }
 
-// A project added together with an extra-hours request only stands while that request stands.
-// Same idea as ACTIVE in extraHours.service.js: pending or approved, and not cancelled or refunded later.
-export const isActiveRequest = (request) =>
-  [EXTRA_HOURS_DECISION.PENDING, EXTRA_HOURS_DECISION.APPROVED].includes(request?.status) &&
-  ![SETTLEMENT_STATUS.CANCELLED, SETTLEMENT_STATUS.REFUNDED].includes(request?.settlement?.status);
-
-async function standingOf(project) {
-  const request = project.extraHoursRequest
-    ? await ExtraHoursRequest.findById(project.extraHoursRequest, 'status settlement').lean()
-    : null;
-  const active = project.extraHoursRequest ? Boolean(request) && isActiveRequest(request) : true;
-  return { request, active };
-}
-
-export const isProjectActive = async (project) => (await standingOf(project)).active;
-
 async function advisingStudentByCode(studentId) {
   const code = typeof studentId === 'string' ? studentId.trim() : '';
   if (!STUDENT_ID_REGEX.test(code)) throw ApiError.badRequest('Enter a student ID like 64-10001');
@@ -175,11 +164,31 @@ async function advisingStudentByCode(studentId) {
   return student;
 }
 
-// ASSUMPTION: "Winter or Spring" means the most recent term of that season. null when that season has no term yet.
-async function findTermForSeason(season) {
-  if (![WINTER, SPRING].includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
-  return Term.findOne({ season }).sort({ termStart: -1 }).lean();
+// The term the project is taken in: the term open for advising when it is of that season, otherwise the next term of
+// that season that has not started yet. Never a past term. null when that season has no such term yet.
+export async function findTermForSeason(season) {
+  if (!BACHELOR_PROJECT_SEASONS.includes(season)) throw ApiError.badRequest('Choose Winter or Spring');
+  const open = await findOpenAdvisingTerm();
+  if (open?.season === season) return open;
+  return Term.findOne({ season, termStart: { $gt: new Date() } })
+    .sort({ termStart: 1 })
+    .lean();
 }
+
+const termLabel = (term) => `${term.season} ${term.academicYear}`;
+
+// The courses already in the student's draft for that term. The bachelor term holds only the project's courses, so a
+// project cannot be added on top of them.
+async function draftCourseCodes(student, term) {
+  if (!term) return [];
+  const schedule = await AdvisingSchedule.findOne({ student: student._id, term: term._id }, 'entries').lean();
+  return [...new Set((schedule?.entries ?? []).map((e) => e.courseCode))];
+}
+
+const draftMessageFor = (term, codes) =>
+  codes.length
+    ? `The ${termLabel(term)} draft already holds ${codes.join(', ')}. In the bachelor term the schedule holds only the project's courses, so remove them from the draft first, then pick them here.`
+    : null;
 
 const presentProject = (project, request = null) =>
   project && {
@@ -192,17 +201,6 @@ const presentProject = (project, request = null) =>
       : null,
   };
 
-async function bachelorProjectHours() {
-  const project = await Course.findOne({ code: BACHELOR_PROJECT_COURSE_CODE })
-    .collation({ locale: 'en', strength: 2 }) // the same collation as CODE_COLLATION in utils/courseCode.js
-    .select('creditHours')
-    .lean();
-  if (!project) {
-    throw ApiError.notFound(`The bachelor project course ${BACHELOR_PROJECT_COURSE_CODE} is not in the catalogue`);
-  }
-  return project.creditHours;
-}
-
 // GET: the student's eligibility, their project if any, and the courses that can be picked for a season
 export async function getBachelorProjectView(viewer, studentId, { season } = {}) {
   const student = await advisingStudentByCode(studentId);
@@ -211,16 +209,18 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
     BachelorProject.findOne({ student: student._id }).populate('term', 'academicYear season').lean(),
   ]);
 
-  const standing = found ? await standingOf(found) : null;
+  const standing = found ? await projectStanding(found) : null;
   const project = standing?.active ? found : null; // a released project is not shown
 
   let courseOptions = [];
   let optionsMessage = null;
+  let draftMessage = null;
   if (!project && season) {
     const term = await findTermForSeason(season);
     if (!term) {
       optionsMessage = `No ${season} term has been set up yet, so extra courses cannot be picked for ${season}. The project can still be added without courses.`;
     } else {
+      draftMessage = draftMessageFor(term, await draftCourseCodes(student, term));
       try {
         // Eslam's list: offered, not passed, not already scheduled
         const options = await getRequestOptions(viewer, student.studentId, {
@@ -230,10 +230,9 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
         const types = await Course.find({ _id: { $in: options.courses.map((c) => c.id) } }, 'type').lean();
         const typeOf = new Map(types.map((c) => [String(c._id), c.type]));
         courseOptions = options.courses
-          .map((c) => ({ ...c, group: courseGroup({ name: c.name, type: typeOf.get(c.id) }) }))
+          .map((c) => ({ ...c, group: courseGroup({ code: c.code, name: c.name, type: typeOf.get(c.id) }) }))
           .filter((c) => c.group);
       } catch (err) {
-        // Only the assigned advisor may request extra hours (Eslam's rule): others can still add the project itself
         if (!(err instanceof ApiError)) throw err;
         optionsMessage = err.message;
       }
@@ -246,6 +245,7 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
     project: presentProject(project, standing?.request),
     courseOptions,
     optionsMessage,
+    draftMessage,
   };
 }
 
@@ -262,18 +262,19 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
   }
 
   const existing = await BachelorProject.findOne({ student: student._id }).lean();
-  if (existing) {
-    if (await isProjectActive(existing)) throw ApiError.conflict('This student already has a bachelor project');
-    // released: its extra-hours request was withdrawn, rejected or cancelled, so the student can be given a new one
-    await BachelorProject.deleteOne({ _id: existing._id });
+  if (existing && (await projectStanding(existing)).active) {
+    throw ApiError.conflict('This student already has a bachelor project');
   }
 
   const term = await findTermForSeason(season);
 
   const ids = [...new Set(courseIds.map(String))];
   if (ids.length && !term) {
-    throw ApiError.notFound(`No ${season} term has been set up yet, so extra courses cannot be requested`);
+    throw ApiError.badRequest(`No ${season} term has been set up yet, so extra courses cannot be requested`);
   }
+  const draftMessage = draftMessageFor(term, await draftCourseCodes(student, term));
+  if (draftMessage) throw ApiError.conflict(draftMessage);
+
   const courses = ids.length ? await Course.find({ _id: { $in: ids } }, 'code name type').lean() : [];
   if (courses.length !== ids.length) throw ApiError.badRequest('One of the courses was not found');
   const { problems, items } = checkProjectCourses(courses);
@@ -287,8 +288,12 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
   let request = null;
   if (ids.length) {
     // ASSUMPTION (REQ-060, PO not answered yet): all bachelor-project course hours are extra hours (option A).
-    // Eslam's requestExtraHours takes the project's own hours in bachelor-project mode (his change, see the message to him).
-    const projectHours = await bachelorProjectHours();
+    // The project's own hours count towards the 34-hour maximum, so they come from the catalogue course.
+    const projectHours = await projectCourseHours();
+    if (projectHours === null) {
+      throw ApiError.notFound(`The bachelor project course ${BACHELOR_PROJECT_COURSE_CODE} is not in the catalogue`);
+    }
+    // A released project's old request is withdrawn, rejected, cancelled or refunded, so it does not block this one
     request = await requestExtraHours(
       viewer,
       student.studentId,
@@ -296,6 +301,9 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
       { bachelorProject: true, projectHours },
     );
   }
+
+  // released: its extra-hours request no longer stands, so the new project replaces it
+  if (existing) await BachelorProject.deleteOne({ _id: existing._id });
 
   const project = await BachelorProject.create({
     student: student._id,
@@ -306,5 +314,5 @@ export async function createBachelorProject(viewer, { studentId, season, courseI
     createdBy: viewer._id,
   });
 
-  return presentProject({ ...project.toObject(), term });
+  return presentProject({ ...project.toObject(), term }, request);
 }
