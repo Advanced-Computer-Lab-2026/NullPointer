@@ -16,6 +16,7 @@ import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
 import { isAdvisingOpen } from './preference.service.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
+import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
 
 // REQ-063: choose the mandatory courses of an advising student's schedule.
 // REQ-073: the credit hours the advisor can see while building it (the allowance comes from here, the rest is
@@ -213,7 +214,7 @@ async function scheduleContext(viewer, studentId, termId) {
   return { student, term, schedule };
 }
 
-function present(student, term, schedule, { candidates, removed }) {
+function present(student, term, schedule, { candidates, removed }, bachelor = null) {
   const selected = new Set((schedule.mandatoryCourses ?? []).map(codeKey));
   const rows = candidates.map((course) => ({
     courseCode: course.courseCode,
@@ -247,13 +248,20 @@ function present(student, term, schedule, { candidates, removed }) {
       courseName: course.courseName,
       creditHours: course.creditHours,
     })),
+    // REQ-060: in the bachelor term the project uses `projectHours` and every other course is an extra hour
+    // (docs/schema.md, "Bachelor term"); null in a normal term
+    bachelorProject: bachelorTermView(bachelor),
   };
 }
 
 // GET: the mandatory candidates with the ones already chosen, the allowance and the removal requests.
 export async function getAdvisingCourses(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await scheduleContext(viewer, studentId, termId);
-  return present(student, term, schedule, await mandatoryCandidatesFor(student, term));
+  const [found, bachelor] = await Promise.all([
+    mandatoryCandidatesFor(student, term),
+    bachelorTermOf(student._id, term),
+  ]);
+  return present(student, term, schedule, found, bachelor);
 }
 
 // PUT (REQ-063): choose which mandatory candidates the schedule includes. Replaces the earlier choice.
@@ -325,5 +333,5 @@ export async function saveMandatoryCourses(viewer, studentId, { termId, courseCo
   if (!saved) {
     throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
   }
-  return present(student, term, saved, found);
+  return present(student, term, saved, found, await bachelorTermOf(student._id, term));
 }

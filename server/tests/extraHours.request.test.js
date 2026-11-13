@@ -9,6 +9,11 @@ import { IDS, world, asAdvisor, asCoordinator, asStudent, tokenFor } from './hel
 
 // REQ-083: an Advisor requests extra credit hours for an assigned advising student (and REQ-120: the Coordinators hear
 // about it). Models are mocked, so no database is needed; helpers/extraHoursWorld.js answers every query.
+// REQ-060: no student here has a bachelor term (bachelorTerm.js reads BachelorProject, which is not mocked)
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), find: vi.fn(), updateOne: vi.fn() } }));
