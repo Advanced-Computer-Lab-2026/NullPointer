@@ -7,7 +7,7 @@ const TONES = {
   ],
   warning: [
     'pending', 'pending approval', 'awaiting payment choice', 'change request pending', 'swap request open',
-    'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'reopened',
+    'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'deferred', 'reopened',
     'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting', 'needs reconnect',
   ],
   error: [
