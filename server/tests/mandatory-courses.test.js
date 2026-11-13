@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
@@ -15,9 +15,15 @@ import {
   scheduleHours,
 } from '../src/services/advisingCourses.service.js';
 import { signToken } from '../src/utils/jwt.js';
+import { bachelorTermOf } from '../src/services/bachelorTerm.js';
 
 // REQ-063 (choose the mandatory courses) and REQ-073 (the allowance the hours summary uses).
 // The models and the term lookup are mocked, so these tests need no database.
+// REQ-060: no student here has a bachelor term (bachelorTerm.js reads BachelorProject, which is not mocked)
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), updateOne: vi.fn() } }));
@@ -426,5 +432,36 @@ describe('REQ-061/063 mandatory courses come first and stay in the schedule', ()
       entries: [entry('CSEN 301', 'o1'), entry('MATH 201', 'o2')],
     });
     expect(mandatoryCourseIssues(schedule, term, catalogue)).toEqual([]);
+  });
+});
+
+// REQ-060: the hours summary of the bachelor term shows the project's hours and its courses
+// (docs/schema.md, "Bachelor term"); a normal term has no bachelorProject.
+describe('REQ-073 hours in the bachelor term (REQ-060)', () => {
+  afterEach(() => bachelorTermOf.mockResolvedValue(null));
+
+  it('has no bachelor project in a normal term', async () => {
+    const res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.body.data.bachelorProject).toBeNull();
+  });
+
+  it('gives the project hours and its courses in the bachelor term', async () => {
+    bachelorTermOf.mockResolvedValue({
+      projectId: 'p1',
+      projectHours: 20,
+      courseCodes: ['CSEN 301'],
+      requestStatus: 'approved',
+      approved: true,
+      allowedCodes: ['CSEN 301'],
+    });
+    const res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data.bachelorProject).toMatchObject({
+      courseCode: 'CSEN 6801',
+      projectHours: 20,
+      courseCodes: ['CSEN 301'],
+      approved: true,
+    });
+    expect(bachelorTermOf).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ _id: TERM_ID }));
   });
 });

@@ -27,6 +27,9 @@ const rows = [
   ['CSEN 802', 'Computer Vision', 6, 3, 1, 2, 'elective', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, ['Spring'], ['CSEN 301']],
   ['HUMA 101', 'Ethics in Technology', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 1, DMET: 1 }, ALL_SEASONS, []],
   ['HUMA 201', 'Academic Writing', 3, 2, 1, 0, 'huma', ['CSEN', 'DMET'], { CSEN: 2, DMET: 2 }, ALL_SEASONS, []],
+  // REQ-060: the bachelor project is a catalogue course of semester 8, taken in Winter or Spring. Its 20 credit hours
+  // (2 lecture + 18 lab, the same values as seed 14) count towards the 34-hour maximum (services/bachelorTerm.js).
+  ['CSEN 6801', 'Bachelor Project', 20, 2, 0, 18, 'core', ['CSEN', 'DMET'], { CSEN: 8, DMET: 8 }, WS, ['CSEN 301']],
 ];
 
 export const courses = rows.map(

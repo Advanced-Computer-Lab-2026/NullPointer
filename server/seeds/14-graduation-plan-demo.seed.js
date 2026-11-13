@@ -51,7 +51,7 @@
 //   CSEN 6733 Applied Machine Learning          every season  4 h   recommended semester 8, needs CSEN 6731 AND 6732
 //   CSEN 6751 Software Security                 every season  4 h   recommended semester 7
 //   CSEN 6752 Secure Systems Project            every season  4 h   recommended semester 8, needs CSEN 6751
-//   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8
+//   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8 (replaces the catalogue one)
 // NOTE: a core catalogue course is part of the remaining courses of EVERY CS student, so other CS students see the
 // scenario courses as remaining until the cleanup removes them.
 //
@@ -96,6 +96,7 @@ import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { CODE_COLLATION } from '../src/utils/courseCode.js';
 import { staffAccounts } from './01-users.seed.js';
 import { termBack } from './05-academic-records.seed.js';
+import { courses as catalogueCourses } from './03-courses.seed.js';
 
 // ---------- courses ----------
 
@@ -181,6 +182,8 @@ export const SCENARIO_COURSES = [
   prerequisiteCourse('CSEN 6751', 'Software Security', 7, ['CSEN 301']),
   prerequisiteCourse('CSEN 6752', 'Secure Systems Project', 8, ['CSEN 6751']),
   // 20 hours: more than a probation term (18), less than a normal one (24).
+  // REQ-060: both catalogues also have CSEN 6801 (Winter and Spring, both majors); this demo replaces it with its
+  // all-season CSEN version while it runs, and its cleanup leaves the catalogue course alone.
   scenarioCourse({
     code: 'CSEN 6801',
     name: 'Bachelor Project',
@@ -937,7 +940,13 @@ export async function cleanup() {
   }
 
   let coursesRemoved = 0;
+  // REQ-060: a course the main catalogue (seed 03) also has, CSEN 6801 Bachelor Project, is not this seed's to remove
+  const catalogueCodes = new Set(catalogueCourses.map((course) => course.code.toLowerCase()));
   for (const { code } of SCENARIO_COURSES) {
+    if (catalogueCodes.has(code.toLowerCase())) {
+      console.log(`  kept ${code}: it belongs to the main catalogue (seed 03)`);
+      continue;
+    }
     if (await AcademicRecord.exists({ courseCode: code })) {
       console.log(`  kept ${code}: another student has a record for it`);
       continue;

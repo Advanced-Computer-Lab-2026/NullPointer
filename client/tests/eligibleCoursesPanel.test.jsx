@@ -244,3 +244,30 @@ describe('EligibleCoursesPanel when the student or term changes', () => {
     expect(screen.getByText('Art history')).toBeTruthy();
   });
 });
+
+// REQ-060: in the student bachelor term the server lists only the project courses and says why
+describe('EligibleCoursesPanel in the bachelor term (REQ-060)', () => {
+  it('shows the bachelor term note above the list', async () => {
+    const message = 'This is the student bachelor term. Only the bachelor project courses can be taken: CSEN 601.';
+    http.get.mockResolvedValue({
+      data: {
+        data: {
+          student: { studentId: '64-10001' },
+          term,
+          bachelorTerm: { message },
+          items: [databases],
+          meta: { page: 1, limit: 20, total: 1, pages: 1 },
+        },
+      },
+    });
+    render(<EligibleCoursesPanel studentId='64-10001' termId='t1' />);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByText('Bachelor term')).toBeTruthy();
+  });
+
+  it('shows no note in a normal term', async () => {
+    render(<EligibleCoursesPanel studentId='64-10001' termId='t1' />);
+    await screen.findByText('Databases');
+    expect(screen.queryByText('Bachelor term')).toBeNull();
+  });
+});
