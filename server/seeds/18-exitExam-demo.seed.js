@@ -1,0 +1,59 @@
+// Demo data for REQ-115: one pending, one approved and one rejected exit-exam request for three advising students.
+// Safe to run twice: a request is created only when that student has none for that course.
+import { EXIT_EXAM_STATUS, ROLES } from '../src/config/constants.js';
+import ExitExamRequest from '../src/models/ExitExamRequest.js';
+import Student from '../src/models/Student.js';
+import User from '../src/models/User.js';
+
+const DEMOS = [
+  { courseCode: 'CSEN 602', status: EXIT_EXAM_STATUS.PENDING, reason: 'One course left to graduate.', note: '' },
+  {
+    courseCode: 'CSEN 603',
+    status: EXIT_EXAM_STATUS.APPROVED,
+    reason: 'Failed twice, all other courses passed.',
+    note: 'Approved. Register for the exit exam this term.',
+  },
+  {
+    courseCode: 'CSEN 604',
+    status: EXIT_EXAM_STATUS.REJECTED,
+    reason: 'The course is offered every term.',
+    note: 'Not enough grounds: please retake the course in the next term.',
+  },
+];
+
+export default async function seed() {
+  const coordinator = await User.findOne({ role: ROLES.COORDINATOR, isActive: true });
+  if (!coordinator) throw new Error('Run the user seeds first');
+
+  const users = await User.find({ role: ROLES.ADVISING_STUDENT, isActive: true }, '_id').sort({ email: 1 }).lean();
+  const students = await Student.find({ user: { $in: users.map((u) => u._id) }, advisor: { $ne: null } })
+    .sort({ studentId: 1 })
+    .limit(DEMOS.length)
+    .lean();
+
+  let created = 0;
+  for (const [index, student] of students.entries()) {
+    const demo = DEMOS[index];
+    if (await ExitExamRequest.exists({ student: student._id, courseCode: demo.courseCode })) continue;
+
+    const decided = demo.status !== EXIT_EXAM_STATUS.PENDING;
+    const requestedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const decidedAt = new Date();
+    await ExitExamRequest.create({
+      student: student._id,
+      advisor: student.advisor,
+      courseCode: demo.courseCode,
+      reason: demo.reason,
+      status: demo.status,
+      decidedBy: decided ? coordinator._id : null,
+      decidedAt: decided ? decidedAt : null,
+      responseNote: decided ? demo.note : '',
+      history: [
+        { status: EXIT_EXAM_STATUS.PENDING, by: student.advisor, at: requestedAt, note: '' },
+        ...(decided ? [{ status: demo.status, by: coordinator._id, at: decidedAt, note: demo.note }] : []),
+      ],
+    });
+    created += 1;
+  }
+  console.log(`  exit-exam demo requests: ${created} created`);
+}
