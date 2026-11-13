@@ -16,6 +16,7 @@ vi.mock('../src/api/advisor', () => ({ getAdvisorDropdownData: vi.fn() }));
 const REQUEST = {
   _id: 'request-1',
   student: { fullName: 'Mona Ali', studentId: '64-12345' },
+  advisor: { fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
   courseCode: 'CSEN 704',
   slotType: 'lab',
   currentSlot: {
@@ -56,6 +57,7 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
   it('renders the staff-visible request with student, slot and status information', async () => {
     renderPage();
     expect(await screen.findByText('Mona Ali (64-12345)')).toBeTruthy();
+    expect(screen.getByText('Hana Adel')).toBeTruthy();
     expect(screen.getByText('CSEN 704')).toBeTruthy();
     expect(screen.getByText('Lab')).toBeTruthy();
     expect(screen.getByText('Tuesday 10:00-11:30, C5.201 (group 2)')).toBeTruthy();

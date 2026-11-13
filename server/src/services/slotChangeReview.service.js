@@ -101,10 +101,12 @@ export async function listSlotChangeReviews(
 
   // Only the students and offerings on this page are read, so a coordinator does not load every student.
   const students = await Student.find({ _id: { $in: items.map((item) => item.student) } })
-    .select('_id user studentId')
+    .select('_id user studentId advisor')
     .lean();
   const [users, offerings] = await Promise.all([
-    User.find({ _id: { $in: students.map((student) => student.user) } })
+    User.find({
+      _id: { $in: students.flatMap((student) => [student.user, student.advisor]).filter(Boolean) },
+    })
       .select('fullName email')
       .lean(),
     offeringsById(items.map((item) => item.offering)),
@@ -116,6 +118,7 @@ export async function listSlotChangeReviews(
     items: items.map((item) => {
       const student = studentById.get(String(item.student));
       const user = student ? userById.get(String(student.user)) : null;
+      const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
       return {
         _id: item._id,
         student: student
@@ -124,6 +127,13 @@ export async function listSlotChangeReviews(
               studentId: student.studentId,
               fullName: user?.fullName ?? '',
               email: user?.email ?? '',
+            }
+          : null,
+        advisor: student?.advisor
+          ? {
+              _id: student.advisor,
+              fullName: advisor?.fullName ?? '',
+              email: advisor?.email ?? '',
             }
           : null,
         courseCode: item.courseCode,

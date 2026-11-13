@@ -49,8 +49,18 @@ const loginAs = (role) => {
   return `Bearer ${signToken({ _id: VIEWER_ID, email: 'staff@guc.edu.eg', fullName: 'Staff', role })}`;
 };
 
-const assignedStudent = { _id: ASSIGNED_STUDENT_ID, user: ASSIGNED_USER_ID, studentId: '64-10001' };
-const otherStudent = { _id: OTHER_STUDENT_ID, user: OTHER_USER_ID, studentId: '64-10002' };
+const assignedStudent = {
+  _id: ASSIGNED_STUDENT_ID,
+  user: ASSIGNED_USER_ID,
+  studentId: '64-10001',
+  advisor: VIEWER_ID,
+};
+const otherStudent = {
+  _id: OTHER_STUDENT_ID,
+  user: OTHER_USER_ID,
+  studentId: '64-10002',
+  advisor: VIEWER_ID,
+};
 const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
   _id: REQUEST_ID,
   student,
@@ -71,11 +81,19 @@ beforeEach(() => {
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
   SlotChangeRequest.distinct.mockResolvedValue(['DMET 704', 'CSEN 704']);
-  User.find.mockReturnValue(
-    chain([
-      { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
-      { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
-    ]),
+  User.find.mockImplementation((filter) =>
+    chain(
+      filter.fullName
+        ? [
+            { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+            { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
+          ]
+        : [
+            { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+            { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
+            { _id: VIEWER_ID, fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
+          ],
+    ),
   );
   Offering.find.mockReturnValue(
     chain([
@@ -124,6 +142,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
           status: 'pending',
           preferenceNote: 'Tuesday afternoon',
           student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+          advisor: { fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
           currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201', groupNumber: 2 },
         },
       ],
@@ -142,6 +161,10 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(response.body.data.items[0].student).toMatchObject({
       studentId: '64-10002',
       fullName: 'Mona Adel',
+    });
+    expect(response.body.data.items[0].advisor).toMatchObject({
+      fullName: 'Staff Advisor',
+      email: 'staff@guc.edu.eg',
     });
   });
 

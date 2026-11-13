@@ -119,6 +119,7 @@ export default function SlotChangeReviewsPage() {
     `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
   const columns = [
     { key: 'student', header: 'Student', render: (row) => studentText(row.student) },
+    { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.fullName || 'Unassigned' },
     { key: 'courseCode', header: 'Course' },
     {
       key: 'slotType',
