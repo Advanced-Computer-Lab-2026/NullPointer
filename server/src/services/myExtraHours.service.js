@@ -1,12 +1,14 @@
 import FinancialRecord from '../models/FinancialRecord.js';
 import Student from '../models/Student.js';
+import { FINANCIAL_RECORD_STATUS } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { paginate } from '../utils/pagination.js';
 // The history populates request -> term, so both models must be registered even though they are not used by name.
 import '../models/ExtraHoursRequest.js';
 import '../models/Term.js';
 
-// REQ-097: an advising student views their extra-hours payment and deferred-charge history. Owner: Omar Ahmed.
+// REQ-097: an advising student views their extra-hours payment and deferred-charge history. REQ-094: they view a
+// payment receipt or a deferred-payment confirmation (downloaded as a PDF by receiptPdf.service.js). Owner: Omar Ahmed.
 // (REQ-088, viewing an approved request, is covered by Eslam's student view with the Decision filter on Approved.)
 
 // Finds the Student profile of the logged-in user.
@@ -61,4 +63,89 @@ export const listMyPaymentHistory = async (userId, { page, limit }) => {
     },
   );
   return { items: items.map(toHistoryItem), meta };
+};
+
+// REQ-094: the two documents a student can view and download. A paid record gives a payment receipt; a deferred record
+// gives a deferred-payment confirmation, which is never called a receipt. Failed and cancelled card attempts have no
+// document; refunded records are decided with REQ-102.
+export const DOCUMENT_KINDS = Object.freeze({
+  RECEIPT: 'payment_receipt',
+  DEFERRAL: 'deferred_payment_confirmation',
+});
+const DOCUMENT_STATUSES = [FINANCIAL_RECORD_STATUS.PAID, FINANCIAL_RECORD_STATUS.DEFERRED];
+
+// One record as its document: who, which request (term, courses, hours), how much, and then either the payment
+// (method, transaction reference, paid on) or the deferral (installment, amount due, confirmation date).
+const toDocument = (record, student) => {
+  const paid = record.status === FINANCIAL_RECORD_STATUS.PAID;
+  const request = record.request;
+  return {
+    id: record._id,
+    kind: paid ? DOCUMENT_KINDS.RECEIPT : DOCUMENT_KINDS.DEFERRAL,
+    title: paid ? 'Payment receipt' : 'Deferred-payment confirmation',
+    status: record.status,
+    option: record.option,
+    amount: record.amount,
+    student: { fullName: student.user?.fullName ?? null, studentId: student.studentId ?? null },
+    request: request
+      ? {
+          id: request._id,
+          term: request.term
+            ? { academicYear: request.term.academicYear, season: request.term.season }
+            : null,
+          courses: (request.courses ?? []).map((course) => ({
+            courseCode: course.courseCode,
+            hours: course.hours,
+            isRepeat: Boolean(course.isRepeat),
+            subtotal: course.subtotal,
+          })),
+          totalHours: request.totalHours ?? null,
+        }
+      : null,
+    payment: paid
+      ? {
+          method: record.method,
+          transactionRef: record.transactionRef,
+          paidAt: record.paidAt ?? record.createdAt,
+        }
+      : null,
+    deferral: paid
+      ? null
+      : {
+          deferredChargeRef: record.deferredChargeRef,
+          installment: {
+            label: record.installment?.label ?? null,
+            dueDate: record.installment?.dueDate ?? null,
+          },
+          amountDue: record.amount,
+          confirmedAt: record.createdAt,
+        },
+  };
+};
+
+// GET /api/my-extra-hours/records/:id (REQ-094): the payment receipt or deferred-payment confirmation of one of the
+// student's records. Another student's record, or one without a document (failed, cancelled, refunded), is 404.
+export const getMyRecordDocument = async (userId, recordId) => {
+  const student = await Student.findOne({ user: userId })
+    .select('_id studentId user')
+    .populate({ path: 'user', select: 'fullName' })
+    .lean();
+  if (!student) throw ApiError.notFound('Student profile not found');
+  const record = await FinancialRecord.findOne({
+    _id: recordId,
+    student: student._id,
+    status: { $in: DOCUMENT_STATUSES },
+  })
+    .populate({
+      path: 'request',
+      select: 'term courses totalHours',
+      populate: { path: 'term', select: 'academicYear season' },
+    })
+    .lean();
+  if (!record) {
+    throw ApiError.notFound(
+      'No payment receipt or deferred-payment confirmation was found for this record',
+    );
+  }
+  return toDocument(record, student);
 };

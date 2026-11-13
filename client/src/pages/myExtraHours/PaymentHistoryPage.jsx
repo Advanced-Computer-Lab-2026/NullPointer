@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Button } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { listMyPaymentHistory } from '../../api/myExtraHours';
 import {
@@ -19,8 +21,13 @@ import {
 } from './format';
 
 // REQ-097 (recipe 4.1, list page): the advising student's extra-hours payments and deferred charges, newest first,
-// each with its settlement option and status, and the term and courses of the request it settles.
+// each with its settlement option and status, and the term and courses of the request it settles. REQ-094: a paid row
+// opens its payment receipt and a deferred row its deferred-payment confirmation.
+// REQ-094: only a payment has a receipt and only a deferral a confirmation; other records have no document.
+const DOCUMENT_LABELS = { paid: 'View receipt', deferred: 'View confirmation' };
+
 export default function PaymentHistoryPage() {
+  const navigate = useNavigate();
   const { page, setPage } = useUrlListState({});
   const [state, setState] = useState({ items: [], meta: null, loading: true, error: '' });
 
@@ -62,6 +69,19 @@ export default function PaymentHistoryPage() {
         if (row.installment)
           return `${row.installment.label}, due ${formatDate(row.installment.dueDate)}`;
         return '-';
+      },
+    },
+    {
+      key: 'document',
+      header: 'Document',
+      render: (row) => {
+        const label = DOCUMENT_LABELS[row.status];
+        if (!label) return '-';
+        return (
+          <Button size="small" onClick={() => navigate(`/extra-hours-payments/${row._id}`)}>
+            {label}
+          </Button>
+        );
       },
     },
   ];

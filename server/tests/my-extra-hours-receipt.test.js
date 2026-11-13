@@ -1,0 +1,306 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import app from '../src/app.js';
+import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
+import Student from '../src/models/Student.js';
+import FinancialRecord from '../src/models/FinancialRecord.js';
+import { signToken } from '../src/utils/jwt.js';
+import {
+  FINANCIAL_RECORD_STATUS,
+  PAYMENT_METHODS,
+  ROLES,
+  SETTLEMENT_OPTIONS,
+} from '../src/config/constants.js';
+import { buildReceiptPdf, receiptFileName } from '../src/services/receiptPdf.service.js';
+
+// REQ-094: an advising student views and downloads a payment receipt or a deferred-payment confirmation.
+// The models are mocked, so no database is needed.
+
+vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
+vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
+vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/FinancialRecord.js', () => ({ default: { findOne: vi.fn() } }));
+
+const BASE = '/api/my-extra-hours/records';
+const id = (n) => new mongoose.Types.ObjectId(n.toString(16).padStart(24, '0'));
+const USER_ID = id(0x901);
+const STUDENT_ID = id(0x501);
+const REQUEST_ID = id(0x701);
+const PAID_ID = id(0x801);
+const DEFERRED_ID = id(0x802);
+
+// A query chain: every builder method returns the chain, and lean() resolves to `value`.
+const chain = (value) => {
+  const query = {};
+  ['select', 'sort', 'populate'].forEach((method) => {
+    query[method] = vi.fn(() => query);
+  });
+  query.lean = vi.fn(async () => value);
+  return query;
+};
+
+const loginAs = (role) => {
+  RevokedToken.exists.mockResolvedValue(null);
+  User.findById.mockResolvedValue({ _id: USER_ID, role, isActive: true });
+  return `Bearer ${signToken({ _id: USER_ID, email: 'x@student.guc.edu.eg', fullName: 'X', role })}`;
+};
+const asStudent = () => loginAs(ROLES.ADVISING_STUDENT);
+
+const populatedRequest = {
+  _id: REQUEST_ID,
+  term: { academicYear: '2026/2027', season: 'Winter' },
+  courses: [
+    { courseCode: 'HUMA 201', hours: 2, isRepeat: false, rate: 800, subtotal: 1600 },
+    { courseCode: 'CSEN 601', hours: 1, isRepeat: true, rate: 800, subtotal: 800 },
+  ],
+  totalHours: 3,
+};
+
+const paidRecord = () => ({
+  _id: PAID_ID,
+  student: STUDENT_ID,
+  request: populatedRequest,
+  option: SETTLEMENT_OPTIONS.PAY_NOW,
+  method: PAYMENT_METHODS.WALLET,
+  amount: 2400,
+  status: FINANCIAL_RECORD_STATUS.PAID,
+  transactionRef: 'WAL-3F9A1C2B7D4E',
+  deferredChargeRef: null,
+  installment: { label: null, dueDate: null },
+  paidAt: new Date('2026-11-13T18:00:00Z'),
+  createdAt: new Date('2026-11-13T18:00:00Z'),
+});
+
+const deferredRecord = () => ({
+  _id: DEFERRED_ID,
+  student: STUDENT_ID,
+  request: populatedRequest,
+  option: SETTLEMENT_OPTIONS.NEXT_INSTALLMENT,
+  method: null,
+  amount: 2400,
+  status: FINANCIAL_RECORD_STATUS.DEFERRED,
+  transactionRef: null,
+  deferredChargeRef: 'DEF-0A1B2C3D4E5F',
+  installment: { label: 'Spring 2027 installment', dueDate: new Date('2027-02-01T00:00:00Z') },
+  paidAt: null,
+  createdAt: new Date('2026-11-10T09:30:00Z'),
+});
+
+// Collects a binary (PDF) response body as a Buffer.
+const binary = (res, callback) => {
+  const chunks = [];
+  res.on('data', (chunk) => chunks.push(chunk));
+  res.on('end', () => callback(null, Buffer.concat(chunks)));
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Student.findOne.mockReturnValue(
+    chain({ _id: STUDENT_ID, studentId: '52-1234', user: { fullName: 'Tarek Wael' } }),
+  );
+});
+
+describe('GET /api/my-extra-hours/records/:id (REQ-094)', () => {
+  it('needs a login', async () => {
+    const res = await request(app).get(`${BASE}/${PAID_ID}`);
+    expect(res.status).toBe(401);
+  });
+
+  it.each([ROLES.NORMAL_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR])(
+    'refuses a %s',
+    async (role) => {
+      const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', loginAs(role));
+      expect(res.status).toBe(403);
+      expect(FinancialRecord.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers 400 for an id that is not a record id', async () => {
+    const res = await request(app).get(`${BASE}/not-an-id`).set('Authorization', asStudent());
+    expect(res.status).toBe(400);
+    expect(FinancialRecord.findOne).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the user has no student profile', async () => {
+    Student.findOne.mockReturnValue(chain(null));
+    const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+    expect(res.status).toBe(404);
+  });
+
+  it('gives a payment receipt with the payment method and transaction reference', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(paidRecord()));
+    const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    const doc = res.body.data;
+    expect(doc).toMatchObject({
+      kind: 'payment_receipt',
+      title: 'Payment receipt',
+      status: 'paid',
+      amount: 2400,
+      student: { fullName: 'Tarek Wael', studentId: '52-1234' },
+      payment: {
+        method: 'wallet',
+        transactionRef: 'WAL-3F9A1C2B7D4E',
+        paidAt: '2026-11-13T18:00:00.000Z',
+      },
+      deferral: null,
+    });
+    expect(doc.request).toMatchObject({
+      term: { academicYear: '2026/2027', season: 'Winter' },
+      totalHours: 3,
+      courses: [
+        { courseCode: 'HUMA 201', hours: 2, isRepeat: false, subtotal: 1600 },
+        { courseCode: 'CSEN 601', hours: 1, isRepeat: true, subtotal: 800 },
+      ],
+    });
+  });
+
+  it("looks only among the student's own paid and deferred records", async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(paidRecord()));
+    await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+    expect(FinancialRecord.findOne).toHaveBeenCalledWith({
+      _id: String(PAID_ID),
+      student: STUDENT_ID,
+      status: { $in: ['paid', 'deferred'] },
+    });
+  });
+
+  it('gives a deferred-payment confirmation with the installment, amount due and confirmation date', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(deferredRecord()));
+    const res = await request(app).get(`${BASE}/${DEFERRED_ID}`).set('Authorization', asStudent());
+
+    expect(res.status).toBe(200);
+    const doc = res.body.data;
+    expect(doc).toMatchObject({
+      kind: 'deferred_payment_confirmation',
+      title: 'Deferred-payment confirmation',
+      status: 'deferred',
+      payment: null,
+      deferral: {
+        deferredChargeRef: 'DEF-0A1B2C3D4E5F',
+        installment: { label: 'Spring 2027 installment', dueDate: '2027-02-01T00:00:00.000Z' },
+        amountDue: 2400,
+        confirmedAt: '2026-11-10T09:30:00.000Z',
+      },
+    });
+    expect(doc.title).not.toMatch(/receipt/i);
+  });
+
+  it("answers 404 for a record without a document or another student's record", async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(null));
+    const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe(
+      'No payment receipt or deferred-payment confirmation was found for this record',
+    );
+  });
+
+  it('still answers when the request was deleted', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain({ ...paidRecord(), request: null }));
+    const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+    expect(res.status).toBe(200);
+    expect(res.body.data.request).toBeNull();
+  });
+});
+
+describe('GET /api/my-extra-hours/records/:id/pdf (REQ-094)', () => {
+  it('needs a login', async () => {
+    const res = await request(app).get(`${BASE}/${PAID_ID}/pdf`);
+    expect(res.status).toBe(401);
+  });
+
+  it('refuses an advisor', async () => {
+    const res = await request(app)
+      .get(`${BASE}/${PAID_ID}/pdf`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+    expect(res.status).toBe(403);
+  });
+
+  it('downloads a payment receipt as a PDF named after the transaction reference', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(paidRecord()));
+    const res = await request(app)
+      .get(`${BASE}/${PAID_ID}/pdf`)
+      .set('Authorization', asStudent())
+      .buffer(true)
+      .parse(binary);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe(
+      'attachment; filename="receipt-WAL-3F9A1C2B7D4E.pdf"',
+    );
+    expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('downloads a deferred-payment confirmation under its own name', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(deferredRecord()));
+    const res = await request(app)
+      .get(`${BASE}/${DEFERRED_ID}/pdf`)
+      .set('Authorization', asStudent())
+      .buffer(true)
+      .parse(binary);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toBe(
+      'attachment; filename="deferred-payment-confirmation-DEF-0A1B2C3D4E5F.pdf"',
+    );
+    expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('answers 404 as JSON when there is no document', async () => {
+    FinancialRecord.findOne.mockReturnValue(chain(null));
+    const res = await request(app).get(`${BASE}/${PAID_ID}/pdf`).set('Authorization', asStudent());
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+  });
+});
+
+describe('REQ-094 receipt PDF', () => {
+  const receipt = {
+    id: String(PAID_ID),
+    kind: 'payment_receipt',
+    title: 'Payment receipt',
+    amount: 2400,
+    student: { fullName: 'Tarek Wael', studentId: '52-1234' },
+    request: {
+      term: { academicYear: '2026/2027', season: 'Winter' },
+      courses: [{ courseCode: 'HUMA 201', hours: 3, isRepeat: false, subtotal: 2400 }],
+      totalHours: 3,
+    },
+    payment: { method: 'gateway', transactionRef: 'pi_3Abc/123', paidAt: new Date() },
+    deferral: null,
+  };
+
+  it('keeps only safe characters in the file name', () => {
+    expect(receiptFileName(receipt)).toBe('receipt-pi_3Abc-123.pdf');
+  });
+
+  it('falls back to the record id when there is no reference', () => {
+    expect(receiptFileName({ ...receipt, payment: { transactionRef: null } })).toBe(
+      `receipt-${PAID_ID}.pdf`,
+    );
+  });
+
+  it('renders a receipt and a confirmation without a request', async () => {
+    const first = await buildReceiptPdf(receipt);
+    expect(first.subarray(0, 5).toString()).toBe('%PDF-');
+    const second = await buildReceiptPdf({
+      ...receipt,
+      kind: 'deferred_payment_confirmation',
+      title: 'Deferred-payment confirmation',
+      request: null,
+      payment: null,
+      deferral: {
+        deferredChargeRef: 'DEF-1',
+        installment: { label: 'Spring 2027 installment', dueDate: new Date() },
+        amountDue: 2400,
+        confirmedAt: new Date(),
+      },
+    });
+    expect(second.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});

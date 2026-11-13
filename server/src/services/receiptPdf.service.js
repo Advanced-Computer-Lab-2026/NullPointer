@@ -1,0 +1,202 @@
+import PDFDocument from 'pdfkit';
+import { PAYMENT_METHODS } from '../config/constants.js';
+import { DOCUMENT_KINDS } from './myExtraHours.service.js';
+
+// REQ-094: renders a payment receipt or a deferred-payment confirmation (getMyRecordDocument) as a PDF buffer. A paid
+// receipt shows the payment method and transaction reference; a deferred-payment confirmation shows the installment,
+// the amount due and the confirmation date, and says plainly that it is not a payment receipt. Owner: Omar Ahmed.
+
+const COLORS = { text: '#1F2937', muted: '#6B7280', border: '#D1D5DB', notice: '#FEF3C7' };
+const METHOD_LABELS = {
+  [PAYMENT_METHODS.WALLET]: 'Wallet',
+  [PAYMENT_METHODS.GATEWAY]: 'Card (online)',
+};
+const LABEL_WIDTH = 170;
+const TIME_ZONE = 'Africa/Cairo';
+
+// 2800 -> "EGP 2,800.00"
+export const formatAmount = (amount) =>
+  `EGP ${Number(amount ?? 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const formatDate = (value) =>
+  value
+    ? new Date(value).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: TIME_ZONE,
+      })
+    : '-';
+
+const formatDateTime = (value) =>
+  value
+    ? `${new Date(value).toLocaleString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: TIME_ZONE,
+      })} (Cairo time)`
+    : '-';
+
+const termLabel = (term) => (term ? `${term.academicYear} ${term.season}` : '-');
+
+// "receipt-WAL-3F9A1C2B7D4E.pdf" or "deferred-payment-confirmation-DEF-3F9A1C2B7D4E.pdf"
+export function receiptFileName(document) {
+  const safe = (value) => String(value ?? '').replace(/[^A-Za-z0-9_-]+/g, '-');
+  return document.kind === DOCUMENT_KINDS.RECEIPT
+    ? `receipt-${safe(document.payment?.transactionRef ?? document.id)}.pdf`
+    : `deferred-payment-confirmation-${safe(document.deferral?.deferredChargeRef ?? document.id)}.pdf`;
+}
+
+// The label and value rows of the document, in order.
+function detailRows(document) {
+  const rows = [
+    ['Student', `${document.student.fullName ?? '-'} (${document.student.studentId ?? '-'})`],
+    ['Term', termLabel(document.request?.term)],
+    ['Extra hours', String(document.request?.totalHours ?? '-')],
+  ];
+  if (document.kind === DOCUMENT_KINDS.RECEIPT) {
+    return [
+      ...rows,
+      ['Amount paid', formatAmount(document.amount)],
+      ['Payment method', METHOD_LABELS[document.payment.method] ?? '-'],
+      ['Transaction reference', document.payment.transactionRef ?? '-'],
+      ['Paid on', formatDateTime(document.payment.paidAt)],
+    ];
+  }
+  return [
+    ...rows,
+    ['Amount due', formatAmount(document.deferral.amountDue)],
+    ['Installment', document.deferral.installment.label ?? '-'],
+    ['Installment due date', formatDate(document.deferral.installment.dueDate)],
+    ['Deferred-charge reference', document.deferral.deferredChargeRef ?? '-'],
+    ['Confirmed on', formatDateTime(document.deferral.confirmedAt)],
+  ];
+}
+
+export function buildReceiptPdf(document, { now = new Date() } = {}) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 50 });
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const left = doc.page.margins.left;
+    const width = doc.page.width - left - doc.page.margins.right;
+    const isReceipt = document.kind === DOCUMENT_KINDS.RECEIPT;
+
+    doc
+      .fillColor(COLORS.text)
+      .font('Helvetica-Bold')
+      .fontSize(18)
+      .text('German University in Cairo', { align: 'center' });
+    doc.fontSize(14).text(document.title, { align: 'center' });
+    doc.moveDown(0.3);
+    doc
+      .font('Helvetica')
+      .fontSize(9)
+      .fillColor(COLORS.muted)
+      .text('Extra credit hours', { align: 'center' });
+    doc.moveDown(1.2);
+
+    // A deferred-payment confirmation must never read as a paid receipt.
+    if (!isReceipt) {
+      const top = doc.y;
+      const text =
+        'This is a deferred-payment confirmation, not a payment receipt. Nothing has been paid yet: the amount ' +
+        'below is due with the installment shown.';
+      doc.font('Helvetica-Bold').fontSize(10);
+      const height = doc.heightOfString(text, { width: width - 20 }) + 16;
+      doc.rect(left, top, width, height).fill(COLORS.notice);
+      doc.fillColor(COLORS.text).text(text, left + 10, top + 8, { width: width - 20 });
+      doc.y = top + height + 14;
+    }
+
+    for (const [label, value] of detailRows(document)) {
+      const y = doc.y;
+      doc.font('Helvetica').fontSize(10).fillColor(COLORS.muted).text(label, left, y, {
+        width: LABEL_WIDTH,
+      });
+      doc
+        .font('Helvetica-Bold')
+        .fillColor(COLORS.text)
+        .text(value, left + LABEL_WIDTH, y, { width: width - LABEL_WIDTH });
+      doc.y = Math.max(doc.y, y + 14) + 4;
+    }
+
+    const courses = document.request?.courses ?? [];
+    if (courses.length) {
+      doc.moveDown(1);
+      doc.font('Helvetica-Bold').fontSize(12).fillColor(COLORS.text).text('Courses', left);
+      doc.moveDown(0.4);
+      const cols = [
+        { label: 'Course', x: left, w: 200, align: 'left' },
+        { label: 'Hours', x: left + 200, w: 80, align: 'right' },
+        { label: 'Type', x: left + 290, w: 80, align: 'left' },
+        { label: 'Subtotal', x: left + 370, w: width - 370, align: 'right' },
+      ];
+      const row = (cells, bold) => {
+        const y = doc.y;
+        doc
+          .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+          .fontSize(10)
+          .fillColor(COLORS.text);
+        cols.forEach((col, i) =>
+          doc.text(String(cells[i]), col.x, y, {
+            width: col.w,
+            align: col.align,
+            lineBreak: false,
+          }),
+        );
+        doc.y = y + 16;
+      };
+      row(
+        cols.map((col) => col.label),
+        true,
+      );
+      doc
+        .moveTo(left, doc.y - 3)
+        .lineTo(left + width, doc.y - 3)
+        .strokeColor(COLORS.border)
+        .stroke();
+      for (const course of courses) {
+        row(
+          [
+            course.courseCode,
+            course.hours,
+            course.isRepeat ? 'Repeated' : 'New',
+            formatAmount(course.subtotal),
+          ],
+          false,
+        );
+      }
+      doc
+        .moveTo(left, doc.y - 3)
+        .lineTo(left + width, doc.y - 3)
+        .strokeColor(COLORS.border)
+        .stroke();
+      row(['Total', document.request.totalHours ?? '', '', formatAmount(document.amount)], true);
+    }
+
+    doc.moveDown(2);
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor(COLORS.muted)
+      .text(
+        `Generated on ${formatDateTime(now)}. No card numbers or security codes are stored or shown.`,
+        left,
+        doc.y,
+        { width, align: 'center' },
+      );
+
+    doc.end();
+  });
+}
