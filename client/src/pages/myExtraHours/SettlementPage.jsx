@@ -67,6 +67,51 @@ const OPTIONS = [
   },
 ];
 
+// What the settled card says for each kind of record: a deferred charge (REQ-092, never called a receipt), a payment
+// (REQ-091) or anything else (failed, cancelled, refunded), which never claims the hours are active.
+function describeRecord(record) {
+  if (record.status === 'deferred') {
+    return {
+      title: 'Deferred charge',
+      description: 'This is a confirmation of a deferred charge, not a payment receipt.',
+      alert: {
+        severity: 'success',
+        text: 'Your extra hours are active. The amount is due with your next installment.',
+      },
+      items: [
+        { label: 'Deferred-charge reference', value: record.deferredChargeRef ?? '-' },
+        { label: 'Amount due', value: formatMoney(record.amount) },
+        { label: 'Installment', value: record.installment?.label ?? '-' },
+        { label: 'Due date', value: formatDate(record.installment?.dueDate) },
+        { label: 'Confirmed on', value: formatDateTime(record.createdAt) },
+      ],
+    };
+  }
+  if (record.status === 'paid') {
+    return {
+      title: 'Payment',
+      description: 'This request is paid in full.',
+      alert: { severity: 'success', text: 'Your extra hours are active. Nothing more is due.' },
+      items: [
+        { label: 'Payment method', value: methodLabel(record.method) },
+        { label: 'Transaction reference', value: record.transactionRef ?? '-' },
+        { label: 'Amount paid', value: formatMoney(record.amount) },
+        { label: 'Paid on', value: formatDateTime(record.paidAt ?? record.createdAt) },
+      ],
+    };
+  }
+  return {
+    title: 'Settlement',
+    description: undefined,
+    alert: null,
+    items: [
+      { label: 'Reference', value: record.transactionRef ?? record.deferredChargeRef ?? '-' },
+      { label: 'Amount', value: formatMoney(record.amount) },
+      { label: 'Recorded on', value: formatDateTime(record.createdAt) },
+    ],
+  };
+}
+
 // Where the settlement is: no choice yet -> step 1; a saved choice -> step 2 (confirm); settled -> done.
 function progress(settlement) {
   if (settlement.status !== AWAITING) return STEPS.length;
@@ -128,6 +173,7 @@ export default function SettlementPage() {
   const selected = picked ?? settlement.option ?? '';
   const changed = selected !== '' && selected !== settlement.option;
   const walletCovers = payment ? payment.walletBalance >= request.totalCost : false;
+  const recordView = record ? describeRecord(record) : null;
 
   const saveChoice = async () => {
     setSaving(true);
@@ -194,8 +240,6 @@ export default function SettlementPage() {
     { key: 'rate', header: 'Price per hour', align: 'right', render: (c) => formatMoney(c.rate) },
     { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
   ];
-
-  const paid = record && record.status === 'paid';
 
   return (
     <PageContainer>
@@ -369,12 +413,8 @@ export default function SettlementPage() {
 
       {record && (
         <SectionCard
-          title={paid ? 'Payment' : 'Deferred charge'}
-          description={
-            paid
-              ? 'Your payment for these extra hours.'
-              : 'This is a confirmation of a deferred charge, not a payment receipt.'
-          }
+          title={recordView.title}
+          description={recordView.description}
           actions={
             <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
               View payment history
@@ -382,34 +422,15 @@ export default function SettlementPage() {
           }
         >
           <Stack spacing={2}>
-            <InlineAlert severity="success">
-              {paid
-                ? 'Your extra hours are active. The payment is complete.'
-                : 'Your extra hours are active. The amount is due with your next installment.'}
-            </InlineAlert>
+            {recordView.alert && (
+              <InlineAlert severity={recordView.alert.severity}>{recordView.alert.text}</InlineAlert>
+            )}
             <DetailsList
-              items={
-                paid
-                  ? [
-                      { label: 'Status', value: <StatusChip status={record.status} /> },
-                      { label: 'Paid with', value: methodLabel(record.method) },
-                      { label: 'Reference', value: record.transactionRef ?? '-' },
-                      { label: 'Amount paid', value: formatMoney(record.amount) },
-                      { label: 'Paid on', value: formatDateTime(record.paidAt) },
-                    ]
-                  : [
-                      { label: 'Status', value: <StatusChip status={record.status} /> },
-                      { label: 'Settlement option', value: optionLabel(settlement.option) },
-                      {
-                        label: 'Reference',
-                        value: record.deferredChargeRef ?? record.transactionRef ?? '-',
-                      },
-                      { label: 'Amount due', value: formatMoney(record.amount) },
-                      { label: 'Installment', value: record.installment?.label ?? '-' },
-                      { label: 'Due date', value: formatDate(record.installment?.dueDate) },
-                      { label: 'Confirmed on', value: formatDateTime(record.createdAt) },
-                    ]
-              }
+              items={[
+                { label: 'Status', value: <StatusChip status={record.status} /> },
+                { label: 'Settlement option', value: optionLabel(settlement.option) },
+                ...recordView.items,
+              ]}
             />
           </Stack>
         </SectionCard>

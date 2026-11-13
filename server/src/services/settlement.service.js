@@ -103,8 +103,7 @@ function present(request, extra = {}) {
   };
 }
 
-// The record that settled the request, as the settlement page shows it: the deferred charge (REQ-092) or the
-// payment (REQ-091).
+// The record that settled the request, as the settlement page shows it: a deferral (REQ-092) or a payment (REQ-091).
 const presentRecord = (record) =>
   record
     ? {

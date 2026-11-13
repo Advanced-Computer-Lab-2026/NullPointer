@@ -233,6 +233,36 @@ describe('Settlement page (REQ-090, 092)', () => {
     expect(await screen.findByText('Payment history page')).toBeTruthy();
   });
 
+  it('shows a paid request as a payment, never as a deferred charge', async () => {
+    getMySettlement.mockResolvedValue(
+      settlementView({
+        settlement: { status: 'paid', option: 'pay_now', method: 'wallet' },
+        canChooseOption: false,
+        canConfirmDeferral: false,
+        nextInstallment: null,
+        record: {
+          id: 'r2',
+          status: 'paid',
+          method: 'wallet',
+          amount: 5200,
+          deferredChargeRef: null,
+          transactionRef: 'WAL-SEED-0001',
+          installment: null,
+          paidAt: '2026-11-10T09:00:00.000Z',
+          createdAt: '2026-11-10T09:00:00.000Z',
+        },
+      }),
+    );
+    renderAt(`/extra-hours-settlement/${ID}`);
+    expect(await screen.findByText('Payment')).toBeTruthy();
+    expect(screen.getByText('Wallet')).toBeTruthy();
+    expect(screen.getByText('WAL-SEED-0001')).toBeTruthy();
+    expect(screen.getByText('Amount paid')).toBeTruthy();
+    expect(screen.queryByText('Deferred charge')).toBeNull();
+    expect(screen.queryByText(/due with your next installment/i)).toBeNull();
+    expect(screen.queryByText('Amount due')).toBeNull();
+  });
+
   it('shows an error with a retry when the request cannot load', async () => {
     getMySettlement.mockRejectedValueOnce({
       response: { data: { message: 'This approved extra-hours request was not found' } },
@@ -291,7 +321,7 @@ describe('Pay now (REQ-091)', () => {
     await waitFor(() => expect(payWithWallet).toHaveBeenCalledWith(ID));
     expect(await screen.findByText(/Paid from your wallet/)).toBeTruthy();
     expect(await screen.findByText('WAL-ABCDEF123456')).toBeTruthy();
-    expect(screen.getByText(/The payment is complete/)).toBeTruthy();
+    expect(screen.getByText(/Nothing more is due/)).toBeTruthy();
     expect(screen.queryByText(/not a payment receipt/)).toBeNull();
   });
 

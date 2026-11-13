@@ -314,3 +314,34 @@ describe('REQ-064 request the removal of a mandatory course', () => {
     expect(screen.queryByRole('button', { name: 'Request removal' })).toBeNull();
   });
 });
+
+// REQ-060: the hours summary of the bachelor term (docs/schema.md, 'Bachelor term')
+describe('REQ-073 hours summary in the bachelor term (REQ-060)', () => {
+  const bachelorProject = {
+    courseCode: 'CSEN 6801',
+    projectHours: 20,
+    courseCodes: ['CSEN 401'],
+    approved: true,
+    message: 'This is the student bachelor term. Only the bachelor project courses can be taken: CSEN 401.',
+  };
+
+  it('counts the project hours as selected and every picked course hour as extra', async () => {
+    getAdvisingCourses.mockResolvedValue(courses({ allowedHours: 24, candidates: [], bachelorProject }));
+    renderPanel({
+      offerings: [{ id: 'o1', code: 'CSEN 401', creditHours: 6 }],
+      entries: [{ offeringId: 'o1', slotId: 's1' }],
+    });
+    expect(await screen.findByText('Bachelor term')).toBeTruthy();
+    expect(screen.getByText(/uses 20 hours. This is the student bachelor term/)).toBeTruthy();
+    expect(cardValue('Selected hours').getByText('26')).toBeTruthy();
+    expect(cardValue('Extra hours').getByText('6')).toBeTruthy();
+    expect(screen.getByText('20 from the bachelor project')).toBeTruthy();
+    expect(screen.queryByText('Over the allowed hours')).toBeNull();
+  });
+
+  it('shows the normal summary in a normal term', async () => {
+    renderPanel();
+    await screen.findByText('CSEN 301');
+    expect(screen.queryByText('Bachelor term')).toBeNull();
+  });
+});

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../../api/http';
 import { getEligibleCourses } from '../../api/eligibleCourses';
-import { DataTable, SectionCard } from '../../ui';
+import { DataTable, InlineAlert, SectionCard } from '../../ui';
 
 const TYPE_LABELS = { core: 'Core', elective: 'Elective', huma: 'Humanities' };
 
@@ -45,7 +45,14 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
 
   const [attempt, setAttempt] = useState(0);
   // `key` says which request the result belongs to; no result for the current request yet means loading.
-  const [result, setResult] = useState({ key: '', items: [], meta: null, term: null, error: '' });
+  const [result, setResult] = useState({
+    key: '',
+    items: [],
+    meta: null,
+    term: null,
+    bachelorTerm: null,
+    error: '',
+  });
   const requestKey = `${scope}|${page}|${attempt}`;
   const loading = result.key !== requestKey;
 
@@ -59,6 +66,7 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
             items: data.items,
             meta: data.meta,
             term: data.term,
+            bachelorTerm: data.bachelorTerm ?? null, // REQ-060: why the list holds only the project courses
             error: '',
           });
         }
@@ -70,6 +78,7 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
             items: [],
             meta: null,
             term: null,
+            bachelorTerm: null,
             error: getErrorMessage(err),
           });
         }
@@ -86,6 +95,11 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
 
   return (
     <SectionCard title="Eligible courses" description={description} flush>
+      {!loading && result.bachelorTerm && (
+        <InlineAlert severity="info" title="Bachelor term">
+          {result.bachelorTerm.message}
+        </InlineAlert>
+      )}
       <DataTable
         columns={COLUMNS}
         rows={result.items}

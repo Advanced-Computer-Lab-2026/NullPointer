@@ -3,7 +3,11 @@ import mongoose from 'mongoose';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import rule from '../src/services/workflowRules/settlement.rule.js';
-import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../src/config/constants.js';
+import {
+  ADVISING_SCHEDULE_STATUS,
+  ADVISING_WORKFLOW_STATUSES,
+  ROLES,
+} from '../src/config/constants.js';
 
 // REQ-090, 092: settlement.rule.js on its own (docs/SERVER_HELPERS.md, "Test your rule file on its own").
 
@@ -49,7 +53,7 @@ describe('settlement.rule.js', () => {
     });
   });
 
-  it('is "Deferred to Next Installment" after a deferral, until the term is processed', async () => {
+  it('is "Deferred to Next Installment" after a deferral while the term schedule is a draft or not started', async () => {
     existsFor(['deferred_to_next_installment']);
     ExtraHoursRequest.find.mockReturnValue(lean([{ term: TERM_ID }]));
     expect(await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT })).toEqual({
@@ -58,11 +62,42 @@ describe('settlement.rule.js', () => {
     });
   });
 
-  it('lets the schedule rule decide once the deferred term is processed', async () => {
+  it('only steps aside for a schedule that is ready for review or processed, never for a draft', async () => {
     existsFor(['deferred_to_next_installment']);
     ExtraHoursRequest.find.mockReturnValue(lean([{ term: TERM_ID }]));
+    await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT });
+    const [filter] = AdvisingSchedule.find.mock.calls[0];
+    expect(filter.status).toEqual({
+      $in: [ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW, ADVISING_SCHEDULE_STATUS.PROCESSED],
+    });
+    expect(filter.status.$in).not.toContain(ADVISING_SCHEDULE_STATUS.DRAFT);
+  });
+
+  it.each([ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW, ADVISING_SCHEDULE_STATUS.PROCESSED])(
+    'lets the schedule and slot-change rules decide once the deferred term schedule is %s',
+    async (status) => {
+      existsFor(['deferred_to_next_installment']);
+      ExtraHoursRequest.find.mockReturnValue(lean([{ term: TERM_ID }]));
+      AdvisingSchedule.find.mockReturnValue(lean([{ term: TERM_ID, status }]));
+      expect(await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT })).toBeNull();
+    },
+  );
+
+  it('stays "Deferred" while another deferred term has not moved on', async () => {
+    const OTHER_TERM = id(0x102);
+    existsFor(['deferred_to_next_installment']);
+    ExtraHoursRequest.find.mockReturnValue(lean([{ term: TERM_ID }, { term: OTHER_TERM }]));
     AdvisingSchedule.find.mockReturnValue(lean([{ term: TERM_ID }]));
-    expect(await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT })).toBeNull();
+    expect((await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT })).workflowStatus).toBe(
+      ADVISING_WORKFLOW_STATUSES.DEFERRED_TO_NEXT_INSTALLMENT,
+    );
+  });
+
+  it('puts "Awaiting Payment Choice" before a deferral', async () => {
+    existsFor(['awaiting_payment_choice', 'deferred_to_next_installment']);
+    expect((await rule.evaluate({ student, role: ROLES.ADVISING_STUDENT })).workflowStatus).toBe(
+      ADVISING_WORKFLOW_STATUSES.AWAITING_PAYMENT_CHOICE,
+    );
   });
 
   it('uses only values the workflow service accepts', async () => {

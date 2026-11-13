@@ -48,9 +48,16 @@ const advisor = { _id: ADVISOR_ID, role: ROLES.ADVISOR };
 
 const [LAILA, REEM, HOSSAM] = GRADUATION_PLAN_STUDENTS;
 
+// The seed updates a catalogue course that has a scenario code (ensureCourse by code), so a scenario course replaces it.
+// REQ-060: both catalogues have CSEN 6801 Bachelor Project, which the demo replaces with its all-season version.
+const scenarioCodes = new Set(SCENARIO_COURSES.map((c) => c.code.toLowerCase()));
+const withScenarios = (catalogue) => [
+  ...catalogue.filter((c) => !scenarioCodes.has(c.code.toLowerCase())),
+  ...SCENARIO_COURSES,
+];
 const CATALOGUES = [
-  ['evaluation curriculum', [...evalCourses, ...SCENARIO_COURSES]],
-  ['seed 03 catalogue', [...seed03Courses, ...SCENARIO_COURSES]],
+  ['evaluation curriculum', withScenarios(evalCourses)],
+  ['seed 03 catalogue', withScenarios(seed03Courses)],
 ];
 const [, EVAL_COURSES] = CATALOGUES[0];
 
@@ -539,6 +546,11 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
 describe('the scenario courses', () => {
   it('are valid catalogue courses with codes that do not clash with either catalogue', () => {
     expect(() => validateSeedCourses(SCENARIO_COURSES)).not.toThrow();
+    // only the bachelor project (REQ-060) is in both: the scenario version replaces the catalogue one
+    for (const catalogue of [evalCourses, seed03Courses]) {
+      const shared = SCENARIO_COURSES.filter((c) => catalogue.some((k) => k.code.toLowerCase() === c.code.toLowerCase()));
+      expect(shared.map((c) => c.code)).toEqual(['CSEN 6801']);
+    }
     for (const [, courses] of CATALOGUES) {
       const codes = courses.map((c) => c.code.toLowerCase());
       expect(new Set(codes).size).toBe(codes.length);
