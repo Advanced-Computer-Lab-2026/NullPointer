@@ -523,6 +523,30 @@ used as a filter); the PO has not defined a progression rule. The list is comput
 | `server/seeds/14-eligible-courses-demo.seed.js` | Students 64-14001 to 64-14007 (advisor1): completed, unmet prerequisite, unpublished, mandatory, current and not-offered cases give an empty list; 64-14007 has every case and exactly CSEN 958 and CSEN 959 eligible in Spring 2026/2027. |
 | `server/tests/eligible-courses.test.js`, `eligible-courses-seed.test.js`, `client/tests/eligibleCoursesPanel.test.jsx` | The tests for the rules, roles, paging, seed and panel. |
 
+## Pending-work dashboard and schedule activity history (REQ-122, REQ-123, REQ-124)
+
+Owner: Omar Elhousseiny. Both areas only read workflow data: `workflowStatus` and `blockingStep` are derived by `recomputeWorkflowState` and never written here.
+
+| Method / endpoint | Roles | What it does |
+| --- | --- | --- |
+| `GET /api/dashboard/pending-work` | Coordinator | Totals, and counts grouped by student type (with each workflow status), request type (awaiting action and completed) and Advisor (advising students; `advisorId: null` is "Unassigned"). REQ-122. |
+| `GET /api/dashboard/pending-work/students?studentType&workflowStatus&blockingStep&requestType&advisor&page&limit` | Coordinator | Every student with workflow status, blocking step, Advisor and requests; `blockingStep=none` = not blocked, `advisor=none` = advising students without an Advisor. Replies `{ items, meta }`. REQ-122. |
+| `GET /api/schedule-activity?student&action&from&to&page&limit` | Coordinator, administrator | The processing and reopening history, newest first. `student` is a Student id or GUC student ID (adds `data.student`); `action` is `processed` or `reopened`; `from`/`to` are ISO date-times (`to` before `from` is 400). REQ-123, REQ-124. |
+
+Request types on the dashboard: group swaps (open, completed), slot-change requests, mandatory-course removals, extra-hours decisions and settlements; graduation plans and exit exams are counted automatically once their models exist.
+
+| Path | What it is |
+| --- | --- |
+| `server/src/models/ScheduleActivity.js` | The append-only log (see `schema.md`). |
+| `server/src/services/scheduleActivity.service.js` | `recordScheduleActivity()` (called by processing, REQ-081, and reopening, REQ-082, after saving) and the list. |
+| `server/src/services/dashboard.service.js` | The pending-work summary and students list. |
+| `server/src/routes/schedule-activity.routes.js`, `dashboard.routes.js` | URLs, role checks and Joi validation. |
+| `server/seeds/12-schedule-activity-demo.seed.js` | Demo processed, reopened and processed entries for up to 3 advising schedules. |
+| `client/src/pages/dashboard/` | `PendingWorkPage.jsx` (`/pending-work`) and `PendingWorkWidget.jsx` (Coordinator home widget). |
+| `client/src/pages/scheduleActivity/ScheduleActivityPage.jsx` | `/schedule-activity`; `?student=<id>` shows one student's history. |
+| `client/src/areas/pendingWork.jsx`, `scheduleActivity.jsx` | Routes, sidebar links and the home widget. |
+| `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
