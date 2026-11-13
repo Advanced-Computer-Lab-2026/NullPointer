@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { Stack } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { listSlotChangeReviews } from '../../api/slotChangeReviews';
 import { SLOT_TYPE_LABELS } from '../../utils/constants';
@@ -33,6 +34,7 @@ const slotText = (slot) =>
 
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
+  const navigate = useNavigate();
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ q: '' });
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({ key: '', items: [], meta: null, error: '' });
@@ -97,6 +99,7 @@ export default function SlotChangeReviewsPage() {
             onRetry={() => setVersion((current) => current + 1)}
             meta={loading ? null : state.meta}
             onPageChange={setPage}
+            onRowClick={(row) => navigate(`/slot-change-reviews/${row._id}`)}
             emptyTitle="No slot-change requests"
             emptyDescription="Try another search, or wait for an advising student to submit a request."
           />

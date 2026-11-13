@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SlotChangeReviewsPage from '../src/pages/slotChangeReviews/SlotChangeReviewsPage';
-import { listSlotChangeReviews } from '../src/api/slotChangeReviews';
+import SlotChangeReviewDetailsPage from '../src/pages/slotChangeReviews/SlotChangeReviewDetailsPage';
+import { getSlotChangeReview, listSlotChangeReviews } from '../src/api/slotChangeReviews';
 import { navItems, routes } from '../src/areas/slotChangeReviews';
 
-vi.mock('../src/api/slotChangeReviews', () => ({ listSlotChangeReviews: vi.fn() }));
+vi.mock('../src/api/slotChangeReviews', () => ({
+  getSlotChangeReview: vi.fn(),
+  listSlotChangeReviews: vi.fn(),
+}));
 
 const REQUEST = {
   _id: 'request-1',
@@ -32,6 +36,12 @@ const result = (items, meta = { page: 1, limit: 20, total: items.length, pages: 
 beforeEach(() => {
   vi.resetAllMocks();
   listSlotChangeReviews.mockResolvedValue(result([REQUEST]));
+  getSlotChangeReview.mockResolvedValue({
+    ...REQUEST,
+    student: { ...REQUEST.student, email: 'mona@student.guc.edu.eg' },
+    response: {},
+    history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
+  });
 });
 
 // Renders the list within the router required by URL-backed pagination state.
@@ -91,7 +101,25 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     );
   });
 
+  it('opens the selected displayed result in its request detail page', async () => {
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews?q=CSEN']}>
+        <Routes>
+          <Route path="/slot-change-reviews" element={<SlotChangeReviewsPage />} />
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByText('Mona Ali (64-12345)'));
+
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    expect(getSlotChangeReview).toHaveBeenCalledWith('request-1');
+    expect(screen.getByText('mona@student.guc.edu.eg')).toBeTruthy();
+  });
+
   it('registers the route and sidebar link for advisors and coordinators only', () => {
+    expect(routes.map((route) => route.path)).toEqual(['/slot-change-reviews', '/slot-change-reviews/:id']);
     expect(routes[0].roles).toEqual(['advisor', 'coordinator']);
     expect(navItems[0]).toMatchObject({
       label: 'Slot-change requests',

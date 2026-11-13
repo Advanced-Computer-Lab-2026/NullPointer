@@ -16,7 +16,7 @@ vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({
-  default: { find: vi.fn(), countDocuments: vi.fn() },
+  default: { find: vi.fn(), findOne: vi.fn(), countDocuments: vi.fn() },
 }));
 
 const BASE = '/api/slot-change-reviews';
@@ -69,6 +69,7 @@ beforeEach(() => {
     chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]),
   );
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
+  SlotChangeRequest.findOne.mockReturnValue(chain(storedRequest()));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
   User.find.mockReturnValue(
     chain([
@@ -217,5 +218,53 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     for (const role of [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADMINISTRATOR]) {
       expect((await request(app).get(BASE).set('Authorization', loginAs(role))).status).toBe(403);
     }
+  });
+
+  it('opens a coordinator-visible request with its slots, response and history', async () => {
+    SlotChangeRequest.findOne.mockReturnValue(
+      chain({
+        ...storedRequest(),
+        replacementSlotId: SLOT_ID,
+        responseNote: 'Approved for the available group.',
+        decidedAt: new Date('2026-11-10T10:00:00.000Z'),
+        decidedBy: ASSIGNED_USER_ID,
+        history: [{ status: 'pending', at: new Date('2026-11-09T10:00:00.000Z') }],
+      }),
+    );
+
+    const response = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.findOne).toHaveBeenCalledWith({ _id: String(REQUEST_ID) });
+    expect(response.body.data).toMatchObject({
+      courseCode: 'CSEN 704',
+      student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+      currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201' },
+      response: {
+        note: 'Approved for the available group.',
+        decidedBy: { fullName: 'Ahmed Hassan' },
+        replacementSlot: { day: 'Tuesday', groupNumber: 2 },
+      },
+      history: [{ status: 'pending' }],
+    });
+  });
+
+  it('does not disclose another advisor\'s request and rejects an invalid request id', async () => {
+    SlotChangeRequest.findOne.mockReturnValueOnce(chain(null));
+    const hidden = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+    const invalid = await request(app)
+      .get(`${BASE}/not-an-id`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(hidden.status).toBe(404);
+    expect(SlotChangeRequest.findOne).toHaveBeenCalledWith({
+      _id: String(REQUEST_ID),
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+    });
+    expect(invalid.status).toBe(400);
   });
 });
