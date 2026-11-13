@@ -20,6 +20,7 @@ import {
   confirmDeferral,
   getMySettlement,
   payWithWallet,
+  recordUnfinishedCardPayment,
   startCardPayment,
 } from '../../api/myExtraHours';
 import {
@@ -38,7 +39,7 @@ import {
   useNotify,
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
-import { goToCheckout } from './checkoutRedirect';
+import { forgetCheckout, goToCheckout, readCheckout, rememberCheckout } from './checkoutRedirect';
 import {
   formatDate,
   formatDateTime,
@@ -52,6 +53,8 @@ const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';
 const NEXT_INSTALLMENT = 'next_installment';
 const PAY_NOW = 'pay_now';
+const CARD_CANCELLED =
+  'Card payment cancelled. Nothing was charged. You can try again when you are ready.';
 
 // The two choices, with what each one means for the student.
 const OPTIONS = [
@@ -138,15 +141,22 @@ export default function SettlementPage() {
   const [cardOpen, setCardOpen] = useState(false);
   const [startingCard, setStartingCard] = useState(false);
 
-  // The return from Stripe, handled once: confirm a finished payment, or say that nothing was charged.
+  // The return from Stripe, handled once: confirm a finished payment (REQ-091), or record the card payment the student
+  // left without paying as failed or cancelled (REQ-093); either way say what happened.
   const returned = searchParams.get('payment');
   const sessionId = searchParams.get('session_id');
-  const [confirmingCard, setConfirmingCard] = useState(returned === 'done' && Boolean(sessionId));
+  const [confirmingCard, setConfirmingCard] = useState(
+    () =>
+      (returned === 'done' && Boolean(sessionId)) ||
+      (returned === 'cancelled' && Boolean(readCheckout(id))),
+  );
   const handledReturn = useRef(false);
   useEffect(() => {
     if (!returned || handledReturn.current) return;
     handledReturn.current = true;
     const clearReturn = () => setSearchParams({}, { replace: true });
+    const pending = readCheckout(id);
+    forgetCheckout(id);
     if (returned === 'done' && sessionId) {
       confirmCardPayment(id, sessionId)
         .then(() => notify.success('Payment received. Your extra hours are now active.'))
@@ -158,11 +168,31 @@ export default function SettlementPage() {
         });
       return;
     }
-    if (returned === 'cancelled') {
-      notify.info(
-        'Card payment cancelled. Nothing was charged. You can try again when you are ready.',
-      );
+    if (returned === 'cancelled' && pending) {
+      recordUnfinishedCardPayment(id, pending)
+        .then((data) => {
+          const attempt = data?.payment?.lastAttempt;
+          if (data?.settlement?.status === 'paid') {
+            notify.success('Payment received. Your extra hours are now active.');
+          } else if (attempt?.status === 'failed') {
+            notify.warning(
+              `Your card payment did not go through${attempt.reason ? `: ${attempt.reason}` : '.'} Nothing was charged.`,
+            );
+          } else {
+            notify.info(CARD_CANCELLED);
+          }
+        })
+        .catch((err) =>
+          notify.error(`Could not record the unfinished card payment. ${getErrorMessage(err)}`),
+        )
+        .finally(() => {
+          setConfirmingCard(false);
+          clearReturn();
+          reload();
+        });
+      return;
     }
+    if (returned === 'cancelled') notify.info(CARD_CANCELLED);
     clearReturn();
   }, [returned, sessionId, id, notify, reload, setSearchParams]);
 
@@ -225,7 +255,8 @@ export default function SettlementPage() {
   const payByCard = async () => {
     setStartingCard(true);
     try {
-      const { checkoutUrl } = await startCardPayment(id);
+      const { checkoutUrl, sessionId: started } = await startCardPayment(id);
+      rememberCheckout(id, started);
       goToCheckout(checkoutUrl);
     } catch (err) {
       notify.error(`Could not open the card payment. ${getErrorMessage(err)}`);
@@ -379,6 +410,20 @@ export default function SettlementPage() {
                 with a card or choose your next installment.
               </InlineAlert>
             )}
+            {payment.lastAttempt && (
+              <InlineAlert
+                severity={payment.lastAttempt.status === 'failed' ? 'error' : 'info'}
+                title={
+                  payment.lastAttempt.status === 'failed'
+                    ? 'Your last card payment did not go through'
+                    : 'You cancelled your last card payment'
+                }
+              >
+                {payment.lastAttempt.reason ? `${payment.lastAttempt.reason} ` : ''}
+                Nothing was charged ({formatDateTime(payment.lastAttempt.at)}). You can retry the
+                card payment, pay from your wallet or choose your next installment.
+              </InlineAlert>
+            )}
             {!payment.cardAvailable && (
               <InlineAlert severity="info">
                 Card payment is not set up yet. Pay from your wallet or choose your next
@@ -400,7 +445,7 @@ export default function SettlementPage() {
                 onClick={() => setCardOpen(true)}
                 disabled={!payment.cardAvailable}
               >
-                Pay with card
+                {payment.lastAttempt ? 'Retry card payment' : 'Pay with card'}
               </Button>
             </Stack>
             <Typography variant="body2" color="text.secondary">
@@ -423,7 +468,9 @@ export default function SettlementPage() {
         >
           <Stack spacing={2}>
             {recordView.alert && (
-              <InlineAlert severity={recordView.alert.severity}>{recordView.alert.text}</InlineAlert>
+              <InlineAlert severity={recordView.alert.severity}>
+                {recordView.alert.text}
+              </InlineAlert>
             )}
             <DetailsList
               items={[

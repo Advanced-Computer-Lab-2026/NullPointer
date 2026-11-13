@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { env } from '../src/config/env.js';
 import {
   createCheckoutSession,
+  expireCheckoutSession,
   getCheckoutSession,
   toMinorUnits,
 } from '../src/services/stripeGateway.js';
@@ -9,10 +10,14 @@ import {
 // REQ-091: what the server asks Stripe for, and how Stripe's answer is read. The Stripe library is mocked, so no
 // network or key is needed.
 
-const { create, retrieve } = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn() }));
+const { create, retrieve, expire } = vi.hoisted(() => ({
+  create: vi.fn(),
+  retrieve: vi.fn(),
+  expire: vi.fn(),
+}));
 vi.mock('stripe', () => ({
   default: vi.fn(function Stripe() {
-    this.checkout = { sessions: { create, retrieve } };
+    this.checkout = { sessions: { create, retrieve, expire } };
   }),
 }));
 
@@ -120,7 +125,9 @@ describe('stripeGateway (REQ-091)', () => {
       paymentIntentId: 'pi_1',
       declineMessage: null,
     });
-    expect(retrieve).toHaveBeenCalledWith('cs_test_1', { expand: ['payment_intent'] });
+    expect(retrieve).toHaveBeenCalledWith('cs_test_1', {
+      expand: ['payment_intent', 'payment_intent.latest_charge'],
+    });
   });
 
   it('reads the decline reason of an unpaid session', async () => {
@@ -138,8 +145,64 @@ describe('stripeGateway (REQ-091)', () => {
     expect(session.declineMessage).toBe('Your card was declined.');
   });
 
+  it('reads the decline reason from the failed charge once the session is closed', async () => {
+    // Closing the session cancels its payment and Stripe clears last_payment_error (REQ-093).
+    retrieve.mockResolvedValue({
+      id: 'cs_test_1',
+      payment_status: 'unpaid',
+      status: 'expired',
+      amount_total: 240000,
+      currency: 'egp',
+      metadata: {},
+      payment_intent: {
+        id: 'pi_1',
+        status: 'canceled',
+        last_payment_error: null,
+        latest_charge: { status: 'failed', failure_message: 'Your card was declined.' },
+      },
+    });
+    expect((await getCheckoutSession('cs_test_1')).declineMessage).toBe('Your card was declined.');
+  });
+
   it('answers 404 for an unknown session', async () => {
     retrieve.mockRejectedValue(Object.assign(new Error('No such session'), { statusCode: 404 }));
     await expect(getCheckoutSession('cs_test_x')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  // REQ-093
+  it('closes an open session and reads it back', async () => {
+    expire.mockResolvedValue({});
+    retrieve.mockResolvedValue({
+      id: 'cs_test_1',
+      payment_status: 'unpaid',
+      status: 'expired',
+      amount_total: 240000,
+      currency: 'egp',
+      metadata: {},
+      payment_intent: null,
+    });
+    const session = await expireCheckoutSession('cs_test_1');
+    expect(expire).toHaveBeenCalledWith('cs_test_1');
+    expect(session).toMatchObject({ status: 'expired', paid: false, paymentIntentId: null });
+  });
+
+  it('reads the session again when Stripe refuses to close it (already complete or expired)', async () => {
+    expire.mockRejectedValue(Object.assign(new Error('already complete'), { statusCode: 400 }));
+    retrieve.mockResolvedValue({
+      id: 'cs_test_1',
+      payment_status: 'paid',
+      status: 'complete',
+      amount_total: 240000,
+      currency: 'egp',
+      metadata: {},
+      payment_intent: { id: 'pi_1', last_payment_error: null },
+    });
+    expect((await expireCheckoutSession('cs_test_1')).paid).toBe(true);
+  });
+
+  it('answers 404 when the session to close does not exist', async () => {
+    expire.mockRejectedValue(Object.assign(new Error('No such session'), { statusCode: 404 }));
+    await expect(expireCheckoutSession('cs_test_x')).rejects.toMatchObject({ statusCode: 404 });
+    expect(retrieve).not.toHaveBeenCalled();
   });
 });

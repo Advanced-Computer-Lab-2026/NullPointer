@@ -14,7 +14,11 @@ import { signToken } from '../src/utils/jwt.js';
 import { ApiError } from '../src/utils/ApiError.js';
 import { notifyEvent } from '../src/services/notification.service.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
-import { createCheckoutSession, getCheckoutSession } from '../src/services/stripeGateway.js';
+import {
+  createCheckoutSession,
+  expireCheckoutSession,
+  getCheckoutSession,
+} from '../src/services/stripeGateway.js';
 import {
   EXTRA_HOURS_DECISION,
   FINANCIAL_RECORD_STATUS,
@@ -43,6 +47,7 @@ vi.mock('../src/models/Wallet.js', () => ({
 vi.mock('../src/models/WalletTransaction.js', () => ({ default: { create: vi.fn() } }));
 vi.mock('../src/services/stripeGateway.js', () => ({
   createCheckoutSession: vi.fn(),
+  expireCheckoutSession: vi.fn(),
   getCheckoutSession: vi.fn(),
 }));
 vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
@@ -160,14 +165,22 @@ describe('GET /requests/:id with "Pay now" chosen (REQ-091)', () => {
     const res = await request(app).get(URL).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
     expect(res.status).toBe(200);
     expect(res.body.data.canPay).toBe(true);
-    expect(res.body.data.payment).toEqual({ walletBalance: 6000, cardAvailable: true });
+    expect(res.body.data.payment).toEqual({
+      walletBalance: 6000,
+      cardAvailable: true,
+      lastAttempt: null,
+    });
   });
 
   it('says card payment is not set up without a key, and never accepts a live key', async () => {
     Wallet.findOne.mockReturnValue(chain(null));
     env.stripe.secretKey = '';
     let res = await request(app).get(URL).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
-    expect(res.body.data.payment).toEqual({ walletBalance: 0, cardAvailable: false });
+    expect(res.body.data.payment).toEqual({
+      walletBalance: 0,
+      cardAvailable: false,
+      lastAttempt: null,
+    });
 
     env.stripe.secretKey = 'sk_live_123';
     res = await request(app).get(URL).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
@@ -348,8 +361,10 @@ describe('POST /requests/:id/pay/card (REQ-091)', () => {
       .send({});
 
     expect(res.status).toBe(200);
+    // the page keeps sessionId to record the attempt if the student comes back without paying (REQ-093)
     expect(res.body.data).toEqual({
       checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_a1B2c3D4',
+      sessionId: SESSION_ID,
     });
     const [args] = createCheckoutSession.mock.calls[0];
     const back = `${env.clientUrl}/extra-hours-settlement/${REQUEST_ID}`;
@@ -521,5 +536,166 @@ describe('POST /requests/:id/pay/card/confirm (REQ-091)', () => {
         `was recorded (reference ${INTENT_ID}); ask the finance office for a refund`,
     );
     expect(notifyEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /requests/:id/pay/card/cancel (REQ-093)', () => {
+  const cancel = (body = { sessionId: SESSION_ID }) =>
+    request(app)
+      .post(`${URL}/pay/card/cancel`)
+      .set('Authorization', loginAs(ROLES.ADVISING_STUDENT))
+      .send(body);
+
+  it('closes the session and records a declined card as failed, with the reason', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({ paid: false, status: 'open', declineMessage: 'Your card was declined.' }),
+    );
+    expireCheckoutSession.mockResolvedValue(
+      checkoutSession({
+        paid: false,
+        status: 'expired',
+        declineMessage: 'Your card was declined.',
+      }),
+    );
+    const res = await cancel();
+
+    expect(res.status).toBe(200);
+    expect(expireCheckoutSession).toHaveBeenCalledWith(SESSION_ID);
+    const [[record]] = FinancialRecord.create.mock.calls[0];
+    expect(record).toEqual({
+      student: STUDENT_ID,
+      request: REQUEST_ID,
+      option: SETTLEMENT_OPTIONS.PAY_NOW,
+      method: PAYMENT_METHODS.GATEWAY,
+      amount: 5200,
+      status: FINANCIAL_RECORD_STATUS.FAILED,
+      transactionRef: INTENT_ID,
+      failureReason: 'Your card was declined.',
+    });
+    // the request stays awaiting payment: nothing else changes and no one is notified
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(Wallet.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(recomputeWorkflowState).not.toHaveBeenCalled();
+    expect(notifyEvent).not.toHaveBeenCalled();
+    expect(res.body.data.canPay).toBe(true);
+  });
+
+  it('records leaving without trying a card as cancelled, under the session id', async () => {
+    const left = checkoutSession({ paid: false, status: 'open', paymentIntentId: null });
+    getCheckoutSession.mockResolvedValue(left);
+    expireCheckoutSession.mockResolvedValue({ ...left, status: 'expired' });
+    const res = await cancel();
+
+    expect(res.status).toBe(200);
+    const [[record]] = FinancialRecord.create.mock.calls[0];
+    expect(record).toMatchObject({
+      status: FINANCIAL_RECORD_STATUS.CANCELLED,
+      transactionRef: SESSION_ID,
+      failureReason: null,
+    });
+  });
+
+  it('does not close a session that is already expired', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({ paid: false, status: 'expired', paymentIntentId: null }),
+    );
+    const res = await cancel();
+    expect(res.status).toBe(200);
+    expect(expireCheckoutSession).not.toHaveBeenCalled();
+    expect(FinancialRecord.create.mock.calls[0][0][0].status).toBe(
+      FINANCIAL_RECORD_STATUS.CANCELLED,
+    );
+  });
+
+  it('records the payment instead when Stripe says it was paid after all', async () => {
+    getCheckoutSession
+      .mockResolvedValueOnce(checkoutSession({ paid: false, status: 'open' }))
+      .mockResolvedValue(checkoutSession());
+    expireCheckoutSession.mockResolvedValue(checkoutSession());
+    const res = await cancel();
+
+    expect(res.status).toBe(200);
+    const [[record]] = FinancialRecord.create.mock.calls[0];
+    expect(record.status).toBe(FINANCIAL_RECORD_STATUS.PAID);
+    expect(notifyEvent).toHaveBeenCalledWith('payment.paid', expect.anything());
+  });
+
+  it('records the same attempt only once', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({
+        paid: false,
+        status: 'expired',
+        declineMessage: 'Your card was declined.',
+      }),
+    );
+    FinancialRecord.exists.mockResolvedValue({ _id: RECORD_ID });
+    const res = await cancel();
+    expect(res.status).toBe(200);
+    expect(FinancialRecord.exists).toHaveBeenCalledWith({ transactionRef: INTENT_ID });
+    expect(FinancialRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('treats a duplicate reference at the same moment as already recorded', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({ paid: false, status: 'expired', paymentIntentId: null }),
+    );
+    FinancialRecord.create.mockRejectedValue(Object.assign(new Error('dup'), { code: 11000 }));
+    const res = await cancel();
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a session of another request and saves nothing', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({
+        paid: false,
+        status: 'open',
+        metadata: { requestId: String(id(0x799)), studentId: String(STUDENT_ID) },
+      }),
+    );
+    const res = await cancel();
+    expect(res.status).toBe(404);
+    expect(expireCheckoutSession).not.toHaveBeenCalled();
+    expect(FinancialRecord.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or malformed session id', async () => {
+    for (const body of [{}, { sessionId: 'abc' }, { sessionId: 'cs_live_a1B2' }]) {
+      expect((await cancel(body)).status).toBe(400);
+    }
+    expect(getCheckoutSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /requests/:id shows the last unfinished card payment (REQ-093)', () => {
+  it('gives the newest failed or cancelled attempt while I can still pay', async () => {
+    const attempts = chain({
+      status: FINANCIAL_RECORD_STATUS.FAILED,
+      failureReason: 'Your card has insufficient funds.',
+      createdAt: new Date('2026-11-13T18:00:00Z'),
+    });
+    FinancialRecord.findOne.mockReturnValue(attempts);
+    const res = await request(app).get(URL).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.payment.lastAttempt).toEqual({
+      status: FINANCIAL_RECORD_STATUS.FAILED,
+      reason: 'Your card has insufficient funds.',
+      at: '2026-11-13T18:00:00.000Z',
+    });
+    expect(FinancialRecord.findOne).toHaveBeenCalledWith({
+      student: STUDENT_ID,
+      request: REQUEST_ID,
+      status: { $in: [FINANCIAL_RECORD_STATUS.FAILED, FINANCIAL_RECORD_STATUS.CANCELLED] },
+    });
+    expect(attempts.sort).toHaveBeenCalledWith({ createdAt: -1 });
+  });
+
+  it('does not look for attempts once the request is paid', async () => {
+    ExtraHoursRequest.findOne.mockReturnValue(chain(paidRequest(PAYMENT_METHODS.GATEWAY)));
+    const res = await request(app).get(URL).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
+    expect(res.body.data.payment).toBeNull();
+    expect(FinancialRecord.findOne).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: expect.anything() }),
+    );
   });
 });

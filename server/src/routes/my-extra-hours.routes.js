@@ -70,4 +70,11 @@ router.post(
   myExtraHoursController.confirmCardPayment,
 ); // REQ-091
 
+router.post(
+  '/requests/:id/pay/card/cancel',
+  validate(requestIdParams, 'params'),
+  validate(confirmCardSchema),
+  myExtraHoursController.recordUnfinishedCardPayment,
+); // REQ-093
+
 export default router;

@@ -11,9 +11,15 @@ import {
   getMySettlement,
   listMyApprovedRequests,
   payWithWallet,
+  recordUnfinishedCardPayment,
   startCardPayment,
 } from '../src/api/myExtraHours';
-import { goToCheckout } from '../src/pages/myExtraHours/checkoutRedirect';
+import {
+  forgetCheckout,
+  goToCheckout,
+  readCheckout,
+  rememberCheckout,
+} from '../src/pages/myExtraHours/checkoutRedirect';
 
 // REQ-090 (choose pay now or next installment), REQ-091 (pay now) and REQ-092 (confirm the next installment),
 // student pages.
@@ -25,9 +31,15 @@ vi.mock('../src/api/myExtraHours', () => ({
   payWithWallet: vi.fn(),
   startCardPayment: vi.fn(),
   confirmCardPayment: vi.fn(),
+  recordUnfinishedCardPayment: vi.fn(),
   listMyPaymentHistory: vi.fn(),
 }));
-vi.mock('../src/pages/myExtraHours/checkoutRedirect', () => ({ goToCheckout: vi.fn() }));
+vi.mock('../src/pages/myExtraHours/checkoutRedirect', () => ({
+  goToCheckout: vi.fn(),
+  rememberCheckout: vi.fn(),
+  readCheckout: vi.fn(),
+  forgetCheckout: vi.fn(),
+}));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -90,6 +102,7 @@ const renderAt = (path) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readCheckout.mockReturnValue(null);
 });
 
 describe('Settle extra hours list (REQ-090)', () => {
@@ -342,10 +355,11 @@ describe('Pay now (REQ-091)', () => {
     expect(screen.getByText(/Card payment is not set up yet/)).toBeTruthy();
   });
 
-  it('sends me to the payment gateway after a confirmation', async () => {
+  it('sends me to the payment gateway after a confirmation and remembers the session', async () => {
     getMySettlement.mockResolvedValue(payNowView());
     startCardPayment.mockResolvedValue({
       checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_1',
+      sessionId: 'cs_test_1',
     });
     renderAt(`/extra-hours-settlement/${ID}`);
 
@@ -356,6 +370,7 @@ describe('Pay now (REQ-091)', () => {
       expect(goToCheckout).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_1'),
     );
     expect(startCardPayment).toHaveBeenCalledWith(ID);
+    expect(rememberCheckout).toHaveBeenCalledWith(ID, 'cs_test_1');
   });
 
   it('shows the reason when the card payment cannot be opened', async () => {
@@ -407,5 +422,91 @@ describe('Pay now (REQ-091)', () => {
     renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
     expect(await screen.findByText(/Card payment cancelled. Nothing was charged/)).toBeTruthy();
     expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe('Retry a failed or cancelled card payment (REQ-093)', () => {
+  const withAttempt = (lastAttempt) =>
+    payNowView({ walletBalance: 0, cardAvailable: true, lastAttempt });
+
+  it('records a declined card when I come back, and says why', async () => {
+    readCheckout.mockReturnValue('cs_test_a1B2');
+    getMySettlement.mockResolvedValueOnce(payNowView());
+    const failed = {
+      status: 'failed',
+      reason: 'Your card was declined.',
+      at: '2026-11-13T18:00:00.000Z',
+    };
+    getMySettlement.mockResolvedValue(withAttempt(failed));
+    recordUnfinishedCardPayment.mockResolvedValue(withAttempt(failed));
+    renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
+
+    await waitFor(() =>
+      expect(recordUnfinishedCardPayment).toHaveBeenCalledWith(ID, 'cs_test_a1B2'),
+    );
+    expect(recordUnfinishedCardPayment).toHaveBeenCalledTimes(1);
+    expect(forgetCheckout).toHaveBeenCalledWith(ID);
+    expect(
+      await screen.findByText(
+        'Your card payment did not go through: Your card was declined. Nothing was charged.',
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText('Your last card payment did not go through')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry card payment' })).toBeTruthy();
+  });
+
+  it('records leaving the gateway page as cancelled', async () => {
+    readCheckout.mockReturnValue('cs_test_a1B2');
+    const cancelled = { status: 'cancelled', reason: null, at: '2026-11-13T18:00:00.000Z' };
+    getMySettlement.mockResolvedValue(withAttempt(cancelled));
+    recordUnfinishedCardPayment.mockResolvedValue(withAttempt(cancelled));
+    renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
+
+    expect(await screen.findByText(/Card payment cancelled. Nothing was charged/)).toBeTruthy();
+    expect(await screen.findByText('You cancelled your last card payment')).toBeTruthy();
+  });
+
+  it('says it was paid when the gateway reports the payment after all', async () => {
+    readCheckout.mockReturnValue('cs_test_a1B2');
+    getMySettlement.mockResolvedValue(paidView('gateway', 'pi_3Abc123'));
+    recordUnfinishedCardPayment.mockResolvedValue(paidView('gateway', 'pi_3Abc123'));
+    renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
+    expect(await screen.findByText(/Payment received/)).toBeTruthy();
+  });
+
+  it('shows the reason when the attempt cannot be recorded', async () => {
+    readCheckout.mockReturnValue('cs_test_a1B2');
+    getMySettlement.mockResolvedValue(payNowView());
+    recordUnfinishedCardPayment.mockRejectedValue({
+      response: { data: { message: 'This card payment does not belong to this request' } },
+    });
+    renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
+    expect(
+      await screen.findByText(
+        /Could not record the unfinished card payment. This card payment does not belong/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('retries with a new card payment from the last attempt', async () => {
+    getMySettlement.mockResolvedValue(
+      withAttempt({
+        status: 'failed',
+        reason: 'Your card was declined.',
+        at: '2026-11-13T18:00:00.000Z',
+      }),
+    );
+    startCardPayment.mockResolvedValue({
+      checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_2',
+      sessionId: 'cs_test_2',
+    });
+    renderAt(`/extra-hours-settlement/${ID}`);
+
+    expect(await screen.findByText(/Your card was declined. Nothing was charged/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry card payment' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to payment' }));
+    await waitFor(() => expect(rememberCheckout).toHaveBeenCalledWith(ID, 'cs_test_2'));
+    expect(goToCheckout).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_2');
   });
 });

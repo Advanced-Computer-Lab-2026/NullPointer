@@ -54,3 +54,14 @@ export const confirmCardPayment = asyncHandler(async (req, res) => {
   const data = await paymentService.confirmCardPayment(req.user._id, req.params.id, req.body);
   res.json({ success: true, data });
 });
+
+// POST /api/my-extra-hours/requests/:id/pay/card/cancel: records a card payment the student left without paying
+// (REQ-093).
+export const recordUnfinishedCardPayment = asyncHandler(async (req, res) => {
+  const data = await paymentService.recordUnfinishedCardPayment(
+    req.user._id,
+    req.params.id,
+    req.body,
+  );
+  res.json({ success: true, data });
+});

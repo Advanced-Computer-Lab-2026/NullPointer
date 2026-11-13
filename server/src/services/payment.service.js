@@ -16,7 +16,11 @@ import { ApiError } from '../utils/ApiError.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
-import { createCheckoutSession, getCheckoutSession } from './stripeGateway.js';
+import {
+  createCheckoutSession,
+  expireCheckoutSession,
+  getCheckoutSession,
+} from './stripeGateway.js';
 import {
   findMyApprovedRequest,
   findStudent,
@@ -28,7 +32,9 @@ import {
 // sandbox gateway (Stripe Checkout). Workbook: "Wallet payment requires a sufficient balance; split payments are not
 // required. The gateway is a sandbox, and the platform must not store card numbers, CVVs or gateway passwords. Apply the
 // approved hours and courses only after successful payment." The hours are applied by the request becoming `paid`:
-// from then on it no longer blocks processing the term's schedule (extraHours.service.js). Owner: Omar Ahmed.
+// from then on it no longer blocks processing the term's schedule (extraHours.service.js).
+// REQ-093: a card payment the student leaves without paying (declined, then Back; or Back at once) is recorded as a
+// failed or cancelled attempt; the request stays awaiting payment, so the student can retry. Owner: Omar Ahmed.
 
 const { APPROVED } = EXTRA_HOURS_DECISION;
 const { AWAITING_PAYMENT_CHOICE, PAID } = SETTLEMENT_STATUS;
@@ -154,7 +160,10 @@ export async function payWithWallet(userId, id) {
 }
 
 // POST /api/my-extra-hours/requests/:id/pay/card: opens a Stripe Checkout page for the request's total and returns
-// { checkoutUrl }. Nothing is saved yet; the payment is recorded only when Stripe says it was paid (confirmCardPayment).
+// { checkoutUrl, sessionId }. Nothing is saved yet: the payment is recorded only when Stripe says it was paid
+// (confirmCardPayment), and an unfinished one when the student comes back without paying (recordUnfinishedCardPayment).
+// The page keeps sessionId for that return, because Stripe adds it only to the success link. A retry (REQ-093) is
+// simply a new session.
 export async function startCardPayment(userId, id) {
   const student = await findStudent(userId);
   const request = await findMyApprovedRequest(student, id);
@@ -170,7 +179,17 @@ export async function startCardPayment(userId, id) {
     successUrl: `${back}?payment=done&session_id={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${back}?payment=cancelled`,
   });
-  return { checkoutUrl: checkout.url };
+  return { checkoutUrl: checkout.url, sessionId: checkout.id };
+}
+
+// A session is used only for the request and student it was opened for (Stripe returns our metadata).
+function assertBelongs(checkout, id, student) {
+  if (
+    checkout.metadata.requestId !== String(id) ||
+    checkout.metadata.studentId !== String(student._id)
+  ) {
+    throw ApiError.notFound('This card payment does not belong to this request');
+  }
 }
 
 // POST /api/my-extra-hours/requests/:id/pay/card/confirm { sessionId }: after Stripe sends the student back, asks
@@ -179,12 +198,7 @@ export async function startCardPayment(userId, id) {
 export async function confirmCardPayment(userId, id, { sessionId }) {
   const student = await findStudent(userId);
   const checkout = await getCheckoutSession(sessionId);
-  if (
-    checkout.metadata.requestId !== String(id) ||
-    checkout.metadata.studentId !== String(student._id)
-  ) {
-    throw ApiError.notFound('This card payment does not belong to this request');
-  }
+  assertBelongs(checkout, id, student);
   if (!checkout.paid) {
     throw ApiError.conflict(
       checkout.declineMessage
@@ -243,5 +257,45 @@ export async function confirmCardPayment(userId, id, { sessionId }) {
     );
   }
   await afterPaid(student, result.record);
+  return getMySettlement(userId, id);
+}
+
+// POST /api/my-extra-hours/requests/:id/pay/card/cancel { sessionId } (REQ-093): the student came back from Stripe
+// without paying. The session is closed first, so it can no longer be paid after this, then the attempt is recorded:
+// "failed" with the gateway's reason when a card was declined, otherwise "cancelled". The request stays awaiting
+// payment, so the student can retry, pay from the wallet or choose the next installment. If Stripe says the session
+// was paid after all, the payment is recorded instead. Recording the same session again adds nothing.
+export async function recordUnfinishedCardPayment(userId, id, { sessionId }) {
+  const student = await findStudent(userId);
+  let checkout = await getCheckoutSession(sessionId);
+  assertBelongs(checkout, id, student);
+  if (!checkout.paid && checkout.status === 'open') {
+    checkout = await expireCheckoutSession(sessionId);
+  }
+  if (checkout.paid) return confirmCardPayment(userId, id, { sessionId });
+
+  // the payment id when a card was tried, else the session id: either way unique, so it is recorded once
+  const transactionRef = checkout.paymentIntentId ?? checkout.id;
+  if (await FinancialRecord.exists({ transactionRef })) return getMySettlement(userId, id);
+
+  const request = await findMyApprovedRequest(student, id);
+  const failed = Boolean(checkout.declineMessage);
+  try {
+    await FinancialRecord.create([
+      {
+        student: student._id,
+        request: request._id,
+        option: SETTLEMENT_OPTIONS.PAY_NOW,
+        method: PAYMENT_METHODS.GATEWAY,
+        amount: request.totalCost,
+        status: failed ? FINANCIAL_RECORD_STATUS.FAILED : FINANCIAL_RECORD_STATUS.CANCELLED,
+        transactionRef,
+        failureReason: failed ? checkout.declineMessage.slice(0, 300) : null,
+      },
+    ]);
+  } catch (err) {
+    // the same attempt recorded twice at the same moment (a reload): the first one kept it
+    if (err?.code !== 11000) throw err;
+  }
   return getMySettlement(userId, id);
 }

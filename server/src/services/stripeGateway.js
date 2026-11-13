@@ -73,7 +73,9 @@ export async function createCheckoutSession({
 export async function getCheckoutSession(sessionId) {
   let session;
   try {
-    session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] });
+    session = await stripe().checkout.sessions.retrieve(sessionId, {
+      expand: ['payment_intent', 'payment_intent.latest_charge'],
+    });
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (err?.statusCode === 404 || err?.code === 'resource_missing') {
@@ -82,6 +84,7 @@ export async function getCheckoutSession(sessionId) {
     throw new ApiError(502, 'Could not reach the payment gateway. Try again in a moment');
   }
   const intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
+  const charge = typeof intent?.latest_charge === 'object' ? intent.latest_charge : null;
   return {
     id: session.id,
     paid: session.payment_status === 'paid',
@@ -90,6 +93,26 @@ export async function getCheckoutSession(sessionId) {
     currency: session.currency,
     metadata: session.metadata ?? {},
     paymentIntentId: intent?.id ?? session.payment_intent ?? null,
-    declineMessage: intent?.last_payment_error?.message ?? null,
+    // Closing the session cancels its payment, and Stripe then clears last_payment_error; the failed charge keeps
+    // the reason, so it is read first.
+    declineMessage:
+      (charge?.status === 'failed' ? charge.failure_message : null) ??
+      intent?.last_payment_error?.message ??
+      null,
   };
+}
+
+// REQ-093: closes a Checkout session the student left without paying, so it can no longer be paid once its attempt is
+// recorded as failed or cancelled, and returns how the session stands afterwards. When Stripe refuses because the
+// session is already complete or expired, the session is simply read again (it may have been paid at the last moment).
+export async function expireCheckoutSession(sessionId) {
+  try {
+    await stripe().checkout.sessions.expire(sessionId);
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err?.statusCode === 404 || err?.code === 'resource_missing') {
+      throw ApiError.notFound('This card payment was not found');
+    }
+  }
+  return getCheckoutSession(sessionId);
 }

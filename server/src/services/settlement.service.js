@@ -152,6 +152,17 @@ export async function findMyApprovedRequest(student, id, { session } = {}) {
   return request;
 }
 
+// REQ-093: the newest card payment of this request that was declined or cancelled, shown with a Retry button while the
+// student can still pay.
+const lastUnfinishedAttempt = (studentId, requestId) =>
+  FinancialRecord.findOne({
+    student: studentId,
+    request: requestId,
+    status: { $in: [FINANCIAL_RECORD_STATUS.FAILED, FINANCIAL_RECORD_STATUS.CANCELLED] },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
 // GET /api/my-extra-hours/requests/:id: one approved request, the installment it would be deferred to while the
 // choice is open, and the record that settled it once it is settled. While the student can pay (REQ-091) it also
 // gives the wallet balance and whether card payment is set up, so the page can offer only what works.
@@ -160,7 +171,7 @@ export async function getMySettlement(userId, id) {
   const request = await findMyApprovedRequest(student, id);
   const awaiting = request.settlement?.status === AWAITING_PAYMENT_CHOICE;
   const canPay = awaiting && request.settlement?.option === SETTLEMENT_OPTIONS.PAY_NOW;
-  const [installment, record, wallet] = await Promise.all([
+  const [installment, record, wallet, attempt] = await Promise.all([
     awaiting && request.term ? nextInstallment(request.term) : null,
     request.settlement?.financialRecord
       ? FinancialRecord.findOne({
@@ -169,12 +180,23 @@ export async function getMySettlement(userId, id) {
         }).lean()
       : null,
     canPay ? Wallet.findOne({ student: student._id }, 'balance').lean() : null,
+    canPay ? lastUnfinishedAttempt(student._id, request._id) : null,
   ]);
   return present(request, {
     nextInstallment: installment,
     record: presentRecord(record),
     payment: canPay
-      ? { walletBalance: wallet?.balance ?? 0, cardAvailable: isStripeConfigured() }
+      ? {
+          walletBalance: wallet?.balance ?? 0,
+          cardAvailable: isStripeConfigured(),
+          lastAttempt: attempt
+            ? {
+                status: attempt.status,
+                reason: attempt.failureReason ?? null,
+                at: attempt.createdAt ?? null,
+              }
+            : null,
+        }
       : null,
   });
 }
