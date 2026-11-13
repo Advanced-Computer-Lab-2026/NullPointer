@@ -18,6 +18,10 @@ vi.mock('../src/models/SwapRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
+// dev now has these models: mock them so the dashboard never queries a real database.
+// The "adds them once registered" test still registers its own fake through mongoose.models.
+vi.mock('../src/models/GraduationPlan.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
 
