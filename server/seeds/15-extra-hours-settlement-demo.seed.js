@@ -1,7 +1,9 @@
 // REQ-097: payment and deferred-charge records for Eslam's settled extra-hours demos (11-extraHours-demo.seed.js),
 // so the student's payment history page has data. This seed creates no requests: it only adds the FinancialRecord
 // that the settlement flow (REQ-090 to 094) would have written, and for the wallet payment the wallet movement.
-// Owner: Omar Ahmed. Safe to run twice: a request that already has a FinancialRecord is skipped.
+// REQ-091 test data: one wallet refund so "Pay from wallet" can be tried (see walletCredits).
+// Owner: Omar Ahmed. Safe to run twice: a request that already has a FinancialRecord is skipped, and a wallet credit
+// that is already there is not added again.
 import {
   EXTRA_HOURS_DECISION,
   FINANCIAL_RECORD_STATUS,
@@ -46,6 +48,65 @@ const demos = [
     },
   },
 ];
+
+// REQ-091: money for trying "Pay from wallet". A wallet only receives money as a refund (REQ-089), so this is a refund
+// credit. Mariam's HUMA 201 request (seed 11) costs EGP 2,400 and is pending until a Coordinator approves it; her wallet
+// (06-wallets.seed.js) holds EGP 800, so after this refund it holds EGP 2,800 and covers the whole amount. Tarek's
+// approved HUMA 201 request stays with an empty wallet: it shows "balance too low" and is paid by card.
+export const walletCredits = [
+  {
+    email: 'mariam.khaled@student.guc.edu.eg',
+    amount: 2000,
+    description: 'Refund for cancelled extra-hours request (2 repeated-course hours)',
+    createdAt: new Date('2026-10-20T09:00:00Z'),
+  },
+];
+
+// Adds each wallet credit once (the same student, amount and description is never added twice) and keeps the balance
+// and the transaction's balanceAfter in step. Returns how many were added.
+export async function addWalletCredits(credits = walletCredits) {
+  let added = 0;
+  for (const credit of credits) {
+    const user = await User.findOne({ email: credit.email });
+    const student = user && (await Student.findOne({ user: user._id }).lean());
+    if (!student) {
+      console.log(
+        `  skipped wallet credit for ${credit.email}: not an advising student with a profile`,
+      );
+      continue;
+    }
+    const alreadyThere = await WalletTransaction.exists({
+      student: student._id,
+      type: WALLET_TRANSACTION_TYPES.CREDIT,
+      amount: credit.amount,
+      description: credit.description,
+    });
+    if (alreadyThere) continue;
+
+    await runInTransaction(async (session) => {
+      const wallet =
+        (await Wallet.findOne({ student: student._id }, null, { session })) ??
+        new Wallet({ student: student._id, balance: 0 });
+      wallet.balance += credit.amount;
+      await WalletTransaction.create(
+        [
+          {
+            student: student._id,
+            type: WALLET_TRANSACTION_TYPES.CREDIT,
+            amount: credit.amount,
+            balanceAfter: wallet.balance,
+            description: credit.description,
+            createdAt: credit.createdAt,
+          },
+        ],
+        { session },
+      );
+      await wallet.save({ session });
+    });
+    added += 1;
+  }
+  return added;
+}
 
 // A wallet payment needs money in the wallet: a refund arrives two days earlier, then the payment takes it out.
 // Every balanceAfter is calculated from the wallet's current balance, never typed by hand.
@@ -127,4 +188,7 @@ export default async function seed() {
     created += 1;
   }
   console.log(`  ${created} extra-hours financial records created`);
+
+  const credits = await addWalletCredits();
+  console.log(`  ${credits} wallet refunds added for trying "Pay from wallet"`);
 }

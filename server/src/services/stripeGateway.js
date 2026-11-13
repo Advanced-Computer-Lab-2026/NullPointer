@@ -38,6 +38,9 @@ export async function createCheckoutSession({
   try {
     const session = await stripe().checkout.sessions.create({
       mode: 'payment',
+      // No Link (Stripe's saved-card wallet). Stripe no longer accepts payment_method_types here: which methods show
+      // (card, Apple Pay, Google Pay) is set only in the Stripe Dashboard (Settings > Payment methods).
+      wallet_options: { link: { display: 'never' } },
       line_items: [
         {
           quantity: 1,
@@ -57,7 +60,12 @@ export async function createCheckoutSession({
     return { id: session.id, url: session.url };
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    throw new ApiError(502, 'Could not reach the payment gateway. Nothing was charged. Try again');
+    // Stripe's own reason goes to the server log (it never contains the key); the student gets a plain message.
+    console.error(`Stripe Checkout was refused: ${err?.type ?? 'Error'} ${err?.message ?? ''}`);
+    throw new ApiError(
+      502,
+      'Could not start the card payment at the payment gateway. Nothing was charged. Try again',
+    );
   }
 }
 

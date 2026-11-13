@@ -404,8 +404,8 @@ export default function SettlementPage() {
               </Button>
             </Stack>
             <Typography variant="body2" color="text.secondary">
-              Card payments open the payment gateway&apos;s secure page (test mode). {APP_NAME}{' '}
-              never sees or stores your card number or CVV.
+              Card payments open the payment gateway&apos;s secure page. {APP_NAME} never sees or
+              stores your card number or CVV.
             </Typography>
           </Stack>
         </SectionCard>

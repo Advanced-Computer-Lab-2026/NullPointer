@@ -544,6 +544,18 @@ These are read by several features. Adding a field is fine; renaming, removing o
       "add course" endpoint that does not go through `saveDraft` must call `bachelorAddProblem`), REQ-079 (the validation
       list must keep the `BACHELOR_TERM` issues of `validateDraft`, or call `bachelorTermIssues`), and any later feature
       that adds a course to a term or counts its hours (for example slot assignment, REQ-076).
+24. **Payment gateway (REQ-091, confirmed by Khalid).** The gateway is **Stripe Checkout in a sandbox** (test mode).
+    The student types the card on Stripe's hosted page, so card numbers, CVVs and expiry dates never reach the server;
+    a `FinancialRecord` keeps only Stripe's payment id (`transactionRef`, `pi_...`) and the result. The server takes one
+    optional setting, `STRIPE_SECRET_KEY` in `server/.env`, and accepts only a test key (`sk_test_` or `rk_test_`); without
+    one, card payment says it is not set up. Only `server/src/services/stripeGateway.js` talks to Stripe. No webhook:
+    when Stripe sends the student back with `session_id`, the server asks Stripe whether that session was paid and that
+    it belongs to this student and request; the unique `transactionRef` makes a second confirmation record nothing. The
+    amount is always the request's `totalCost` in EGP (sent to Stripe in piastres), never a value from the browser.
+    Which methods Stripe offers is set in the Stripe Dashboard, because Stripe refuses `payment_method_types`: Cards on,
+    Apple Pay and Google Pay off; the code hides Link. A wallet payment needs the whole amount in the wallet (workbook:
+    "split payments are not required") and follows decision 15. The hours apply when the request becomes `paid`: from
+    then on it no longer blocks processing the term's schedule.
 
 ## Open questions (decide once, then update constants and this file)
 
@@ -553,7 +565,6 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.
 - Swap destinations (REQ-034): the workbook only says groups "whose registered course-code set exactly matches the student's subjects". The code also excludes the student's own group and offers groups of another major or semester when the course set is identical. Both points are provisional until the PO confirms them and live in `isEligibleDestination` (`swapDestination.service.js`). No model change.
 - **Eligible courses (REQ-070).** The requirement says eligibility "follows the student's semester progression", but the workbook defines no rule. The code returns `recommendedSemester` as information and does not filter on it (decided by the team; confirm with the PO). Failed and unattended courses are never listed (they are the REQ-061 mandatory candidates), so a course whose mandatory status is removed by an approved REQ-069 request is listed nowhere until the PO says otherwise; Abdelrahman Ossama decides how REQ-069 records the approval. No model change.
-- **Gateway (REQ-091).** A real sandbox gateway or a built-in mock. Either way no card data is stored.
 - **Cancelled extra-hours request (REQ-102).** The refund needs an "eligible cancelled request", but no requirement says how an
   approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
 - **"Graduating within one year" (REQ-083).** How the system decides it (remaining credit hours, a graduation plan, a flag).
