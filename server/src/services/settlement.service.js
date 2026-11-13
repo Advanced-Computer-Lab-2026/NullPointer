@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import FinancialRecord from '../models/FinancialRecord.js';
 import Student from '../models/Student.js';
+import Wallet from '../models/Wallet.js';
+import { isStripeConfigured } from '../config/env.js';
 import {
   EXTRA_HOURS_DECISION,
   FINANCIAL_RECORD_STATUS,
@@ -16,7 +18,7 @@ import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
 
 // REQ-090 and REQ-092: an advising student chooses how to settle an approved extra-hours request (pay now or the next
-// university installment) and confirms a deferral. Paying now is REQ-091. Owner: Omar Ahmed.
+// university installment) and confirms a deferral. Paying now is REQ-091 (payment.service.js). Owner: Omar Ahmed.
 
 const { APPROVED } = EXTRA_HOURS_DECISION;
 const { AWAITING_PAYMENT_CHOICE, DEFERRED_TO_NEXT_INSTALLMENT } = SETTLEMENT_STATUS;
@@ -60,7 +62,7 @@ export function nextInstallment(term) {
 }
 
 // Finds the Student profile of the logged-in user.
-async function findStudent(userId) {
+export async function findStudent(userId) {
   const student = await Student.findOne({ user: userId }).select('_id user').lean();
   if (!student) throw ApiError.notFound('Student profile not found');
   return student;
@@ -96,17 +98,21 @@ function present(request, extra = {}) {
     },
     canChooseOption: awaiting,
     canConfirmDeferral: awaiting && settlement.option === SETTLEMENT_OPTIONS.NEXT_INSTALLMENT,
+    canPay: awaiting && settlement.option === SETTLEMENT_OPTIONS.PAY_NOW, // REQ-091
     ...extra,
   };
 }
 
-// The record that settled the request, as the settlement page shows it (deferral details now, payment in REQ-091).
+// The record that settled the request, as the settlement page shows it: the deferred charge (REQ-092) or the
+// payment (REQ-091).
 const presentRecord = (record) =>
   record
     ? {
         id: idOf(record._id),
         status: record.status,
+        method: record.method ?? null,
         amount: record.amount,
+        paidAt: record.paidAt ?? null,
         deferredChargeRef: record.deferredChargeRef ?? null,
         transactionRef: record.transactionRef ?? null,
         installment: record.installment?.label
@@ -135,7 +141,7 @@ export async function listMyApprovedRequests(userId, { page, limit }) {
 }
 
 // Loads one approved request of this student, or 404 (another student's request is "not found" too).
-async function findMyApprovedRequest(student, id, { session } = {}) {
+export async function findMyApprovedRequest(student, id, { session } = {}) {
   const request = await ExtraHoursRequest.findOne(
     { _id: id, student: student._id, status: APPROVED },
     'term courses totalHours totalCost decidedAt responseNote settlement',
@@ -148,12 +154,14 @@ async function findMyApprovedRequest(student, id, { session } = {}) {
 }
 
 // GET /api/my-extra-hours/requests/:id: one approved request, the installment it would be deferred to while the
-// choice is open, and the record that settled it once it is settled.
+// choice is open, and the record that settled it once it is settled. While the student can pay (REQ-091) it also
+// gives the wallet balance and whether card payment is set up, so the page can offer only what works.
 export async function getMySettlement(userId, id) {
   const student = await findStudent(userId);
   const request = await findMyApprovedRequest(student, id);
   const awaiting = request.settlement?.status === AWAITING_PAYMENT_CHOICE;
-  const [installment, record] = await Promise.all([
+  const canPay = awaiting && request.settlement?.option === SETTLEMENT_OPTIONS.PAY_NOW;
+  const [installment, record, wallet] = await Promise.all([
     awaiting && request.term ? nextInstallment(request.term) : null,
     request.settlement?.financialRecord
       ? FinancialRecord.findOne({
@@ -161,12 +169,19 @@ export async function getMySettlement(userId, id) {
           student: student._id,
         }).lean()
       : null,
+    canPay ? Wallet.findOne({ student: student._id }, 'balance').lean() : null,
   ]);
-  return present(request, { nextInstallment: installment, record: presentRecord(record) });
+  return present(request, {
+    nextInstallment: installment,
+    record: presentRecord(record),
+    payment: canPay
+      ? { walletBalance: wallet?.balance ?? 0, cardAvailable: isStripeConfigured() }
+      : null,
+  });
 }
 
 // The 409 message when the request is no longer waiting for a choice.
-const notAwaiting = (status) =>
+export const notAwaiting = (status) =>
   status === DEFERRED_TO_NEXT_INSTALLMENT
     ? 'This request was already added to your next installment'
     : `This request is no longer waiting for a payment choice (it is ${String(status ?? 'not started').replace(/_/g, ' ')})`;

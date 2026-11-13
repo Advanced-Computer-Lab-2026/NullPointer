@@ -6,19 +6,28 @@ import ApprovedExtraHoursPage from '../src/pages/myExtraHours/ApprovedExtraHours
 import SettlementPage from '../src/pages/myExtraHours/SettlementPage';
 import {
   chooseSettlementOption,
+  confirmCardPayment,
   confirmDeferral,
   getMySettlement,
   listMyApprovedRequests,
+  payWithWallet,
+  startCardPayment,
 } from '../src/api/myExtraHours';
+import { goToCheckout } from '../src/pages/myExtraHours/checkoutRedirect';
 
-// REQ-090 (choose pay now or next installment) and REQ-092 (confirm the next installment), student pages.
+// REQ-090 (choose pay now or next installment), REQ-091 (pay now) and REQ-092 (confirm the next installment),
+// student pages.
 vi.mock('../src/api/myExtraHours', () => ({
   listMyApprovedRequests: vi.fn(),
   getMySettlement: vi.fn(),
   chooseSettlementOption: vi.fn(),
   confirmDeferral: vi.fn(),
+  payWithWallet: vi.fn(),
+  startCardPayment: vi.fn(),
+  confirmCardPayment: vi.fn(),
   listMyPaymentHistory: vi.fn(),
 }));
+vi.mock('../src/pages/myExtraHours/checkoutRedirect', () => ({ goToCheckout: vi.fn() }));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -233,5 +242,140 @@ describe('Settlement page (REQ-090, 092)', () => {
     expect(await screen.findByText('This approved extra-hours request was not found')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
     expect(await screen.findByText('How do you want to pay?')).toBeTruthy();
+  });
+});
+
+// "Pay now" saved: the page offers the wallet and the card (REQ-091).
+const payNowView = (payment = { walletBalance: 6000, cardAvailable: true }) =>
+  settlementView({
+    settlement: { status: 'awaiting_payment_choice', option: 'pay_now', method: null },
+    canPay: true,
+    payment,
+  });
+
+const paidView = (method, transactionRef) =>
+  settlementView({
+    settlement: { status: 'paid', option: 'pay_now', method },
+    canChooseOption: false,
+    canPay: false,
+    payment: null,
+    nextInstallment: null,
+    record: {
+      id: 'r2',
+      status: 'paid',
+      method,
+      amount: 5200,
+      transactionRef,
+      deferredChargeRef: null,
+      installment: null,
+      paidAt: '2026-11-13T10:00:00.000Z',
+      createdAt: '2026-11-13T10:00:00.000Z',
+    },
+  });
+
+describe('Pay now (REQ-091)', () => {
+  it('shows the amount and my wallet balance, and pays from the wallet after a confirmation', async () => {
+    getMySettlement.mockResolvedValueOnce(payNowView());
+    getMySettlement.mockResolvedValueOnce(paidView('wallet', 'WAL-ABCDEF123456'));
+    payWithWallet.mockResolvedValue({});
+    renderAt(`/extra-hours-settlement/${ID}`);
+
+    expect(await screen.findByText('Amount to pay')).toBeTruthy();
+    expect(screen.getByText('EGP 6,000.00')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pay from wallet' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/leaving EGP 800.00/)).toBeTruthy();
+    expect(payWithWallet).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pay from wallet' }));
+    await waitFor(() => expect(payWithWallet).toHaveBeenCalledWith(ID));
+    expect(await screen.findByText(/Paid from your wallet/)).toBeTruthy();
+    expect(await screen.findByText('WAL-ABCDEF123456')).toBeTruthy();
+    expect(screen.getByText(/The payment is complete/)).toBeTruthy();
+    expect(screen.queryByText(/not a payment receipt/)).toBeNull();
+  });
+
+  it('does not offer the wallet when the balance does not cover the whole amount', async () => {
+    getMySettlement.mockResolvedValue(payNowView({ walletBalance: 1000, cardAvailable: true }));
+    renderAt(`/extra-hours-settlement/${ID}`);
+    const wallet = await screen.findByRole('button', { name: 'Pay from wallet' });
+    expect(wallet).toHaveProperty('disabled', true);
+    expect(screen.getByText(/cannot be split/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pay with card' })).toHaveProperty('disabled', false);
+  });
+
+  it('says when card payment is not set up', async () => {
+    getMySettlement.mockResolvedValue(payNowView({ walletBalance: 6000, cardAvailable: false }));
+    renderAt(`/extra-hours-settlement/${ID}`);
+    const card = await screen.findByRole('button', { name: 'Pay with card' });
+    expect(card).toHaveProperty('disabled', true);
+    expect(screen.getByText(/Card payment is not set up yet/)).toBeTruthy();
+  });
+
+  it('sends me to the payment gateway after a confirmation', async () => {
+    getMySettlement.mockResolvedValue(payNowView());
+    startCardPayment.mockResolvedValue({
+      checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_1',
+    });
+    renderAt(`/extra-hours-settlement/${ID}`);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay with card' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to payment' }));
+    await waitFor(() =>
+      expect(goToCheckout).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_1'),
+    );
+    expect(startCardPayment).toHaveBeenCalledWith(ID);
+  });
+
+  it('shows the reason when the card payment cannot be opened', async () => {
+    getMySettlement.mockResolvedValue(payNowView());
+    startCardPayment.mockRejectedValue({
+      response: {
+        data: { message: 'Could not reach the payment gateway. Nothing was charged. Try again' },
+      },
+    });
+    renderAt(`/extra-hours-settlement/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay with card' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to payment' }));
+    expect(
+      await screen.findByText(/Could not open the card payment. Could not reach/),
+    ).toBeTruthy();
+    expect(goToCheckout).not.toHaveBeenCalled();
+  });
+
+  it('confirms the card payment when the gateway sends me back', async () => {
+    getMySettlement.mockResolvedValueOnce(payNowView());
+    getMySettlement.mockResolvedValue(paidView('gateway', 'pi_3Abc123'));
+    confirmCardPayment.mockResolvedValue({});
+    renderAt(`/extra-hours-settlement/${ID}?payment=done&session_id=cs_test_a1B2`);
+
+    await waitFor(() => expect(confirmCardPayment).toHaveBeenCalledWith(ID, 'cs_test_a1B2'));
+    expect(confirmCardPayment).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Payment received/)).toBeTruthy();
+    expect(await screen.findByText('pi_3Abc123')).toBeTruthy();
+    expect(screen.getByText('Card (online)')).toBeTruthy();
+  });
+
+  it('shows why a returned card payment was not recorded', async () => {
+    getMySettlement.mockResolvedValue(payNowView());
+    confirmCardPayment.mockRejectedValue({
+      response: { data: { message: 'The card payment was not completed. Nothing was charged' } },
+    });
+    renderAt(`/extra-hours-settlement/${ID}?payment=done&session_id=cs_test_a1B2`);
+    expect(
+      await screen.findByText(
+        /Your card payment was not recorded. The card payment was not completed/,
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Pay with card' })).toBeTruthy();
+  });
+
+  it('says nothing was charged when I cancel on the gateway page', async () => {
+    getMySettlement.mockResolvedValue(payNowView());
+    renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
+    expect(await screen.findByText(/Card payment cancelled. Nothing was charged/)).toBeTruthy();
+    expect(confirmCardPayment).not.toHaveBeenCalled();
   });
 });

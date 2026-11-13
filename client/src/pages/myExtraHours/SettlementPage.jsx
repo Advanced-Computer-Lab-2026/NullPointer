@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Button,
   FormControl,
@@ -10,10 +10,20 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
+import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import { getErrorMessage } from '../../api/http';
-import { chooseSettlementOption, confirmDeferral, getMySettlement } from '../../api/myExtraHours';
 import {
+  chooseSettlementOption,
+  confirmCardPayment,
+  confirmDeferral,
+  getMySettlement,
+  payWithWallet,
+  startCardPayment,
+} from '../../api/myExtraHours';
+import {
+  APP_NAME,
   ConfirmDialog,
   DataTable,
   DetailsList,
@@ -28,7 +38,15 @@ import {
   useNotify,
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
-import { formatDate, formatDateTime, formatMoney, optionLabel, termLabel } from './format';
+import { goToCheckout } from './checkoutRedirect';
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  methodLabel,
+  optionLabel,
+  termLabel,
+} from './format';
 
 const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';
@@ -55,25 +73,61 @@ function progress(settlement) {
   return settlement.option ? 2 : 1;
 }
 
-// REQ-090 and REQ-092 (recipe 4.4, request and decision page): the advising student sees what was approved, chooses
-// pay now or the next installment (the request stays "awaiting payment choice" until the choice is confirmed) and
-// confirms a deferral, which activates the extra hours at once and never charges the wallet or a card.
+// REQ-090, 091 and 092 (recipe 4.4, request and decision page): the advising student sees what was approved, chooses
+// pay now or the next installment (the request stays "awaiting payment choice" until the choice is confirmed), then
+// pays the whole amount from the wallet or by card on Stripe's page (091), or confirms a deferral (092). Stripe sends
+// the student back here with ?payment=done&session_id=... (or ?payment=cancelled); the server then asks Stripe
+// whether it was paid. Card details are typed only on Stripe's page.
 export default function SettlementPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const notify = useNotify();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: request, loading, error, reload } = useRemoteData(() => getMySettlement(id), id);
   const [picked, setPicked] = useState(null); // the radio choice before it is saved; null = the saved one
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deferring, setDeferring] = useState(false);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [payingWallet, setPayingWallet] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [startingCard, setStartingCard] = useState(false);
+
+  // The return from Stripe, handled once: confirm a finished payment, or say that nothing was charged.
+  const returned = searchParams.get('payment');
+  const sessionId = searchParams.get('session_id');
+  const [confirmingCard, setConfirmingCard] = useState(returned === 'done' && Boolean(sessionId));
+  const handledReturn = useRef(false);
+  useEffect(() => {
+    if (!returned || handledReturn.current) return;
+    handledReturn.current = true;
+    const clearReturn = () => setSearchParams({}, { replace: true });
+    if (returned === 'done' && sessionId) {
+      confirmCardPayment(id, sessionId)
+        .then(() => notify.success('Payment received. Your extra hours are now active.'))
+        .catch((err) => notify.error(`Your card payment was not recorded. ${getErrorMessage(err)}`))
+        .finally(() => {
+          setConfirmingCard(false);
+          clearReturn();
+          reload();
+        });
+      return;
+    }
+    if (returned === 'cancelled') {
+      notify.info(
+        'Card payment cancelled. Nothing was charged. You can try again when you are ready.',
+      );
+    }
+    clearReturn();
+  }, [returned, sessionId, id, notify, reload, setSearchParams]);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!request || (loading && request.id !== id)) return <LoadingState />;
 
-  const { settlement, nextInstallment, record } = request;
+  const { settlement, nextInstallment, record, payment } = request;
   const selected = picked ?? settlement.option ?? '';
   const changed = selected !== '' && selected !== settlement.option;
+  const walletCovers = payment ? payment.walletBalance >= request.totalCost : false;
 
   const saveChoice = async () => {
     setSaving(true);
@@ -82,7 +136,7 @@ export default function SettlementPage() {
       notify.success(
         selected === NEXT_INSTALLMENT
           ? 'Choice saved. Check the installment details below, then confirm.'
-          : 'Choice saved. You can pay as soon as online payment is available.',
+          : 'Choice saved. Pay below from your wallet or with a card.',
       );
       setPicked(null);
       reload();
@@ -107,6 +161,32 @@ export default function SettlementPage() {
     }
   };
 
+  const payFromWallet = async () => {
+    setPayingWallet(true);
+    try {
+      await payWithWallet(id);
+      notify.success('Paid from your wallet. Your extra hours are now active.');
+      setWalletOpen(false);
+      reload();
+    } catch (err) {
+      notify.error(`Could not pay from your wallet. ${getErrorMessage(err)}`);
+    } finally {
+      setPayingWallet(false);
+    }
+  };
+
+  // Leaves for Stripe's page; the button keeps spinning until the browser goes there.
+  const payByCard = async () => {
+    setStartingCard(true);
+    try {
+      const { checkoutUrl } = await startCardPayment(id);
+      goToCheckout(checkoutUrl);
+    } catch (err) {
+      notify.error(`Could not open the card payment. ${getErrorMessage(err)}`);
+      setStartingCard(false);
+    }
+  };
+
   const courseColumns = [
     { key: 'courseCode', header: 'Course' },
     { key: 'hours', header: 'Credit hours', align: 'right' },
@@ -115,6 +195,8 @@ export default function SettlementPage() {
     { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
   ];
 
+  const paid = record && record.status === 'paid';
+
   return (
     <PageContainer>
       <PageHeader
@@ -122,6 +204,12 @@ export default function SettlementPage() {
         description={`${request.totalHours} approved extra hours for ${termLabel(request.term)}. Choose how to pay for them.`}
         meta={<StatusChip status={settlement.status ?? AWAITING} />}
       />
+
+      {confirmingCard && (
+        <InlineAlert severity="info" title="Checking your card payment">
+          Asking the payment gateway whether your payment went through. This takes a few seconds.
+        </InlineAlert>
+      )}
 
       <SectionCard title="Progress">
         <WorkflowStepper steps={STEPS} activeStep={progress(settlement)} />
@@ -229,22 +317,63 @@ export default function SettlementPage() {
         </SectionCard>
       )}
 
-      {request.canChooseOption && settlement.option === PAY_NOW && !changed && (
-        <SectionCard title="Pay now">
-          <InlineAlert severity="info" title="Online payment is not available yet">
-            Paying from your wallet or with a card will open here. Until then, you can switch to
-            your next installment above.
-          </InlineAlert>
+      {request.canPay && !changed && payment && !confirmingCard && (
+        <SectionCard
+          title="Pay now"
+          description="Pay the whole amount in one payment. Your extra hours are activated as soon as it succeeds."
+        >
+          <Stack spacing={2}>
+            <DetailsList
+              items={[
+                { label: 'Amount to pay', value: formatMoney(request.totalCost) },
+                { label: 'Wallet balance', value: formatMoney(payment.walletBalance) },
+              ]}
+            />
+            {!walletCovers && (
+              <InlineAlert severity="warning">
+                Your wallet balance is lower than the amount. The amount cannot be split, so pay
+                with a card or choose your next installment.
+              </InlineAlert>
+            )}
+            {!payment.cardAvailable && (
+              <InlineAlert severity="info">
+                Card payment is not set up yet. Pay from your wallet or choose your next
+                installment.
+              </InlineAlert>
+            )}
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <Button
+                variant="contained"
+                startIcon={<AccountBalanceWalletOutlinedIcon />}
+                onClick={() => setWalletOpen(true)}
+                disabled={!walletCovers}
+              >
+                Pay from wallet
+              </Button>
+              <Button
+                variant="outlined"
+                startIcon={<CreditCardOutlinedIcon />}
+                onClick={() => setCardOpen(true)}
+                disabled={!payment.cardAvailable}
+              >
+                Pay with card
+              </Button>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              Card payments open the payment gateway&apos;s secure page (test mode). {APP_NAME}{' '}
+              never sees or stores your card number or CVV.
+            </Typography>
+          </Stack>
         </SectionCard>
       )}
 
       {record && (
         <SectionCard
-          title={record.status === 'deferred' ? 'Deferred charge' : 'Settlement'}
+          title={paid ? 'Payment' : 'Deferred charge'}
           description={
-            record.status === 'deferred'
-              ? 'This is a confirmation of a deferred charge, not a payment receipt.'
-              : undefined
+            paid
+              ? 'Your payment for these extra hours.'
+              : 'This is a confirmation of a deferred charge, not a payment receipt.'
           }
           actions={
             <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
@@ -254,21 +383,33 @@ export default function SettlementPage() {
         >
           <Stack spacing={2}>
             <InlineAlert severity="success">
-              Your extra hours are active. The amount is due with your next installment.
+              {paid
+                ? 'Your extra hours are active. The payment is complete.'
+                : 'Your extra hours are active. The amount is due with your next installment.'}
             </InlineAlert>
             <DetailsList
-              items={[
-                { label: 'Status', value: <StatusChip status={record.status} /> },
-                { label: 'Settlement option', value: optionLabel(settlement.option) },
-                {
-                  label: 'Reference',
-                  value: record.deferredChargeRef ?? record.transactionRef ?? '-',
-                },
-                { label: 'Amount due', value: formatMoney(record.amount) },
-                { label: 'Installment', value: record.installment?.label ?? '-' },
-                { label: 'Due date', value: formatDate(record.installment?.dueDate) },
-                { label: 'Confirmed on', value: formatDateTime(record.createdAt) },
-              ]}
+              items={
+                paid
+                  ? [
+                      { label: 'Status', value: <StatusChip status={record.status} /> },
+                      { label: 'Paid with', value: methodLabel(record.method) },
+                      { label: 'Reference', value: record.transactionRef ?? '-' },
+                      { label: 'Amount paid', value: formatMoney(record.amount) },
+                      { label: 'Paid on', value: formatDateTime(record.paidAt) },
+                    ]
+                  : [
+                      { label: 'Status', value: <StatusChip status={record.status} /> },
+                      { label: 'Settlement option', value: optionLabel(settlement.option) },
+                      {
+                        label: 'Reference',
+                        value: record.deferredChargeRef ?? record.transactionRef ?? '-',
+                      },
+                      { label: 'Amount due', value: formatMoney(record.amount) },
+                      { label: 'Installment', value: record.installment?.label ?? '-' },
+                      { label: 'Due date', value: formatDate(record.installment?.dueDate) },
+                      { label: 'Confirmed on', value: formatDateTime(record.createdAt) },
+                    ]
+              }
             />
           </Stack>
         </SectionCard>
@@ -282,6 +423,26 @@ export default function SettlementPage() {
         loading={deferring}
         onClose={() => setConfirmOpen(false)}
         onConfirm={defer}
+      />
+
+      <ConfirmDialog
+        open={walletOpen}
+        title={`Pay ${formatMoney(request.totalCost)} from your wallet?`}
+        description={`${formatMoney(request.totalCost)} will be taken from your wallet, leaving ${formatMoney((payment?.walletBalance ?? 0) - request.totalCost)}. Your ${request.totalHours} extra hours are activated at once. You cannot change this choice afterwards.`}
+        confirmLabel="Pay from wallet"
+        loading={payingWallet}
+        onClose={() => setWalletOpen(false)}
+        onConfirm={payFromWallet}
+      />
+
+      <ConfirmDialog
+        open={cardOpen}
+        title={`Pay ${formatMoney(request.totalCost)} with a card?`}
+        description="You will go to the payment gateway's secure page to enter your card. Nothing is charged until you pay there, and you come back here afterwards."
+        confirmLabel="Continue to payment"
+        loading={startingCard}
+        onClose={() => setCardOpen(false)}
+        onConfirm={payByCard}
       />
     </PageContainer>
   );
