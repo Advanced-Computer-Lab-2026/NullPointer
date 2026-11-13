@@ -1,5 +1,5 @@
 import Joi from 'joi';
-import { PREFERENCE_NOTE_MAX } from '../config/constants.js';
+import { PREFERENCE_NOTE_MAX, SLOT_CHANGE_STATUS_VALUES } from '../config/constants.js';
 
 const objectId = (message) =>
   Joi.string()
@@ -34,6 +34,16 @@ export const listSlotChangeRequestsQuerySchema = Joi.object({
     .integer()
     .min(1)
     .messages({ '*': 'Limit must be a whole number of 1 or more' }),
+  status: Joi.string().valid(...SLOT_CHANGE_STATUS_VALUES),
+  advisorId: Joi.string().hex().length(24),
+  courseCode: Joi.string().trim().allow('').max(100),
+  submittedFrom: Joi.date().iso(),
+  submittedTo: Joi.date().iso(),
+}).custom((value, helpers) => {
+  if (value.submittedFrom && value.submittedTo && value.submittedFrom > value.submittedTo) {
+    return helpers.message('Submission start date must be on or before the end date');
+  }
+  return value;
 });
 
 // REQ-042: the request to withdraw, from the URL.
