@@ -10,6 +10,29 @@ function searchPattern(value) {
   return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
 }
 
+// Turns optional submitted calendar dates into an inclusive UTC timestamp range.
+function submittedDateRange(submittedFrom, submittedTo) {
+  const range = {};
+  if (submittedFrom) range.$gte = new Date(submittedFrom);
+  if (submittedTo) {
+    const end = new Date(submittedTo);
+    end.setUTCDate(end.getUTCDate() + 1);
+    range.$lt = end;
+  }
+  return range;
+}
+
+// Lists the course codes that have requests inside the staff viewer's authorized scope.
+export async function listSlotChangeReviewCourses(viewer) {
+  const filter = {};
+  if (viewer.role === ROLES.ADVISOR) {
+    const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
+    filter.student = { $in: assigned.map((student) => student._id) };
+  }
+  const courses = await SlotChangeRequest.distinct('courseCode', filter);
+  return courses.sort((left, right) => left.localeCompare(right));
+}
+
 // Reads each offering once and indexes it by id for the list response.
 async function offeringsById(ids) {
   const uniqueIds = [...new Set(ids.filter(Boolean).map(String))];
@@ -32,15 +55,28 @@ function slotDetails(offering, slotId) {
   };
 }
 
-// Lists requests visible to the staff member, optionally by student ID, student name or course code.
-export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
+// Lists requests visible to the staff member with optional search and request filters.
+export async function listSlotChangeReviews(
+  viewer,
+  { q = '', status, advisorId, courseCode = '', submittedFrom, submittedTo, page, limit },
+) {
   let filter = {};
   let assignedStudentIds = null;
   if (viewer.role === ROLES.ADVISOR) {
     const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
     assignedStudentIds = assigned.map((student) => student._id);
     filter = { student: { $in: assignedStudentIds } };
+    if (advisorId && String(advisorId) !== String(viewer._id)) {
+      filter = { student: { $in: [] } };
+    }
+  } else if (advisorId) {
+    const assigned = await Student.find({ advisor: advisorId }).select('_id').lean();
+    assignedStudentIds = assigned.map((student) => student._id);
+    filter = { student: { $in: assignedStudentIds } };
   }
+  if (status) filter.status = status;
+  if (courseCode) filter.courseCode = courseCode;
+  if (submittedFrom || submittedTo) filter.createdAt = submittedDateRange(submittedFrom, submittedTo);
   if (q) {
     const pattern = searchPattern(q);
     const matchingUsers = await User.find({ fullName: pattern }).select('_id').lean();
@@ -65,10 +101,12 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
 
   // Only the students and offerings on this page are read, so a coordinator does not load every student.
   const students = await Student.find({ _id: { $in: items.map((item) => item.student) } })
-    .select('_id user studentId')
+    .select('_id user studentId advisor')
     .lean();
   const [users, offerings] = await Promise.all([
-    User.find({ _id: { $in: students.map((student) => student.user) } })
+    User.find({
+      _id: { $in: students.flatMap((student) => [student.user, student.advisor]).filter(Boolean) },
+    })
       .select('fullName email')
       .lean(),
     offeringsById(items.map((item) => item.offering)),
@@ -80,6 +118,7 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
     items: items.map((item) => {
       const student = studentById.get(String(item.student));
       const user = student ? userById.get(String(student.user)) : null;
+      const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
       return {
         _id: item._id,
         student: student
@@ -88,6 +127,13 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
               studentId: student.studentId,
               fullName: user?.fullName ?? '',
               email: user?.email ?? '',
+            }
+          : null,
+        advisor: student?.advisor
+          ? {
+              _id: student.advisor,
+              fullName: advisor?.fullName ?? '',
+              email: advisor?.email ?? '',
             }
           : null,
         courseCode: item.courseCode,
