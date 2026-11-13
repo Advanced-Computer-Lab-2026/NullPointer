@@ -6,9 +6,11 @@ import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/mandatoryRemoval.controller.js';
 import {
   MANDATORY_REMOVAL_REASON_VALUES,
+  MANDATORY_REMOVAL_STATUS_VALUES,
   ROLES,
   STUDENT_ID_REGEX,
 } from '../config/constants.js';
+import { isCalendarDate } from '../utils/localDay.js';
 
 // Mounted automatically at /api/mandatory-removals
 const router = Router();
@@ -50,5 +52,31 @@ const createBody = Joi.object({
 
 // REQ-064: an Advisor (for an assigned student) asks to remove a mandatory course
 router.post('/', authenticate, authorize(ROLES.ADVISOR), validate(createBody), controller.createRequest);
+
+// REQ-065/066/067: page, search and filters (all optional, they combine)
+const removalListId = (name) =>
+  Joi.string()
+    .hex()
+    .length(24)
+    .messages({ 'string.hex': `${name} must be a valid id`, 'string.length': `${name} must be a valid id` });
+const removalListDay = (name) =>
+  Joi.string().custom((value, helpers) =>
+    isCalendarDate(value) ? value : helpers.message(`${name} must be a date like 2026-11-03`),
+  );
+const removalListQuery = Joi.object({
+  page: Joi.number().integer().min(1),
+  limit: Joi.number().integer().min(1).max(100),
+  q: Joi.string().trim().max(100).allow(''),
+  advisorId: removalListId('advisorId'),
+  status: Joi.string().valid(...MANDATORY_REMOVAL_STATUS_VALUES),
+  dateFrom: removalListDay('The start date'),
+  dateTo: removalListDay('The end date').custom((value, helpers) => {
+    const from = helpers.state.ancestors[0].dateFrom;
+    return from && value < from ? helpers.message('The end date must not be before the start date') : value;
+  }),
+});
+
+// REQ-065/066/067: the Coordinator sees every request, newest first, and can search and filter them
+router.get('/', authenticate, authorize(ROLES.COORDINATOR), validate(removalListQuery, 'query'), controller.listRequests);
 
 export default router;

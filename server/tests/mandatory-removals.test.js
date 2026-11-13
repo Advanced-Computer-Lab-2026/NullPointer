@@ -260,6 +260,20 @@ describe('REQ-064 request the removal of a mandatory course (POST)', () => {
       expect(MandatoryRemovalRequest.create).not.toHaveBeenCalled();
     });
 
+    it('counts a failed course whose removal was approved (400 with three failed courses)', async () => {
+      MandatoryRemovalRequest.find.mockReturnValue(
+        chain([{ _id: 'r0', courseCode: 'PHYS 101', status: 'approved' }]),
+      );
+      const res = await send([
+        { ...rec('CSEN 301', 'failed'), sitting: 'first_makeup' },
+        rec('MATH 201', 'failed'),
+        rec('PHYS 101', 'failed'),
+      ]);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/the student has 3/);
+      expect(MandatoryRemovalRequest.create).not.toHaveBeenCalled();
+    });
+
     it('refuses a course whose two makeups were used (400)', async () => {
       const res = await send([{ ...rec('CSEN 301', 'failed'), sitting: 'second_makeup' }]);
       expect(res.status).toBe(400);

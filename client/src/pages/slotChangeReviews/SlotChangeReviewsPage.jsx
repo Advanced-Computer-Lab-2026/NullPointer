@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
+import { Stack } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { listSlotChangeReviews } from '../../api/slotChangeReviews';
 import { SLOT_TYPE_LABELS } from '../../utils/constants';
 import {
   DataTable,
+  FilterBar,
   PageContainer,
   PageHeader,
   SectionCard,
@@ -31,15 +33,15 @@ const slotText = (slot) =>
 
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
-  const { page, setPage } = useUrlListState({});
+  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ q: '' });
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({ key: '', items: [], meta: null, error: '' });
 
   // Loads the current server-authorized page; cleanup prevents stale results replacing the newer page.
   useEffect(() => {
     let active = true;
-    const key = `${page}|${version}`;
-    listSlotChangeReviews({ page })
+    const key = `${values.q}|${page}|${version}`;
+    listSlotChangeReviews({ q: values.q, page })
       .then(({ items, meta }) => {
         if (active) setState({ key, items: items ?? [], meta, error: '' });
       })
@@ -49,9 +51,9 @@ export default function SlotChangeReviewsPage() {
     return () => {
       active = false;
     };
-  }, [page, version]);
+  }, [page, values.q, version]);
 
-  const loading = state.key !== `${page}|${version}`;
+  const loading = state.key !== `${values.q}|${page}|${version}`;
   const columns = [
     { key: 'student', header: 'Student', render: (row) => studentText(row.student) },
     { key: 'courseCode', header: 'Course' },
@@ -77,17 +79,28 @@ export default function SlotChangeReviewsPage() {
         description="Advisors see requests from their assigned students. Coordinators see all requests."
         flush
       >
-        <DataTable
-          columns={columns}
-          rows={loading ? [] : state.items}
-          loading={loading}
-          error={loading ? '' : state.error}
-          onRetry={() => setVersion((current) => current + 1)}
-          meta={loading ? null : state.meta}
-          onPageChange={setPage}
-          emptyTitle="No slot-change requests"
-          emptyDescription="Requests from advising students will appear here when they are submitted."
-        />
+        <Stack spacing={2}>
+          <FilterBar
+            search={{
+              value: values.q,
+              onChange: (value) => setValue('q', value),
+              placeholder: 'Search by student ID, student name or course code',
+            }}
+            showReset={hasFilters}
+            onReset={reset}
+          />
+          <DataTable
+            columns={columns}
+            rows={loading ? [] : state.items}
+            loading={loading}
+            error={loading ? '' : state.error}
+            onRetry={() => setVersion((current) => current + 1)}
+            meta={loading ? null : state.meta}
+            onPageChange={setPage}
+            emptyTitle="No slot-change requests"
+            emptyDescription="Try another search, or wait for an advising student to submit a request."
+          />
+        </Stack>
       </SectionCard>
     </PageContainer>
   );
