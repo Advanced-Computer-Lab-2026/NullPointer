@@ -25,15 +25,20 @@ export default async function seed() {
   const coordinator = await User.findOne({ role: ROLES.COORDINATOR, isActive: true });
   if (!coordinator) throw new Error('Run the user seeds first');
 
-  const users = await User.find({ role: ROLES.ADVISING_STUDENT, isActive: true }, '_id').sort({ email: 1 }).lean();
+  const users = await User.find({ role: ROLES.ADVISING_STUDENT, isActive: true }, '_id email')
+    .sort({ email: 1 })
+    .lean();
+  const emailOf = new Map(users.map((u) => [String(u._id), u.email]));
   const students = await Student.find({ user: { $in: users.map((u) => u._id) }, advisor: { $ne: null } })
     .sort({ studentId: 1 })
     .limit(DEMOS.length)
     .lean();
 
   let created = 0;
+  const lines = [];
   for (const [index, student] of students.entries()) {
     const demo = DEMOS[index];
+    lines.push(`    ${emailOf.get(String(student.user))}  ${demo.courseCode}  ${demo.status}`);
     if (await ExitExamRequest.exists({ student: student._id, courseCode: demo.courseCode })) continue;
 
     const decided = demo.status !== EXIT_EXAM_STATUS.PENDING;
@@ -56,4 +61,5 @@ export default async function seed() {
     created += 1;
   }
   console.log(`  exit-exam demo requests: ${created} created`);
+  for (const line of lines) console.log(line);
 }
