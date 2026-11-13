@@ -223,7 +223,10 @@ export async function getBachelorProjectView(viewer, studentId, { season } = {})
     } else {
       try {
         // Eslam's list: offered, not passed, not already scheduled
-        const options = await getRequestOptions(viewer, student.studentId, { termId: String(term._id) });
+        const options = await getRequestOptions(viewer, student.studentId, {
+          termId: String(term._id),
+          bachelorProject: true,
+        });
         const types = await Course.find({ _id: { $in: options.courses.map((c) => c.id) } }, 'type').lean();
         const typeOf = new Map(types.map((c) => [String(c._id), c.type]));
         courseOptions = options.courses

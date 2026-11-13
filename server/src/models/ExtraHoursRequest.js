@@ -75,6 +75,9 @@ const extraHoursRequestSchema = new mongoose.Schema(
     },
     totalHours: { type: Number, required: true, min: 1 },
     totalCost: { type: Number, required: true, min: 0 },
+        // REQ-060 bachelor-project mode: the project's own credit hours count towards the 34-hour maximum.
+    bachelorProject: { type: Boolean, default: false },
+    projectHours: { type: Number, default: 0, min: 0 },
     eligibility: { type: eligibilitySchema, required: true },
     status: {
       type: String,

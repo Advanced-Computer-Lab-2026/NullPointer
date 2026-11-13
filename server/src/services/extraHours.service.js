@@ -97,12 +97,21 @@ export async function hoursPicture(student, term, { excludeRequestId, session } 
 
 // Each REQ-083 rule for these courses, and the reasons the request cannot go ahead (empty = it can).
 // onRequest: when the request is made, courses that fit within the allowance must go in the draft instead.
-export function checkEligibility(student, picture, courseHours, { onRequest }) {
+export function checkEligibility(
+  student,
+  picture,
+  courseHours,
+  { onRequest, bachelorProject = false, projectHours = 0 },
+) {
   const allowance = allowedCreditHours(student);
   const graduating = isGraduatingWithinYear(student);
-  const projectedHours = picture.scheduledHours + picture.otherExtraHours + courseHours;
+  // The bachelor project is a catalogue course: its hours count towards the 34-hour maximum (REQ-060 only)
+  const projectCredit = bachelorProject ? Number(projectHours) || 0 : 0;
+  const projectedHours = picture.scheduledHours + picture.otherExtraHours + courseHours + projectCredit;
   const hoursAboveAllowance =
-    allowance === null ? picture.otherExtraHours + courseHours : Math.max(0, projectedHours - allowance);
+    allowance === null
+      ? picture.otherExtraHours + courseHours + projectCredit
+      : Math.max(0, projectedHours - allowance);
   const limit = graduating ? null : CREDIT_HOUR_LIMITS.extraHoursMaxNotGraduatingWithinYear;
   const max = CREDIT_HOUR_LIMITS.maximumHours;
 
@@ -111,16 +120,17 @@ export function checkEligibility(student, picture, courseHours, { onRequest }) {
   if (projectedHours > max) {
     problems.push(`The student would have ${projectedHours} credit hours this term; the absolute maximum is ${max}.`);
   }
-  if (onRequest && allowance !== null && projectedHours <= allowance) {
+  // ASSUMPTION (REQ-060, PO not answered yet): all bachelor-project course hours are extra hours (option A).
+  if (onRequest && !bachelorProject && allowance !== null && projectedHours <= allowance) {
     problems.push(
       `These courses fit within the student's allowance of ${allowance} hours (${projectedHours} in total), ` +
-        'so add them to the draft schedule instead.',
+      'so add them to the draft schedule instead.',
     );
   }
   if (limit !== null && hoursAboveAllowance > limit) {
     problems.push(
       `The student would be ${hoursAboveAllowance} hours above their allowance of ${allowance ?? 'their semester'}; ` +
-        `a student not graduating within one year may take at most ${limit}.`,
+      `a student not graduating within one year may take at most ${limit}.`,
     );
   }
 
@@ -152,8 +162,9 @@ const termFor = async (termId) => {
   return term;
 };
 
-// The advising student with this student ID, if this Advisor is assigned to them.
-async function assignedStudent(viewer, studentId) {
+// The advising student with this student ID, if this Advisor is assigned to them. In bachelor-project mode
+// (REQ-060) a Coordinator may also act.
+async function assignedStudent(viewer, studentId, { bachelorProject = false } = {}) {
   const student = await Student.findOne({ studentId })
     .populate('user', 'fullName email role')
     .lean();
@@ -161,7 +172,9 @@ async function assignedStudent(viewer, studentId) {
   if (student.user?.role !== ROLES.ADVISING_STUDENT) {
     throw ApiError.badRequest(`${studentId} is not an advising student`);
   }
-  if (idOf(student.advisor) !== idOf(viewer._id)) {
+  const isAssignedAdvisor = idOf(student.advisor) === idOf(viewer._id);
+  const isProjectCoordinator = bachelorProject && viewer.role === ROLES.COORDINATOR;
+  if (!isAssignedAdvisor && !isProjectCoordinator) {
     throw ApiError.forbidden('You can only request extra hours for advising students assigned to you');
   }
   return student;
@@ -192,8 +205,8 @@ async function attemptsOf(student, courses) {
 
 // The student's hours picture for the term and the courses that can be requested: published in the term, not
 // passed, and not already in the draft or in another open request. Each course says whether it is a repeat and its rate.
-export async function getRequestOptions(viewer, studentId, { termId } = {}) {
-  const student = await assignedStudent(viewer, studentId);
+export async function getRequestOptions(viewer, studentId, { termId, bachelorProject = false } = {}) {
+  const student = await assignedStudent(viewer, studentId, { bachelorProject });
   const term = await termFor(termId);
   const picture = await hoursPicture(student, term);
 
@@ -225,8 +238,13 @@ export async function getRequestOptions(viewer, studentId, { termId } = {}) {
 
 // POST: the Advisor requests extra hours for these courses. Hours come from the catalogue, the repeat flag from the
 // student's academic records, and the price from EXTRA_HOURS_RATES; the Advisor only picks the courses.
-export async function requestExtraHours(viewer, studentId, { termId, courseIds }) {
-  const student = await assignedStudent(viewer, studentId);
+export async function requestExtraHours(
+  viewer,
+  studentId,
+  { termId, courseIds },
+  { bachelorProject = false, projectHours = 0 } = {},
+) {
+  const student = await assignedStudent(viewer, studentId, { bachelorProject });
   const term = await termFor(termId);
 
   const ids = [...new Set(courseIds.map(String))];
@@ -268,7 +286,12 @@ export async function requestExtraHours(viewer, studentId, { termId, courseIds }
       throw ApiError.conflict(`${duplicate.courseCode} is already in the draft schedule or in another open request`);
     }
 
-    const { problems, eligibility } = checkEligibility(student, picture, totalHours, { onRequest: true });
+    const { problems, eligibility } = checkEligibility(student, picture, totalHours, {
+      onRequest: true,
+      bachelorProject,
+      projectHours,
+    });
+
     if (problems.length) {
       throw ApiError.badRequest(
         problems[0],
@@ -289,6 +312,7 @@ export async function requestExtraHours(viewer, studentId, { termId, courseIds }
           totalCost,
           eligibility,
           status: PENDING,
+          ...(bachelorProject ? { bachelorProject: true, projectHours } : {}),
           history: [{ status: PENDING, by: viewer._id, at: now }],
         },
       ],
@@ -465,7 +489,11 @@ export async function decideRequest(viewer, id, { decision, note }) {
         );
       }
       const picture = await hoursPicture(owner, { _id: current.term }, { excludeRequestId: current._id, session });
-      const { problems } = checkEligibility(owner, picture, current.totalHours, { onRequest: false });
+            const { problems } = checkEligibility(owner, picture, current.totalHours, {
+        onRequest: false,
+        bachelorProject: Boolean(current.bachelorProject),
+        projectHours: current.projectHours ?? 0,
+      });
       if (problems.length) {
         throw ApiError.conflict(`${problems[0]} Reject the request instead.`);
       }
@@ -569,13 +597,13 @@ export async function extraHoursProcessingBlockers(studentId, termId) {
   return open.map((r) =>
     r.status === PENDING
       ? {
-          code: 'EXTRA_HOURS_PENDING',
-          message: `An extra-hours request (${r.totalHours} hours) is waiting for the Coordinator's decision.`,
-        }
+        code: 'EXTRA_HOURS_PENDING',
+        message: `An extra-hours request (${r.totalHours} hours) is waiting for the Coordinator's decision.`,
+      }
       : {
-          code: 'EXTRA_HOURS_PAYMENT',
-          message: `An approved extra-hours request (${r.totalHours} hours) is waiting for the student's payment choice.`,
-        },
+        code: 'EXTRA_HOURS_PAYMENT',
+        message: `An approved extra-hours request (${r.totalHours} hours) is waiting for the student's payment choice.`,
+      },
   );
 }
 
