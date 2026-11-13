@@ -6,7 +6,7 @@ import { ConfirmDialog, useNotify } from '../../ui';
 
 // REQ-105: the "Delete draft" button of the graduation plan page. It is shown only while a saved draft is open.
 // `onDeleted` runs after the server deleted the plan, so the page can go back to new-plan mode.
-export default function DeleteDraftButton({ planId, onDeleted }) {
+export default function DeleteDraftButton({ planId, onDeleted, disabled = false }) {
   const notify = useNotify();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -28,7 +28,7 @@ export default function DeleteDraftButton({ planId, onDeleted }) {
 
   return (
     <>
-      <Button color="error" variant="outlined" onClick={() => setOpen(true)}>
+      <Button color="error" variant="outlined" disabled={disabled} onClick={() => setOpen(true)}>
         Delete draft
       </Button>
       <ConfirmDialog

@@ -75,13 +75,18 @@ import { env } from '../src/config/env.js';
 import { connectDB, disconnectDB } from '../src/config/db.js';
 import {
   ADVISING_REASONS,
-  CREDIT_HOUR_LIMITS,
   EXIT_EXAM_STATUS,
-  EXTRA_HOURS_DECISION,
-  EXTRA_HOURS_RATES,
   ROLES,
+  SETTLEMENT_STATUS,
 } from '../src/config/constants.js';
 import { allowedCreditHours } from '../src/services/creditRules.service.js';
+import { academicTermsOf } from '../src/services/graduationPlan.service.js';
+import { remainingTerms } from '../src/services/graduationPlanRules.js';
+import {
+  createExtraHoursRequest,
+  ensurePlanTermDoc,
+  removePlanTermDocs,
+} from './planExtraHours.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Course from '../src/models/Course.js';
@@ -769,72 +774,31 @@ async function ensureExitExam(
   );
 }
 
-// The approved extra-hours request of one student (REQ-083 to 087): the Advisor asked for `hours` more hours, the
-// Coordinator approved, and no settlement exists yet. The plan adds these hours to the first remaining term. The
-// request is for a course of exactly `hours` credit hours from the catalogue.
+// The approved, PAID extra-hours request of one student (REQ-083 to 087): the Advisor asked for `hours` more hours and
+// the Coordinator approved. The plan adds `hours` (the hours above the allowance) to the limit of the term the request is
+// for: here the first term of the student's plan. Only approved requests that are paid or deferred count (see
+// planExtraHours.js for the Term document of that plan term). The request is for a catalogue course of `hours` hours.
 async function ensureExtraHours(studentId, student, advisorUser, coordinator, courses, { hours }) {
   const course = courses.find((c) => c.creditHours === hours && inCatalogue(c));
   if (!course)
     throw new Error(`Graduation plan demo: no ${hours}-hour course for the extra-hours request`);
-  const term = await Term.findOne({
-    academicYear: DEMO_TERM.academicYear,
-    season: DEMO_TERM.season,
-  }).lean();
 
-  const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
-  const asked = new Date('2026-10-12T10:00:00+03:00');
-  const decided = new Date('2026-10-14T12:00:00+03:00');
-  const responseNote = 'Approved: the student graduates within a year.';
-  await ExtraHoursRequest.updateOne(
-    { student: studentId, term: term._id, status: EXTRA_HOURS_DECISION.APPROVED },
-    {
-      $set: {
-        requestedBy: advisorUser._id,
-        courses: [
-          {
-            course: course._id,
-            courseCode: course.code,
-            hours,
-            isRepeat: false,
-            rate,
-            subtotal: hours * rate,
-          },
-        ],
-        totalHours: hours,
-        totalCost: hours * rate,
-        eligibility: {
-          notOnProbation: true,
-          graduatingWithinYear: true,
-          allowance: allowedCreditHours(student),
-          scheduledHours: 0,
-          otherExtraHours: 0,
-          projectedHours: hours,
-          maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
-          hoursAboveAllowance: hours,
-          hoursAboveAllowanceLimit: null,
-          passed: true,
-        },
-        decidedBy: coordinator._id,
-        decidedAt: decided,
-        responseNote,
-        history: [
-          {
-            status: EXTRA_HOURS_DECISION.PENDING,
-            by: advisorUser._id,
-            at: asked,
-            note: 'Extra hours',
-          },
-          {
-            status: EXTRA_HOURS_DECISION.APPROVED,
-            by: coordinator._id,
-            at: decided,
-            note: responseNote,
-          },
-        ],
-      },
-    },
-    { upsert: true },
-  );
+  const latest = await Term.findOne().sort({ termStart: -1 }).lean();
+  const planTerms = remainingTerms(student.currentSemester, latest.season);
+  const [firstAcademicTerm] = academicTermsOf(planTerms, latest);
+  const term = await ensurePlanTermDoc(firstAcademicTerm);
+
+  await ExtraHoursRequest.deleteMany({ student: studentId });
+  await createExtraHoursRequest({
+    studentId,
+    allowance: allowedCreditHours(student),
+    term,
+    course,
+    advisorUser,
+    coordinator,
+    hoursAboveAllowance: hours,
+    settlementStatus: SETTLEMENT_STATUS.PAID,
+  });
 }
 
 // `npm run seed` (seeds/index.js) calls the default export: this seed is opt-in, so it only says how to run it.
@@ -935,6 +899,9 @@ export async function cleanup() {
       console.log(`  removed the demo academic term ${season} ${academicYear}`);
     }
   }
+  // The stand-in Term documents made for the extra hours of plan terms (see planExtraHours.js).
+  const standIns = await removePlanTermDocs();
+  if (standIns) console.log(`  removed ${standIns} stand-in Term documents for plan terms`);
 
   let coursesRemoved = 0;
   for (const { code } of SCENARIO_COURSES) {

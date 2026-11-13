@@ -19,7 +19,6 @@ import {
   expectInAssignCard,
   loadCourses,
   openCreate,
-  panelCancel,
   renderPage,
   serverError,
 } from './helpers/graduationPlanPage';
@@ -139,12 +138,14 @@ describe('the plan page before "Create plan" is pressed', () => {
     expect(screen.queryByRole('combobox', { name: 'Term for CSEN 801' })).toBeNull();
   });
 
-  it('"Create plan" is in the page header, next to the title', async () => {
+  it('says there is no graduation plan yet, with "Create plan" in the middle of the page, not in the header', async () => {
     renderPage();
     await loadCourses();
+    expect(screen.getByText('No graduation plan yet')).toBeTruthy();
     const heading = screen.getByRole('heading', { name: 'New graduation plan' });
     const header = heading.parentElement.parentElement.parentElement;
-    expect(within(header).getByRole('button', { name: 'Create plan' })).toBeTruthy();
+    expect(within(header).queryByRole('button', { name: 'Create plan' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Create plan' })).toHaveLength(1);
   });
 
   it('explains when there is no term left to plan', async () => {
@@ -177,7 +178,7 @@ describe('the plan page before "Create plan" is pressed', () => {
 });
 
 describe('"Create plan" opens the assign panel', () => {
-  it('only opens it: nothing is saved, and the button becomes "Save as draft" with a Cancel', async () => {
+  it('only opens it: nothing is saved, and the button becomes "Save as draft" with no Cancel beside it', async () => {
     renderPage();
     await loadCourses();
     await openCreate();
@@ -186,7 +187,8 @@ describe('"Create plan" opens the assign panel', () => {
     expect(screen.getByText('Assign the remaining courses')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(2);
+    // The only Cancel left is the one of the student form.
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
   });
 
   it('puts the buttons in the "Assign the remaining courses" card', async () => {
@@ -194,7 +196,7 @@ describe('"Create plan" opens the assign panel', () => {
     await loadCourses();
     await openCreate();
 
-    expectInAssignCard('Save as draft', 'Cancel');
+    expectInAssignCard('Save as draft');
   });
 
   it('lists the remaining courses with their seasons and status', async () => {
@@ -273,21 +275,6 @@ describe('"Create plan" opens the assign panel', () => {
 
     expect(screen.getByText('10 of 8 credit hours')).toBeTruthy();
     expect(screen.getByText('2 courses (above the limit)')).toBeTruthy();
-  });
-
-  it('Cancel closes the panel and clears the choices, without saving', async () => {
-    renderPage();
-    await loadCourses();
-    await openCreate();
-    assign('CSEN 801', 'Winter 9');
-    fireEvent.click(panelCancel());
-
-    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
-    expect(createGraduationPlan).not.toHaveBeenCalled();
-
-    await openCreate();
-    expect(chosenTerm('CSEN 801')).toBe('Not assigned');
   });
 });
 
@@ -545,23 +532,9 @@ describe('the approved exit exam', () => {
   });
 });
 
-describe('warns when the remaining courses cannot all fit in the next 3 terms', () => {
-  const NEXT_3 = [
-    { season: 'Summer', semester: 8, limit: 10 },
-    { season: 'Winter', semester: 9, limit: 24 },
-    { season: 'Spring', semester: 10, limit: 24 },
-  ];
-  const WARNING = 'Not every course fits in the next 3 terms';
-
-  it('shows nothing when everything fits', async () => {
-    getPlanTerms.mockResolvedValue(NEXT_3);
-    renderPage();
-    await loadCourses();
-    expect(screen.queryByText(WARNING)).toBeNull();
-  });
-
-  it('says how many credit hours are left and how many the next 3 terms allow, and still lets the advisor start', async () => {
-    // 16 hours left, but only 3 + 4 + 4 = 11 allowed.
+describe('there is no warning when the remaining courses do not fit in the next terms', () => {
+  it('shows no "does not fit" message, however few hours the terms allow, and lets the advisor start', async () => {
+    // 16 hours left, but only 3 + 4 + 4 = 11 allowed: the page used to warn about this.
     getPlanTerms.mockResolvedValue([
       { season: 'Summer', semester: 8, limit: 3 },
       { season: 'Winter', semester: 9, limit: 4 },
@@ -570,41 +543,9 @@ describe('warns when the remaining courses cannot all fit in the next 3 terms', 
     renderPage();
     await loadCourses();
 
-    expect(await screen.findByText(WARNING)).toBeTruthy();
-    expect(
-      screen.getByText(/Ahmed Hassan has 16 credit hours left, but the next 3 terms allow 11/),
-    ).toBeTruthy();
-    expect(screen.getByText(/You can still save a draft/)).toBeTruthy();
+    expect(screen.queryByText(/Not every course fits/)).toBeNull();
+    expect(screen.queryByText(/credit hours left, but the next/)).toBeNull();
+    expect(screen.queryByText(/not offered in any of the next/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Create plan' })).toBeTruthy();
-  });
-
-  it('names a course that is offered in none of the seasons ahead', async () => {
-    // CSEN 803 is Winter only, and no Winter is ahead.
-    getPlanTerms.mockResolvedValue([
-      { season: 'Spring', semester: 10, limit: 24 },
-      { season: 'Summer', semester: 10, limit: 24 },
-    ]);
-    renderPage();
-    await loadCourses();
-
-    expect(await screen.findByText(WARNING)).toBeTruthy();
-    expect(screen.getByText(/CSEN 803 is not offered in any of the next 3 terms/)).toBeTruthy();
-  });
-
-  it('does not count the failed course an approved exit exam covers', async () => {
-    getPlanTerms.mockResolvedValue([
-      { season: 'Spring', semester: 10, limit: 24 },
-      { season: 'Summer', semester: 10, limit: 24 },
-    ]);
-    getApprovedExitExam.mockResolvedValue({
-      _id: 'e1',
-      courseCode: 'CSEN 803',
-      reason: 'Not offered before graduation',
-    });
-    renderPage();
-    await loadCourses();
-
-    expect(await screen.findByText('Approved exit exam')).toBeTruthy();
-    expect(screen.queryByText(WARNING)).toBeNull();
   });
 });
