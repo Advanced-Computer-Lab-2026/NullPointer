@@ -16,7 +16,8 @@ describe('listSlotChangeReviews', () => {
       status: '',
       advisorId: '',
       courseCode: '',
-      submittedOn: '',
+      submittedFrom: '',
+      submittedTo: '',
       page: 1,
     });
 

@@ -9,7 +9,7 @@ export const listSlotChangeReviewCourses = asyncHandler(async (req, res) => {
   res.json({ success: true, data: { courses } });
 });
 
-// GET /api/slot-change-reviews?q=&status=&advisorId=&courseCode=&submittedOn=&page=&limit=: staff list filters.
+// GET /api/slot-change-reviews?q=&status=&advisorId=&courseCode=&submittedFrom=&submittedTo=&page=&limit=: staff list filters.
 export const listSlotChangeReviews = asyncHandler(async (req, res) => {
   const { page, limit } = parsePage(req.query);
   const { items, meta } = await listSlotChangeReviewsService(req.user, {
@@ -17,7 +17,8 @@ export const listSlotChangeReviews = asyncHandler(async (req, res) => {
     status: req.query.status,
     advisorId: req.query.advisorId,
     courseCode: req.query.courseCode,
-    submittedOn: req.query.submittedOn,
+    submittedFrom: req.query.submittedFrom,
+    submittedTo: req.query.submittedTo,
     page,
     limit,
   });

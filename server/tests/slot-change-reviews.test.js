@@ -216,14 +216,15 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     });
   });
 
-  it('combines status, Advisor, course and submitted-date filters for a coordinator', async () => {
+  it('combines status, Advisor, course and submitted-date range filters for a coordinator', async () => {
     const response = await request(app)
       .get(BASE)
       .query({
         status: 'approved',
         advisorId: VIEWER_ID.toString(),
         courseCode: 'csen 704',
-        submittedOn: '2026-11-09',
+        submittedFrom: '2026-11-08',
+        submittedTo: '2026-11-09',
       })
       .set('Authorization', loginAs(ROLES.COORDINATOR));
 
@@ -234,7 +235,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
       status: 'approved',
       courseCode: 'csen 704',
       createdAt: {
-        $gte: new Date('2026-11-09T00:00:00.000Z'),
+        $gte: new Date('2026-11-08T00:00:00.000Z'),
         $lt: new Date('2026-11-10T00:00:00.000Z'),
       },
     });
@@ -266,11 +267,18 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
       .set('Authorization', loginAs(ROLES.COORDINATOR));
     const invalidDate = await request(app)
       .get(BASE)
-      .query({ submittedOn: 'not-a-date' })
+      .query({ submittedFrom: 'not-a-date' })
       .set('Authorization', loginAs(ROLES.COORDINATOR));
 
     expect(invalidStatus.status).toBe(400);
     expect(invalidDate.status).toBe(400);
+
+    const backwardsRange = await request(app)
+      .get(BASE)
+      .query({ submittedFrom: '2026-11-10', submittedTo: '2026-11-09' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(backwardsRange.status).toBe(400);
   });
 
   it('requires authentication and denies every role other than advisor or coordinator', async () => {

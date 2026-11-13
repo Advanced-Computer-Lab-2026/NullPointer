@@ -10,6 +10,7 @@ import { SLOT_TYPE_LABELS } from '../../utils/constants';
 import {
   DataTable,
   FilterBar,
+  InlineAlert,
   PageContainer,
   PageHeader,
   SectionCard,
@@ -41,7 +42,7 @@ const STATUS_OPTIONS = [
   { value: 'withdrawn', label: 'Withdrawn' },
 ];
 
-const EMPTY_FILTERS = { q: '', status: '', advisorId: '', courseCode: '', submittedOn: '' };
+const EMPTY_FILTERS = { q: '', status: '', advisorId: '', courseCode: '', submittedFrom: '', submittedTo: '' };
 
 // Uses the field-level validation detail when the server provides one.
 const listErrorMessage = (error) => error.response?.data?.details?.[0]?.message ?? getErrorMessage(error);
@@ -55,6 +56,9 @@ export default function SlotChangeReviewsPage() {
   const [advisorOptions, setAdvisorOptions] = useState([]);
   const [courseOptions, setCourseOptions] = useState([]);
   const coordinator = user?.role === ROLES.COORDINATOR;
+  const invalidRange = Boolean(
+    values.submittedFrom && values.submittedTo && values.submittedTo < values.submittedFrom,
+  );
 
   // Loads Coordinator-visible Advisors for the optional Advisor filter.
   useEffect(() => {
@@ -94,8 +98,9 @@ export default function SlotChangeReviewsPage() {
 
   // Loads the current server-authorized page; cleanup prevents stale results replacing the newer page.
   useEffect(() => {
+    if (invalidRange) return undefined;
     let active = true;
-    const key = `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedOn}|${page}|${version}`;
+    const key = `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
     listSlotChangeReviews({ ...values, page })
       .then(({ items, meta }) => {
         if (active) setState({ key, items: items ?? [], meta, error: '' });
@@ -106,11 +111,12 @@ export default function SlotChangeReviewsPage() {
     return () => {
       active = false;
     };
-  }, [page, values, version]);
+  }, [invalidRange, page, values, version]);
 
   const loading =
+    !invalidRange &&
     state.key !==
-    `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedOn}|${page}|${version}`;
+    `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
   const columns = [
     { key: 'student', header: 'Student', render: (row) => studentText(row.student) },
     { key: 'courseCode', header: 'Course' },
@@ -175,21 +181,34 @@ export default function SlotChangeReviewsPage() {
           />
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
             <TextField
-              label="Submission date"
+              label="Submitted from"
               type="date"
-              value={values.submittedOn}
-              onChange={(event) => setValue('submittedOn', event.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-              sx={{ maxWidth: { md: 220 } }}
+              value={values.submittedFrom}
+              onChange={(event) => setValue('submittedFrom', event.target.value)}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: values.submittedTo || undefined } }}
+              sx={{ minWidth: 170 }}
+            />
+            <TextField
+              label="Submitted to"
+              type="date"
+              value={values.submittedTo}
+              onChange={(event) => setValue('submittedTo', event.target.value)}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: values.submittedFrom || undefined } }}
+              sx={{ minWidth: 170 }}
             />
           </Stack>
+          {invalidRange && (
+            <InlineAlert severity="warning">
+              The end date is before the start date. Change one of them to see the requests.
+            </InlineAlert>
+          )}
           <DataTable
             columns={columns}
-            rows={loading ? [] : state.items}
+            rows={loading || invalidRange ? [] : state.items}
             loading={loading}
-            error={loading ? '' : state.error}
+            error={loading || invalidRange ? '' : state.error}
             onRetry={() => setVersion((current) => current + 1)}
-            meta={loading ? null : state.meta}
+            meta={loading || invalidRange ? null : state.meta}
             onPageChange={setPage}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No slot-change requests'}
             emptyDescription={

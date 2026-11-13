@@ -66,7 +66,8 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
       status: '',
       advisorId: '',
       courseCode: '',
-      submittedOn: '',
+      submittedFrom: '',
+      submittedTo: '',
       page: 1,
     });
   });
@@ -90,13 +91,13 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
       response: {
         data: {
           message: 'Validation failed',
-          details: [{ path: 'submittedOn', message: 'Submission date must be a valid ISO date' }],
+          details: [{ path: 'submittedFrom', message: 'Submission start date must be valid' }],
         },
       },
     });
     renderPage();
 
-    expect(await screen.findByText('Submission date must be a valid ISO date')).toBeTruthy();
+    expect(await screen.findByText('Submission start date must be valid')).toBeTruthy();
   });
 
   it('requests the selected pagination page', async () => {
@@ -112,7 +113,8 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
         status: '',
         advisorId: '',
         courseCode: '',
-        submittedOn: '',
+        submittedFrom: '',
+        submittedTo: '',
         page: 2,
       }),
     );
@@ -132,21 +134,23 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
           status: '',
           advisorId: '',
           courseCode: '',
-          submittedOn: '',
+          submittedFrom: '',
+          submittedTo: '',
           page: 1,
         }),
       { timeout: 1000 },
     );
   });
 
-  it('passes the selected request status, course and submission date filters', async () => {
+  it('passes the selected request status, course and submission-date range filters', async () => {
     renderPage();
     await screen.findByText('Mona Ali (64-12345)');
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Request status' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Approved' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Course' }));
     fireEvent.click(await screen.findByRole('option', { name: 'CSEN 704' }));
-    fireEvent.change(screen.getByLabelText('Submission date'), { target: { value: '2026-11-09' } });
+    fireEvent.change(screen.getByLabelText('Submitted from'), { target: { value: '2026-11-08' } });
+    fireEvent.change(screen.getByLabelText('Submitted to'), { target: { value: '2026-11-09' } });
 
     await waitFor(() =>
       expect(listSlotChangeReviews).toHaveBeenLastCalledWith({
@@ -154,10 +158,24 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
         status: 'approved',
         advisorId: '',
         courseCode: 'CSEN 704',
-        submittedOn: '2026-11-09',
+        submittedFrom: '2026-11-08',
+        submittedTo: '2026-11-09',
         page: 1,
       }),
     );
+  });
+
+  it('shows a warning and does not request an invalid submission-date range', async () => {
+    render(
+      <AuthContext.Provider value={{ user: null }}>
+        <MemoryRouter initialEntries={['/slot-change-reviews?submittedFrom=2026-11-10&submittedTo=2026-11-09']}>
+          <SlotChangeReviewsPage />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByText(/end date is before the start date/i)).toBeTruthy();
+    expect(listSlotChangeReviews).not.toHaveBeenCalled();
   });
 
   it('lets a Coordinator filter requests by Advisor', async () => {
@@ -175,7 +193,8 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
         status: '',
         advisorId: '507f1f77bcf86cd799439011',
         courseCode: '',
-        submittedOn: '',
+        submittedFrom: '',
+        submittedTo: '',
         page: 1,
       }),
     );

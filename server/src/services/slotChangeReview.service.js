@@ -10,12 +10,16 @@ function searchPattern(value) {
   return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
 }
 
-// Turns one submitted calendar date into the UTC range used by request timestamps.
-function submittedOnRange(value) {
-  const start = new Date(value);
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 1);
-  return { $gte: start, $lt: end };
+// Turns optional submitted calendar dates into an inclusive UTC timestamp range.
+function submittedDateRange(submittedFrom, submittedTo) {
+  const range = {};
+  if (submittedFrom) range.$gte = new Date(submittedFrom);
+  if (submittedTo) {
+    const end = new Date(submittedTo);
+    end.setUTCDate(end.getUTCDate() + 1);
+    range.$lt = end;
+  }
+  return range;
 }
 
 // Lists the course codes that have requests inside the staff viewer's authorized scope.
@@ -54,7 +58,7 @@ function slotDetails(offering, slotId) {
 // Lists requests visible to the staff member with optional search and request filters.
 export async function listSlotChangeReviews(
   viewer,
-  { q = '', status, advisorId, courseCode = '', submittedOn, page, limit },
+  { q = '', status, advisorId, courseCode = '', submittedFrom, submittedTo, page, limit },
 ) {
   let filter = {};
   let assignedStudentIds = null;
@@ -72,7 +76,7 @@ export async function listSlotChangeReviews(
   }
   if (status) filter.status = status;
   if (courseCode) filter.courseCode = courseCode;
-  if (submittedOn) filter.createdAt = submittedOnRange(submittedOn);
+  if (submittedFrom || submittedTo) filter.createdAt = submittedDateRange(submittedFrom, submittedTo);
   if (q) {
     const pattern = searchPattern(q);
     const matchingUsers = await User.find({ fullName: pattern }).select('_id').lean();
