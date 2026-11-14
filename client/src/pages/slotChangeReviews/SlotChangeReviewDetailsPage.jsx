@@ -126,10 +126,14 @@ export default function SlotChangeReviewDetailsPage() {
     { key: 'at', header: 'When', render: (entry) => formatDate(entry.at) },
     { key: 'note', header: 'Note', render: (entry) => entry.note || '-' },
   ];
-  const alternativeColumns = [
+  // Columns shared by both alternative tables; only ready-to-use slots get an approve button.
+  const slotColumns = [
     { key: 'groupNumber', header: 'Group', render: (row) => `Group ${row.groupNumber}` },
     { key: 'slot', header: 'When and where', render: (row) => slotText(row) },
     { key: 'remainingSeats', header: 'Seats left', render: (row) => row.remainingSeats ?? '-' },
+  ];
+  const alternativeColumns = [
+    ...slotColumns,
     ...(request.status === 'pending'
       ? [
           {
@@ -145,7 +149,7 @@ export default function SlotChangeReviewDetailsPage() {
       : []),
   ];
   const blockedAlternativeColumns = [
-    ...alternativeColumns,
+    ...slotColumns,
     {
       key: 'reason',
       header: 'Reason',
@@ -225,7 +229,7 @@ export default function SlotChangeReviewDetailsPage() {
             >
               {availableAlternatives.length
                 ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? '' : 's'} have seats and no timetable clash.`
-                : 'Review the options needing attention before deciding this request.'}
+                : 'Every other slot is full or clashes with the timetable. See the unavailable alternatives below.'}
             </InlineAlert>
 
             {currentSlot && (
@@ -273,7 +277,7 @@ export default function SlotChangeReviewDetailsPage() {
             {blockedAlternatives.length > 0 && (
               <Stack spacing={1}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  Needs attention
+                  Unavailable alternatives
                 </Typography>
                 <DataTable
                   columns={blockedAlternativeColumns}

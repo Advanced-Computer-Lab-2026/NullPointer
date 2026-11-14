@@ -205,7 +205,9 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect(screen.getAllByText('Seats left')).toHaveLength(3);
     expect(screen.getByText(/Clashes with DMET 502 lecture/)).toBeTruthy();
     expect(screen.getByText('No ready-to-use alternatives')).toBeTruthy();
-    expect(screen.getByText('Needs attention')).toBeTruthy();
+    expect(screen.getByText('Unavailable alternatives')).toBeTruthy();
+    // An unavailable slot (full or clashing) can never be approved from the page.
+    expect(screen.queryByRole('button', { name: 'Approve this slot' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to requests' })).toBeNull();
   });
 

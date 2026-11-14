@@ -488,6 +488,12 @@ These are read by several features. Adding a field is fine; renaming, removing o
     `session.withTransaction`; Atlas clusters are replica sets, so transactions work. Use it for swap completion (037),
     slot-change approval (048), slot assign, change and remove (076-078), payments (091) and refunds (102). Keep the atomic
     seat filters from decision 2 inside the transaction as well. Tests mock the helper so that it just calls `fn`.
+    **Advising seats (open, until REQ-076 is built).** An advising-schedule entry must hold exactly 1 seat
+    (`Offering.slots.assignedCount`) from the moment the schedule is Ready for Student Review. REQ-076 takes it,
+    REQ-077 moves it, and REQ-078 gives it back. REQ-048 approval already relies on this: it takes the replacement's seat
+    and gives back the current slot's seat. Today no advising action takes seats (saving, Ready for Student Review and
+    processing leave the counts alone), so until REQ-076 lands, approval can return 409 or give back another student's
+    seat. Do not "fix" REQ-048 for this; build the seat taking in REQ-076 to match it.
 15. **Wallet money (extends decision 12).** Paying from the wallet is one transaction: conditional debit
     (`balance >= amount`), one `WalletTransaction`, one `FinancialRecord`, and the `ExtraHoursRequest.settlement` update.
     A refund is the same in reverse and is allowed only while the record is `paid`, so it cannot happen twice. Choosing
