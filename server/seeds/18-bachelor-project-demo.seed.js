@@ -177,9 +177,10 @@ async function ensureOffering(term, courseDoc, data, index) {
 }
 
 // The student with this ID, created with the shared seed password (CS, semester 8, GPA 2.5).
-async function ensureStudent({ studentId, fullName, email }) {
+async function ensureStudent({ studentId, fullName }) {
   const existing = await Student.findOne({ studentId });
   if (existing) return existing;
+  const email = `${studentId}@student.guc.edu.eg`; // one account per student ID, so it never collides
   const user =
     (await User.findOne({ email })) ??
     (await User.create({ email, fullName, role: ROLES.ADVISING_STUDENT, password: env.seedPassword }));
@@ -192,7 +193,6 @@ async function ensureStudent({ studentId, fullName, email }) {
     academicStanding: 'Good Academic Standing',
   });
 }
-
 // Assigns the student to advisor1@guc.edu.eg (Hana Adel); returns that advisor's user, or null (run 01 and 02 first).
 async function ensureAdvisor(student, coordinator) {
   const { email } = staffAccounts.find(({ role }) => role === ROLES.ADVISOR);
