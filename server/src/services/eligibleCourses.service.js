@@ -5,6 +5,7 @@ import { MAJOR_TO_CATALOGUE, ROLES } from '../config/constants.js';
 import { codeKey } from '../utils/courseCode.js';
 import { buildMeta, parsePage } from '../utils/pagination.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
+import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
 import {
   buildAcademicHistory,
   buildMandatoryCandidates,
@@ -95,7 +96,12 @@ export async function getEligibleCourses(viewer, studentId, { termId, ...pageQue
     AcademicRecord.find({ student: student._id }).populate('course', 'code name').lean(),
     Offering.find({ term: term._id, isPublished: true }).populate('course').lean(),
   ]);
-  const all = computeEligibleCourses({ student, term, offerings, records });
+  const eligible = computeEligibleCourses({ student, term, offerings, records });
+  // REQ-060: in the student's bachelor term only the bachelor project's approved courses can be added
+  // (docs/schema.md, "Bachelor term"); `bachelorTerm` tells the panel why the list is short.
+  const bachelor = await bachelorTermOf(student._id, term);
+  const allowed = new Set((bachelor?.allowedCodes ?? []).map(codeKey));
+  const all = bachelor ? eligible.filter((course) => allowed.has(codeKey(course.code))) : eligible;
 
   const { page, limit, skip } = parsePage(pageQuery);
   return {
@@ -106,6 +112,7 @@ export async function getEligibleCourses(viewer, studentId, { termId, ...pageQue
       currentSemester: student.currentSemester,
     },
     term: { id: idOf(term), academicYear: term.academicYear, season: term.season },
+    bachelorTerm: bachelorTermView(bachelor),
     items: all.slice(skip, skip + limit),
     meta: buildMeta({ page, limit, total: all.length }),
   };
