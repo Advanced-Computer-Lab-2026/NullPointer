@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { NotifyProvider } from '../src/ui';
@@ -157,32 +157,31 @@ describe('REQ-068 the details of a removal request', () => {
 });
 
 describe('REQ-069 approve or reject', () => {
-  it('asks for a response note before anything else', async () => {
+  const openDialog = async (user, button) => {
+    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
+    await user.click(screen.getByRole('button', { name: button }));
+    return screen.findByRole('dialog');
+  };
+
+  it('asks for a response note before anything is sent', async () => {
     const user = userEvent.setup();
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByText('Write a response note for the advisor')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Yes, approve' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Reject' }));
-    expect(screen.queryByRole('button', { name: 'Yes, reject' })).toBeNull();
+    const dialog = await openDialog(user, 'Approve');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(within(dialog).getByText('Write a response note for the advisor')).toBeTruthy();
     expect(decideMandatoryRemoval).not.toHaveBeenCalled();
   });
 
-  it('approves in two steps on the page, with no pop-up, and shows the decision', async () => {
+  it('approves in a dialog that says what happens, then shows the decision', async () => {
     const user = userEvent.setup();
     decideMandatoryRemoval.mockResolvedValue(decided('approved', 'Approved: the first makeup applies.'));
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
+    const dialog = await openDialog(user, 'Approve');
+    expect(within(dialog).getByText(/CSEN 301 is taken out of the mandatory courses of Mariam Khaled/)).toBeTruthy();
+    expect(within(dialog).getByText(/open slot-change requests for the course are closed/)).toBeTruthy();
 
-    await user.type(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }), '  Approved: the first makeup applies.  ');
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    // the consequence is stated, nothing is sent yet, and no dialog opened
-    expect(screen.getByText(/CSEN 301 will be removed from the mandatory courses of Mariam Khaled/)).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(decideMandatoryRemoval).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Yes, approve' }));
+    await user.type(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }), '  Approved: the first makeup applies.  ');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await waitFor(() =>
       expect(decideMandatoryRemoval).toHaveBeenCalledWith('r1', {
         decision: 'approved',
@@ -190,21 +189,19 @@ describe('REQ-069 approve or reject', () => {
       }),
     );
     expect(await screen.findByText('Coordinator One')).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: new RegExp(NOTE, 'i') })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(await screen.findByText(/Removal approved. CSEN 301 is no longer mandatory for Mariam Khaled/)).toBeTruthy();
   });
 
-  it('rejects in two steps and says the course stays mandatory', async () => {
+  it('rejects in a dialog that says the course stays mandatory and cannot be undone', async () => {
     const user = userEvent.setup();
     decideMandatoryRemoval.mockResolvedValue(decided('rejected', 'It is not a restricted pair.'));
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
-
-    await user.type(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'It is not a restricted pair.');
-    await user.click(screen.getByRole('button', { name: 'Reject' }));
-    expect(screen.getByText('CSEN 301 stays mandatory for Mariam Khaled.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Yes, reject' }));
+    const dialog = await openDialog(user, 'Reject');
+    expect(within(dialog).getByText('CSEN 301 stays mandatory for Mariam Khaled. This cannot be undone.')).toBeTruthy();
+    await user.type(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'It is not a restricted pair.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
     await waitFor(() =>
       expect(decideMandatoryRemoval).toHaveBeenCalledWith('r1', {
         decision: 'rejected',
@@ -218,23 +215,27 @@ describe('REQ-069 approve or reject', () => {
   it('can be cancelled before the decision is sent', async () => {
     const user = userEvent.setup();
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
-    await user.type(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'Not sure yet');
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await openDialog(user, 'Approve');
+    await user.type(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'Not sure yet');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }).value).toBe('Not sure yet');
     expect(decideMandatoryRemoval).not.toHaveBeenCalled();
   });
 
-  it('shows a decided request read-only, without the decision form', async () => {
+  it('shows the progress: waiting for the decision, then decided or rejected', async () => {
+    renderAt();
+    const progress = await screen.findByRole('list', { name: 'Progress' });
+    expect(within(progress).getByText('Coordinator decision')).toBeTruthy();
+  });
+
+  it('shows a decided request read-only, without the decision buttons', async () => {
     getMandatoryRemoval.mockResolvedValue(decided('rejected', 'Not a restricted pair'));
     renderAt();
     expect(await screen.findByText('Coordinator One')).toBeTruthy();
     expect(screen.getByText('Not a restricted pair', { selector: 'dd' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: new RegExp(NOTE, 'i') })).toBeNull();
   });
 
   it('shows the server message and reloads when someone decided it first (409)', async () => {
@@ -243,29 +244,26 @@ describe('REQ-069 approve or reject', () => {
       response: { status: 409, data: { message: 'This request was decided meanwhile. Reload it to see what happened' } },
     });
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
+    const dialog = await openDialog(user, 'Approve');
     getMandatoryRemoval.mockResolvedValue(decided('approved', 'Done by someone else'));
-    await user.type(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'My decision');
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, approve' }));
+    await user.type(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'My decision');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('This request was decided meanwhile. Reload it to see what happened')).toBeTruthy();
     await waitFor(() => expect(getMandatoryRemoval).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Done by someone else', { selector: 'dd' })).toBeTruthy();
   });
 
-  it('keeps the note and the form when the decision is refused for another reason', async () => {
+  it('keeps the dialog and the note when the decision is refused for another reason', async () => {
     const user = userEvent.setup();
     decideMandatoryRemoval.mockRejectedValue({
       response: { status: 400, data: { message: 'Validation failed', details: [{ path: 'note', message: 'The response note can have at most 500 characters' }] } },
     });
     renderAt();
-    await screen.findByRole('heading', { name: 'Removal of CSEN 301' });
-    await user.type(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'A note');
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, approve' }));
-    expect(await screen.findByText('The response note can have at most 500 characters')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: new RegExp(NOTE, 'i') }).value).toBe('A note');
+    const dialog = await openDialog(user, 'Approve');
+    await user.type(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }), 'A note');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await within(dialog).findByText('The response note can have at most 500 characters')).toBeTruthy();
+    expect(within(dialog).getByRole('textbox', { name: new RegExp(NOTE, 'i') }).value).toBe('A note');
     expect(getMandatoryRemoval).toHaveBeenCalledTimes(1);
   });
 });

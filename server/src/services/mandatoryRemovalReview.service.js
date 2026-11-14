@@ -2,6 +2,8 @@ import AcademicRecord from '../models/AcademicRecord.js';
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Course from '../models/Course.js';
 import MandatoryRemovalRequest from '../models/MandatoryRemovalRequest.js';
+import SlotChangeRequest from '../models/SlotChangeRequest.js';
+import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import { CODE_COLLATION, codeKey } from '../utils/courseCode.js';
 import { runInTransaction } from '../utils/transaction.js';
@@ -10,6 +12,7 @@ import {
   MANDATORY_REMOVAL_DEFERRAL_HOURS,
   MANDATORY_REMOVAL_STATUS,
   ROLES,
+  SLOT_CHANGE_STATUS,
 } from '../config/constants.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
 import { notifyEvent } from './notification.service.js';
@@ -117,42 +120,75 @@ export async function getRemovalRequest(viewer, id) {
   return present(request, { courseName: course?.name, checks });
 }
 
+const UNPROCESSED = [ADVISING_SCHEDULE_STATUS.DRAFT, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW];
+const SLOT_CHANGE_CLOSED_NOTE =
+  'Closed: the course was removed from the schedule after the Coordinator approved its mandatory-course removal.';
+
 // REQ-069: take the course out of the student's schedule of that term, if it is not processed yet.
 // Draft and ready-for-review schedules are unprocessed; a processed schedule is final and is left as it is.
-// `updatedAt` changes, so an editor that has the draft open is told to reload it when it saves.
-function removeFromUnprocessedSchedule(request, viewer, session) {
+// The schedule is read first (in the transaction) so the exact stored spellings of the code are pulled with a plain
+// $pull. `updatedAt` changes, so an editor that has the draft open is told to reload it when it saves.
+// A ready-for-review schedule is one the student is looking at: their pending slot-change requests (REQ-040) for the
+// removed course would point at entries that no longer exist, so they are closed as withdrawn, and the student is told.
+// Returns what changed: { scheduleId, studentSees, closedSlotChanges }, or null when nothing changed.
+async function removeFromUnprocessedSchedule(request, viewer, session, at) {
   const code = codeKey(request.courseCode);
-  return AdvisingSchedule.updateOne(
-    {
-      student: request.student,
-      term: request.term,
-      status: { $in: [ADVISING_SCHEDULE_STATUS.DRAFT, ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW] },
-    },
-    [
-      {
-        $set: {
-          mandatoryCourses: {
-            $filter: {
-              input: { $ifNull: ['$mandatoryCourses', []] },
-              as: 'chosen',
-              cond: { $ne: [{ $toLower: '$$chosen' }, { $literal: code }] },
-            },
-          },
-          entries: {
-            $filter: {
-              input: { $ifNull: ['$entries', []] },
-              as: 'entry',
-              cond: { $ne: [{ $toLower: '$$entry.courseCode' }, { $literal: code }] },
-            },
-          },
-          updatedBy: viewer._id,
-          updatedAt: '$$NOW',
-        },
-      },
-    ],
-    // Mongoose 9 needs updatePipeline for an update written as a pipeline; updatedAt is set in the pipeline itself
-    { session, timestamps: false, updatePipeline: true },
+  const schedule = await AdvisingSchedule.findOne(
+    { student: request.student, term: request.term, status: { $in: UNPROCESSED } },
+    'status mandatoryCourses entries.courseCode',
+    { session },
+  ).lean();
+  if (!schedule) return null;
+
+  const matches = (value) => codeKey(value) === code;
+  const chosenCodes = [...new Set((schedule.mandatoryCourses ?? []).filter(matches))];
+  const entryCodes = [...new Set((schedule.entries ?? []).map((entry) => entry.courseCode).filter(matches))];
+  if (!chosenCodes.length && !entryCodes.length) return null;
+
+  const pull = {};
+  if (chosenCodes.length) pull.mandatoryCourses = { $in: chosenCodes };
+  if (entryCodes.length) pull.entries = { courseCode: { $in: entryCodes } };
+  const updated = await AdvisingSchedule.updateOne(
+    { _id: schedule._id, status: schedule.status },
+    { $pull: pull, $set: { updatedBy: viewer._id } },
+    { session },
   );
+  if (updated.modifiedCount !== 1) {
+    throw ApiError.conflict("The student's schedule changed while this request was being decided. Try again");
+  }
+
+  const studentSees = schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && entryCodes.length > 0;
+  let closedSlotChanges = 0;
+  if (studentSees) {
+    const closed = await SlotChangeRequest.updateMany(
+      { advisingSchedule: schedule._id, status: SLOT_CHANGE_STATUS.PENDING, courseCode: { $in: entryCodes } },
+      {
+        $set: { status: SLOT_CHANGE_STATUS.WITHDRAWN },
+        $push: { history: { status: SLOT_CHANGE_STATUS.WITHDRAWN, by: viewer._id, at, note: SLOT_CHANGE_CLOSED_NOTE } },
+      },
+      { session },
+    );
+    closedSlotChanges = closed.modifiedCount ?? 0;
+  }
+  return { scheduleId: schedule._id, studentSees, closedSlotChanges };
+}
+
+// After the decision is saved: the student hears about a change to the schedule they are reviewing.
+async function tellStudent(request, viewer, change) {
+  if (!change?.studentSees) return;
+  try {
+    const student = await Student.findById(request.student, 'user').lean();
+    if (!student?.user) return;
+    await notifyEvent('mandatoryRemoval.scheduleChanged', {
+      users: [student.user],
+      actor: viewer._id,
+      requestId: change.scheduleId,
+      courseCode: request.courseCode,
+      closedSlotChanges: change.closedSlotChanges,
+    });
+  } catch (err) {
+    console.error('mandatory removal: could not tell the student', err);
+  }
 }
 
 // POST (REQ-069): { decision: 'approved' | 'rejected', note }. Only a pending request can be decided, and only once.
@@ -160,8 +196,8 @@ export async function decideRemovalRequest(viewer, id, { decision, note }) {
   onlyCoordinator(viewer);
   const decidedAt = new Date();
 
-  // One transaction: the request and the schedule change together or not at all
-  const saved = await runInTransaction(async (session) => {
+  // One transaction: the request, the schedule and its slot-change requests change together or not at all
+  const { saved, change } = await runInTransaction(async (session) => {
     const current = await MandatoryRemovalRequest.findOne({ _id: id }, null, { session }).lean();
     if (!current) throw ApiError.notFound('This removal request was not found');
     if (current.status !== PENDING) {
@@ -181,8 +217,9 @@ export async function decideRemovalRequest(viewer, id, { decision, note }) {
       throw ApiError.conflict('This request was decided meanwhile. Reload it to see what happened');
     }
 
-    if (decision === APPROVED) await removeFromUnprocessedSchedule(updated, viewer, session);
-    return updated;
+    const scheduleChange =
+      decision === APPROVED ? await removeFromUnprocessedSchedule(updated, viewer, session, decidedAt) : null;
+    return { saved: updated, change: scheduleChange };
   });
 
   // After the change is saved: the student's status no longer waits for this request, and the advisor hears the decision.
@@ -200,6 +237,7 @@ export async function decideRemovalRequest(viewer, id, { decision, note }) {
     courseCode: saved.courseCode,
     note,
   });
+  await tellStudent(saved, viewer, change);
 
   return getRemovalRequest(viewer, id);
 }

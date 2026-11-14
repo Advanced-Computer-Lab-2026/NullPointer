@@ -4,15 +4,15 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/mandatoryRemoval.controller.js';
+import * as reviewController from '../controllers/mandatoryRemovalReview.controller.js';
 import {
   MANDATORY_REMOVAL_REASON_VALUES,
+  MANDATORY_REMOVAL_STATUS,
   MANDATORY_REMOVAL_STATUS_VALUES,
   ROLES,
   STUDENT_ID_REGEX,
 } from '../config/constants.js';
 import { isCalendarDate } from '../utils/localDay.js';
-import * as reviewController from '../controllers/mandatoryRemovalReview.controller.js';
-import { MANDATORY_REMOVAL_STATUS } from '../config/constants.js';
 
 // Mounted automatically at /api/mandatory-removals
 const router = Router();

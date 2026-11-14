@@ -250,7 +250,7 @@ and filters (REQ-050/052) and the profile (REQ-004) read these values.
 | `POST /api/mandatory-removals` | Advisor | Ask the Coordinator to remove a mandatory course: `{ studentId, termId?, courseCode, reason, note }`. `reason` is one of `MANDATORY_REMOVAL_REASONS`; `makeup_eligibility` needs a makeup left (the first always; the second only when the student has one or two failed courses); `deferral_over_157_hours` needs more than `MANDATORY_REMOVAL_DEFERRAL_HOURS` (157) completed hours. Only while the term's schedule is a draft (or before it exists). One pending request per student, term and course. The student becomes Pending Approval and the Coordinators are notified (REQ-064). |
 | `GET /api/mandatory-removals` | Coordinator | One page of removal requests, newest first, as `{ items, meta }` (REQ-065). An item has the student, the course (code and name), the reason, the note, the requesting Advisor, the term, the status and the dates. Optional query, all combined: `q` searches a student ID, a course code (however it is typed: `CSEN 301`, `csen301`) or the Advisor's name or GUC email (REQ-066); `advisorId`, `status` and `dateFrom` / `dateTo` (`YYYY-MM-DD`, Cairo days, both included) filter (REQ-067); `page`, `limit`. |
 | `GET /api/mandatory-removals/:id` | Coordinator | One request with everything needed to decide it (REQ-068): the student, course, term, reason, advisor note, the history, and `checks` from the student's record (completed hours, how many courses are failed, and the course's sitting). `canDecide` is true while it is pending. |
-| `POST /api/mandatory-removals/:id/decision` | Coordinator | `{ decision: 'approved' | 'rejected', note }`, the note is always required (REQ-069). Only a pending request, and only once (409 otherwise). Approval takes the course out of `mandatoryCourses` and `entries[]` of the student's draft or ready-for-review schedule of that term, in the same transaction; a processed schedule is left as it is. Rejection changes nothing else: the course stays mandatory. The student's status is recalculated and the advisor gets a `mandatoryRemoval.decided` notification. |
+| `POST /api/mandatory-removals/:id/decision` | Coordinator | `{ decision: 'approved' | 'rejected', note }`, the note is always required (REQ-069). Only a pending request, and only once (409 otherwise). Approval takes the course out of `mandatoryCourses` and `entries[]` of the student's draft or ready-for-review schedule of that term (a plain `$pull` of the stored spellings), in the same transaction; a processed schedule is left as it is. On a ready-for-review schedule the student's pending slot-change requests for that course are closed as `withdrawn` in the same transaction, and the student gets a `mandatoryRemoval.scheduleChanged` notification. Rejection changes nothing else: the course stays mandatory. The student's status is recalculated and the advisor gets a `mandatoryRemoval.decided` notification. |
 
 Advisors work only on their assigned students; coordinators on any advising student. The mandatory courses are stored on the
 schedule (`AdvisingSchedule.mandatoryCourses`, the source of truth); `entries[].isMandatory` is kept in step by the REQ-063 save.
@@ -259,7 +259,10 @@ Choosing them does not change the editor's `version`, so an unsaved slot selecti
 The allowance is `allowedCreditHours()` of REQ-059 (`creditRules.service.js`); it is `null` for semesters without one.
 Processing (REQ-081) is blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code `CREDIT_HOURS_OVER`) while the
 schedule's hours are above the allowance plus the student's approved extra hours (REQ-063). Demo data:
-`seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael).
+`seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
+seed (`npm run seed:eval`, `mandatoryRemovals` in `seeds/eval/data.js`) has one in every state: pending for Nour Ibrahim (DMET 603,
+chosen as mandatory in her draft, the one to approve) and Farida Samir (MATH 203, the one to reject), rejected for Ahmed Hassan, approved
+for Tarek Wael.
 Mandatory courses come first (REQ-061/063): a draft save that adds a non-mandatory course is refused while a mandatory course
 offered in the term is not chosen, and the draft cannot be marked ready while one is left out (`MANDATORY_LEFT_OUT`) or has
 no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved
@@ -267,7 +270,7 @@ removal takes a course out; a pending or rejected one leaves it mandatory.
 
 The Coordinator's page is `/mandatory-removals` ("Mandatory course removals" in the Scheduling menu): `areas/mandatoryRemovals.jsx` and
 `pages/mandatoryRemovals/MandatoryRemovalsPage.jsx`. Search, filters and page are kept in the URL (`?q=&advisor=&status=&from=&to=&page=`).
-A request opens by clicking its row (or its Open button) at `/mandatory-removals/:id`, `pages/mandatoryRemovals/MandatoryRemovalDetailsPage.jsx` (REQ-068). Approve or reject sits on the same page, with the response note and a confirmation step on the page itself, not in a pop-up (REQ-069).
+A request opens by clicking its row (or its Open button) at `/mandatory-removals/:id`, `pages/mandatoryRemovals/MandatoryRemovalDetailsPage.jsx` (REQ-068). Approve and Reject are in the page header while the request is pending; each opens `MandatoryRemovalDecisionDialog.jsx` (a `FormDialog`, UI_GUIDE recipe 4.4) that says what the decision does and asks for the response note (REQ-069).
 
 ## Course offerings: current implementation (REQ-022 / REQ-023 / USS-35)
 
