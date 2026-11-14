@@ -3,15 +3,17 @@ import dayjs from 'dayjs';
 import CheckIcon from '@mui/icons-material/Check';
 import EventSeatOutlinedIcon from '@mui/icons-material/EventSeatOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
-import { Stack, Typography } from '@mui/material';
+import { Button, Stack, TextField, Typography } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
-import { getSlotChangeReview } from '../../api/slotChangeReviews';
+import { decideSlotChangeRequest, getSlotChangeReview } from '../../api/slotChangeReviews';
+import { getFieldErrors } from '../../utils/formErrors';
 import { ROLE_LABELS, SLOT_TYPE_LABELS } from '../../utils/constants';
 import {
   DataTable,
   DetailsList,
   ErrorState,
+  FormDialog,
   InlineAlert,
   LoadingState,
   PageContainer,
@@ -19,7 +21,10 @@ import {
   SectionCard,
   StatCard,
   StatusChip,
+  useNotify,
 } from '../../ui';
+
+const NOTE_MAX = 500;
 
 // Formats a request timestamp in the staff request views' local display format.
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
@@ -41,7 +46,14 @@ const clashText = (slot) =>
 // REQ-046: staff open a request selected from their authorized search or filter results.
 export default function SlotChangeReviewDetailsPage() {
   const { id } = useParams();
+  const notify = useNotify();
   const [result, setResult] = useState({ id: '', request: null, error: '' });
+  const [reload, setReload] = useState(0);
+  const [decision, setDecision] = useState(null);
+  const [responseNote, setResponseNote] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [decisionError, setDecisionError] = useState('');
+  const [savingDecision, setSavingDecision] = useState(false);
 
   // Loads the selected request and keeps a result for a different URL from being displayed.
   useEffect(() => {
@@ -56,16 +68,56 @@ export default function SlotChangeReviewDetailsPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, reload]);
 
   const loading = result.id !== id;
   const request = loading ? null : result.request;
 
   if (loading) return <LoadingState />;
   if (result.error) {
-    return <ErrorState message={result.error} onRetry={() => setResult({ id: '', request: null, error: '' })} />;
+    return <ErrorState message={result.error} onRetry={() => setReload((value) => value + 1)} />;
   }
   if (!request) return null;
+
+  // Closes a decision form and removes any data from the previous staff action.
+  const closeDecision = () => {
+    if (savingDecision) return;
+    setDecision(null);
+    setResponseNote('');
+    setNoteError('');
+    setDecisionError('');
+  };
+
+  // Saves a staff decision, then replaces the detail view with the server's revalidated result.
+  const saveDecision = async () => {
+    const note = responseNote.trim();
+    if (note.length > NOTE_MAX) {
+      setNoteError(`The response note is at most ${NOTE_MAX} characters.`);
+      return;
+    }
+    setSavingDecision(true);
+    setNoteError('');
+    setDecisionError('');
+    try {
+      const updated = await decideSlotChangeRequest(request._id, {
+        decision: decision.kind,
+        ...(decision.slotId ? { replacementSlotId: decision.slotId } : {}),
+        responseNote: note,
+      });
+      setResult({ id, request: updated, error: '' });
+      notify.success(
+        decision.kind === 'approved' ? 'Slot change approved and schedule updated.' : 'Slot change rejected.',
+      );
+      closeDecision();
+    } catch (error) {
+      const fieldErrors = getFieldErrors(error);
+      if (fieldErrors.responseNote) setNoteError(fieldErrors.responseNote);
+      else setDecisionError(Object.values(fieldErrors)[0] ?? getErrorMessage(error));
+      notify.error('Could not save the decision. Check the message in the dialog.');
+    } finally {
+      setSavingDecision(false);
+    }
+  };
 
   const response = request.response ?? {};
   const comparison = request.comparison ?? { currentSlot: null, alternatives: [] };
@@ -78,6 +130,19 @@ export default function SlotChangeReviewDetailsPage() {
     { key: 'groupNumber', header: 'Group', render: (row) => `Group ${row.groupNumber}` },
     { key: 'slot', header: 'When and where', render: (row) => slotText(row) },
     { key: 'remainingSeats', header: 'Seats left', render: (row) => row.remainingSeats ?? '-' },
+    ...(request.status === 'pending'
+      ? [
+          {
+            key: 'decision',
+            header: 'Decision',
+            render: (row) => (
+              <Button variant="contained" onClick={() => setDecision({ kind: 'approved', slotId: row.slotId })}>
+                Approve this slot
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
   const blockedAlternativeColumns = [
     ...alternativeColumns,
@@ -104,6 +169,13 @@ export default function SlotChangeReviewDetailsPage() {
         title={'Slot-change request: ' + request.courseCode}
         description="Details of the request selected from the staff review results."
         meta={<StatusChip status={request.status} />}
+        actions={
+          request.status === 'pending' ? (
+            <Button color="error" variant="outlined" onClick={() => setDecision({ kind: 'rejected' })}>
+              Reject request
+            </Button>
+          ) : null
+        }
       />
       <Stack spacing={3}>
         <SectionCard title="Request">
@@ -221,6 +293,31 @@ export default function SlotChangeReviewDetailsPage() {
           />
         </SectionCard>
       </Stack>
+      <FormDialog
+        open={Boolean(decision)}
+        title={decision?.kind === 'approved' ? 'Approve this slot change' : 'Reject this slot change'}
+        submitLabel={decision?.kind === 'approved' ? 'Approve slot change' : 'Reject request'}
+        loading={savingDecision}
+        error={decisionError}
+        onClose={closeDecision}
+        onSubmit={saveDecision}
+      >
+        <Typography variant="body2" color="text.secondary">
+          {decision?.kind === 'approved'
+            ? 'The selected replacement slot will be assigned, its seat count will increase, and the current slot seat count will decrease. The student is notified.'
+            : 'The request will be closed without changing the student schedule or any slot capacity. The student is notified.'}
+        </Typography>
+        <TextField
+          label="Response note"
+          multiline
+          minRows={3}
+          autoFocus
+          value={responseNote}
+          onChange={(event) => setResponseNote(event.target.value)}
+          error={Boolean(noteError)}
+          helperText={noteError || `Optional. The student sees this note. ${responseNote.trim().length}/${NOTE_MAX}`}
+        />
+      </FormDialog>
     </PageContainer>
   );
 }

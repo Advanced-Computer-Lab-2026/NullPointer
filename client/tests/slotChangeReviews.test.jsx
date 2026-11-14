@@ -5,6 +5,7 @@ import SlotChangeReviewsPage from '../src/pages/slotChangeReviews/SlotChangeRevi
 import SlotChangeReviewDetailsPage from '../src/pages/slotChangeReviews/SlotChangeReviewDetailsPage';
 import { getAdvisorDropdownData } from '../src/api/advisor';
 import {
+  decideSlotChangeRequest,
   getSlotChangeReview,
   listSlotChangeReviewCourses,
   listSlotChangeReviews,
@@ -13,6 +14,7 @@ import { navItems, routes } from '../src/areas/slotChangeReviews';
 import { AuthContext } from '../src/context/AuthContext';
 
 vi.mock('../src/api/slotChangeReviews', () => ({
+  decideSlotChangeRequest: vi.fn(),
   getSlotChangeReview: vi.fn(),
   listSlotChangeReviewCourses: vi.fn(),
   listSlotChangeReviews: vi.fn(),
@@ -75,6 +77,7 @@ beforeEach(() => {
     },
     history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
   });
+  decideSlotChangeRequest.mockResolvedValue({ ...REQUEST, status: 'approved', response: {}, comparison: { alternatives: [] } });
   listSlotChangeReviewCourses.mockResolvedValue(['CSEN 704']);
   getAdvisorDropdownData.mockResolvedValue({ advisors: [] });
 });
@@ -272,5 +275,64 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
       path: '/slot-change-reviews',
       roles: ['advisor', 'coordinator'],
     });
+  });
+
+  it('approves the exact ready-to-use replacement slot with an optional response note', async () => {
+    getSlotChangeReview.mockResolvedValue({
+      ...REQUEST,
+      response: {},
+      comparison: {
+        currentSlot: null,
+        alternatives: [
+          {
+            slotId: 'slot-4',
+            day: 'Thursday',
+            startTime: '12:00',
+            endTime: '13:30',
+            room: 'C5.202',
+            groupNumber: 4,
+            remainingSeats: 2,
+            hasAvailableSeat: true,
+            hasTimetableClash: false,
+            clashesWith: [],
+          },
+        ],
+      },
+      history: [],
+    });
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve this slot' }));
+    expect(await screen.findByText('Approve this slot change')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Response note'), { target: { value: 'Approved for group 4.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve slot change' }));
+
+    await waitFor(() =>
+      expect(decideSlotChangeRequest).toHaveBeenCalledWith('request-1', {
+        decision: 'approved',
+        replacementSlotId: 'slot-4',
+        responseNote: 'Approved for group 4.',
+      }),
+    );
+  });
+
+  it('offers a rejection dialog with an optional response note', async () => {
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject request' }));
+    expect(await screen.findByText('Reject this slot change')).toBeTruthy();
+    expect(screen.getByText(/without changing the student schedule or any slot capacity/i)).toBeTruthy();
   });
 });
