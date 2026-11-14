@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
+import { Button } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
+import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
 import { getGraduationReviews } from '../../api/graduationReviews';
 import { DataTable, FilterBar, PageContainer, PageHeader, SectionCard, StatusChip, useUrlListState } from '../../ui';
 
@@ -12,6 +15,8 @@ const STATUS_OPTIONS = [
 
 export default function GraduationReviewsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdvisor = user?.role === ROLES.ADVISOR; // only advisors create plans (REQ-103)
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ status: '' });
   const [state, setState] = useState({ items: [], meta: null, loading: true, error: '' });
 
@@ -40,7 +45,25 @@ export default function GraduationReviewsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Graduation plan reviews" description="Submitted graduation plans and their statuses." />
+      <PageHeader
+        title="Graduation plans"
+        description="Submitted graduation plans and their statuses."
+        actions={
+          isAdvisor && (
+            <Button
+              variant="contained"
+              onClick={() =>
+                // The plan page asks for the Student ID; its breadcrumb and Back return to this list.
+                navigate('/graduation-plans/new', {
+                  state: { label: 'New graduation plan', trail: [{ label: 'Graduation plans', to: '/graduation-reviews' }] },
+                })
+              }
+            >
+              Create graduation plan
+            </Button>
+          )
+        }
+      />
       <SectionCard>
         <FilterBar
           filters={[{ name: 'status', label: 'Status', value: values.status, onChange: (v) => setValue('status', v), options: STATUS_OPTIONS }]}

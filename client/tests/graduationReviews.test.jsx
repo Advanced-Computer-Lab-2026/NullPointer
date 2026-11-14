@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GraduationReviewsPage from '../src/pages/graduationReviews/GraduationReviewsPage';
 import GraduationReviewDetailsPage from '../src/pages/graduationReviews/GraduationReviewDetailsPage';
 import { getGraduationReview, getGraduationReviews } from '../src/api/graduationReviews';
+import useAuth from '../src/hooks/useAuth';
 
 vi.mock('../src/api/graduationReviews', () => ({ getGraduationReviews: vi.fn(), getGraduationReview: vi.fn() }));
 vi.mock('../src/api/http', () => ({ getErrorMessage: (err) => err.message }));
+vi.mock('../src/hooks/useAuth', () => ({ default: vi.fn() }));
 
 const plan = {
   _id: 'p1',
@@ -20,14 +22,36 @@ const plan = {
 
 const renderPage = () =>
   render(
-    <MemoryRouter>
-      <GraduationReviewsPage />
+    <MemoryRouter initialEntries={['/graduation-reviews']}>
+      <Routes>
+        <Route path="/graduation-reviews" element={<GraduationReviewsPage />} />
+        <Route path="/graduation-plans/new" element={<p>New plan page</p>} />
+      </Routes>
     </MemoryRouter>,
   );
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuth.mockReturnValue({ user: { role: 'coordinator' } });
+});
 
 describe('GraduationReviewsPage', () => {
+  it('lets an advisor open the page that creates a graduation plan', async () => {
+    useAuth.mockReturnValue({ user: { role: 'advisor' } });
+    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    renderPage();
+    expect(screen.getByRole('heading', { name: 'Graduation plans' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create graduation plan' }));
+    expect(await screen.findByText('New plan page')).toBeTruthy();
+  });
+
+  it('shows no create button to the coordinator', async () => {
+    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    renderPage();
+    await screen.findByText('Sara Ali');
+    expect(screen.queryByRole('button', { name: 'Create graduation plan' })).toBeNull();
+  });
+
   it('lists the submitted plans with their status and submission date', async () => {
     getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
     renderPage();

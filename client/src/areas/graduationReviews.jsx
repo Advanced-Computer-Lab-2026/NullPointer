@@ -11,7 +11,7 @@ export const routes = [
 ];
 export const navItems = [
   {
-    label: 'Graduation plan reviews',
+    label: 'Graduation plans',
     path: '/graduation-reviews',
     roles: STAFF,
     group: 'Students',
