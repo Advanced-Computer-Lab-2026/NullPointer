@@ -160,14 +160,15 @@ export async function getSlotChangeReview(viewer, id) {
   if (!request) throw ApiError.notFound('Slot-change request not found');
 
   const [students, offeringById] = await Promise.all([
-    Student.find({ _id: { $in: [request.student] } }).select('_id user studentId').lean(),
+    Student.find({ _id: { $in: [request.student] } }).select('_id user studentId advisor').lean(),
     offeringsById([request.offering]),
   ]);
   const student = students[0] ?? null;
-  const userIds = [student?.user, request.decidedBy].filter(Boolean);
+  const userIds = [student?.user, student?.advisor, request.decidedBy].filter(Boolean);
   const users = await User.find({ _id: { $in: userIds } }).select('fullName email role').lean();
   const userById = new Map(users.map((user) => [String(user._id), user]));
   const studentUser = student ? userById.get(String(student.user)) : null;
+  const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
   const decisionMaker = request.decidedBy ? userById.get(String(request.decidedBy)) : null;
   const offering = offeringById.get(String(request.offering));
 
@@ -179,6 +180,13 @@ export async function getSlotChangeReview(viewer, id) {
           studentId: student.studentId,
           fullName: studentUser?.fullName ?? '',
           email: studentUser?.email ?? '',
+        }
+      : null,
+    advisor: student?.advisor
+      ? {
+          _id: student.advisor,
+          fullName: advisor?.fullName ?? '',
+          email: advisor?.email ?? '',
         }
       : null,
     courseCode: request.courseCode,

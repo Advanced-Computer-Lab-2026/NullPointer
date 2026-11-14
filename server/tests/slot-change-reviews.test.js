@@ -333,6 +333,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(response.body.data).toMatchObject({
       courseCode: 'CSEN 704',
       student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+      advisor: { fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
       currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201' },
       response: {
         note: 'Approved for the available group.',

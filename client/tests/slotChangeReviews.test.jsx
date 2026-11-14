@@ -48,6 +48,7 @@ beforeEach(() => {
   getSlotChangeReview.mockResolvedValue({
     ...REQUEST,
     student: { ...REQUEST.student, email: 'mona@student.guc.edu.eg' },
+    advisor: { fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
     response: {},
     history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
   });
@@ -173,6 +174,8 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
     expect(getSlotChangeReview).toHaveBeenCalledWith('request-1');
     expect(screen.getByText('mona@student.guc.edu.eg')).toBeTruthy();
+    expect(screen.getByText('Hana Adel')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to requests' })).toBeNull();
   });
 
   it('passes the selected request status, course and submission-date range filters', async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Button, Stack } from '@mui/material';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Stack } from '@mui/material';
+import { useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { getSlotChangeReview } from '../../api/slotChangeReviews';
 import { ROLE_LABELS, SLOT_TYPE_LABELS } from '../../utils/constants';
@@ -30,8 +30,6 @@ const slotText = (slot) =>
 // REQ-046: staff open a request selected from their authorized search or filter results.
 export default function SlotChangeReviewDetailsPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [result, setResult] = useState({ id: '', request: null, error: '' });
 
   // Loads the selected request and keeps a result for a different URL from being displayed.
@@ -49,8 +47,6 @@ export default function SlotChangeReviewDetailsPage() {
     };
   }, [id]);
 
-  // Returns to the exact search or filter result URL when this page was opened from the list.
-  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/slot-change-reviews'));
   const loading = result.id !== id;
   const request = loading ? null : result.request;
 
@@ -73,7 +69,6 @@ export default function SlotChangeReviewDetailsPage() {
         title={'Slot-change request: ' + request.courseCode}
         description="Details of the request selected from the staff review results."
         meta={<StatusChip status={request.status} />}
-        actions={<Button onClick={goBack}>Back to requests</Button>}
       />
       <Stack spacing={3}>
         <SectionCard title="Request">
@@ -85,6 +80,8 @@ export default function SlotChangeReviewDetailsPage() {
                 value: request.student ? request.student.fullName + ' (' + request.student.studentId + ')' : '-',
               },
               { label: 'Student email', value: request.student?.email },
+              { label: 'Assigned advisor', value: request.advisor?.fullName },
+              { label: 'Advisor email', value: request.advisor?.email },
               { label: 'Component', value: SLOT_TYPE_LABELS[request.slotType] ?? request.slotType },
               { label: 'Submitted', value: formatDate(request.createdAt) },
               { label: 'Current slot', value: slotText(request.currentSlot) },
