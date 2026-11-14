@@ -501,7 +501,8 @@ Advisors and the Coordinator see submitted and accepted graduation plans with th
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`. Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=`, `?advisor=`, `?submittedFrom=`, `?submittedTo=`, and `?q=`. Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews/advisors` | Returns advisors who have a submitted graduation plan. Coordinator only. |
 | `GET /api/graduation-reviews/:id` | `{ success, data: { plan } }` with the student, the advisor, the terms and the history (who and when). 404 for a draft, for another advisor's plan, or for an unknown id. |
 
 How to test: `npm run seed`, then `node server/seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). Remove it with `--cleanup`.
@@ -798,7 +799,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
-| Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Graduation lists, student views | 110, 111, 112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |

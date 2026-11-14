@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GraduationReviewsPage from '../src/pages/graduationReviews/GraduationReviewsPage';
 import GraduationReviewDetailsPage from '../src/pages/graduationReviews/GraduationReviewDetailsPage';
-import { getGraduationReview, getGraduationReviews } from '../src/api/graduationReviews';
+import { getGraduationReview, getGraduationReviewAdvisors, getGraduationReviews } from '../src/api/graduationReviews';
 import useAuth from '../src/hooks/useAuth';
 
-vi.mock('../src/api/graduationReviews', () => ({ getGraduationReviews: vi.fn(), getGraduationReview: vi.fn() }));
+vi.mock('../src/api/graduationReviews', () => ({ getGraduationReviews: vi.fn(), getGraduationReview: vi.fn(), getGraduationReviewAdvisors: vi.fn() }));
 vi.mock('../src/api/http', () => ({ getErrorMessage: (err) => err.message }));
 vi.mock('../src/hooks/useAuth', () => ({ default: vi.fn() }));
 
@@ -33,6 +33,7 @@ const renderPage = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   useAuth.mockReturnValue({ user: { role: 'coordinator' } });
+  getGraduationReviewAdvisors.mockResolvedValue([]);
 });
 
 describe('GraduationReviewsPage', () => {
@@ -122,5 +123,51 @@ describe('GraduationReviewDetailsPage', () => {
     fireEvent.click(screen.getByText('Try again'));
     expect(await screen.findByText('Graduation plan of Sara Ali')).toBeTruthy();
     expect(getGraduationReview).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('GraduationReviewsPage filters and search (REQ-111, REQ-112)', () => {
+  const lastParams = () => getGraduationReviews.mock.calls.at(-1)[0];
+  beforeEach(() => {
+    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+  });
+
+  it('searches by the typed text', async () => {
+    renderPage();
+    await screen.findByText('Sara Ali');
+    fireEvent.change(screen.getByLabelText('Search by student ID, advisor name or email'), { target: { value: 'omar' } });
+    await waitFor(() => expect(lastParams().q).toBe('omar'), { timeout: 2000 });
+  });
+
+  it('lets the coordinator filter by advisor', async () => {
+    getGraduationReviewAdvisors.mockResolvedValue([{ _id: 'a1', fullName: 'Dr Omar' }]);
+    renderPage();
+    await screen.findByText('Sara Ali');
+    fireEvent.mouseDown(await screen.findByLabelText('Advisor'));
+    fireEvent.click(screen.getByRole('option', { name: 'Dr Omar' }));
+    await waitFor(() => expect(lastParams().advisor).toBe('a1'));
+  });
+
+  it('does not ask an advisor for the advisor list', async () => {
+    useAuth.mockReturnValue({ user: { role: 'advisor' } });
+    renderPage();
+    await screen.findByText('Sara Ali');
+    expect(getGraduationReviewAdvisors).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Advisor')).toBeNull();
+  });
+
+  it('hides the advisor filter when the advisor list cannot be loaded', async () => {
+    getGraduationReviewAdvisors.mockRejectedValue(new Error('Forbidden'));
+    renderPage();
+    await screen.findByText('Sara Ali');
+    expect(screen.queryByLabelText('Advisor')).toBeNull();
+  });
+
+  it('filters by submission date', async () => {
+    renderPage();
+    await screen.findByText('Sara Ali');
+    fireEvent.mouseDown(screen.getByLabelText('Submitted'));
+    fireEvent.click(screen.getByRole('option', { name: 'Last 30 days' }));
+    await waitFor(() => expect(typeof lastParams().submittedFrom).toBe('string'));
   });
 });
