@@ -86,6 +86,9 @@ describe('MySwapRequestsPage (REQ-038)', () => {
     ).toBeTruthy();
     expect(screen.getByText('CSEN 701, CSEN 702')).toBeTruthy();
     expect(screen.getByText(/^Open 5 Nov 2026, .*, then Withdrawn 6 Nov 2026/)).toBeTruthy();
+    expect(screen.getByText('Withdrawn on')).toBeTruthy();
+    expect(screen.getByText(/^6 Nov 2026, \d\d:\d\d$/)).toBeTruthy();
+    expect(screen.queryByText('Open until')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('You withdrew it. Nobody can complete it any more.')).toBeNull();
   });
@@ -94,6 +97,16 @@ describe('MySwapRequestsPage (REQ-038)', () => {
     renderPage();
     fireEvent.click((await screen.findAllByText('You completed it'))[0]);
     expect(await screen.findByText('You took this request and moved into group 1.')).toBeTruthy();
+    expect(screen.getByText('Completed on')).toBeTruthy();
+  });
+
+  it('shows Open until only for an open request, and Expired on for an expired one', async () => {
+    renderPage();
+    fireEvent.click((await screen.findAllByText('Open'))[0]);
+    expect(await screen.findByText('Open until')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Expired')[0]);
+    expect(await screen.findByText('Expired on')).toBeTruthy();
+    expect(screen.queryByText('Open until')).toBeNull();
   });
 
   it('slides to the details when a request is pressed', async () => {

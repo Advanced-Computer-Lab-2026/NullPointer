@@ -30,6 +30,26 @@ const roleText = (role) => (role === 'completer' ? 'You completed it' : 'You sub
 // Capitalises a status for the history line: "open" -> "Open".
 const statusWord = (status) => (status ? status.charAt(0).toUpperCase() + status.slice(1) : '-');
 
+// The date row of the details: until when an open request stays open, or when it was completed, withdrawn or
+// expired (the history entry of its final status; the deadline for an expired request without one).
+function closingDate(request) {
+  const finalEntry = [...(request.history ?? [])]
+    .reverse()
+    .find((entry) => entry.status === request.status);
+  switch (request.status) {
+    case 'open':
+      return { label: 'Open until', value: request.swapDeadline };
+    case 'completed':
+      return { label: 'Completed on', value: request.completedAt ?? finalEntry?.at };
+    case 'withdrawn':
+      return { label: 'Withdrawn on', value: finalEntry?.at };
+    case 'expired':
+      return { label: 'Expired on', value: finalEntry?.at ?? request.swapDeadline };
+    default:
+      return { label: 'Date', value: null };
+  }
+}
+
 // One sentence about what the request means for the student now.
 function outcomeText(request) {
   if (request.role === 'completer') {
@@ -172,12 +192,8 @@ export default function MySwapRequestsPage() {
                   { label: 'Courses', value: (selected.courseCodes ?? []).join(', ') },
                   { label: 'Submitted', value: formatDate(selected.createdAt) },
                   {
-                    label: selected.status === 'completed' ? 'Completed' : 'Open until',
-                    value: formatDate(
-                      selected.status === 'completed'
-                        ? selected.completedAt
-                        : selected.swapDeadline,
-                    ),
+                    label: closingDate(selected).label,
+                    value: formatDate(closingDate(selected).value),
                   },
                   {
                     label: 'Status history',
