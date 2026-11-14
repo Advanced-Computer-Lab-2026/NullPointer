@@ -1,57 +1,33 @@
 import GraduationPlan from '../models/GraduationPlan.js';
-import { ROLES, GRADUATION_PLAN_STATUS } from '../config/constants.js';
-import { paginate } from '../utils/pagination.js';
-import { ApiError } from '../utils/ApiError.js';
+import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
+import { ApiError } from '../utils/ApiError.js'; // keep YOUR existing ApiError import line here if it differs
+import { buildMeta, paginate } from '../utils/pagination.js';
 
-export async function listGraduationReviews(viewer, { page, limit, status }) {
-  const filter = {};
+const PLAN_POPULATE = [
+  { path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName email' } },
+  { path: 'advisor', select: 'fullName email' },
+];
 
-  if (viewer.role === ROLES.COORDINATOR) {
-    if (status === GRADUATION_PLAN_STATUS.DRAFT) {
-      return { items: [], meta: { page: 1, limit, total: 0, pages: 0 } };
-    }
-    if (status) {
-      filter.status = status;
-    } else {
-      filter.status = { $ne: GRADUATION_PLAN_STATUS.DRAFT };
-    }
-  } else if (viewer.role === ROLES.ADVISOR) {
-    filter.advisor = viewer._id; // viewer._id is the correct User ObjectId
-    if (status) filter.status = status;
-  } else {
-    throw ApiError.forbidden('Only advisors and coordinators can view graduation plans');
+// REQ-110: submitted and accepted plans only. A draft is never shown here (it belongs to its advisor's draft pages).
+// A Coordinator sees every plan; an Advisor sees only their own.
+export async function listGraduationReviews(viewer, { page = 1, limit = 20, status } = {}) {
+  if (viewer.role !== ROLES.COORDINATOR && viewer.role !== ROLES.ADVISOR) {
+    throw ApiError.forbidden('You do not have permission to view graduation plans');
   }
-
-  return paginate(GraduationPlan, filter, {
-    page,
-    limit,
-    sort: { updatedAt: -1 },
-    populate: [
-      { path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName' } },
-      { path: 'advisor', select: 'fullName' } // Flat populate since it refs User
-    ],
-  });
+  if (status === GRADUATION_PLAN_STATUS.DRAFT) {
+    return { items: [], meta: buildMeta({ page, limit, total: 0 }) };
+  }
+  const filter = { status: status || { $ne: GRADUATION_PLAN_STATUS.DRAFT } };
+  if (viewer.role === ROLES.ADVISOR) filter.advisor = viewer._id;
+  return paginate(GraduationPlan, filter, { page, limit, sort: { updatedAt: -1 }, populate: PLAN_POPULATE });
 }
 
 export async function getGraduationReview(viewer, planId) {
-  const plan = await GraduationPlan.findById(planId)
-    .populate({ path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName' } })
-    .populate({ path: 'advisor', select: 'fullName' })
-    .lean();
-
-  if (!plan) throw ApiError.notFound('Graduation plan not found');
-
-  if (viewer.role === ROLES.COORDINATOR && plan.status === GRADUATION_PLAN_STATUS.DRAFT) {
-    throw ApiError.notFound('Graduation plan not found'); 
-  }
-  
-  if (viewer.role === ROLES.ADVISOR && String(plan.advisor._id) !== String(viewer._id)) {
+  const plan = await GraduationPlan.findById(planId).populate(PLAN_POPULATE).lean();
+  if (!plan || plan.status === GRADUATION_PLAN_STATUS.DRAFT) {
     throw ApiError.notFound('Graduation plan not found');
   }
-  
-  if (viewer.role !== ROLES.COORDINATOR && viewer.role !== ROLES.ADVISOR) {
-    throw ApiError.forbidden('Access denied');
-  }
-
-  return plan;
+  if (viewer.role === ROLES.COORDINATOR) return plan;
+  if (viewer.role === ROLES.ADVISOR && String(plan.advisor?._id || plan.advisor) === String(viewer._id)) return plan;
+  throw ApiError.notFound('Graduation plan not found'); // another advisor's plan, or any other role
 }

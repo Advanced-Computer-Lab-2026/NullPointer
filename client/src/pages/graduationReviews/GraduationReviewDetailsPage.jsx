@@ -19,7 +19,7 @@ export default function GraduationReviewDetailsPage() {
   useEffect(() => { load(); }, [load]);
 
   if (state.loading) return <PageContainer><LoadingState /></PageContainer>;
-  if (state.error) return <PageContainer><ErrorState error={state.error} onRetry={load} /></PageContainer>;
+  if (state.error) return <PageContainer><ErrorState message={state.error} onRetry={load} /></PageContainer>;
 
   const { plan } = state;
 
