@@ -111,9 +111,6 @@ export function expectInAssignCard(...buttonNames) {
   }
 }
 
-// The Cancel of the open assign panel: the second Cancel on the page (the first belongs to the student form).
-export const panelCancel = () => screen.getAllByRole('button', { name: 'Cancel' })[1];
-
 // Chooses a term (for example "Winter 9") in the select of one course, through MUI's combobox and listbox.
 export function assign(code, termLabel) {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: `Term for ${code}` }));

@@ -57,10 +57,21 @@ const graduationPlanSchema = new mongoose.Schema(
 
 // One draft per advisor and student, enforced by the database: two "Create" requests at the same moment cannot both
 // pass the check in the service, so the second insert fails with a duplicate-key error (the service answers 409).
-// Plans that are submitted or accepted are not limited.
 graduationPlanSchema.index(
   { student: 1, advisor: 1 },
   { unique: true, partialFilterExpression: { status: GRADUATION_PLAN_STATUS.DRAFT } },
+);
+
+// One SUBMITTED plan per advisor and student (REQ-107), for the same reason: two "Submit" requests at the same moment
+// cannot both create a submitted plan (the service answers 409). The key order differs from the draft index so the two
+// partial indexes never share a key pattern. Accepted plans are not limited here.
+graduationPlanSchema.index(
+  { advisor: 1, student: 1 },
+  {
+    name: 'one_submitted_plan_per_advisor_and_student',
+    unique: true,
+    partialFilterExpression: { status: GRADUATION_PLAN_STATUS.SUBMITTED },
+  },
 );
 
 export default mongoose.model('GraduationPlan', graduationPlanSchema);

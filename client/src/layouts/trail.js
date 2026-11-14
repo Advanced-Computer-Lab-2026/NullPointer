@@ -28,9 +28,19 @@ export function activeNavPath(pathname, items) {
   return best?.path ?? (path === '/' ? '/' : null);
 }
 
-export function buildTrail(pathname, items) {
+// `from` (optional, [{ label, to }]) is the trail of the page the user came from, passed in the navigation state: a page
+// that is opened from another page (and has no sidebar parent) shows "<from trail> › <this page>", and Back goes to the
+// last page of `from`.
+// `currentLabel` (optional) names the current page in that trail instead of the last URL segment.
+export function buildTrail(pathname, items, from, currentLabel) {
   const path = clean(pathname);
   if (path === '/' || items.some((item) => item.path === path)) return [];
+
+  if (Array.isArray(from) && from.length > 0 && !activeNavPath(path, items)) {
+    const last = path.split('/').filter(Boolean).pop() ?? '';
+    const label = currentLabel ?? (isId(last) ? 'Details' : labelFor(last));
+    return [...from, { label, to: path }];
+  }
 
   const ancestorPath = activeNavPath(path, items);
   const ancestor = ancestorPath ? items.find((item) => item.path === ancestorPath) : null;
