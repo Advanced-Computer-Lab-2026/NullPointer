@@ -708,6 +708,25 @@ Request types on the dashboard: group swaps (open, completed), slot-change reque
 | `client/src/areas/pendingWork.jsx`, `scheduleActivity.jsx` | Routes, sidebar links and the home widget. |
 | `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
 
+## Student exit-exam responses: current implementation (REQ-115)
+
+An advising student views their own exit-exam requests and the Coordinator's decision (`ExitExamRequest`, see `docs/schema.md`). Advising students only (`401` without login, `403` for any other role); own requests only, returning `404` for other students' requests or unknown IDs. Demo data: `server/seeds/18-exitExam-demo.seed.js`.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/my-exit-exam-requests?status&page&limit` | Lists the logged-in advising student's own exit-exam requests, optionally filtered by `status`, paginated (`page`, `limit`). Advising students only; own requests only. |
+| `GET /api/my-exit-exam-requests/:id` | Returns one exit-exam request belonging to the logged-in advising student (including status and decision history). Advising students only; own requests only (`404` for others). |
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/my-exit-exam-requests.routes.js` | Mounted at `/api/my-exit-exam-requests` (`GET /` and `GET /:id`), with authentication and advising-student role checks. |
+| `server/src/controllers/myExitExam.controller.js` | Calls the service and sends `{ success: true, data }` (and `meta` on the paginated list). |
+| `server/src/services/myExitExam.service.js` | Queries `ExitExamRequest` scoped to the logged-in advising student; answers `404` for requests belonging to other students. |
+| `server/seeds/18-exitExam-demo.seed.js` | Demo exit-exam requests for REQ-115. |
+| `client/src/api/myExitExam.js` | API calls for listing and viewing the student's exit-exam requests. |
+| `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
+| `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
@@ -755,7 +774,8 @@ same area they get separate route files, so there is never a shared file to edit
 | Pending-work dashboard | 122 | Omar Elhousseiny | `dashboard.routes.js` (`/api/dashboard`) | `dashboard.controller.js`, `dashboard.service.js` | `pages/dashboard/PendingWorkPage.jsx` |
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
-| Graduation lists, student views | 110-112, 114, 115 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
+| Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |
