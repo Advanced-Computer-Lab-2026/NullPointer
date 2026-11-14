@@ -3,6 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Stack } from '@mui/material';
 import dayjs from 'dayjs';
 import { listMySwapRequests } from '../../api/swapRequests';
+import { friendlyError } from '../../utils/friendlyError';
 import {
   DataTable,
   DetailsList,
@@ -28,16 +29,6 @@ const roleText = (role) => (role === 'completer' ? 'You completed it' : 'You sub
 
 // Capitalises a status for the history line: "open" -> "Open".
 const statusWord = (status) => (status ? status.charAt(0).toUpperCase() + status.slice(1) : '-');
-
-const TRY_AGAIN = 'Something went wrong on our side. Try again in a moment.';
-
-// Plain words for the student (UI_GUIDE copy rules): a reason the server gave on purpose is shown as it is; a
-// developer text ("Route not found: ...") or a lost connection becomes a short sentence that says what to do next.
-function friendlyError(error) {
-  const message = error?.response?.data?.message;
-  if (!message || /^route not found/i.test(message)) return TRY_AGAIN;
-  return message;
-}
 
 // One sentence about what the request means for the student now.
 function outcomeText(request) {
@@ -105,6 +96,16 @@ export default function MySwapRequestsPage() {
     { key: 'desired', header: 'Desired groups', render: (row) => groupList(row.desiredGroups) },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
     { key: 'submitted', header: 'Submitted', render: (row) => formatDate(row.createdAt) },
+    {
+      key: 'details',
+      header: 'Details',
+      align: 'right',
+      render: (row) => (
+        <Button size="small" variant={row._id === selectedId ? 'contained' : 'outlined'}>
+          {row._id === selectedId ? 'Viewing' : 'View details'}
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -121,7 +122,7 @@ export default function MySwapRequestsPage() {
 
       <SectionCard
         title="Requests"
-        description="Select a request to see its details and its status history."
+        description="Click a request, or View details, to see its group details and status history."
       >
         {!listLoading && listResult.error ? (
           <ErrorState

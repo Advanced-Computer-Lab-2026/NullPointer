@@ -129,7 +129,9 @@ describe('MySwapRequestsPage (REQ-038)', () => {
     renderPage();
     expect(await screen.findByText('Could not load your swap requests')).toBeTruthy();
     expect(
-      screen.getByText('Something went wrong on our side. Try again in a moment.'),
+      screen.getByText(
+        'This page is not available yet. Try again later, or tell the team if it keeps happening.',
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/Route not found/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

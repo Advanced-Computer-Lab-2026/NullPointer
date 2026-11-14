@@ -44,8 +44,14 @@ describe('evaluation seed data', () => {
     expect(electiveCourses).toHaveLength(SHEET_COUNTS.electives);
   });
 
-  it("includes Khalid's real GUC email as the only normal student", () => {
-    expect(normalStudents.map((s) => s.email)).toEqual(['khalid.khedr@student.guc.edu.eg']);
+  it("includes Khalid's real GUC email and a second CS 7 student in group 2 for the swap demo", () => {
+    expect(normalStudents.map((s) => s.email)).toEqual([
+      'khalid.khedr@student.guc.edu.eg',
+      'nour.hossam@student.guc.edu.eg',
+    ]);
+    const [khalid, nour] = normalStudents;
+    expect([nour.major, nour.currentSemester]).toEqual([khalid.major, khalid.currentSemester]);
+    expect([khalid.groupNumber, nour.groupNumber]).toEqual([1, 2]);
   });
 
   it('gives every advising student the fields the sheet lists, with unique IDs and emails', () => {

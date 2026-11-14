@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
@@ -7,9 +7,18 @@ import Preference from '../src/models/Preference.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import Offering from '../src/models/Offering.js';
 import Course from '../src/models/Course.js';
+import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
+import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
+import { recordScheduleActivity } from '../src/services/scheduleActivity.service.js';
+import { bachelorTermOf } from '../src/services/bachelorTerm.js';
 import { signToken } from '../src/utils/jwt.js';
 
+// REQ-060: no student has a bachelor term unless a test says so (bachelorTerm.js reads BachelorProject)
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
 // Models and the term lookup are mocked so these tests need no database.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-003: no token is logged out
@@ -19,7 +28,21 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { exists: vi.fn(async () => null) } })); // REQ-040: nothing pending
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
+// REQ-063: the mandatory-course checks read the academic history and removal requests; none unless a test says so
+vi.mock('../src/models/AcademicRecord.js', () => ({
+  default: { find: vi.fn(() => ({ populate: () => ({ lean: async () => [] }) })) },
+}));
+vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
+  default: { find: vi.fn(() => ({ sort: () => ({ lean: async () => [] }) })) },
+}));
+// REQ-081/083: processingBlockers() asks for open extra-hours requests; none unless a test says so
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({
+  default: { find: vi.fn(() => ({ lean: async () => [] })) },
+}));
+// REQ-123: processing writes a schedule-activity entry (tested in schedule-activity.test.js); here only the call is checked
+vi.mock('../src/services/scheduleActivity.service.js', () => ({ recordScheduleActivity: vi.fn(async () => ({})) }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -738,6 +761,17 @@ describe('REQ-081 process the schedule', () => {
     );
   });
 
+  it('refuses to process while a slot-change request is pending (REQ-040)', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toContain('pendingSlotChange');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('makes a reviewed schedule final, recording who processed it and when', async () => {
     const res = await request(app)
       .post(PROCESS_URL)
@@ -754,6 +788,30 @@ describe('REQ-081 process the schedule', () => {
     expect(update.$set.processedAt).toBeInstanceOf(Date);
     expect(res.body.data.schedule).toMatchObject({ status: 'processed', isEditable: false });
     expect(res.body.data.schedule.processedAt).toBeTruthy();
+  });
+
+  it('records the processing in the schedule activity history after saving (REQ-123)', async () => {
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(200);
+    expect(recordScheduleActivity).toHaveBeenCalledTimes(1);
+    const [entry] = recordScheduleActivity.mock.calls[0];
+    expect(entry.action).toBe('processed');
+    expect(entry.schedule).toMatchObject({ _id: SCHEDULE_ID, status: 'processed' });
+    expect(String(entry.performedBy._id)).toBe(COORDINATOR_ID);
+    expect(AdvisingSchedule.findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      recordScheduleActivity.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not record anything when processing is refused', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    await request(app).post(PROCESS_URL).set('Authorization', coordinator()).send({ version: VERSION });
+    AdvisingSchedule.findOneAndUpdate.mockReturnValueOnce(lean(null)); // lost the race
+    await request(app).post(PROCESS_URL).set('Authorization', coordinator()).send({ version: VERSION });
+    expect(recordScheduleActivity).not.toHaveBeenCalled();
   });
 
   it('after the advising deadline, opens the latest schedule and still lets it be processed', async () => {
@@ -809,6 +867,45 @@ describe('REQ-081 process the schedule', () => {
     expect(res.status).toBe(400);
     expect(res.body.details[0].path).toBe('MISSING_SLOT');
     expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  // REQ-081 + REQ-083 to 092: open extra-hours requests must be settled first
+  it('refuses while an extra-hours request waits for a decision or a payment choice (400)', async () => {
+    ExtraHoursRequest.find.mockReturnValueOnce({
+      lean: async () => [
+        { status: 'pending', totalHours: 2 },
+        { status: 'approved', totalHours: 3, settlement: { status: 'awaiting_payment_choice' } },
+      ],
+    });
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details.map((d) => d.path)).toEqual(['EXTRA_HOURS_PENDING', 'EXTRA_HOURS_PAYMENT']);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+    // only the requests of this student and term, still pending or awaiting the payment choice
+    expect(ExtraHoursRequest.find.mock.calls[0][0]).toEqual({
+      student: STUDENT_PROFILE_ID,
+      term: TERM_ID,
+      $or: [
+        { status: 'pending' },
+        { status: 'approved', 'settlement.status': 'awaiting_payment_choice' },
+      ],
+    });
+  });
+
+  it('shows the extra-hours blockers on a reviewed schedule but still lets a draft be marked ready', async () => {
+    ExtraHoursRequest.find.mockReturnValue({ lean: async () => [{ status: 'pending', totalHours: 2 }] });
+    const reviewed = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(reviewed.body.data.readiness.canProcess).toBe(false);
+    expect(reviewed.body.data.readiness.issues[0].code).toBe('EXTRA_HOURS_PENDING');
+
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft(complete(), 'draft')));
+    const drafted = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(drafted.body.data.readiness).toMatchObject({ canMarkReady: true, issues: [] });
+    ExtraHoursRequest.find.mockReturnValue({ lean: async () => [] });
   });
 
   it('refuses when the schedule changed since it was opened (409)', async () => {
@@ -948,5 +1045,68 @@ describe('REQ-062/074/080/081 record the workflow status on the student', () => 
       .send({ version: VERSION });
     expect(res.status).toBe(400);
     expect(Student.updateOne).not.toHaveBeenCalled();
+  });
+});
+
+// REQ-060: in the student's bachelor term the draft holds only the bachelor project's approved courses
+// (docs/schema.md, "Bachelor term"). CSEN 301 is the offering these tests pick.
+describe('REQ-060 the bachelor term in the draft (REQ-074 save, REQ-080 readiness)', () => {
+  const bachelorTerm = ({ courseCodes = ['CSEN 301'], approved = true } = {}) => ({
+    projectId: 'p1',
+    projectHours: 20,
+    courseCodes,
+    requestStatus: approved ? 'approved' : 'pending',
+    approved,
+    allowedCodes: approved ? courseCodes : [],
+  });
+  const save = (entries) =>
+    request(app).put(DRAFT_URL).set('Authorization', advisor()).send({ entries, version: VERSION });
+
+  beforeEach(() => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean(draft(update.$set.entries)),
+    );
+  });
+  afterEach(() => bachelorTermOf.mockResolvedValue(null));
+
+  it('refuses a course that is not one of the project courses, and saves nothing', async () => {
+    bachelorTermOf.mockResolvedValue(bachelorTerm({ courseCodes: ['CSEN 701'] }));
+    const res = await save([pick(LAB, 'A')]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/CSEN 301 cannot be added: this is the student's bachelor term/);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a project course until the Coordinator approves its extra-hours request', async () => {
+    bachelorTermOf.mockResolvedValue(bachelorTerm({ approved: false }));
+    const res = await save([pick(LAB, 'A')]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/once the Coordinator approves/);
+  });
+
+  it('adds an approved project course', async () => {
+    bachelorTermOf.mockResolvedValue(bachelorTerm());
+    const res = await save([pick(LAB, 'A')]);
+    expect(res.status).toBe(200);
+    expect(AdvisingSchedule.findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists a course outside the project as a BACHELOR_TERM issue, so the draft cannot be marked ready', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([{ offering: OFFERING_ID, slotId: LECTURE, courseCode: 'CSEN 301' }])),
+    );
+    bachelorTermOf.mockResolvedValue(bachelorTerm({ courseCodes: ['CSEN 701'] }));
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data.readiness.canMarkReady).toBe(false);
+    expect(res.body.data.readiness.issues).toContainEqual({
+      code: 'BACHELOR_TERM',
+      message: expect.stringMatching(/^CSEN 301 is not one of the bachelor project's courses \(CSEN 701\)/),
+    });
   });
 });
