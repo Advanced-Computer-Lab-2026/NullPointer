@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AppLayout from '../src/layouts/AppLayout';
 import navItems from '../src/layouts/navItems';
+import { buildTrail } from '../src/layouts/trail';
 import { ROLES } from '../src/utils/constants';
 
 // Sidebar highlighting: sibling pages under /offerings must not light up the "Create course offering" link.
@@ -27,6 +28,16 @@ const activeLinks = (path) => {
 };
 
 describe('AppLayout sidebar', () => {
+  it('has no "New graduation plan" item for an advisor, and the page still has a trail', () => {
+    const forAdvisor = navItems.filter((item) => !item.roles || item.roles.includes(ROLES.ADVISOR));
+    expect(forAdvisor.some((item) => item.label === 'New graduation plan')).toBe(false);
+    expect(forAdvisor.some((item) => item.path === '/graduation-plans/new')).toBe(false);
+    expect(buildTrail('/graduation-plans/new', forAdvisor)).toEqual([
+      { label: 'Home', to: '/' },
+      { label: 'New', to: '/graduation-plans/new' },
+    ]);
+  });
+
   it('puts the offering pages in the same section', () => {
     const groups = ['/offerings', '/offerings/view', '/offerings/duplicate'].map(
       (path) => navItems.find((item) => item.path === path)?.group,

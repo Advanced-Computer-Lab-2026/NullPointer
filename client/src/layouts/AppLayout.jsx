@@ -59,7 +59,11 @@ export default function AppLayout() {
   );
   const ungrouped = visibleItems.filter((item) => !NAV_GROUPS.includes(item.group));
 
-  const trail = useMemo(() => buildTrail(location.pathname, visibleItems), [location.pathname, visibleItems]);
+  // A page opened from another page may bring that page's trail in the navigation state (`trail`, `label`).
+  const trail = useMemo(
+    () => buildTrail(location.pathname, visibleItems, location.state?.trail, location.state?.label),
+    [location.pathname, location.state, visibleItems],
+  );
   const back = backTarget(trail);
   // Exactly one sidebar link is active: the page itself, or the sidebar page it was opened from.
   const activePath = useMemo(

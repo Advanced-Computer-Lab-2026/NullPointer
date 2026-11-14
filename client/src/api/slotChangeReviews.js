@@ -13,3 +13,7 @@ export const listSlotChangeReviews = (params) =>
 // GET /api/slot-change-reviews/filter-options -> course codes visible to the authorized staff member.
 export const listSlotChangeReviewCourses = () =>
   http.get('/slot-change-reviews/filter-options').then((res) => res.data.data.courses);
+
+// GET /api/slot-change-reviews/:id -> one staff-visible request with its response and history (REQ-046).
+export const getSlotChangeReview = (id) =>
+  http.get(`/slot-change-reviews/${encodeURIComponent(id)}`).then((res) => res.data.data);
