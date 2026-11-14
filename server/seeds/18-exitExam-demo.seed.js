@@ -22,7 +22,7 @@ const DEMOS = [
 ];
 
 export default async function seed() {
-  const coordinator = await User.findOne({ role: ROLES.COORDINATOR, isActive: true });
+  const coordinator = await User.findOne({ role: ROLES.COORDINATOR, isActive: true }).sort({ email: 1 });
   if (!coordinator) throw new Error('Run the user seeds first');
 
   const users = await User.find({ role: ROLES.ADVISING_STUDENT, isActive: true }, '_id email')
@@ -42,9 +42,13 @@ export default async function seed() {
     if (await ExitExamRequest.exists({ student: student._id, courseCode: demo.courseCode })) continue;
 
     const decided = demo.status !== EXIT_EXAM_STATUS.PENDING;
-    const requestedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
-    const decidedAt = new Date();
-    await ExitExamRequest.create({
+    // Requested 3 days ago and decided 1 day later, so "Requested on" and the history agree.
+    const DAY = 24 * 60 * 60 * 1000;
+    const requestedAt = new Date(Date.now() - 3 * DAY);
+    const decidedAt = new Date(requestedAt.getTime() + DAY);
+    const doc = {
+      createdAt: requestedAt,
+      updatedAt: decided ? decidedAt : requestedAt,
       student: student._id,
       advisor: student.advisor,
       courseCode: demo.courseCode,
@@ -57,7 +61,9 @@ export default async function seed() {
         { status: EXIT_EXAM_STATUS.PENDING, by: student.advisor, at: requestedAt, note: '' },
         ...(decided ? [{ status: demo.status, by: coordinator._id, at: decidedAt, note: demo.note }] : []),
       ],
-    });
+    };
+    // timestamps: false keeps the dates above instead of "now".
+    await ExitExamRequest.create([doc], { timestamps: false });
     created += 1;
   }
   console.log(`  exit-exam demo requests: ${created} created`);

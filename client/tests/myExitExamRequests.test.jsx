@@ -93,6 +93,20 @@ describe('My exit-exam request details (REQ-115)', () => {
     expect(await screen.findByText(/Waiting for the Coordinator/)).toBeTruthy();
   });
 
+  it('stops the progress on "Decided" when the request was rejected', async () => {
+    getMyExitExamRequest.mockResolvedValue(item({ status: 'rejected' }));
+    renderDetails();
+    const decidedStep = (await screen.findByText('Decided')).closest('li');
+    expect(decidedStep.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('marks every step done when the request was approved', async () => {
+    getMyExitExamRequest.mockResolvedValue(item());
+    renderDetails();
+    const decidedStep = (await screen.findByText('Decided')).closest('li');
+    expect(decidedStep.getAttribute('aria-current')).toBeNull();
+  });
+
   it('shows an error with a way to retry when the request cannot be loaded', async () => {
     getMyExitExamRequest.mockRejectedValue(new Error('This exit-exam request was not found'));
     renderDetails();

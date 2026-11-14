@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import { Stack } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { listMyExitExamRequests } from '../../api/myExitExam';
+import { EXIT_EXAM_STATUS_OPTIONS } from '../../utils/constants';
 import {
   DataTable,
   FilterBar,
@@ -14,7 +15,6 @@ import {
   useUrlListState,
 } from '../../ui';
 
-const STATUSES = ['pending', 'approved', 'rejected'];
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
 
 // REQ-115: an advising student sees the status and the Coordinator's response of their exit-exam requests.
@@ -63,7 +63,7 @@ export default function MyExitExamRequestsPage() {
                 label: 'Status',
                 value: values.status,
                 onChange: (v) => setValue('status', v),
-                options: STATUSES,
+                options: EXIT_EXAM_STATUS_OPTIONS,
               },
             ]}
             showReset={hasFilters}

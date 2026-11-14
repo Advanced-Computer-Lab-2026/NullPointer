@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
 import { getMyExitExamRequest } from '../../api/myExitExam';
+import { EXIT_EXAM_STATUS } from '../../utils/constants';
 import {
   DataTable,
   DetailsList,
@@ -17,6 +18,12 @@ import {
 } from '../../ui';
 
 const STEPS = ['Requested', 'Under review', 'Decided'];
+// WorkflowStepper: activeStep = the current step; steps.length = all done. A rejection stops on "Decided" (failed).
+const stepOf = (status) => {
+  if (status === EXIT_EXAM_STATUS.PENDING) return 1;
+  if (status === EXIT_EXAM_STATUS.REJECTED) return 2;
+  return STEPS.length;
+};
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
 const formatDateTime = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '—');
 
@@ -40,7 +47,6 @@ export default function MyExitExamRequestDetailsPage() {
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!request) return <LoadingState />;
 
-  const pending = request.status === 'pending';
   const historyColumns = [
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
     { key: 'by', header: 'By', render: (row) => row.by?.fullName ?? '—' },
@@ -56,7 +62,7 @@ export default function MyExitExamRequestDetailsPage() {
         meta={<StatusChip status={request.status} />}
       />
       <SectionCard title="Progress">
-        <WorkflowStepper steps={STEPS} activeStep={pending ? 1 : 3} failed={request.status === 'rejected'} />
+        <WorkflowStepper steps={STEPS} activeStep={stepOf(request.status)} failed={request.status === EXIT_EXAM_STATUS.REJECTED} />
       </SectionCard>
       <SectionCard title="Request">
         <DetailsList
