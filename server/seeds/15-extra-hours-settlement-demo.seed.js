@@ -2,6 +2,8 @@
 // so the student's payment history page has data. This seed creates no requests: it only adds the FinancialRecord
 // that the settlement flow (REQ-090 to 094) would have written, and for the wallet payment the wallet movement.
 // REQ-091 test data: one wallet refund so "Pay from wallet" can be tried (see walletCredits).
+// REQ-093 demo data: one declined card payment on Tarek's approved request, so the last attempt and "Retry card
+// payment" can be shown without a Stripe key (see cardAttempts).
 // Owner: Omar Ahmed. Safe to run twice: a request that already has a FinancialRecord is skipped, and a wallet credit
 // that is already there is not added again.
 import {
@@ -108,6 +110,81 @@ export async function addWalletCredits(credits = walletCredits) {
   return added;
 }
 
+// REQ-093: a card payment that was declined, as recordUnfinishedCardPayment (payment.service.js) writes it: a failed
+// FinancialRecord with the gateway's reason and a history entry on the request, whose settlement stays awaiting
+// payment. Tarek's request has no saved choice yet (REQ-090 demo): the attempt shows in Payment history at once, and on
+// the settlement page as soon as he saves "Pay now". The reference is a made-up Stripe payment id.
+export const cardAttempts = [
+  {
+    email: 'tarek.wael@student.guc.edu.eg',
+    status: FINANCIAL_RECORD_STATUS.FAILED,
+    transactionRef: 'pi_SEED_DECLINED_0001',
+    failureReason: 'Your card was declined.',
+  },
+];
+
+// Adds each card attempt once (its unique transactionRef) to the student's approved request that still awaits
+// payment. Returns how many were added.
+export async function addCardAttempts(term, attempts = cardAttempts) {
+  let added = 0;
+  for (const attempt of attempts) {
+    if (await FinancialRecord.exists({ transactionRef: attempt.transactionRef })) continue;
+    const user = await User.findOne({ email: attempt.email });
+    const student = user && (await Student.findOne({ user: user._id }).lean());
+    const request =
+      student &&
+      (await ExtraHoursRequest.findOne({
+        student: student._id,
+        term: term._id,
+        status: EXTRA_HOURS_DECISION.APPROVED,
+        'settlement.status': SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
+      }).lean());
+    if (!request) {
+      console.log(`  skipped card attempt for ${attempt.email}: run 11-extraHours-demo.seed.js first`);
+      continue;
+    }
+    // an hour after the approval
+    const approvedAt =
+      request.history?.findLast((entry) => entry.status === EXTRA_HOURS_DECISION.APPROVED)?.at ??
+      new Date();
+    const at = new Date(approvedAt.getTime() + 60 * 60 * 1000);
+    await runInTransaction(async (session) => {
+      await FinancialRecord.create(
+        [
+          {
+            student: student._id,
+            request: request._id,
+            option: SETTLEMENT_OPTIONS.PAY_NOW,
+            method: PAYMENT_METHODS.GATEWAY,
+            amount: request.totalCost,
+            status: attempt.status,
+            transactionRef: attempt.transactionRef,
+            failureReason: attempt.failureReason,
+            createdAt: at,
+          },
+        ],
+        { session },
+      );
+      await ExtraHoursRequest.updateOne(
+        { _id: request._id },
+        {
+          $push: {
+            history: {
+              status: attempt.status,
+              by: user._id,
+              at,
+              note: `Card payment failed: ${attempt.failureReason} Nothing was charged; the request still awaits payment.`,
+            },
+          },
+        },
+        { session },
+      );
+    });
+    added += 1;
+  }
+  return added;
+}
+
 // A wallet payment needs money in the wallet: a refund arrives two days earlier, then the payment takes it out.
 // Every balanceAfter is calculated from the wallet's current balance, never typed by hand.
 async function payFromWallet(student, record, settledAt, session) {
@@ -191,4 +268,7 @@ export default async function seed() {
 
   const credits = await addWalletCredits();
   console.log(`  ${credits} wallet refunds added for trying "Pay from wallet"`);
+
+  const attempts = await addCardAttempts(term);
+  console.log(`  ${attempts} declined card payments added for showing "Retry card payment"`);
 }

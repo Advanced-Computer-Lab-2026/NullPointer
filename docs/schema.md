@@ -560,7 +560,11 @@ These are read by several features. Adding a field is fine; renaming, removing o
     at Stripe, so it can no longer be paid, and recorded as a `failed` `FinancialRecord` (with `failureReason`) or a
     `cancelled` one; its `transactionRef` is the payment id, or the session id when no card was tried. The request's
     settlement stays `awaiting_payment_choice` (confirmed with the user): a failed attempt must not stop blocking
-    processing, or the hours would apply unpaid. A retry is a new Checkout session. Stripe adds the session id only to the
+    processing, or the hours would apply unpaid. So that REQ-095's history shows Failed and Cancelled, the same
+    transaction appends a `failed` or `cancelled` entry (with a note) to the request's `history` without touching
+    `settlement`. A request settled meanwhile gets no attempt. A card payment that was charged but cannot settle the
+    request (settled another way, no longer approved, or an amount or currency other than `totalCost` in EGP) is kept
+    as a `paid` record for a refund, the request is not changed, and the 409 reply carries `details.cardCharged`. A retry is a new Checkout session. Stripe adds the session id only to the
     success link, so the page keeps it in `sessionStorage` before leaving; a student who closes the tab on Stripe leaves
     no record (the session expires after 30 minutes and nothing is charged). No notification is sent.
 

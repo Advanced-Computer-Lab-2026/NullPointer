@@ -214,12 +214,18 @@ export async function confirmCardPayment(userId, id, { sessionId }) {
   let result;
   try {
     result = await runInTransaction(async (session) => {
-      const request = await findMyApprovedRequest(student, id, { session });
+      // Not findMyApprovedRequest: the card was charged, so the payment is recorded even when the request is no longer
+      // approved (it must never be lost); only the request's own state decides whether it becomes paid.
+      const request = await ExtraHoursRequest.findOne(
+        { _id: id, student: student._id },
+        'status totalCost settlement',
+        { session },
+      ).lean();
       const [created] = await FinancialRecord.create(
         [
           {
             student: student._id,
-            request: request._id,
+            request: request?._id ?? id,
             option: SETTLEMENT_OPTIONS.PAY_NOW,
             method: PAYMENT_METHODS.GATEWAY,
             amount: checkout.amount,
@@ -230,6 +236,8 @@ export async function confirmCardPayment(userId, id, { sessionId }) {
         ],
         { session },
       );
+      const problem = whyNotSettled(request, checkout);
+      if (problem) return { record: created, problem };
       const saved = await markPaid({
         studentId: student._id,
         requestId: request._id,
@@ -241,7 +249,7 @@ export async function confirmCardPayment(userId, id, { sessionId }) {
       });
       // The card was charged, so the payment is kept even when the request was settled another way meanwhile
       // (for example from the wallet in a second tab); that payment is then refunded under REQ-102.
-      return { record: created, settledHere: Boolean(saved) };
+      return { record: created, problem: saved ? null : SETTLED_MEANWHILE };
     });
   } catch (err) {
     // the same payment confirmed twice at the same moment: the first one recorded it
@@ -249,15 +257,36 @@ export async function confirmCardPayment(userId, id, { sessionId }) {
     throw err;
   }
 
-  if (!result.settledHere) {
-    throw ApiError.conflict(
-      `This request was already settled before your card payment finished. Your payment of ` +
-        `${money(result.record.amount)} was recorded (reference ${result.record.transactionRef}); ` +
-        'ask the finance office for a refund',
+  if (result.problem) {
+    const { record } = result;
+    // details.cardCharged tells the page that the card WAS charged and recorded, so it must not say "not recorded"
+    throw new ApiError(
+      409,
+      `${result.problem} Your payment of ${money(record.amount)} was recorded ` +
+        `(reference ${record.transactionRef}); ask the finance office for a refund`,
+      { cardCharged: true, transactionRef: record.transactionRef },
     );
   }
   await afterPaid(student, result.record);
   return getMySettlement(userId, id);
+}
+
+const SETTLED_MEANWHILE = 'This request was already settled before your card payment finished.';
+
+// Why a charged card payment cannot settle the request, or null when it can. The session is created by this server
+// for the request's totalCost in EGP, so a different amount or currency means the request changed after the payment
+// started; it is never settled with the wrong amount.
+function whyNotSettled(request, checkout) {
+  if (!request || request.status !== APPROVED) {
+    return 'This request can no longer be paid (it is not an approved request any more).';
+  }
+  if (checkout.currency !== 'egp' || checkout.amount !== request.totalCost) {
+    return (
+      `The amount paid at the gateway (${money(checkout.amount)}) does not match the approved total ` +
+      `(${money(request.totalCost)}).`
+    );
+  }
+  return null;
 }
 
 // POST /api/my-extra-hours/requests/:id/pay/card/cancel { sessionId } (REQ-093): the student came back from Stripe
@@ -274,28 +303,51 @@ export async function recordUnfinishedCardPayment(userId, id, { sessionId }) {
   }
   if (checkout.paid) return confirmCardPayment(userId, id, { sessionId });
 
+  // A request settled meanwhile (for example from the wallet in another tab) gets no attempt: it no longer waits for
+  // a payment, and the session is closed above, so nothing can be charged on it any more.
+  const request = await findMyApprovedRequest(student, id);
+  if (request.settlement?.status !== AWAITING_PAYMENT_CHOICE) return getMySettlement(userId, id);
+
   // the payment id when a card was tried, else the session id: either way unique, so it is recorded once
   const transactionRef = checkout.paymentIntentId ?? checkout.id;
   if (await FinancialRecord.exists({ transactionRef })) return getMySettlement(userId, id);
 
-  const request = await findMyApprovedRequest(student, id);
   const failed = Boolean(checkout.declineMessage);
+  const reason = failed ? checkout.declineMessage.slice(0, 300) : null;
+  const status = failed ? FINANCIAL_RECORD_STATUS.FAILED : FINANCIAL_RECORD_STATUS.CANCELLED;
   try {
-    await FinancialRecord.create([
-      {
-        student: student._id,
-        request: request._id,
-        option: SETTLEMENT_OPTIONS.PAY_NOW,
-        method: PAYMENT_METHODS.GATEWAY,
-        amount: request.totalCost,
-        status: failed ? FINANCIAL_RECORD_STATUS.FAILED : FINANCIAL_RECORD_STATUS.CANCELLED,
-        transactionRef,
-        failureReason: failed ? checkout.declineMessage.slice(0, 300) : null,
-      },
-    ]);
+    await runInTransaction(async (session) => {
+      await FinancialRecord.create(
+        [
+          {
+            student: student._id,
+            request: request._id,
+            option: SETTLEMENT_OPTIONS.PAY_NOW,
+            method: PAYMENT_METHODS.GATEWAY,
+            amount: request.totalCost,
+            status,
+            transactionRef,
+            failureReason: reason,
+          },
+        ],
+        { session },
+      );
+      // REQ-095: the request's history shows the failed or cancelled attempt. settlement.status is NOT changed: the
+      // request still awaits payment (schema.md decision 24), so it keeps blocking processing until it is paid.
+      await ExtraHoursRequest.updateOne(
+        { _id: request._id, student: student._id, 'settlement.status': AWAITING_PAYMENT_CHOICE },
+        { $push: { history: { status, by: userId, at: new Date(), note: attemptNote(reason) } } },
+        { session },
+      );
+    });
   } catch (err) {
     // the same attempt recorded twice at the same moment (a reload): the first one kept it
     if (err?.code !== 11000) throw err;
   }
   return getMySettlement(userId, id);
 }
+
+// The history note of an unfinished card payment (REQ-093, shown by REQ-095).
+const attemptNote = (reason) =>
+  `${reason ? `Card payment failed: ${reason}` : 'Card payment cancelled.'} Nothing was charged; ` +
+  'the request still awaits payment.';
