@@ -22,3 +22,24 @@ export const chooseSettlementOption = (id, option) =>
 // REQ-092: POST /api/my-extra-hours/requests/:id/defer -> the request, now deferred to the next installment
 export const confirmDeferral = (id) =>
   http.post(`/my-extra-hours/requests/${id}/defer`, {}).then((res) => res.data.data);
+
+// REQ-091: POST /api/my-extra-hours/requests/:id/pay/wallet -> the request, now paid from the wallet
+export const payWithWallet = (id) =>
+  http.post(`/my-extra-hours/requests/${id}/pay/wallet`, {}).then((res) => res.data.data);
+
+// REQ-091: POST /api/my-extra-hours/requests/:id/pay/card -> { checkoutUrl, sessionId }, Stripe's hosted payment page
+export const startCardPayment = (id) =>
+  http.post(`/my-extra-hours/requests/${id}/pay/card`, {}).then((res) => res.data.data);
+
+// REQ-091: POST /api/my-extra-hours/requests/:id/pay/card/confirm { sessionId } -> the request, now paid by card
+export const confirmCardPayment = (id, sessionId) =>
+  http
+    .post(`/my-extra-hours/requests/${id}/pay/card/confirm`, { sessionId })
+    .then((res) => res.data.data);
+
+// REQ-093: POST /api/my-extra-hours/requests/:id/pay/card/cancel { sessionId } -> the request, with the card payment the
+// student left without paying recorded as failed or cancelled (payment.lastAttempt)
+export const recordUnfinishedCardPayment = (id, sessionId) =>
+  http
+    .post(`/my-extra-hours/requests/${id}/pay/card/cancel`, { sessionId })
+    .then((res) => res.data.data);
