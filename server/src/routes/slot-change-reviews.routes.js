@@ -3,8 +3,12 @@ import { ROLES } from '../config/constants.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
-import { listSlotChangeRequestsQuerySchema } from '../middleware/slotChangeRequest.validation.js';
 import {
+  listSlotChangeRequestsQuerySchema,
+  slotChangeRequestIdParamsSchema,
+} from '../middleware/slotChangeRequest.validation.js';
+import {
+  getSlotChangeReview,
   listSlotChangeReviewCourses,
   listSlotChangeReviews,
 } from '../controllers/slotChangeReview.controller.js';
@@ -25,6 +29,14 @@ router.get(
   authorize(ROLES.ADVISOR, ROLES.COORDINATOR),
   validate(listSlotChangeRequestsQuerySchema, 'query'),
   listSlotChangeReviews,
+);
+
+router.get(
+  '/:id',
+  authenticate,
+  authorize(ROLES.ADVISOR, ROLES.COORDINATOR),
+  validate(slotChangeRequestIdParamsSchema, 'params'),
+  getSlotChangeReview,
 );
 
 export default router;
