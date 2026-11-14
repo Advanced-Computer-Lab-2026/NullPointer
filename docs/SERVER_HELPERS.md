@@ -30,7 +30,8 @@ await notifyEvent('slotChange.decided', {
 Event keys: swap.requested, swap.completed, swap.expired, advising.readyForReview, slotChange.decided, schedule.processed,
 schedule.reopened, extraHours.decided, payment.paid, payment.deferred, payment.refunded, graduationPlan.decided, exitExam.decided,
 advisor.studentAssigned, slotChange.submitted, slotChange.withdrawn, graduationPlan.submitted, exitExam.requested,
-mandatoryRemoval.requested, extraHours.requested, reversal.requested, advising.deadlineReminder.
+mandatoryRemoval.requested, mandatoryRemoval.decided, mandatoryRemoval.scheduleChanged, extraHours.requested, reversal.requested,
+advising.deadlineReminder.
 
 ## 2. `runInTransaction`
 
