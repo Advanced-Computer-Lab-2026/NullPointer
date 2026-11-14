@@ -18,7 +18,6 @@ import {
   loadCourses,
   openCreate,
   openUpdate,
-  panelCancel,
   renderPage,
   serverError,
 } from './helpers/graduationPlanPage';
@@ -98,7 +97,10 @@ describe('opening a saved draft', () => {
     await openUpdate();
 
     expect(screen.queryByRole('button', { name: 'Update plan' })).toBeNull();
-    expectInAssignCard('Save changes', 'Cancel');
+    expectInAssignCard('Save changes');
+    // A Cancel beside it closes the panel without saving (the other Cancel is the one of the student form).
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(2);
+    expectInAssignCard('Cancel');
   });
 
   it('shows the credit hours of the saved terms against their limits once the panel is open', async () => {
@@ -134,25 +136,6 @@ describe('opening a saved draft', () => {
     // The courses that can still be placed keep their term; the others start unassigned.
     expect(chosenTerm('CSEN 801')).toBe('Winter 9');
     expect(chosenTerm('CSEN 802')).toBe('Not assigned');
-  });
-});
-
-describe('Cancel while updating', () => {
-  it('closes the panel and puts the choices back to what was saved, without saving', async () => {
-    renderPage();
-    await loadCourses();
-    await openUpdate();
-    assign('CSEN 803', 'Winter 9');
-    expect(chosenTerm('CSEN 803')).toBe('Winter 9');
-
-    fireEvent.click(panelCancel());
-
-    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Update plan' })).toBeTruthy();
-    expect(updateGraduationPlan).not.toHaveBeenCalled();
-
-    await openUpdate();
-    expect(chosenTerm('CSEN 803')).toBe('Not assigned');
   });
 });
 

@@ -8,7 +8,6 @@ import {
   NOT_A_DRAFT,
   NO_TERM_LEFT,
   PLAN_NOT_FOUND,
-  approvedExtraHours,
   findApprovedExitExam,
   idOf,
   plannedTermsFor,
@@ -52,7 +51,7 @@ export async function updateGraduationPlan(
   const { remainingCourses, remainingNote } = await getAcademicHistory(viewer, idOf(plan.student));
   if (remainingNote) throw ApiError.badRequest(remainingNote);
 
-  const plannedTerms = await plannedTermsFor(student, await approvedExtraHours(student._id));
+  const plannedTerms = await plannedTermsFor(student);
   if (plannedTerms.length === 0 && remainingCourses.length > 0) {
     throw ApiError.badRequest(NO_TERM_LEFT);
   }

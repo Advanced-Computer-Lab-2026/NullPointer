@@ -47,7 +47,7 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
   },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
-vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 
 const advisor = { _id: ADVISOR_ID, role: ROLES.ADVISOR };
 
@@ -67,7 +67,7 @@ beforeEach(() => {
   }));
   GraduationPlan.findOneAndDelete.mockResolvedValue(draftPlan);
   ExitExamRequest.findOne.mockReturnValue(chain(null));
-  ExtraHoursRequest.findOne.mockReturnValue(chain(null));
+  ExtraHoursRequest.find.mockReturnValue(chain([]));
 });
 
 describe('every service refuses a user who is not an advisor, before reading anything', () => {
@@ -228,7 +228,7 @@ describe('the reads of the plan page', () => {
   it('getPlanTerms answers the terms with their limits', async () => {
     const { terms } = await getPlanTerms(advisor, STUDENT_NUMBER);
     expect(terms.map((t) => `${t.season} ${t.semester}: ${t.limit}`)).toEqual([
-      'Summer 8: 10',
+      'Summer 8: 12',
       'Winter 9: 24',
       'Spring 10: 24',
     ]);

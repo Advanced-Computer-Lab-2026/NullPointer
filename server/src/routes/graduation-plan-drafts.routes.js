@@ -28,14 +28,10 @@ export const termSchema = Joi.object({
       'string.base': 'Season must be text',
     }),
   // No upper limit: a student may go past semester 10. The service checks it is one of the student's next terms.
-  semester: Joi.number()
-    .integer()
-    .min(1)
-    .required()
-    .messages({
-      'any.required': 'Choose the semester of every term',
-      '*': 'Semester must be a whole number of at least 1',
-    }),
+  semester: Joi.number().integer().min(1).required().messages({
+    'any.required': 'Choose the semester of every term',
+    '*': 'Semester must be a whole number of at least 1',
+  }),
   courseCodes: Joi.array()
     .items(
       Joi.string().trim().pattern(COURSE_CODE_REGEX).messages({
@@ -59,7 +55,7 @@ export const termsMessages = {
 };
 
 // REQ-103: the student (a Student _id or a student ID such as 64-10001) and the terms chosen so far.
-const createGraduationPlanSchema = Joi.object({
+export const createGraduationPlanSchema = Joi.object({
   studentId: Joi.string().trim().required().messages({
     'any.required': 'Choose the student to plan for',
     'string.base': 'Student must be a student ID such as 64-10001',

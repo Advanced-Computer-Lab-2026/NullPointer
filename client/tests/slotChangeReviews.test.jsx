@@ -269,6 +269,23 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     );
   });
 
+  it('loads the request detail again when Try again is pressed after an error', async () => {
+    getSlotChangeReview.mockRejectedValueOnce(new Error('Could not load the request'));
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findAllByText('Something went wrong')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    expect(getSlotChangeReview).toHaveBeenCalledTimes(2);
+  });
+
   it('registers the route and sidebar link for advisors and coordinators only', () => {
     expect(routes.map((route) => route.path)).toEqual(['/slot-change-reviews', '/slot-change-reviews/:id']);
     expect(routes[0].roles).toEqual(['advisor', 'coordinator']);

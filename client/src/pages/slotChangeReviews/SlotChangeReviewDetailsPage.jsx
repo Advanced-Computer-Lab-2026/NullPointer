@@ -47,30 +47,34 @@ const clashText = (slot) =>
 export default function SlotChangeReviewDetailsPage() {
   const { id } = useParams();
   const notify = useNotify();
-  const [result, setResult] = useState({ id: '', request: null, error: '' });
+  // Bumped by Try again so the same request is fetched again after an error.
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState({ key: '', request: null, error: '' });
   const [reload, setReload] = useState(0);
   const [decision, setDecision] = useState(null);
   const [responseNote, setResponseNote] = useState('');
   const [noteError, setNoteError] = useState('');
   const [decisionError, setDecisionError] = useState('');
   const [savingDecision, setSavingDecision] = useState(false);
+  const requestKey = id + ':' + version;
 
-  // Loads the selected request and keeps a result for a different URL from being displayed.
+  // Loads the selected request and keeps a result for a different URL or attempt from being displayed.
   useEffect(() => {
     let active = true;
+    const key = id + ':' + version;
     getSlotChangeReview(id)
       .then((request) => {
-        if (active) setResult({ id, request, error: '' });
+        if (active) setResult({ key, request, error: '' });
       })
       .catch((error) => {
-        if (active) setResult({ id, request: null, error: getErrorMessage(error) });
+        if (active) setResult({ key, request: null, error: getErrorMessage(error) });
       });
     return () => {
       active = false;
     };
-  }, [id, reload]);
+  }, [id, reload, version]);
 
-  const loading = result.id !== id;
+  const loading = result.key !== requestKey;
   const request = loading ? null : result.request;
 
   if (loading) return <LoadingState />;

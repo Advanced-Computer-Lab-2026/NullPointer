@@ -177,6 +177,7 @@ describe('GET /api/my-extra-hours/history (REQ-097)', () => {
       deferredChargeRef: null,
       installment: null,
       paidAt: '2026-11-03T10:00:00.000Z',
+      failureReason: null,
       reversal: null,
       request: {
         _id: REQUEST_ID.toString(),
@@ -214,6 +215,27 @@ describe('GET /api/my-extra-hours/history (REQ-097)', () => {
       reason: 'Request cancelled',
     });
     expect(refunded.request).toBeNull();
+  });
+
+  it('shows why a card payment failed (REQ-093)', async () => {
+    FinancialRecord.find.mockReturnValue(
+      chain([
+        {
+          ...historyRecords()[0],
+          status: FINANCIAL_RECORD_STATUS.FAILED,
+          paidAt: null,
+          failureReason: 'Your card was declined.',
+        },
+      ]),
+    );
+    FinancialRecord.countDocuments.mockResolvedValue(1);
+    const res = await request(app)
+      .get(HISTORY)
+      .set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
+    expect(res.body.data.items[0]).toMatchObject({
+      status: FINANCIAL_RECORD_STATUS.FAILED,
+      failureReason: 'Your card was declined.',
+    });
   });
 
   it('returns an empty page when the student has no records', async () => {

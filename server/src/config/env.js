@@ -29,8 +29,16 @@ export const env = {
       process.env.GOOGLE_REDIRECT_URI ||
       `${process.env.CLIENT_URL || 'http://localhost:5173'}/my-schedule`,
   },
+  // REQ-091, 093: Stripe card payments (sandbox). Optional: without it the server runs and card payment says it is not
+  // set up. Never log this key.
+  stripe: {
+    secretKey: process.env.STRIPE_SECRET_KEY || '',
+  },
 };
 
 // True when the Google Calendar OAuth client is filled in (REQ-116).
 export const isGoogleCalendarConfigured = () =>
   Boolean(env.google.clientId && env.google.clientSecret && env.google.redirectUri);
+
+// True when a Stripe TEST key is filled in (REQ-091: "The gateway is a sandbox"). A live key (sk_live_) is refused.
+export const isStripeConfigured = () => /^(sk|rk)_test_/.test(env.stripe.secretKey);
