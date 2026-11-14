@@ -36,6 +36,8 @@ const financialRecordSchema = new mongoose.Schema(
       dueDate: { type: Date, default: null },
     },
     paidAt: { type: Date, default: null },
+    // REQ-093: why a card payment did not go through (the gateway's message), for a failed attempt only
+    failureReason: { type: String, trim: true, maxlength: 300, default: null },
     reversal: { type: reversalSchema, default: null },
   },
   { timestamps: true },

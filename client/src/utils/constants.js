@@ -18,6 +18,13 @@ export const ROLE_LABELS = {
 
 export const MAJORS = ['CS', 'DMET'];
 
+// REQ-103 to 114: graduation plan statuses (copied from GRADUATION_PLAN_STATUS in server/src/config/constants.js).
+export const GRADUATION_PLAN_STATUS = {
+  DRAFT: 'draft',
+  SUBMITTED: 'submitted',
+  ACCEPTED: 'accepted',
+};
+
 // REQ-006 to REQ-008: students list filters (copied from server/src/config/constants.js).
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
 export const WORKFLOW_STATUSES = [

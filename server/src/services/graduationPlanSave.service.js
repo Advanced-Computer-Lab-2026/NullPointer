@@ -6,7 +6,7 @@ import { checkPlanTerms, exitExamCovers } from './graduationPlanRules.js';
 import {
   DRAFT_EXISTS,
   NO_TERM_LEFT,
-  approvedExtraHours,
+  blockedMessage,
   findApprovedExitExam,
   plannedTermsFor,
 } from './graduationPlan.service.js';
@@ -46,8 +46,19 @@ export async function createGraduationPlan(
 
   if (existing) throw ApiError.conflict(DRAFT_EXISTS);
 
+  // A plan of this advisor that is already submitted, or an accepted plan of ANY advisor, closes the student. A draft
+  // or a submitted plan of another advisor does not block this advisor.
+  const blocking = await GraduationPlan.findOne({
+    student: student._id,
+    $or: [
+      { status: GRADUATION_PLAN_STATUS.ACCEPTED },
+      { advisor: viewer._id, status: GRADUATION_PLAN_STATUS.SUBMITTED },
+    ],
+  }).lean();
+  if (blocking) throw ApiError.conflict(blockedMessage(blocking));
+
   // 3. The terms still ahead of the student, with their limits.
-  const plannedTerms = await plannedTermsFor(student, await approvedExtraHours(student._id));
+  const plannedTerms = await plannedTermsFor(student);
   if (plannedTerms.length === 0) throw ApiError.badRequest(NO_TERM_LEFT);
 
   // 4. An approved exit exam may replace the one failed course (REQ-108 and 109 create and decide the request).

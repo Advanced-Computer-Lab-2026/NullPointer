@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { Stack, TextField } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { getAdvisorDropdownData } from '../../api/advisor';
 import { listSlotChangeReviewCourses, listSlotChangeReviews } from '../../api/slotChangeReviews';
@@ -49,6 +50,7 @@ const listErrorMessage = (error) => error.response?.data?.details?.[0]?.message 
 
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
+  const navigate = useNavigate();
   const { user } = useAuth() ?? {};
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
   const [version, setVersion] = useState(0);
@@ -211,6 +213,7 @@ export default function SlotChangeReviewsPage() {
             onRetry={() => setVersion((current) => current + 1)}
             meta={loading || invalidRange ? null : state.meta}
             onPageChange={setPage}
+            onRowClick={(row) => navigate(`/slot-change-reviews/${row._id}`)}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No slot-change requests'}
             emptyDescription={
               hasFilters

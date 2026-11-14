@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import HistoryIcon from '@mui/icons-material/History';
 import dayjs from 'dayjs';
 import { getStudent } from '../../api/students';
 import { getErrorMessage } from '../../api/http';
-import { ROLE_LABELS } from '../../utils/constants';
+import { ROLES, ROLE_LABELS } from '../../utils/constants';
 
 const formatDate = (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : null);
 
@@ -94,6 +95,18 @@ export default function StudentDetailsPage() {
             <Field label="Created" value={formatDate(student.createdAt)} />
             <Field label="Last update" value={formatDate(student.lastUpdated)} />
           </Stack>
+          {/* REQ-123: from an advising student's details, open that student's processing and reopening history */}
+          {student.studentType === ROLES.ADVISING_STUDENT && (
+            <Button
+              component={RouterLink}
+              to={`/schedule-activity?student=${encodeURIComponent(id)}`}
+              variant="outlined"
+              startIcon={<HistoryIcon />}
+              sx={{ mt: 3 }}
+            >
+              View schedule history
+            </Button>
+          )}
         </Paper>
       )}
     </>

@@ -581,6 +581,20 @@ describe('Student details page (REQ-009)', () => {
     for (const [label, value] of Object.entries(expected)) expect(fieldValue(label)).toBe(value);
   });
 
+  it("REQ-123: an advising student's details open that student's schedule history", async () => {
+    renderRoutes('/students/s1');
+    const link = await screen.findByRole('link', { name: 'View schedule history' });
+    expect(link.getAttribute('href')).toBe('/schedule-activity?student=s1');
+    fireEvent.click(link);
+    expect(currentUrl()).toBe('/schedule-activity?student=s1');
+  });
+
+  it('REQ-123: a normal student has no schedule history button (no advising schedule)', async () => {
+    renderRoutes('/students/s2');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sara Ali' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'View schedule history' })).toBeNull();
+  });
+
   it.each([
     ['404', 'missing', notFound, 'Student not found'],
     [

@@ -6,6 +6,7 @@ import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import {
   chooseOptionSchema,
+  confirmCardSchema,
   listQuerySchema,
   requestIdParams,
 } from '../middleware/myExtraHours.validation.js';
@@ -47,5 +48,33 @@ router.post(
   validate(Joi.object({})),
   myExtraHoursController.confirmDeferral,
 ); // REQ-092
+
+router.post(
+  '/requests/:id/pay/wallet',
+  validate(requestIdParams, 'params'),
+  validate(Joi.object({})),
+  myExtraHoursController.payWithWallet,
+); // REQ-091
+
+router.post(
+  '/requests/:id/pay/card',
+  validate(requestIdParams, 'params'),
+  validate(Joi.object({})),
+  myExtraHoursController.startCardPayment,
+); // REQ-091
+
+router.post(
+  '/requests/:id/pay/card/confirm',
+  validate(requestIdParams, 'params'),
+  validate(confirmCardSchema),
+  myExtraHoursController.confirmCardPayment,
+); // REQ-091
+
+router.post(
+  '/requests/:id/pay/card/cancel',
+  validate(requestIdParams, 'params'),
+  validate(confirmCardSchema),
+  myExtraHoursController.recordUnfinishedCardPayment,
+); // REQ-093
 
 export default router;

@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SlotChangeReviewsPage from '../src/pages/slotChangeReviews/SlotChangeReviewsPage';
+import SlotChangeReviewDetailsPage from '../src/pages/slotChangeReviews/SlotChangeReviewDetailsPage';
 import { getAdvisorDropdownData } from '../src/api/advisor';
-import { listSlotChangeReviewCourses, listSlotChangeReviews } from '../src/api/slotChangeReviews';
+import {
+  getSlotChangeReview,
+  listSlotChangeReviewCourses,
+  listSlotChangeReviews,
+} from '../src/api/slotChangeReviews';
 import { navItems, routes } from '../src/areas/slotChangeReviews';
 import { AuthContext } from '../src/context/AuthContext';
 
 vi.mock('../src/api/slotChangeReviews', () => ({
+  getSlotChangeReview: vi.fn(),
   listSlotChangeReviewCourses: vi.fn(),
   listSlotChangeReviews: vi.fn(),
 }));
@@ -39,6 +45,13 @@ const result = (items, meta = { page: 1, limit: 20, total: items.length, pages: 
 beforeEach(() => {
   vi.resetAllMocks();
   listSlotChangeReviews.mockResolvedValue(result([REQUEST]));
+  getSlotChangeReview.mockResolvedValue({
+    ...REQUEST,
+    student: { ...REQUEST.student, email: 'mona@student.guc.edu.eg' },
+    advisor: { fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
+    response: {},
+    history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
+  });
   listSlotChangeReviewCourses.mockResolvedValue(['CSEN 704']);
   getAdvisorDropdownData.mockResolvedValue({ advisors: [] });
 });
@@ -144,6 +157,27 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     );
   });
 
+  it('opens the selected displayed result in its request detail page', async () => {
+    render(
+      <AuthContext.Provider value={{ user: null }}>
+        <MemoryRouter initialEntries={['/slot-change-reviews?q=CSEN']}>
+          <Routes>
+            <Route path="/slot-change-reviews" element={<SlotChangeReviewsPage />} />
+            <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    fireEvent.click(await screen.findByText('Mona Ali (64-12345)'));
+
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    expect(getSlotChangeReview).toHaveBeenCalledWith('request-1');
+    expect(screen.getByText('mona@student.guc.edu.eg')).toBeTruthy();
+    expect(screen.getByText('Hana Adel')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back to requests' })).toBeNull();
+  });
+
   it('passes the selected request status, course and submission-date range filters', async () => {
     renderPage();
     await screen.findByText('Mona Ali (64-12345)');
@@ -202,7 +236,25 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     );
   });
 
+  it('loads the request detail again when Try again is pressed after an error', async () => {
+    getSlotChangeReview.mockRejectedValueOnce(new Error('Could not load the request'));
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findAllByText('Something went wrong')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    expect(getSlotChangeReview).toHaveBeenCalledTimes(2);
+  });
+
   it('registers the route and sidebar link for advisors and coordinators only', () => {
+    expect(routes.map((route) => route.path)).toEqual(['/slot-change-reviews', '/slot-change-reviews/:id']);
     expect(routes[0].roles).toEqual(['advisor', 'coordinator']);
     expect(navItems[0]).toMatchObject({
       label: 'Slot-change requests',
