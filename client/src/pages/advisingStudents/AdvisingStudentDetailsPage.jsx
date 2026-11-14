@@ -10,6 +10,7 @@ import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
+import RequestExitExamDialog from './RequestExitExamDialog';
 import {
   DetailsList,
   ErrorState,
@@ -55,6 +56,7 @@ export default function AdvisingStudentDetailsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
+  const [exitExamOpen, setExitExamOpen] = useState(false); // REQ-108
 
   // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
   // The preferences load on their own: if they fail, the rest of the page still shows (REQ-058).
@@ -122,6 +124,11 @@ export default function AdvisingStudentDetailsPage() {
                 }
               >
                 Go to graduation plan
+              </Button>
+            )}
+            {user?.role === ROLES.ADVISOR && (
+              <Button variant="outlined" onClick={() => setExitExamOpen(true)}>
+                Request exit exam
               </Button>
             )}
             {isAssignedAdvisor && (
@@ -200,6 +207,13 @@ export default function AdvisingStudentDetailsPage() {
         studentId={student.studentId}
         onClose={() => setExtraHoursOpen(false)}
         onRequested={() => setExtraHoursOpen(false)}
+      />
+
+      <RequestExitExamDialog
+        open={exitExamOpen}
+        studentId={student.studentId}
+        onClose={() => setExitExamOpen(false)}
+        onRequested={() => setExitExamOpen(false)}
       />
     </PageContainer>
   );

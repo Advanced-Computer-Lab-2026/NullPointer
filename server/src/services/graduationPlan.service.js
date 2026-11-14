@@ -38,6 +38,11 @@ export const ALREADY_ACCEPTED = 'A graduation plan for this student was already 
 // Why a student is closed to this advisor: an accepted plan (any advisor) or this advisor's own submitted plan.
 export const blockedMessage = (plan) =>
   plan.status === 'accepted' ? ALREADY_ACCEPTED : ALREADY_SUBMITTED;
+
+// The accepted plan of a student, from ANY advisor, or null. One lookup for the page read (getDraftPlan) and for the
+// Coordinator's decision (REQ-113).
+export const findAcceptedPlan = (studentId) =>
+  GraduationPlan.findOne({ student: studentId, status: GRADUATION_PLAN_STATUS.ACCEPTED }).lean();
 export const PLAN_NOT_FOUND = 'Graduation plan not found';
 export const NOT_A_DRAFT = 'A submitted plan can no longer be updated';
 export const NO_TERM_LEFT = 'This student has no term left to plan';
@@ -155,10 +160,7 @@ export async function getDraftPlan(viewer, studentRef) {
 
   // An accepted plan of ANY advisor closes the student: it is answered first, so the page can say from the start that
   // no plan can be created or submitted.
-  const accepted = await GraduationPlan.findOne({
-    student: student._id,
-    status: GRADUATION_PLAN_STATUS.ACCEPTED,
-  }).lean();
+  const accepted = await findAcceptedPlan(student._id);
   if (accepted) {
     if (idOf(accepted.advisor) === idOf(viewer._id)) return { plan: accepted };
     // Another advisor's accepted plan is private to its owner: only the fact that the student is closed is answered.

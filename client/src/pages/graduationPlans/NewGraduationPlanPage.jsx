@@ -4,6 +4,7 @@ import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/materi
 import dayjs from 'dayjs';
 import { friendlyError } from '../../utils/friendlyError';
 import { GRADUATION_PLAN_STATUS } from '../../utils/constants';
+import { latestRejection } from '../../utils/planRejection';
 import { getAcademicHistory } from '../../api/academicHistory';
 import DeleteDraftButton from './DeleteDraftButton';
 import {
@@ -397,6 +398,7 @@ export default function NewGraduationPlanPage() {
   const isAccepted = draft?.status === GRADUATION_PLAN_STATUS.ACCEPTED;
   const isClosed = isSubmitted || isAccepted;
   const updating = Boolean(draft) && !isClosed;
+  const rejection = updating ? latestRejection(draft) : null;
   const canPlan = Boolean(history) && remaining.length > 0 && plannedTerms.length > 0;
 
   // The assign panel opens only after "Create plan" (a new plan) or "Update plan" (a saved draft) is pressed. Then the
@@ -497,6 +499,13 @@ export default function NewGraduationPlanPage() {
         </InlineAlert>
       )}
 
+      {/* REQ-113: the Coordinator sent the plan back. Only a draft that was rejected shows this, never a new one. */}
+      {history && updating && rejection && (
+        <InlineAlert severity="warning" title="The Coordinator rejected this plan">
+          {formatDate(rejection.at) ? `On ${formatDate(rejection.at)}: ` : ''}
+          {rejection.note || 'No note was given.'} Change the plan, then submit it again.
+        </InlineAlert>
+      )}
       {history && foundEarlier && updating && (
         <InlineAlert severity="info" title="Draft plan found">
           You already saved a draft plan for {history.studentName}
