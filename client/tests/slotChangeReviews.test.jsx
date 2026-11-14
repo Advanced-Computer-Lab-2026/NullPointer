@@ -339,6 +339,10 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
         responseNote: 'Approved for group 4.',
       }),
     );
+    // The page shows the decided request returned by the server instead of staying on the loading state.
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve this slot' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reject request' })).toBeNull());
   });
 
   it('offers a rejection dialog with an optional response note', async () => {

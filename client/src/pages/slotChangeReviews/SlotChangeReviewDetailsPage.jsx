@@ -50,7 +50,6 @@ export default function SlotChangeReviewDetailsPage() {
   // Bumped by Try again so the same request is fetched again after an error.
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState({ key: '', request: null, error: '' });
-  const [reload, setReload] = useState(0);
   const [decision, setDecision] = useState(null);
   const [responseNote, setResponseNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -72,14 +71,14 @@ export default function SlotChangeReviewDetailsPage() {
     return () => {
       active = false;
     };
-  }, [id, reload, version]);
+  }, [id, version]);
 
   const loading = result.key !== requestKey;
   const request = loading ? null : result.request;
 
   if (loading) return <LoadingState />;
   if (result.error) {
-    return <ErrorState message={result.error} onRetry={() => setReload((value) => value + 1)} />;
+    return <ErrorState message={result.error} onRetry={() => setVersion((current) => current + 1)} />;
   }
   if (!request) return null;
 
@@ -108,7 +107,7 @@ export default function SlotChangeReviewDetailsPage() {
         ...(decision.slotId ? { replacementSlotId: decision.slotId } : {}),
         responseNote: note,
       });
-      setResult({ id, request: updated, error: '' });
+      setResult({ key: requestKey, request: updated, error: '' });
       notify.success(
         decision.kind === 'approved' ? 'Slot change approved and schedule updated.' : 'Slot change rejected.',
       );
