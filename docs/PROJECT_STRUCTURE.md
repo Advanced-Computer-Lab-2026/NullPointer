@@ -212,6 +212,9 @@ created. Saving checks that every slot belongs to a published offering of the te
 course code and slot type from the database. It is atomic and only succeeds if nobody saved the draft since it was
 opened (`409` otherwise). Saving does not take seats yet: capacity, clashes and completeness are checked when slots are
 assigned (REQ-076/077/078) and before processing (REQ-079). Only a `draft` can be edited.
+**Open seat dependency:** REQ-048 slot-change approval already moves one seat (takes the replacement's, gives back the
+current slot's), so REQ-076/077/078 must make every entry hold exactly 1 seat by Ready for Student Review. Until then,
+approval can return 409 or give back another student's seat. See `docs/schema.md`, decision 14.
 
 REQ-080 marks a draft `ready_for_review` only when it has at least one course, exactly the lecture, tutorial and lab
 sessions each picked course needs, only published offerings of the term, and no timetable clash (week A and week B

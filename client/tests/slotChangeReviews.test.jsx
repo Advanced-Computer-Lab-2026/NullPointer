@@ -5,6 +5,7 @@ import SlotChangeReviewsPage from '../src/pages/slotChangeReviews/SlotChangeRevi
 import SlotChangeReviewDetailsPage from '../src/pages/slotChangeReviews/SlotChangeReviewDetailsPage';
 import { getAdvisorDropdownData } from '../src/api/advisor';
 import {
+  decideSlotChangeRequest,
   getSlotChangeReview,
   listSlotChangeReviewCourses,
   listSlotChangeReviews,
@@ -13,6 +14,7 @@ import { navItems, routes } from '../src/areas/slotChangeReviews';
 import { AuthContext } from '../src/context/AuthContext';
 
 vi.mock('../src/api/slotChangeReviews', () => ({
+  decideSlotChangeRequest: vi.fn(),
   getSlotChangeReview: vi.fn(),
   listSlotChangeReviewCourses: vi.fn(),
   listSlotChangeReviews: vi.fn(),
@@ -50,8 +52,32 @@ beforeEach(() => {
     student: { ...REQUEST.student, email: 'mona@student.guc.edu.eg' },
     advisor: { fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
     response: {},
+    comparison: {
+      currentSlot: {
+        ...REQUEST.currentSlot,
+        remainingSeats: 1,
+        hasAvailableSeat: true,
+        hasTimetableClash: false,
+        clashesWith: [],
+      },
+      alternatives: [
+        {
+          slotId: 'slot-3',
+          day: 'Thursday',
+          startTime: '12:00',
+          endTime: '13:30',
+          room: 'C5.202',
+          groupNumber: 3,
+          remainingSeats: 2,
+          hasAvailableSeat: true,
+          hasTimetableClash: true,
+          clashesWith: [{ courseCode: 'DMET 502', slotType: 'lecture' }],
+        },
+      ],
+    },
     history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
   });
+  decideSlotChangeRequest.mockResolvedValue({ ...REQUEST, status: 'approved', response: {}, comparison: { alternatives: [] } });
   listSlotChangeReviewCourses.mockResolvedValue(['CSEN 704']);
   getAdvisorDropdownData.mockResolvedValue({ advisors: [] });
 });
@@ -175,6 +201,13 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect(getSlotChangeReview).toHaveBeenCalledWith('request-1');
     expect(screen.getByText('mona@student.guc.edu.eg')).toBeTruthy();
     expect(screen.getByText('Hana Adel')).toBeTruthy();
+    expect(screen.getByText('Slot comparison')).toBeTruthy();
+    expect(screen.getAllByText('Seats left')).toHaveLength(3);
+    expect(screen.getByText(/Clashes with DMET 502 lecture/)).toBeTruthy();
+    expect(screen.getByText('No ready-to-use alternatives')).toBeTruthy();
+    expect(screen.getByText('Unavailable alternatives')).toBeTruthy();
+    // An unavailable slot (full or clashing) can never be approved from the page.
+    expect(screen.queryByRole('button', { name: 'Approve this slot' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to requests' })).toBeNull();
   });
 
@@ -261,5 +294,68 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
       path: '/slot-change-reviews',
       roles: ['advisor', 'coordinator'],
     });
+  });
+
+  it('approves the exact ready-to-use replacement slot with an optional response note', async () => {
+    getSlotChangeReview.mockResolvedValue({
+      ...REQUEST,
+      response: {},
+      comparison: {
+        currentSlot: null,
+        alternatives: [
+          {
+            slotId: 'slot-4',
+            day: 'Thursday',
+            startTime: '12:00',
+            endTime: '13:30',
+            room: 'C5.202',
+            groupNumber: 4,
+            remainingSeats: 2,
+            hasAvailableSeat: true,
+            hasTimetableClash: false,
+            clashesWith: [],
+          },
+        ],
+      },
+      history: [],
+    });
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve this slot' }));
+    expect(await screen.findByText('Approve this slot change')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Response note'), { target: { value: 'Approved for group 4.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve slot change' }));
+
+    await waitFor(() =>
+      expect(decideSlotChangeRequest).toHaveBeenCalledWith('request-1', {
+        decision: 'approved',
+        replacementSlotId: 'slot-4',
+        responseNote: 'Approved for group 4.',
+      }),
+    );
+    // The page shows the decided request returned by the server instead of staying on the loading state.
+    expect(await screen.findByText('Slot-change request: CSEN 704')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve this slot' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reject request' })).toBeNull());
+  });
+
+  it('offers a rejection dialog with an optional response note', async () => {
+    render(
+      <MemoryRouter initialEntries={['/slot-change-reviews/request-1']}>
+        <Routes>
+          <Route path="/slot-change-reviews/:id" element={<SlotChangeReviewDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject request' }));
+    expect(await screen.findByText('Reject this slot change')).toBeTruthy();
+    expect(screen.getByText(/without changing the student schedule or any slot capacity/i)).toBeTruthy();
   });
 });
