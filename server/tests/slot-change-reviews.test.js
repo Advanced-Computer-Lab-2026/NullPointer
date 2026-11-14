@@ -6,6 +6,7 @@ import User from '../src/models/User.js';
 import RevokedToken from '../src/models/RevokedToken.js';
 import Student from '../src/models/Student.js';
 import Offering from '../src/models/Offering.js';
+import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import { ROLES } from '../src/config/constants.js';
 import { signToken } from '../src/utils/jwt.js';
@@ -13,11 +14,24 @@ import { signToken } from '../src/utils/jwt.js';
 // REQ-043: advisors list only their assigned advising students' slot-change requests; coordinators list all.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), find: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
-vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
-vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
-vi.mock('../src/models/SlotChangeRequest.js', () => ({
-  default: { find: vi.fn(), findOne: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() },
+vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn(), findById: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn(), updateOne: vi.fn() } }));
+vi.mock('../src/models/AdvisingSchedule.js', () => ({
+  default: { findById: vi.fn(), findOne: vi.fn(), updateOne: vi.fn() },
 }));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({
+  default: {
+    find: vi.fn(),
+    findOne: vi.fn(),
+    findOneAndUpdate: vi.fn(),
+    updateOne: vi.fn(),
+    countDocuments: vi.fn(),
+    distinct: vi.fn(),
+  },
+}));
+vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
+vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
 
 const BASE = '/api/slot-change-reviews';
 const id = (number) => new mongoose.Types.ObjectId(number.toString(16).padStart(24, '0'));
@@ -27,13 +41,16 @@ const OTHER_STUDENT_ID = id(0x502);
 const ASSIGNED_USER_ID = id(0x801);
 const OTHER_USER_ID = id(0x802);
 const OFFERING_ID = id(0x201);
+const OTHER_OFFERING_ID = id(0x202);
 const SLOT_ID = id(0x301);
+const OTHER_SLOT_ID = id(0x302);
 const REQUEST_ID = id(0x701);
 
 // Creates a lightweight Mongoose query mock with the methods used by the list service.
 const chain = (value) => {
   const query = {
     select: () => query,
+    session: () => query,
     sort: () => query,
     skip: () => query,
     limit: () => query,
@@ -65,6 +82,7 @@ const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
   _id: REQUEST_ID,
   student,
   offering: OFFERING_ID,
+  advisingSchedule: id(0x601),
   courseCode: 'CSEN 704',
   slotType: 'lab',
   currentSlotId: SLOT_ID,
@@ -78,6 +96,7 @@ beforeEach(() => {
   Student.find.mockImplementation((filter) =>
     chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]),
   );
+  Student.findById.mockReturnValue(chain(assignedStudent));
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
   SlotChangeRequest.findOne.mockReturnValue(chain(storedRequest()));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
@@ -113,6 +132,11 @@ beforeEach(() => {
       },
     ]),
   );
+  AdvisingSchedule.findById.mockReturnValue(chain({ entries: [] }));
+  AdvisingSchedule.findOne.mockReturnValue(chain({ entries: [] }));
+  AdvisingSchedule.updateOne.mockResolvedValue({ modifiedCount: 1 });
+  SlotChangeRequest.findOneAndUpdate.mockReturnValue(chain(storedRequest()));
+  Offering.updateOne.mockResolvedValue({ modifiedCount: 1 });
 });
 
 describe('GET /api/slot-change-reviews (REQ-043)', () => {
@@ -344,6 +368,94 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     });
   });
 
+  it('compares the current slot with same-component alternatives, seats and timetable clashes', async () => {
+    AdvisingSchedule.findById.mockReturnValue(
+      chain({
+        entries: [
+          { offering: OFFERING_ID, courseCode: 'CSEN 704', slotType: 'lab', slotId: SLOT_ID },
+          {
+            offering: OTHER_OFFERING_ID,
+            courseCode: 'DMET 502',
+            slotType: 'lecture',
+            slotId: OTHER_SLOT_ID,
+          },
+        ],
+      }),
+    );
+    Offering.find.mockReturnValue(
+      chain([
+        {
+          _id: OFFERING_ID,
+          slots: [
+            {
+              _id: SLOT_ID,
+              type: 'lab',
+              groupNumber: 2,
+              day: 'Tuesday',
+              startTime: '12:00',
+              endTime: '13:30',
+              room: 'C5.201',
+              maxCapacity: 20,
+              assignedCount: 19,
+            },
+            {
+              _id: id(0x303),
+              type: 'lab',
+              groupNumber: 3,
+              day: 'Tuesday',
+              startTime: '12:30',
+              endTime: '14:00',
+              room: 'C5.202',
+              maxCapacity: 20,
+              assignedCount: 18,
+            },
+            {
+              _id: id(0x304),
+              type: 'lab',
+              groupNumber: 4,
+              day: 'Thursday',
+              startTime: '10:00',
+              endTime: '11:30',
+              room: 'C5.203',
+              maxCapacity: 20,
+              assignedCount: 20,
+            },
+          ],
+        },
+        {
+          _id: OTHER_OFFERING_ID,
+          slots: [
+            {
+              _id: OTHER_SLOT_ID,
+              day: 'Tuesday',
+              startTime: '13:00',
+              endTime: '14:30',
+            },
+          ],
+        },
+      ]),
+    );
+
+    const response = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.comparison).toMatchObject({
+      currentSlot: { remainingSeats: 1, hasAvailableSeat: true, hasTimetableClash: true },
+      alternatives: [
+        {
+          groupNumber: 3,
+          remainingSeats: 2,
+          hasAvailableSeat: true,
+          hasTimetableClash: true,
+          clashesWith: [{ courseCode: 'DMET 502', slotType: 'lecture' }],
+        },
+        { groupNumber: 4, remainingSeats: 0, hasAvailableSeat: false, hasTimetableClash: false },
+      ],
+    });
+  });
+
   it('does not disclose another advisor\'s request and rejects an invalid request id', async () => {
     SlotChangeRequest.findOne.mockReturnValueOnce(chain(null));
     const hidden = await request(app)
@@ -359,5 +471,226 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
       student: { $in: [ASSIGNED_STUDENT_ID] },
     });
     expect(invalid.status).toBe(400);
+  });
+
+  it('approves an exact available replacement slot and atomically moves the schedule seat', async () => {
+    const replacementSlotId = id(0x303);
+    const schedule = {
+      _id: id(0x601),
+      entries: [
+        { offering: OFFERING_ID, slotId: SLOT_ID, slotType: 'lab', courseCode: 'CSEN 704', week: null },
+      ],
+    };
+    const offering = {
+      _id: OFFERING_ID,
+      slots: [
+        {
+          _id: SLOT_ID,
+          type: 'lab',
+          groupNumber: 2,
+          day: 'Tuesday',
+          startTime: '10:00',
+          endTime: '11:30',
+          room: 'C5.201',
+          maxCapacity: 20,
+          assignedCount: 5,
+        },
+        {
+          _id: replacementSlotId,
+          type: 'lab',
+          groupNumber: 3,
+          day: 'Thursday',
+          startTime: '12:00',
+          endTime: '13:30',
+          room: 'C5.202',
+          maxCapacity: 20,
+          assignedCount: 19,
+        },
+      ],
+    };
+    SlotChangeRequest.findOne
+      .mockReturnValueOnce(chain(storedRequest()))
+      .mockReturnValueOnce(
+        chain({
+          ...storedRequest(),
+          status: 'approved',
+          replacementSlotId,
+          responseNote: 'Group 3 has a seat.',
+          decidedBy: VIEWER_ID,
+          decidedAt: new Date(),
+        }),
+      );
+    AdvisingSchedule.findOne.mockReturnValue(chain(schedule));
+    AdvisingSchedule.findById.mockReturnValue(chain(schedule));
+    Offering.find.mockReturnValue(chain([offering]));
+    Offering.updateOne
+      .mockResolvedValueOnce({ modifiedCount: 1 })
+      .mockResolvedValueOnce({ modifiedCount: 1 });
+    SlotChangeRequest.findOneAndUpdate.mockReturnValue(
+      chain({ ...storedRequest(), status: 'approved', replacementSlotId }),
+    );
+
+    const response = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.ADVISOR))
+      .send({
+        decision: 'approved',
+        replacementSlotId: String(replacementSlotId),
+        responseNote: 'Group 3 has a seat.',
+      });
+
+    expect(response.status).toBe(200);
+    expect(Offering.updateOne).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ _id: OFFERING_ID }),
+      { $inc: { 'slots.$[seat].assignedCount': 1 } },
+      expect.objectContaining({ arrayFilters: [{ 'seat._id': replacementSlotId }] }),
+    );
+    expect(Offering.updateOne).toHaveBeenNthCalledWith(
+      2,
+      { _id: OFFERING_ID, slots: { $elemMatch: { _id: SLOT_ID, assignedCount: { $gt: 0 } } } },
+      { $inc: { 'slots.$.assignedCount': -1 } },
+      expect.any(Object),
+    );
+    expect(AdvisingSchedule.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: schedule._id, status: 'ready_for_review' }),
+      { $set: { 'entries.$[entry].slotId': replacementSlotId, updatedBy: VIEWER_ID } },
+      expect.any(Object),
+    );
+    expect(SlotChangeRequest.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: REQUEST_ID, status: 'pending' },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          status: 'approved',
+          replacementSlotId: String(replacementSlotId),
+          responseNote: 'Group 3 has a seat.',
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('rejects without changing the schedule or either slot capacity', async () => {
+    SlotChangeRequest.findOne
+      .mockReturnValueOnce(chain(storedRequest()))
+      .mockReturnValueOnce(chain({ ...storedRequest(), status: 'rejected', responseNote: 'No suitable option.' }));
+    SlotChangeRequest.findOneAndUpdate.mockReturnValue(chain({ ...storedRequest(), status: 'rejected' }));
+
+    const response = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR))
+      .send({ decision: 'rejected', responseNote: 'No suitable option.' });
+
+    expect(response.status).toBe(200);
+    expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+    expect(SlotChangeRequest.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: REQUEST_ID, status: 'pending' },
+      expect.objectContaining({ $set: expect.objectContaining({ replacementSlotId: null }) }),
+      expect.any(Object),
+    );
+  });
+
+  it('refuses a full replacement slot before changing the schedule or deciding the request', async () => {
+    const replacementSlotId = id(0x303);
+    SlotChangeRequest.findOne.mockReturnValue(chain(storedRequest()));
+    AdvisingSchedule.findOne.mockReturnValue(
+      chain({
+        _id: id(0x601),
+        entries: [{ offering: OFFERING_ID, slotId: SLOT_ID, slotType: 'lab', week: null }],
+      }),
+    );
+    Offering.find.mockReturnValue(
+      chain([
+        {
+          _id: OFFERING_ID,
+          slots: [
+            { _id: SLOT_ID, type: 'lab', day: 'Tuesday', startTime: '10:00', endTime: '11:30' },
+            {
+              _id: replacementSlotId,
+              type: 'lab',
+              day: 'Thursday',
+              startTime: '12:00',
+              endTime: '13:30',
+              maxCapacity: 20,
+              assignedCount: 20,
+            },
+          ],
+        },
+      ]),
+    );
+    Offering.updateOne.mockResolvedValue({ modifiedCount: 0 });
+
+    const response = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR))
+      .send({ decision: 'approved', replacementSlotId: String(replacementSlotId) });
+
+    expect(response.status).toBe(409);
+    expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
+    expect(SlotChangeRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a replacement slot that now clashes with another scheduled session', async () => {
+    const replacementSlotId = id(0x303);
+    SlotChangeRequest.findOne.mockReturnValue(chain(storedRequest()));
+    AdvisingSchedule.findOne.mockReturnValue(
+      chain({
+        _id: id(0x601),
+        entries: [
+          { offering: OFFERING_ID, slotId: SLOT_ID, slotType: 'lab', week: null },
+          { offering: OTHER_OFFERING_ID, slotId: OTHER_SLOT_ID, slotType: 'lecture', week: null },
+        ],
+      }),
+    );
+    Offering.find.mockReturnValue(
+      chain([
+        {
+          _id: OFFERING_ID,
+          slots: [
+            { _id: SLOT_ID, type: 'lab', day: 'Tuesday', startTime: '10:00', endTime: '11:30' },
+            {
+              _id: replacementSlotId,
+              type: 'lab',
+              day: 'Tuesday',
+              startTime: '12:00',
+              endTime: '13:30',
+              maxCapacity: 20,
+              assignedCount: 1,
+            },
+          ],
+        },
+        {
+          _id: OTHER_OFFERING_ID,
+          slots: [{ _id: OTHER_SLOT_ID, day: 'Tuesday', startTime: '12:30', endTime: '14:00' }],
+        },
+      ]),
+    );
+
+    const response = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR))
+      .send({ decision: 'approved', replacementSlotId: String(replacementSlotId) });
+
+    expect(response.status).toBe(409);
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+    expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
+    expect(SlotChangeRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('keeps another advisor from deciding a request and validates decision input', async () => {
+    Student.findById.mockReturnValue(chain({ ...assignedStudent, advisor: OTHER_USER_ID }));
+    const hidden = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.ADVISOR))
+      .send({ decision: 'rejected' });
+    const invalid = await request(app)
+      .post(`${BASE}/${REQUEST_ID}/decision`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR))
+      .send({ decision: 'approved' });
+
+    expect(hidden.status).toBe(404);
+    expect(invalid.status).toBe(400);
+    expect(SlotChangeRequest.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

@@ -4,10 +4,12 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import {
+  decideSlotChangeRequestSchema,
   listSlotChangeRequestsQuerySchema,
   slotChangeRequestIdParamsSchema,
 } from '../middleware/slotChangeRequest.validation.js';
 import {
+  decideSlotChangeRequest,
   getSlotChangeReview,
   listSlotChangeReviewCourses,
   listSlotChangeReviews,
@@ -37,6 +39,15 @@ router.get(
   authorize(ROLES.ADVISOR, ROLES.COORDINATOR),
   validate(slotChangeRequestIdParamsSchema, 'params'),
   getSlotChangeReview,
+);
+
+router.post(
+  '/:id/decision',
+  authenticate,
+  authorize(ROLES.ADVISOR, ROLES.COORDINATOR),
+  validate(slotChangeRequestIdParamsSchema, 'params'),
+  validate(decideSlotChangeRequestSchema),
+  decideSlotChangeRequest,
 );
 
 export default router;

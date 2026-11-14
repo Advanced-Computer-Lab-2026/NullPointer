@@ -17,3 +17,7 @@ export const listSlotChangeReviewCourses = () =>
 // GET /api/slot-change-reviews/:id -> one staff-visible request with its response and history (REQ-046).
 export const getSlotChangeReview = (id) =>
   http.get(`/slot-change-reviews/${encodeURIComponent(id)}`).then((res) => res.data.data);
+
+// POST /api/slot-change-reviews/:id/decision -> approve a selected slot or reject a pending request.
+export const decideSlotChangeRequest = (id, body) =>
+  http.post(`/slot-change-reviews/${encodeURIComponent(id)}/decision`, body).then((res) => res.data.data);

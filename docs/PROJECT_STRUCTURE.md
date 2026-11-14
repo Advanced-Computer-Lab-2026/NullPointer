@@ -212,6 +212,9 @@ created. Saving checks that every slot belongs to a published offering of the te
 course code and slot type from the database. It is atomic and only succeeds if nobody saved the draft since it was
 opened (`409` otherwise). Saving does not take seats yet: capacity, clashes and completeness are checked when slots are
 assigned (REQ-076/077/078) and before processing (REQ-079). Only a `draft` can be edited.
+**Open seat dependency:** REQ-048 slot-change approval already moves one seat (takes the replacement's, gives back the
+current slot's), so REQ-076/077/078 must make every entry hold exactly 1 seat by Ready for Student Review. Until then,
+approval can return 409 or give back another student's seat. See `docs/schema.md`, decision 14.
 
 REQ-080 marks a draft `ready_for_review` only when it has at least one course, exactly the lecture, tutorial and lab
 sessions each picked course needs, only published offerings of the term, and no timetable clash (week A and week B
@@ -492,6 +495,26 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then `node 
 | `client/src/areas/graduationPlans.jsx` | Registers the route for advisors. It has no sidebar item. |
 | `client/tests/graduationPlanCreate.test.jsx`, `graduationPlanUpdate.test.jsx`, `graduationPlanDelete.test.jsx`, `graduationPlanSubmit.test.jsx`, `graduationPlanFromStudent.test.jsx`, `graduationPlanView.test.jsx`, `helpers/graduationPlanPage.jsx` | The page. |
 
+## Graduation plans list (REQ-110)
+
+Advisors and the Coordinator see submitted and accepted graduation plans with their status. An Advisor sees only the plans they created; the Coordinator sees every one. A draft never shows here (it stays on its advisor's plan page, REQ-106), so a plan the Coordinator rejects (REQ-113, back to draft) leaves the list. 401 without login, 403 for any other role. Sidebar: **Graduation plans** (group Students). Advisors get a **Create graduation plan** button there that opens `/graduation-plans/new` (REQ-103) at its Student ID step; Back returns to the list.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`. Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews/:id` | `{ success, data: { plan } }` with the student, the advisor, the terms and the history (who and when). 404 for a draft, for another advisor's plan, or for an unknown id. |
+
+How to test: `npm run seed`, then `node server/seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). Remove it with `--cleanup`.
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/graduation-reviews.routes.js` | The two reads, Joi for the query and the id. |
+| `server/src/controllers/graduationReview.controller.js`, `server/src/services/graduationReview.service.js` | `listGraduationReviews`, `getGraduationReview`: drafts excluded, advisor limited to their own plans. |
+| `server/seeds/20-graduationReview-demo.seed.js` | Opt-in demo above, with `--cleanup`; its plans pass `checkPlanTerms`. |
+| `server/tests/graduationReview.routes.test.js`, `graduationReview.service.test.js`, `graduationReview.seed.test.js` | Access, drafts hidden, filter, validation, 404s, the seed. |
+| `client/src/api/graduationReviews.js`, `client/src/areas/graduationReviews.jsx`, `client/src/pages/graduationReviews/` | The list (status filter) and the details page (terms, history). |
+| `client/tests/graduationReviews.test.jsx` | Both pages: list, no Draft filter, details, error with retry. |
+
 ## Wallet: current implementation (REQ-089)
 An advising student views their own wallet balance and transaction history (refund credits and payment debits).
 Models: `Wallet` and `WalletTransaction` (see `docs/schema.md`, "Implemented Wallet contract"). Advising students only.
@@ -708,6 +731,25 @@ Request types on the dashboard: group swaps (open, completed), slot-change reque
 | `client/src/areas/pendingWork.jsx`, `scheduleActivity.jsx` | Routes, sidebar links and the home widget. |
 | `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
 
+## Student exit-exam responses: current implementation (REQ-115)
+
+An advising student views their own exit-exam requests and the Coordinator's decision (`ExitExamRequest`, see `docs/schema.md`). Advising students only (`401` without login, `403` for any other role); own requests only, returning `404` for other students' requests or unknown IDs. Demo data: `server/seeds/18-exitExam-demo.seed.js`.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/my-exit-exam-requests?status&page&limit` | Lists the logged-in advising student's own exit-exam requests, optionally filtered by `status`, paginated (`page`, `limit`). Advising students only; own requests only. |
+| `GET /api/my-exit-exam-requests/:id` | Returns one exit-exam request belonging to the logged-in advising student (including status and decision history). Advising students only; own requests only (`404` for others). |
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/my-exit-exam-requests.routes.js` | Mounted at `/api/my-exit-exam-requests` (`GET /` and `GET /:id`), with authentication and advising-student role checks. |
+| `server/src/controllers/myExitExam.controller.js` | Calls the service and sends `{ success: true, data }` (and `meta` on the paginated list). |
+| `server/src/services/myExitExam.service.js` | Queries `ExitExamRequest` scoped to the logged-in advising student; answers `404` for requests belonging to other students. |
+| `server/seeds/18-exitExam-demo.seed.js` | Demo exit-exam requests for REQ-115. |
+| `client/src/api/myExitExam.js` | API calls for listing and viewing the student's exit-exam requests. |
+| `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
+| `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
@@ -755,7 +797,8 @@ same area they get separate route files, so there is never a shared file to edit
 | Pending-work dashboard | 122 | Omar Elhousseiny | `dashboard.routes.js` (`/api/dashboard`) | `dashboard.controller.js`, `dashboard.service.js` | `pages/dashboard/PendingWorkPage.jsx` |
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
-| Graduation lists, student views | 110-112, 114, 115 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
+| Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |
