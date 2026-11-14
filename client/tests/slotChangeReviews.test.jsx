@@ -50,6 +50,29 @@ beforeEach(() => {
     student: { ...REQUEST.student, email: 'mona@student.guc.edu.eg' },
     advisor: { fullName: 'Hana Adel', email: 'hana.adel@guc.edu.eg' },
     response: {},
+    comparison: {
+      currentSlot: {
+        ...REQUEST.currentSlot,
+        remainingSeats: 1,
+        hasAvailableSeat: true,
+        hasTimetableClash: false,
+        clashesWith: [],
+      },
+      alternatives: [
+        {
+          slotId: 'slot-3',
+          day: 'Thursday',
+          startTime: '12:00',
+          endTime: '13:30',
+          room: 'C5.202',
+          groupNumber: 3,
+          remainingSeats: 2,
+          hasAvailableSeat: true,
+          hasTimetableClash: true,
+          clashesWith: [{ courseCode: 'DMET 502', slotType: 'lecture' }],
+        },
+      ],
+    },
     history: [{ status: 'pending', at: REQUEST.createdAt, note: 'Submitted' }],
   });
   listSlotChangeReviewCourses.mockResolvedValue(['CSEN 704']);
@@ -175,6 +198,11 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     expect(getSlotChangeReview).toHaveBeenCalledWith('request-1');
     expect(screen.getByText('mona@student.guc.edu.eg')).toBeTruthy();
     expect(screen.getByText('Hana Adel')).toBeTruthy();
+    expect(screen.getByText('Slot comparison')).toBeTruthy();
+    expect(screen.getAllByText('Seats left')).toHaveLength(3);
+    expect(screen.getByText(/Clashes with DMET 502 lecture/)).toBeTruthy();
+    expect(screen.getByText('No ready-to-use alternatives')).toBeTruthy();
+    expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back to requests' })).toBeNull();
   });
 

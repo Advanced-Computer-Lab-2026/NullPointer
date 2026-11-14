@@ -6,6 +6,7 @@ import User from '../src/models/User.js';
 import RevokedToken from '../src/models/RevokedToken.js';
 import Student from '../src/models/Student.js';
 import Offering from '../src/models/Offering.js';
+import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import { ROLES } from '../src/config/constants.js';
 import { signToken } from '../src/utils/jwt.js';
@@ -15,6 +16,7 @@ vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), find: vi
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({
   default: { find: vi.fn(), findOne: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() },
 }));
@@ -27,7 +29,9 @@ const OTHER_STUDENT_ID = id(0x502);
 const ASSIGNED_USER_ID = id(0x801);
 const OTHER_USER_ID = id(0x802);
 const OFFERING_ID = id(0x201);
+const OTHER_OFFERING_ID = id(0x202);
 const SLOT_ID = id(0x301);
+const OTHER_SLOT_ID = id(0x302);
 const REQUEST_ID = id(0x701);
 
 // Creates a lightweight Mongoose query mock with the methods used by the list service.
@@ -65,6 +69,7 @@ const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
   _id: REQUEST_ID,
   student,
   offering: OFFERING_ID,
+  advisingSchedule: id(0x601),
   courseCode: 'CSEN 704',
   slotType: 'lab',
   currentSlotId: SLOT_ID,
@@ -113,6 +118,7 @@ beforeEach(() => {
       },
     ]),
   );
+  AdvisingSchedule.findById.mockReturnValue(chain({ entries: [] }));
 });
 
 describe('GET /api/slot-change-reviews (REQ-043)', () => {
@@ -341,6 +347,94 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
         replacementSlot: { day: 'Tuesday', groupNumber: 2 },
       },
       history: [{ status: 'pending' }],
+    });
+  });
+
+  it('compares the current slot with same-component alternatives, seats and timetable clashes', async () => {
+    AdvisingSchedule.findById.mockReturnValue(
+      chain({
+        entries: [
+          { offering: OFFERING_ID, courseCode: 'CSEN 704', slotType: 'lab', slotId: SLOT_ID },
+          {
+            offering: OTHER_OFFERING_ID,
+            courseCode: 'DMET 502',
+            slotType: 'lecture',
+            slotId: OTHER_SLOT_ID,
+          },
+        ],
+      }),
+    );
+    Offering.find.mockReturnValue(
+      chain([
+        {
+          _id: OFFERING_ID,
+          slots: [
+            {
+              _id: SLOT_ID,
+              type: 'lab',
+              groupNumber: 2,
+              day: 'Tuesday',
+              startTime: '12:00',
+              endTime: '13:30',
+              room: 'C5.201',
+              maxCapacity: 20,
+              assignedCount: 19,
+            },
+            {
+              _id: id(0x303),
+              type: 'lab',
+              groupNumber: 3,
+              day: 'Tuesday',
+              startTime: '12:30',
+              endTime: '14:00',
+              room: 'C5.202',
+              maxCapacity: 20,
+              assignedCount: 18,
+            },
+            {
+              _id: id(0x304),
+              type: 'lab',
+              groupNumber: 4,
+              day: 'Thursday',
+              startTime: '10:00',
+              endTime: '11:30',
+              room: 'C5.203',
+              maxCapacity: 20,
+              assignedCount: 20,
+            },
+          ],
+        },
+        {
+          _id: OTHER_OFFERING_ID,
+          slots: [
+            {
+              _id: OTHER_SLOT_ID,
+              day: 'Tuesday',
+              startTime: '13:00',
+              endTime: '14:30',
+            },
+          ],
+        },
+      ]),
+    );
+
+    const response = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.comparison).toMatchObject({
+      currentSlot: { remainingSeats: 1, hasAvailableSeat: true, hasTimetableClash: true },
+      alternatives: [
+        {
+          groupNumber: 3,
+          remainingSeats: 2,
+          hasAvailableSeat: true,
+          hasTimetableClash: true,
+          clashesWith: [{ courseCode: 'DMET 502', slotType: 'lecture' }],
+        },
+        { groupNumber: 4, remainingSeats: 0, hasAvailableSeat: false, hasTimetableClash: false },
+      ],
     });
   });
 

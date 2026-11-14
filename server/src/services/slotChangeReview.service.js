@@ -1,4 +1,5 @@
 import SlotChangeRequest from '../models/SlotChangeRequest.js';
+import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import Offering from '../models/Offering.js';
@@ -54,6 +55,64 @@ function slotDetails(offering, slotId) {
     endTime: slot.endTime,
     room: slot.room,
   };
+}
+
+// Returns the capacity facts used when staff compare the requested slot with another option.
+function slotComparisonDetails(slot, week = null) {
+  if (!slot) return null;
+  const remainingSeats = slot.maxCapacity - slot.assignedCount;
+  return {
+    slotId: slot._id,
+    groupNumber: slot.groupNumber,
+    day: slot.day,
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    room: slot.room,
+    week,
+    maxCapacity: slot.maxCapacity,
+    assignedCount: slot.assignedCount,
+    remainingSeats,
+    hasAvailableSeat: remainingSeats > 0,
+  };
+}
+
+// Determines whether two selected timetable sessions overlap in a week when both are held.
+function sessionsClash(first, second) {
+  const sameWeek = !first.week || !second.week || first.week === second.week;
+  return (
+    sameWeek &&
+    first.day === second.day &&
+    first.startTime < second.endTime &&
+    second.startTime < first.endTime
+  );
+}
+
+// Resolves the student's other persisted advising-schedule entries into timetable sessions.
+function scheduledSessions(entries, offeringsById, excludedSlotId) {
+  return entries.flatMap((entry) => {
+    if (String(entry.slotId) === String(excludedSlotId)) return [];
+    const slot = offeringsById.get(String(entry.offering))?.slots?.find(
+      (item) => String(item._id) === String(entry.slotId),
+    );
+    if (!slot) return [];
+    return [
+      {
+        courseCode: entry.courseCode,
+        slotType: entry.slotType,
+        week: entry.week ?? null,
+        day: slot.day,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+      },
+    ];
+  });
+}
+
+// Adds the timetable-clash facts that let staff judge whether a candidate slot can replace the current slot.
+function compareSlot(candidate, scheduled) {
+  if (!candidate) return null;
+  const clashesWith = scheduled.filter((session) => sessionsClash(candidate, session));
+  return { ...candidate, hasTimetableClash: clashesWith.length > 0, clashesWith };
 }
 
 // Lists requests visible to the staff member with optional search and request filters.
@@ -159,9 +218,11 @@ export async function getSlotChangeReview(viewer, id) {
   const request = await SlotChangeRequest.findOne(filter).lean();
   if (!request) throw ApiError.notFound('Slot-change request not found');
 
+  const schedule = await AdvisingSchedule.findById(request.advisingSchedule).select('entries').lean();
+  const entries = schedule?.entries ?? [];
   const [students, offeringById] = await Promise.all([
     Student.find({ _id: { $in: [request.student] } }).select('_id user studentId advisor').lean(),
-    offeringsById([request.offering]),
+    offeringsById([request.offering, ...entries.map((entry) => entry.offering)]),
   ]);
   const student = students[0] ?? null;
   const userIds = [student?.user, student?.advisor, request.decidedBy].filter(Boolean);
@@ -171,6 +232,16 @@ export async function getSlotChangeReview(viewer, id) {
   const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
   const decisionMaker = request.decidedBy ? userById.get(String(request.decidedBy)) : null;
   const offering = offeringById.get(String(request.offering));
+  const currentEntry = entries.find((entry) => String(entry.slotId) === String(request.currentSlotId));
+  const scheduled = scheduledSessions(entries, offeringById, request.currentSlotId);
+  const currentSlot = offering?.slots?.find((slot) => String(slot._id) === String(request.currentSlotId));
+  const currentComparison = compareSlot(
+    slotComparisonDetails(currentSlot, currentEntry?.week ?? null),
+    scheduled,
+  );
+  const alternatives = (offering?.slots ?? [])
+    .filter((slot) => slot.type === request.slotType && String(slot._id) !== String(request.currentSlotId))
+    .map((slot) => compareSlot(slotComparisonDetails(slot, currentEntry?.week ?? null), scheduled));
 
   return {
     _id: request._id,
@@ -192,6 +263,7 @@ export async function getSlotChangeReview(viewer, id) {
     courseCode: request.courseCode,
     slotType: request.slotType,
     currentSlot: slotDetails(offering, request.currentSlotId),
+    comparison: { currentSlot: currentComparison, alternatives },
     preferenceNote: request.preferenceNote,
     status: request.status,
     createdAt: request.createdAt,
