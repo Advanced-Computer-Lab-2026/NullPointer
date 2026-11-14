@@ -72,7 +72,14 @@ export default function MandatoryCoursesPanel({
     [data, chosen],
   );
   const summary = useMemo(
-    () => summarizeHours({ allowedHours: data ? data.allowedHours : null, candidates, offerings, entries }),
+    () =>
+      summarizeHours({
+        allowedHours: data ? data.allowedHours : null,
+        candidates,
+        offerings,
+        entries,
+        bachelorProject: data?.bachelorProject ?? null, // REQ-060: the bachelor term
+      }),
     [data, candidates, offerings, entries],
   );
 
@@ -158,7 +165,7 @@ export default function MandatoryCoursesPanel({
 
   return (
     <Stack spacing={3}>
-      <CreditHoursSummary summary={summary} />
+      <CreditHoursSummary summary={summary} bachelorProject={data.bachelorProject ?? null} />
       <SectionCard
         title="Mandatory courses"
         description="Failed and unattended courses. Choose the ones this schedule includes: they use the allowed hours first."

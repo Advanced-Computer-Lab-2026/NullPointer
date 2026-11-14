@@ -1,20 +1,51 @@
 import { Router } from 'express';
+import Joi from 'joi';
 import { ROLES } from '../config/constants.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
-import { listQuerySchema } from '../middleware/myExtraHours.validation.js';
+import {
+  chooseOptionSchema,
+  listQuerySchema,
+  requestIdParams,
+} from '../middleware/myExtraHours.validation.js';
 import * as myExtraHoursController from '../controllers/myExtraHours.controller.js';
 
 // Mounted automatically at /api/my-extra-hours (REQ-090-094, 097, advising students). Owner: Omar Ahmed.
 const router = Router();
 
+router.use(authenticate, authorize(ROLES.ADVISING_STUDENT));
+
 router.get(
   '/history',
-  authenticate,
-  authorize(ROLES.ADVISING_STUDENT),
   validate(listQuerySchema, 'query'),
   myExtraHoursController.listMyPaymentHistory,
 ); // REQ-097
+
+router.get(
+  '/requests',
+  validate(listQuerySchema, 'query'),
+  myExtraHoursController.listMyApprovedRequests,
+); // REQ-090
+
+router.get(
+  '/requests/:id',
+  validate(requestIdParams, 'params'),
+  myExtraHoursController.getMySettlement,
+); // REQ-090, 092
+
+router.put(
+  '/requests/:id/option',
+  validate(requestIdParams, 'params'),
+  validate(chooseOptionSchema),
+  myExtraHoursController.chooseOption,
+); // REQ-090
+
+router.post(
+  '/requests/:id/defer',
+  validate(requestIdParams, 'params'),
+  validate(Joi.object({})),
+  myExtraHoursController.confirmDeferral,
+); // REQ-092
 
 export default router;

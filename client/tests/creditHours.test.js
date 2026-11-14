@@ -18,6 +18,7 @@ describe('REQ-073 summarizeHours', () => {
       selected: 0,
       mandatory: 0,
       other: 0,
+      project: null,
       extra: 0,
       remaining: 34,
       mandatoryUsesAllHours: false,
@@ -65,5 +66,30 @@ describe('REQ-073 summarizeHours', () => {
   it('ignores picks whose offering is unknown', () => {
     const entries = [{ offeringId: 'gone', slotId: 's1' }];
     expect(summarizeHours({ allowedHours: 34, offerings, entries }).selected).toBe(0);
+  });
+});
+
+// REQ-060: in the bachelor term the project hours are selected and every other course hour is extra
+// (docs/schema.md, 'Bachelor term').
+describe('REQ-073 summarizeHours in the bachelor term (REQ-060)', () => {
+  const bachelorProject = { courseCode: 'CSEN 6801', projectHours: 20, courseCodes: ['CSEN 401'] };
+  const entries = [{ offeringId: 'o1', slotId: 's1' }];
+
+  it('selects the project hours and counts every course hour as extra, even within the allowance', () => {
+    expect(summarizeHours({ allowedHours: 24, offerings, entries, bachelorProject })).toEqual({
+      allowed: 24,
+      selected: 26,
+      mandatory: 0,
+      other: 6,
+      project: 20,
+      extra: 6,
+      remaining: 0,
+      mandatoryUsesAllHours: false,
+    });
+  });
+
+  it('shows only the project before any course is added', () => {
+    const summary = summarizeHours({ allowedHours: 24, bachelorProject });
+    expect(summary).toMatchObject({ selected: 20, project: 20, extra: 0, remaining: 0 });
   });
 });
