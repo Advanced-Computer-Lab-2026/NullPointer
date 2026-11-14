@@ -10,8 +10,8 @@ const router = Router();
 const STAFF = [ROLES.ADVISOR, ROLES.COORDINATOR];
 
 const listQuery = Joi.object({
-  page: Joi.number().min(1).optional(),
-  limit: Joi.number().min(1).max(100).optional(),
+  page: Joi.number().integer().min(1).optional(),
+  limit: Joi.number().integer().min(1).max(100).optional(),
   status: Joi.string().valid(...GRADUATION_PLAN_STATUS_VALUES).optional(),
 });
 

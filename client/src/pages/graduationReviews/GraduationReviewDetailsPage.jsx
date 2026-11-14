@@ -1,9 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Stack, Typography } from '@mui/material';
+import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
 import { getGraduationReview } from '../../api/graduationReviews';
-import { DetailsList, PageContainer, PageHeader, SectionCard, StatusChip, LoadingState, ErrorState } from '../../ui';
+import {
+  DataTable,
+  DetailsList,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+} from '../../ui';
+
+const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
+
+const TERM_COLUMNS = [
+  { key: 'term', header: 'Term', render: (term) => `${term.season} ${term.semester}` },
+  { key: 'courses', header: 'Courses', render: (term) => term.courseCodes.join(', ') || '-' },
+  { key: 'hours', header: 'Credit hours', render: (term) => term.creditHours, align: 'right' },
+];
+
+const HISTORY_COLUMNS = [
+  { key: 'status', header: 'Status', render: (entry) => <StatusChip status={entry.status} /> },
+  { key: 'by', header: 'By', render: (entry) => entry.by?.fullName ?? '-' },
+  { key: 'at', header: 'When', render: (entry) => formatDate(entry.at) },
+  { key: 'note', header: 'Note', render: (entry) => entry.note || '-' },
+];
 
 export default function GraduationReviewDetailsPage() {
   const { id } = useParams();
@@ -16,58 +40,64 @@ export default function GraduationReviewDetailsPage() {
       .catch((err) => setState({ plan: null, loading: false, error: getErrorMessage(err) }));
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  if (state.loading) return <PageContainer><LoadingState /></PageContainer>;
-  if (state.error) return <PageContainer><ErrorState message={state.error} onRetry={load} /></PageContainer>;
+  if (state.loading) {
+    return (
+      <PageContainer>
+        <LoadingState />
+      </PageContainer>
+    );
+  }
+  if (state.error) {
+    return (
+      <PageContainer>
+        <ErrorState message={state.error} onRetry={load} />
+      </PageContainer>
+    );
+  }
 
   const { plan } = state;
 
   return (
     <PageContainer>
       <PageHeader
-        title={`Graduation Plan: ${plan.student.studentId}`}
-        description="Review the planned academic terms and history."
+        title={`Graduation plan of ${plan.student?.user?.fullName ?? plan.student?.studentId ?? 'student'}`}
+        description="The planned terms of this submitted plan and every change to its status."
         meta={<StatusChip status={plan.status} />}
       />
-      <Stack spacing={3}>
-        <SectionCard title="Plan Details">
-          <DetailsList items={[
-            { label: 'Student', value: `${plan.student.user?.fullName || 'Unknown'} (${plan.student.studentId})` },
-            { label: 'Advisor', value: plan.advisor?.fullName || 'Unknown' },
-            { label: 'Last Updated', value: new Date(plan.updatedAt).toLocaleString() },
-            { label: 'Submitted At', value: plan.submittedAt ? new Date(plan.submittedAt).toLocaleString() : 'Not submitted' },
-          ]} />
-        </SectionCard>
-        
-        <SectionCard title="Planned Terms">
-          {plan.terms.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">No terms planned yet.</Typography>
-          ) : (
-            <Stack spacing={2}>
-              {plan.terms.map((term) => (
-                <DetailsList key={term.order} items={[
-                  { label: `${term.season} Semester ${term.semester}`, value: term.courseCodes.join(', ') || 'No courses' },
-                  { label: 'Total Hours', value: `${term.creditHours} hours` },
-                ]} />
-              ))}
-            </Stack>
-          )}
-        </SectionCard>
-
-        {plan.history.length > 0 && (
-          <SectionCard title="History">
-            <Stack spacing={1}>
-              {plan.history.map((h, i) => (
-                <Typography key={i} variant="body2">
-                  <StatusChip status={h.status} sx={{ mr: 1 }} /> 
-                  {new Date(h.at).toLocaleString()} {h.note ? `— ${h.note}` : ''}
-                </Typography>
-              ))}
-            </Stack>
-          </SectionCard>
-        )}
-      </Stack>
+      <SectionCard title="Plan details">
+        <DetailsList
+          items={[
+            { label: 'Student', value: plan.student?.user?.fullName },
+            { label: 'Student ID', value: plan.student?.studentId },
+            { label: 'Advisor', value: plan.advisor?.fullName },
+            { label: 'Submitted', value: formatDate(plan.submittedAt) },
+            { label: 'Last updated', value: formatDate(plan.updatedAt) },
+            { label: 'Response note', value: plan.responseNote },
+          ]}
+        />
+      </SectionCard>
+      <SectionCard title="Planned terms">
+        <DataTable
+          columns={TERM_COLUMNS}
+          rows={plan.terms}
+          getRowId={(term) => term.order}
+          emptyTitle="No terms planned"
+          emptyDescription="This plan has no courses placed in a term."
+        />
+      </SectionCard>
+      <SectionCard title="History">
+        <DataTable
+          columns={HISTORY_COLUMNS}
+          rows={plan.history}
+          getRowId={(entry) => `${entry.status}-${entry.at}`}
+          emptyTitle="No history yet"
+          emptyDescription="Changes to the plan's status will show here."
+        />
+      </SectionCard>
     </PageContainer>
   );
 }

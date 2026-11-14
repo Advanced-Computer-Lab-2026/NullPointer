@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GraduationReviewsPage from '../src/pages/graduationReviews/GraduationReviewsPage';
-import { getGraduationReviews } from '../src/api/graduationReviews';
+import GraduationReviewDetailsPage from '../src/pages/graduationReviews/GraduationReviewDetailsPage';
+import { getGraduationReview, getGraduationReviews } from '../src/api/graduationReviews';
 
 vi.mock('../src/api/graduationReviews', () => ({ getGraduationReviews: vi.fn(), getGraduationReview: vi.fn() }));
 vi.mock('../src/api/http', () => ({ getErrorMessage: (err) => err.message }));
@@ -10,6 +11,7 @@ vi.mock('../src/api/http', () => ({ getErrorMessage: (err) => err.message }));
 const plan = {
   _id: 'p1',
   status: 'submitted',
+  submittedAt: '2026-11-09T10:00:00Z',
   updatedAt: '2026-11-10T10:00:00Z',
   terms: [{ order: 1 }, { order: 2 }],
   student: { studentId: '67-10001', user: { fullName: 'Sara Ali' } },
@@ -26,12 +28,14 @@ const renderPage = () =>
 beforeEach(() => vi.clearAllMocks());
 
 describe('GraduationReviewsPage', () => {
-  it('lists the submitted plans', async () => {
+  it('lists the submitted plans with their status and submission date', async () => {
     getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
     renderPage();
-    expect(await screen.findByText('Sara Ali')).toBeTruthy();
-    expect(screen.getByText('67-10001')).toBeTruthy();
-    expect(screen.getByText('Dr Omar')).toBeTruthy();
+    const row = (await screen.findByText('Sara Ali')).closest('tr');
+    expect(within(row).getByText('67-10001')).toBeTruthy();
+    expect(within(row).getByText('Dr Omar')).toBeTruthy();
+    expect(within(row).getByText('Submitted')).toBeTruthy();
+    expect(within(row).getByText('9 Nov 2026')).toBeTruthy();
   });
 
   it('offers no Draft filter', async () => {
@@ -48,5 +52,51 @@ describe('GraduationReviewsPage', () => {
     renderPage();
     expect(await screen.findByText('Server is down')).toBeTruthy();
     expect(screen.getByText('Try again')).toBeTruthy();
+  });
+});
+
+const details = {
+  ...plan,
+  status: 'accepted',
+  responseNote: 'Looks complete',
+  terms: [
+    { order: 1, season: 'Spring', semester: 10, courseCodes: ['CSEN 1001', 'CSEN 1002'], creditHours: 8 },
+    { order: 2, season: 'Summer', semester: 10, courseCodes: ['CSEN 1003'], creditHours: 4 },
+  ],
+  history: [
+    { status: 'submitted', by: { fullName: 'Dr Omar' }, at: '2026-11-09T10:00:00Z', note: '' },
+    { status: 'accepted', by: { fullName: 'Karim Coordinator' }, at: '2026-11-10T10:00:00Z', note: 'Looks complete' },
+  ],
+};
+
+const renderDetails = () =>
+  render(
+    <MemoryRouter initialEntries={['/graduation-reviews/p1']}>
+      <Routes>
+        <Route path="/graduation-reviews/:id" element={<GraduationReviewDetailsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+describe('GraduationReviewDetailsPage', () => {
+  it('loads the plan of the id in the address and shows its terms and history', async () => {
+    getGraduationReview.mockResolvedValue(details);
+    renderDetails();
+    expect(await screen.findByText('Graduation plan of Sara Ali')).toBeTruthy();
+    expect(getGraduationReview).toHaveBeenCalledWith('p1');
+    expect(screen.getByText('Spring 10')).toBeTruthy();
+    expect(screen.getByText('CSEN 1001, CSEN 1002')).toBeTruthy();
+    expect(screen.getByText('Karim Coordinator')).toBeTruthy();
+    expect(screen.getAllByText('Looks complete').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Accepted').length).toBeGreaterThan(0);
+  });
+
+  it('shows the server message with a retry that loads again', async () => {
+    getGraduationReview.mockRejectedValueOnce(new Error('Graduation plan not found')).mockResolvedValueOnce(details);
+    renderDetails();
+    expect(await screen.findByText('Graduation plan not found')).toBeTruthy();
+    fireEvent.click(screen.getByText('Try again'));
+    expect(await screen.findByText('Graduation plan of Sara Ali')).toBeTruthy();
+    expect(getGraduationReview).toHaveBeenCalledTimes(2);
   });
 });

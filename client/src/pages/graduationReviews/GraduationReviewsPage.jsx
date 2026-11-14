@@ -34,6 +34,7 @@ export default function GraduationReviewsPage() {
     { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.fullName ?? 'Unknown' },
     { key: 'terms', header: 'Terms planned', render: (row) => row.terms?.length ?? 0 },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
+    { key: 'submittedAt', header: 'Submitted', render: (row) => (row.submittedAt ? dayjs(row.submittedAt).format('D MMM YYYY') : '-') },
     { key: 'updatedAt', header: 'Last updated', render: (row) => dayjs(row.updatedAt).format('D MMM YYYY') },
   ];
 
