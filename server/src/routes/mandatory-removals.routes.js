@@ -11,6 +11,8 @@ import {
   STUDENT_ID_REGEX,
 } from '../config/constants.js';
 import { isCalendarDate } from '../utils/localDay.js';
+import * as reviewController from '../controllers/mandatoryRemovalReview.controller.js';
+import { MANDATORY_REMOVAL_STATUS } from '../config/constants.js';
 
 // Mounted automatically at /api/mandatory-removals
 const router = Router();
@@ -78,5 +80,42 @@ const removalListQuery = Joi.object({
 
 // REQ-065/066/067: the Coordinator sees every request, newest first, and can search and filter them
 router.get('/', authenticate, authorize(ROLES.COORDINATOR), validate(removalListQuery, 'query'), controller.listRequests);
+
+// REQ-068/069: one request, and the Coordinator's decision on it
+const removalIdParams = Joi.object({
+  id: Joi.string()
+    .hex()
+    .length(24)
+    .required()
+    .messages({ 'string.hex': 'The request id is not valid', 'string.length': 'The request id is not valid' }),
+});
+const removalDecisionBody = Joi.object({
+  decision: Joi.string()
+    .valid(MANDATORY_REMOVAL_STATUS.APPROVED, MANDATORY_REMOVAL_STATUS.REJECTED)
+    .required()
+    .messages({ 'any.only': 'Choose approve or reject', 'any.required': 'Choose approve or reject' }),
+  note: Joi.string()
+    .trim()
+    .min(1)
+    .max(500)
+    .required()
+    .messages({
+      'string.empty': 'Write a response note for the advisor',
+      'any.required': 'Write a response note for the advisor',
+      'string.max': 'The response note can have at most 500 characters',
+    }),
+});
+
+// REQ-068: the details of one request
+router.get('/:id', authenticate, authorize(ROLES.COORDINATOR), validate(removalIdParams, 'params'), reviewController.getRequest);
+// REQ-069: approve or reject it, always with a response note
+router.post(
+  '/:id/decision',
+  authenticate,
+  authorize(ROLES.COORDINATOR),
+  validate(removalIdParams, 'params'),
+  validate(removalDecisionBody),
+  reviewController.decideRequest,
+);
 
 export default router;

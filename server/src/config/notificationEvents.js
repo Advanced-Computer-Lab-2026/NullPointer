@@ -120,6 +120,11 @@ export const NOTIFICATION_EVENTS = Object.freeze({
     title: () => 'Mandatory-course removal needs a decision',
     message: (p) => `${text(p.advisorName, 'An advisor')} asked to remove a mandatory course${forCourse(p)}.`,
   },
+  'mandatoryRemoval.decided': {
+    type: 'request', recipients: USERS, ref: ref('MandatoryRemovalRequest'),
+    title: (p) => `Mandatory-course removal ${decision(p)}`,
+    message: (p) => `Your request to remove a mandatory course${forCourse(p)} was ${decision(p)}.${withNote(p)}`,
+  },
   'extraHours.requested': {
     type: 'request', recipients: COORDINATORS, ref: ref('ExtraHoursRequest'),
     title: () => 'Extra-hours request needs a decision',
