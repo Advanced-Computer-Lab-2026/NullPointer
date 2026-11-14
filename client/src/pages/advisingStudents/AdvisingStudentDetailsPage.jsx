@@ -8,6 +8,7 @@ import {
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
 import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
 import {
   DetailsList,
@@ -100,6 +101,29 @@ export default function AdvisingStudentDetailsPage() {
             <Button variant="outlined" onClick={() => navigate(`/advising-summary/${id}`)}>
               View advising summary
             </Button>
+            {user?.role === ROLES.ADVISOR && (
+              <Button
+                variant="outlined"
+                onClick={() =>
+                  navigate(
+                    `/graduation-plans/new?studentId=${encodeURIComponent(student.studentId)}`,
+                    // The plan page shows "Advising Students › Details › Graduation plan", and its Back returns to
+                    // this page.
+                    {
+                      state: {
+                        label: 'Graduation plan',
+                        trail: [
+                          { label: 'Advising Students', to: '/advising-students' },
+                          { label: 'Details', to: `/advising-students/${id}` },
+                        ],
+                      },
+                    },
+                  )
+                }
+              >
+                Go to graduation plan
+              </Button>
+            )}
             {isAssignedAdvisor && (
               <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
                 Request extra hours
@@ -141,7 +165,8 @@ export default function AdvisingStudentDetailsPage() {
           <ErrorState title="Could not load preferences" message={prefsError} onRetry={loadPrefs} />
         ) : !prefs.submitted ? (
           <InlineAlert severity="info">
-            This student has not submitted scheduling preferences. They can still receive a schedule.
+            This student has not submitted scheduling preferences. They can still receive a
+            schedule.
           </InlineAlert>
         ) : (
           <Stack spacing={1.5}>

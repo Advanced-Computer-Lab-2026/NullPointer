@@ -10,9 +10,17 @@ const sum = (values) => [...values].reduce((total, value) => total + value, 0);
  *    or not loaded), then `allowed`, `extra` and `remaining` are null too
  *  - candidates: the mandatory candidates; the ones with `selected: true` count, even before they have slots
  *  - offerings and entries: the courses picked in the editor (an entry is one picked slot)
+ *  - bachelorProject: the server's bachelor term (REQ-060), null in a normal term. In the bachelor term the project's
+ *    hours are selected too, and every other course hour is an extra hour (all of them, docs/schema.md "Bachelor term")
  * A course counts once, however many slots it has and whether it is mandatory or not.
  */
-export function summarizeHours({ allowedHours = null, candidates = [], offerings = [], entries = [] }) {
+export function summarizeHours({
+  allowedHours = null,
+  candidates = [],
+  offerings = [],
+  entries = [],
+  bachelorProject = null,
+}) {
   const hoursByCourse = new Map();
   const mandatory = new Map();
   for (const course of candidates) {
@@ -29,14 +37,31 @@ export function summarizeHours({ allowedHours = null, candidates = [], offerings
     if (!hoursByCourse.has(key)) hoursByCourse.set(key, offering.creditHours ?? 0);
   }
 
-  const selected = sum(hoursByCourse.values());
+  const courseHours = sum(hoursByCourse.values());
   const mandatoryHours = sum(mandatory.values());
   const known = typeof allowedHours === 'number';
+
+  if (bachelorProject) {
+    const projectHours = bachelorProject.projectHours ?? 0;
+    return {
+      allowed: known ? allowedHours : null,
+      selected: projectHours + courseHours,
+      mandatory: mandatoryHours,
+      other: courseHours - mandatoryHours,
+      project: projectHours,
+      extra: courseHours, // every course taken with the project is an extra hour
+      remaining: known ? 0 : null, // the term holds only the project and its courses
+      mandatoryUsesAllHours: false,
+    };
+  }
+
+  const selected = courseHours;
   return {
     allowed: known ? allowedHours : null,
     selected,
     mandatory: mandatoryHours,
     other: selected - mandatoryHours,
+    project: null,
     extra: known ? Math.max(0, selected - allowedHours) : null,
     remaining: known ? Math.max(0, allowedHours - selected) : null,
     // REQ-063: when the mandatory courses use all the allowed hours, nothing else fits without approved extra hours

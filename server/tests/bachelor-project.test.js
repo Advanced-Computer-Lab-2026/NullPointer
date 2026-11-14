@@ -1,13 +1,24 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import request from 'supertest';
+import app from '../src/app.js';
+import User from '../src/models/User.js';
+import RevokedToken from '../src/models/RevokedToken.js';
+import { signToken } from '../src/utils/jwt.js';
 import {
   ENGLISH_COURSE_CODES,
   evaluateBachelorProject,
+  checkProjectCourses,
+  courseGroup,
+  createBachelorProject,
+  getBachelorProjectView,
 } from '../src/services/bachelorProject.service.js';
 import {
   allowedCreditHours,
   getCreditHourAllowance,
   isOnProbation,
 } from '../src/services/creditRules.service.js';
+import { ROLES } from '../src/config/constants.js';
+
 
 // REQ-059: bachelor-project eligibility. The rule is a pure function, so no database is needed.
 const REQUIRED = ['CSEN 101', 'CSEN 102', 'MATH 201', 'PHYS 101'];
@@ -136,5 +147,119 @@ describe('credit-hour allowance (REQ-059)', () => {
       canReceiveIncrease: false,
     });
     expect(getCreditHourAllowance(at(4, 2)).canReceiveIncrease).toBe(true);
+  });
+});
+
+// REQ-060: bachelor project endpoints and rules
+
+vi.mock('../src/models/User.js', () => ({ default: { findOne: vi.fn(), findById: vi.fn() } }));
+vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(), create: vi.fn() } }));
+// the rules stay real; only the functions that read the database are replaced
+vi.mock('../src/services/bachelorProject.service.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getBachelorProjectEligibility: vi.fn(),
+  getBachelorProjectView: vi.fn(),
+  createBachelorProject: vi.fn(),
+}));
+
+const makeUser = (role) => ({
+  _id: '64b000000000000000000001',
+  email: 'user@guc.edu.eg',
+  fullName: 'Test User',
+  role,
+  isActive: true,
+});
+
+const call = (method, path, user, body) => {
+  User.findById.mockResolvedValue(user);
+  const req = request(app)[method](path).set('Authorization', `Bearer ${signToken(user)}`);
+  return body ? req.send(body) : req;
+};
+
+const GOOD_BODY = { studentId: '64-10001', season: 'Winter', courseIds: ['64b0000000000000000000c1'] };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  RevokedToken.exists.mockResolvedValue(null);
+  getBachelorProjectView.mockResolvedValue({ eligibility: { eligible: true } });
+  createBachelorProject.mockResolvedValue({ id: 'p1' });
+});
+
+describe('bachelor project endpoints (REQ-060)', () => {
+  it('rejects requests without a token', async () => {
+    expect((await request(app).get('/api/bachelor-projects/64-10001')).status).toBe(401);
+    expect((await request(app).post('/api/bachelor-projects').send(GOOD_BODY)).status).toBe(401);
+  });
+
+  it.each([ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADMINISTRATOR])('refuses a %s', async (role) => {
+    expect((await call('get', '/api/bachelor-projects/64-10001', makeUser(role))).status).toBe(403);
+    expect((await call('post', '/api/bachelor-projects', makeUser(role), GOOD_BODY)).status).toBe(403);
+    expect(createBachelorProject).not.toHaveBeenCalled();
+  });
+
+  it.each([ROLES.ADVISOR, ROLES.COORDINATOR])('lets a %s read a student', async (role) => {
+    const user = makeUser(role);
+    const res = await call('get', '/api/bachelor-projects/64-10001?season=Winter', user);
+    expect(res.status).toBe(200);
+    expect(getBachelorProjectView).toHaveBeenCalledWith(user, '64-10001', expect.anything());
+  });
+
+  it.each([
+    ['a student ID in the wrong format', { ...GOOD_BODY, studentId: 'abc' }],
+    ['a season that is not Winter or Spring', { ...GOOD_BODY, season: 'Summer' }],
+    ['a missing season', { studentId: '64-10001' }],
+    ['a course id that is not valid', { ...GOOD_BODY, courseIds: ['abc'] }],
+  ])('rejects %s', async (_label, body) => {
+    const res = await call('post', '/api/bachelor-projects', makeUser(ROLES.ADVISOR), body);
+    expect(res.status).toBe(400);
+    expect(createBachelorProject).not.toHaveBeenCalled();
+  });
+
+  it('adds the project for an advisor', async () => {
+    const user = makeUser(ROLES.ADVISOR);
+    const res = await call('post', '/api/bachelor-projects', user, GOOD_BODY);
+    expect(res.status).toBe(201);
+    expect(createBachelorProject).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({ studentId: '64-10001', season: 'Winter' }),
+    );
+  });
+});
+
+describe('project course rules (REQ-060)', () => {
+  const course = (code, name, type) => ({ _id: code, code, name, type });
+
+  it('treats German, Seminar and the management courses as humanities, even when typed core', () => {
+    expect(courseGroup(course('DE 101', 'German 1', 'huma'))).toBe('humanities');
+    expect(courseGroup(course('CSEN 1004', 'Seminar', 'core'))).toBe('humanities');
+    expect(courseGroup(course('MNGT 601', 'Introduction to Management', 'core'))).toBe('humanities');
+    expect(courseGroup(course('HUMA 1001', 'Project Management', 'huma'))).toBe('humanities');
+  });
+
+  it('accepts two core and two humanities courses', () => {
+    const { problems, items } = checkProjectCourses([
+      course('A 101', 'Software Engineering', 'core'),
+      course('B 101', 'Operating Systems', 'core'),
+      course('DE 101', 'German 1', 'huma'),
+      course('CSEN 1004', 'Seminar', 'core'),
+    ]);
+    expect(problems).toEqual([]);
+    expect(items).toHaveLength(4);
+  });
+
+  it('refuses a third core course, a third humanities course and any other course', () => {
+    expect(
+      checkProjectCourses([course('A 1', 'X', 'core'), course('B 1', 'Y', 'core'), course('C 1', 'Z', 'core')])
+        .problems[0],
+    ).toMatch(/At most 2 core/);
+    expect(
+      checkProjectCourses([
+        course('DE 101', 'German 1', 'huma'),
+        course('DE 202', 'German 2', 'huma'),
+        course('HUMA 1001', 'Project Management', 'huma'),
+      ]).problems[0],
+    ).toMatch(/At most 2 humanities/);
+    expect(checkProjectCourses([course('CSEN 801', 'Machine Learning', 'elective')]).problems).toHaveLength(1);
+    expect(checkProjectCourses([course('HUMA 101', 'Ethics in Technology', 'huma')]).problems).toHaveLength(1);
   });
 });

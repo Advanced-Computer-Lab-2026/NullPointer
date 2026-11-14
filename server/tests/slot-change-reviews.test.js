@@ -16,7 +16,7 @@ vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/SlotChangeRequest.js', () => ({
-  default: { find: vi.fn(), countDocuments: vi.fn() },
+  default: { find: vi.fn(), findOne: vi.fn(), countDocuments: vi.fn(), distinct: vi.fn() },
 }));
 
 const BASE = '/api/slot-change-reviews';
@@ -49,8 +49,18 @@ const loginAs = (role) => {
   return `Bearer ${signToken({ _id: VIEWER_ID, email: 'staff@guc.edu.eg', fullName: 'Staff', role })}`;
 };
 
-const assignedStudent = { _id: ASSIGNED_STUDENT_ID, user: ASSIGNED_USER_ID, studentId: '64-10001' };
-const otherStudent = { _id: OTHER_STUDENT_ID, user: OTHER_USER_ID, studentId: '64-10002' };
+const assignedStudent = {
+  _id: ASSIGNED_STUDENT_ID,
+  user: ASSIGNED_USER_ID,
+  studentId: '64-10001',
+  advisor: VIEWER_ID,
+};
+const otherStudent = {
+  _id: OTHER_STUDENT_ID,
+  user: OTHER_USER_ID,
+  studentId: '64-10002',
+  advisor: VIEWER_ID,
+};
 const storedRequest = (student = ASSIGNED_STUDENT_ID) => ({
   _id: REQUEST_ID,
   student,
@@ -69,12 +79,22 @@ beforeEach(() => {
     chain(filter.advisor ? [assignedStudent] : [assignedStudent, otherStudent]),
   );
   SlotChangeRequest.find.mockReturnValue(chain([storedRequest()]));
+  SlotChangeRequest.findOne.mockReturnValue(chain(storedRequest()));
   SlotChangeRequest.countDocuments.mockResolvedValue(1);
-  User.find.mockReturnValue(
-    chain([
-      { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
-      { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
-    ]),
+  SlotChangeRequest.distinct.mockResolvedValue(['DMET 704', 'CSEN 704']);
+  User.find.mockImplementation((filter) =>
+    chain(
+      filter.fullName
+        ? [
+            { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+            { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
+          ]
+        : [
+            { _id: ASSIGNED_USER_ID, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+            { _id: OTHER_USER_ID, fullName: 'Mona Adel', email: 'mona@student.guc.edu.eg' },
+            { _id: VIEWER_ID, fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
+          ],
+    ),
   );
   Offering.find.mockReturnValue(
     chain([
@@ -96,6 +116,18 @@ beforeEach(() => {
 });
 
 describe('GET /api/slot-change-reviews (REQ-043)', () => {
+  it('returns only the Advisor-visible course codes for the Course dropdown', async () => {
+    const response = await request(app)
+      .get(`${BASE}/filter-options`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.distinct).toHaveBeenCalledWith('courseCode', {
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+    });
+    expect(response.body.data.courses).toEqual(['CSEN 704', 'DMET 704']);
+  });
+
   it('lets an advisor view only requests from students assigned to them', async () => {
     const response = await request(app).get(BASE).set('Authorization', loginAs(ROLES.ADVISOR));
 
@@ -111,6 +143,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
           status: 'pending',
           preferenceNote: 'Tuesday afternoon',
           student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+          advisor: { fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
           currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201', groupNumber: 2 },
         },
       ],
@@ -129,6 +162,10 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(response.body.data.items[0].student).toMatchObject({
       studentId: '64-10002',
       fullName: 'Mona Adel',
+    });
+    expect(response.body.data.items[0].advisor).toMatchObject({
+      fullName: 'Staff Advisor',
+      email: 'staff@guc.edu.eg',
     });
   });
 
@@ -203,6 +240,41 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     });
   });
 
+  it('combines status, Advisor, course and submitted-date range filters for a coordinator', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({
+        status: 'approved',
+        advisorId: VIEWER_ID.toString(),
+        courseCode: 'csen 704',
+        submittedFrom: '2026-11-08',
+        submittedTo: '2026-11-09',
+      })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(Student.find).toHaveBeenNthCalledWith(1, { advisor: VIEWER_ID.toString() });
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+      status: 'approved',
+      courseCode: 'csen 704',
+      createdAt: {
+        $gte: new Date('2026-11-08T00:00:00.000Z'),
+        $lt: new Date('2026-11-10T00:00:00.000Z'),
+      },
+    });
+  });
+
+  it('does not let an Advisor widen their assigned-student boundary with an Advisor filter', async () => {
+    const response = await request(app)
+      .get(BASE)
+      .query({ advisorId: OTHER_USER_ID.toString() })
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.find).toHaveBeenCalledWith({ student: { $in: [] } });
+  });
+
   it('rejects search text longer than 100 characters', async () => {
     const response = await request(app)
       .get(BASE)
@@ -212,10 +284,80 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(response.status).toBe(400);
   });
 
+  it('rejects invalid filter values', async () => {
+    const invalidStatus = await request(app)
+      .get(BASE)
+      .query({ status: 'open' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    const invalidDate = await request(app)
+      .get(BASE)
+      .query({ submittedFrom: 'not-a-date' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(invalidStatus.status).toBe(400);
+    expect(invalidDate.status).toBe(400);
+
+    const backwardsRange = await request(app)
+      .get(BASE)
+      .query({ submittedFrom: '2026-11-10', submittedTo: '2026-11-09' })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(backwardsRange.status).toBe(400);
+  });
+
   it('requires authentication and denies every role other than advisor or coordinator', async () => {
     expect((await request(app).get(BASE)).status).toBe(401);
     for (const role of [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT, ROLES.ADMINISTRATOR]) {
       expect((await request(app).get(BASE).set('Authorization', loginAs(role))).status).toBe(403);
     }
+  });
+
+  it('opens a coordinator-visible request with its slots, response and history', async () => {
+    SlotChangeRequest.findOne.mockReturnValue(
+      chain({
+        ...storedRequest(),
+        replacementSlotId: SLOT_ID,
+        responseNote: 'Approved for the available group.',
+        decidedAt: new Date('2026-11-10T10:00:00.000Z'),
+        decidedBy: ASSIGNED_USER_ID,
+        history: [{ status: 'pending', at: new Date('2026-11-09T10:00:00.000Z') }],
+      }),
+    );
+
+    const response = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(response.status).toBe(200);
+    expect(SlotChangeRequest.findOne).toHaveBeenCalledWith({ _id: String(REQUEST_ID) });
+    expect(response.body.data).toMatchObject({
+      courseCode: 'CSEN 704',
+      student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
+      advisor: { fullName: 'Staff Advisor', email: 'staff@guc.edu.eg' },
+      currentSlot: { day: 'Tuesday', startTime: '12:00', room: 'C5.201' },
+      response: {
+        note: 'Approved for the available group.',
+        decidedBy: { fullName: 'Ahmed Hassan' },
+        replacementSlot: { day: 'Tuesday', groupNumber: 2 },
+      },
+      history: [{ status: 'pending' }],
+    });
+  });
+
+  it('does not disclose another advisor\'s request and rejects an invalid request id', async () => {
+    SlotChangeRequest.findOne.mockReturnValueOnce(chain(null));
+    const hidden = await request(app)
+      .get(`${BASE}/${REQUEST_ID}`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+    const invalid = await request(app)
+      .get(`${BASE}/not-an-id`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+
+    expect(hidden.status).toBe(404);
+    expect(SlotChangeRequest.findOne).toHaveBeenCalledWith({
+      _id: String(REQUEST_ID),
+      student: { $in: [ASSIGNED_STUDENT_ID] },
+    });
+    expect(invalid.status).toBe(400);
   });
 });

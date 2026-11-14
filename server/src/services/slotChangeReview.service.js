@@ -3,11 +3,35 @@ import Student from '../models/Student.js';
 import User from '../models/User.js';
 import Offering from '../models/Offering.js';
 import { ROLES } from '../config/constants.js';
+import { ApiError } from '../utils/ApiError.js';
 import { paginate } from '../utils/pagination.js';
 
 // Escapes user-entered text before it is used as a case-insensitive MongoDB substring search.
 function searchPattern(value) {
   return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+}
+
+// Turns optional submitted calendar dates into an inclusive UTC timestamp range.
+function submittedDateRange(submittedFrom, submittedTo) {
+  const range = {};
+  if (submittedFrom) range.$gte = new Date(submittedFrom);
+  if (submittedTo) {
+    const end = new Date(submittedTo);
+    end.setUTCDate(end.getUTCDate() + 1);
+    range.$lt = end;
+  }
+  return range;
+}
+
+// Lists the course codes that have requests inside the staff viewer's authorized scope.
+export async function listSlotChangeReviewCourses(viewer) {
+  const filter = {};
+  if (viewer.role === ROLES.ADVISOR) {
+    const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
+    filter.student = { $in: assigned.map((student) => student._id) };
+  }
+  const courses = await SlotChangeRequest.distinct('courseCode', filter);
+  return courses.sort((left, right) => left.localeCompare(right));
 }
 
 // Reads each offering once and indexes it by id for the list response.
@@ -32,15 +56,28 @@ function slotDetails(offering, slotId) {
   };
 }
 
-// Lists requests visible to the staff member, optionally by student ID, student name or course code.
-export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
+// Lists requests visible to the staff member with optional search and request filters.
+export async function listSlotChangeReviews(
+  viewer,
+  { q = '', status, advisorId, courseCode = '', submittedFrom, submittedTo, page, limit },
+) {
   let filter = {};
   let assignedStudentIds = null;
   if (viewer.role === ROLES.ADVISOR) {
     const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
     assignedStudentIds = assigned.map((student) => student._id);
     filter = { student: { $in: assignedStudentIds } };
+    if (advisorId && String(advisorId) !== String(viewer._id)) {
+      filter = { student: { $in: [] } };
+    }
+  } else if (advisorId) {
+    const assigned = await Student.find({ advisor: advisorId }).select('_id').lean();
+    assignedStudentIds = assigned.map((student) => student._id);
+    filter = { student: { $in: assignedStudentIds } };
   }
+  if (status) filter.status = status;
+  if (courseCode) filter.courseCode = courseCode;
+  if (submittedFrom || submittedTo) filter.createdAt = submittedDateRange(submittedFrom, submittedTo);
   if (q) {
     const pattern = searchPattern(q);
     const matchingUsers = await User.find({ fullName: pattern }).select('_id').lean();
@@ -65,10 +102,12 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
 
   // Only the students and offerings on this page are read, so a coordinator does not load every student.
   const students = await Student.find({ _id: { $in: items.map((item) => item.student) } })
-    .select('_id user studentId')
+    .select('_id user studentId advisor')
     .lean();
   const [users, offerings] = await Promise.all([
-    User.find({ _id: { $in: students.map((student) => student.user) } })
+    User.find({
+      _id: { $in: students.flatMap((student) => [student.user, student.advisor]).filter(Boolean) },
+    })
       .select('fullName email')
       .lean(),
     offeringsById(items.map((item) => item.offering)),
@@ -80,6 +119,7 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
     items: items.map((item) => {
       const student = studentById.get(String(item.student));
       const user = student ? userById.get(String(student.user)) : null;
+      const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
       return {
         _id: item._id,
         student: student
@@ -88,6 +128,13 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
               studentId: student.studentId,
               fullName: user?.fullName ?? '',
               email: user?.email ?? '',
+            }
+          : null,
+        advisor: student?.advisor
+          ? {
+              _id: student.advisor,
+              fullName: advisor?.fullName ?? '',
+              email: advisor?.email ?? '',
             }
           : null,
         courseCode: item.courseCode,
@@ -99,5 +146,63 @@ export async function listSlotChangeReviews(viewer, { q = '', page, limit }) {
       };
     }),
     meta,
+  };
+}
+
+// Reads one request with its original and replacement slots, while preserving the staff viewer's boundary.
+export async function getSlotChangeReview(viewer, id) {
+  let filter = { _id: id };
+  if (viewer.role === ROLES.ADVISOR) {
+    const assigned = await Student.find({ advisor: viewer._id }).select('_id').lean();
+    filter = { ...filter, student: { $in: assigned.map((student) => student._id) } };
+  }
+  const request = await SlotChangeRequest.findOne(filter).lean();
+  if (!request) throw ApiError.notFound('Slot-change request not found');
+
+  const [students, offeringById] = await Promise.all([
+    Student.find({ _id: { $in: [request.student] } }).select('_id user studentId advisor').lean(),
+    offeringsById([request.offering]),
+  ]);
+  const student = students[0] ?? null;
+  const userIds = [student?.user, student?.advisor, request.decidedBy].filter(Boolean);
+  const users = await User.find({ _id: { $in: userIds } }).select('fullName email role').lean();
+  const userById = new Map(users.map((user) => [String(user._id), user]));
+  const studentUser = student ? userById.get(String(student.user)) : null;
+  const advisor = student?.advisor ? userById.get(String(student.advisor)) : null;
+  const decisionMaker = request.decidedBy ? userById.get(String(request.decidedBy)) : null;
+  const offering = offeringById.get(String(request.offering));
+
+  return {
+    _id: request._id,
+    student: student
+      ? {
+          _id: student._id,
+          studentId: student.studentId,
+          fullName: studentUser?.fullName ?? '',
+          email: studentUser?.email ?? '',
+        }
+      : null,
+    advisor: student?.advisor
+      ? {
+          _id: student.advisor,
+          fullName: advisor?.fullName ?? '',
+          email: advisor?.email ?? '',
+        }
+      : null,
+    courseCode: request.courseCode,
+    slotType: request.slotType,
+    currentSlot: slotDetails(offering, request.currentSlotId),
+    preferenceNote: request.preferenceNote,
+    status: request.status,
+    createdAt: request.createdAt,
+    response: {
+      note: request.responseNote,
+      decidedAt: request.decidedAt,
+      decidedBy: decisionMaker
+        ? { _id: decisionMaker._id, fullName: decisionMaker.fullName, role: decisionMaker.role }
+        : null,
+      replacementSlot: slotDetails(offering, request.replacementSlotId),
+    },
+    history: request.history ?? [],
   };
 }

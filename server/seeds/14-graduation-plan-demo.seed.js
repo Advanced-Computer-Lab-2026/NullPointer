@@ -51,7 +51,7 @@
 //   CSEN 6733 Applied Machine Learning          every season  4 h   recommended semester 8, needs CSEN 6731 AND 6732
 //   CSEN 6751 Software Security                 every season  4 h   recommended semester 7
 //   CSEN 6752 Secure Systems Project            every season  4 h   recommended semester 8, needs CSEN 6751
-//   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8
+//   CSEN 6801 Bachelor Project                  every season  20 h  recommended semester 8 (replaces the catalogue one)
 // NOTE: a core catalogue course is part of the remaining courses of EVERY CS student, so other CS students see the
 // scenario courses as remaining until the cleanup removes them.
 //
@@ -75,13 +75,18 @@ import { env } from '../src/config/env.js';
 import { connectDB, disconnectDB } from '../src/config/db.js';
 import {
   ADVISING_REASONS,
-  CREDIT_HOUR_LIMITS,
   EXIT_EXAM_STATUS,
-  EXTRA_HOURS_DECISION,
-  EXTRA_HOURS_RATES,
   ROLES,
+  SETTLEMENT_STATUS,
 } from '../src/config/constants.js';
 import { allowedCreditHours } from '../src/services/creditRules.service.js';
+import { academicTermsOf } from '../src/services/graduationPlan.service.js';
+import { remainingTerms } from '../src/services/graduationPlanRules.js';
+import {
+  createExtraHoursRequest,
+  ensurePlanTermDoc,
+  removePlanTermDocs,
+} from './planExtraHours.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import Course from '../src/models/Course.js';
@@ -96,6 +101,7 @@ import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { CODE_COLLATION } from '../src/utils/courseCode.js';
 import { staffAccounts } from './01-users.seed.js';
 import { termBack } from './05-academic-records.seed.js';
+import { courses as catalogueCourses } from './03-courses.seed.js';
 
 // ---------- courses ----------
 
@@ -181,6 +187,8 @@ export const SCENARIO_COURSES = [
   prerequisiteCourse('CSEN 6751', 'Software Security', 7, ['CSEN 301']),
   prerequisiteCourse('CSEN 6752', 'Secure Systems Project', 8, ['CSEN 6751']),
   // 20 hours: more than a probation term (18), less than a normal one (24).
+  // REQ-060: both catalogues also have CSEN 6801 (Winter and Spring, both majors); this demo replaces it with its
+  // all-season CSEN version while it runs, and its cleanup leaves the catalogue course alone.
   scenarioCourse({
     code: 'CSEN 6801',
     name: 'Bachelor Project',
@@ -769,72 +777,31 @@ async function ensureExitExam(
   );
 }
 
-// The approved extra-hours request of one student (REQ-083 to 087): the Advisor asked for `hours` more hours, the
-// Coordinator approved, and no settlement exists yet. The plan adds these hours to the first remaining term. The
-// request is for a course of exactly `hours` credit hours from the catalogue.
+// The approved, PAID extra-hours request of one student (REQ-083 to 087): the Advisor asked for `hours` more hours and
+// the Coordinator approved. The plan adds `hours` (the hours above the allowance) to the limit of the term the request is
+// for: here the first term of the student's plan. Only approved requests that are paid or deferred count (see
+// planExtraHours.js for the Term document of that plan term). The request is for a catalogue course of `hours` hours.
 async function ensureExtraHours(studentId, student, advisorUser, coordinator, courses, { hours }) {
   const course = courses.find((c) => c.creditHours === hours && inCatalogue(c));
   if (!course)
     throw new Error(`Graduation plan demo: no ${hours}-hour course for the extra-hours request`);
-  const term = await Term.findOne({
-    academicYear: DEMO_TERM.academicYear,
-    season: DEMO_TERM.season,
-  }).lean();
 
-  const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
-  const asked = new Date('2026-10-12T10:00:00+03:00');
-  const decided = new Date('2026-10-14T12:00:00+03:00');
-  const responseNote = 'Approved: the student graduates within a year.';
-  await ExtraHoursRequest.updateOne(
-    { student: studentId, term: term._id, status: EXTRA_HOURS_DECISION.APPROVED },
-    {
-      $set: {
-        requestedBy: advisorUser._id,
-        courses: [
-          {
-            course: course._id,
-            courseCode: course.code,
-            hours,
-            isRepeat: false,
-            rate,
-            subtotal: hours * rate,
-          },
-        ],
-        totalHours: hours,
-        totalCost: hours * rate,
-        eligibility: {
-          notOnProbation: true,
-          graduatingWithinYear: true,
-          allowance: allowedCreditHours(student),
-          scheduledHours: 0,
-          otherExtraHours: 0,
-          projectedHours: hours,
-          maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
-          hoursAboveAllowance: hours,
-          hoursAboveAllowanceLimit: null,
-          passed: true,
-        },
-        decidedBy: coordinator._id,
-        decidedAt: decided,
-        responseNote,
-        history: [
-          {
-            status: EXTRA_HOURS_DECISION.PENDING,
-            by: advisorUser._id,
-            at: asked,
-            note: 'Extra hours',
-          },
-          {
-            status: EXTRA_HOURS_DECISION.APPROVED,
-            by: coordinator._id,
-            at: decided,
-            note: responseNote,
-          },
-        ],
-      },
-    },
-    { upsert: true },
-  );
+  const latest = await Term.findOne().sort({ termStart: -1 }).lean();
+  const planTerms = remainingTerms(student.currentSemester, latest.season);
+  const [firstAcademicTerm] = academicTermsOf(planTerms, latest);
+  const term = await ensurePlanTermDoc(firstAcademicTerm);
+
+  await ExtraHoursRequest.deleteMany({ student: studentId });
+  await createExtraHoursRequest({
+    studentId,
+    allowance: allowedCreditHours(student),
+    term,
+    course,
+    advisorUser,
+    coordinator,
+    hoursAboveAllowance: hours,
+    settlementStatus: SETTLEMENT_STATUS.PAID,
+  });
 }
 
 // `npm run seed` (seeds/index.js) calls the default export: this seed is opt-in, so it only says how to run it.
@@ -935,9 +902,18 @@ export async function cleanup() {
       console.log(`  removed the demo academic term ${season} ${academicYear}`);
     }
   }
+  // The stand-in Term documents made for the extra hours of plan terms (see planExtraHours.js).
+  const standIns = await removePlanTermDocs();
+  if (standIns) console.log(`  removed ${standIns} stand-in Term documents for plan terms`);
 
   let coursesRemoved = 0;
+  // REQ-060: a course the main catalogue (seed 03) also has, CSEN 6801 Bachelor Project, is not this seed's to remove
+  const catalogueCodes = new Set(catalogueCourses.map((course) => course.code.toLowerCase()));
   for (const { code } of SCENARIO_COURSES) {
+    if (catalogueCodes.has(code.toLowerCase())) {
+      console.log(`  kept ${code}: it belongs to the main catalogue (seed 03)`);
+      continue;
+    }
     if (await AcademicRecord.exists({ courseCode: code })) {
       console.log(`  kept ${code}: another student has a record for it`);
       continue;
