@@ -10,6 +10,7 @@ import Course from '../src/models/Course.js';
 import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { findTermById, findOpenAdvisingTerm } from '../src/services/termLookup.js';
+import { recordScheduleActivity } from '../src/services/scheduleActivity.service.js';
 import { signToken } from '../src/utils/jwt.js';
 
 // Models and the term lookup are mocked so these tests need no database.
@@ -34,6 +35,8 @@ vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({
   default: { find: vi.fn(() => ({ lean: async () => [] })) },
 }));
+// REQ-123: processing writes a schedule-activity entry (tested in schedule-activity.test.js); here only the call is checked
+vi.mock('../src/services/scheduleActivity.service.js', () => ({ recordScheduleActivity: vi.fn(async () => ({})) }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -779,6 +782,30 @@ describe('REQ-081 process the schedule', () => {
     expect(update.$set.processedAt).toBeInstanceOf(Date);
     expect(res.body.data.schedule).toMatchObject({ status: 'processed', isEditable: false });
     expect(res.body.data.schedule.processedAt).toBeTruthy();
+  });
+
+  it('records the processing in the schedule activity history after saving (REQ-123)', async () => {
+    const res = await request(app)
+      .post(PROCESS_URL)
+      .set('Authorization', coordinator())
+      .send({ version: VERSION });
+    expect(res.status).toBe(200);
+    expect(recordScheduleActivity).toHaveBeenCalledTimes(1);
+    const [entry] = recordScheduleActivity.mock.calls[0];
+    expect(entry.action).toBe('processed');
+    expect(entry.schedule).toMatchObject({ _id: SCHEDULE_ID, status: 'processed' });
+    expect(String(entry.performedBy._id)).toBe(COORDINATOR_ID);
+    expect(AdvisingSchedule.findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      recordScheduleActivity.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not record anything when processing is refused', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    await request(app).post(PROCESS_URL).set('Authorization', coordinator()).send({ version: VERSION });
+    AdvisingSchedule.findOneAndUpdate.mockReturnValueOnce(lean(null)); // lost the race
+    await request(app).post(PROCESS_URL).set('Authorization', coordinator()).send({ version: VERSION });
+    expect(recordScheduleActivity).not.toHaveBeenCalled();
   });
 
   it('after the advising deadline, opens the latest schedule and still lets it be processed', async () => {

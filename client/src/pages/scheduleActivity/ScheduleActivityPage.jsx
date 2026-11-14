@@ -114,7 +114,7 @@ export default function ScheduleActivityPage() {
         title="Schedule activity"
         description="Every time an advising schedule was processed or reopened, recorded automatically."
       />
-      <SectionCard>
+      <SectionCard title="History" description="Newest first. Filter by action or date range.">
         <Stack spacing={2}>
           {values.student && (
             <InlineAlert

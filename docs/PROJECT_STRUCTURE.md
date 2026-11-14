@@ -636,9 +636,9 @@ Request types on the dashboard: group swaps (open, completed), slot-change reque
 | `server/src/services/scheduleActivity.service.js` | `recordScheduleActivity()` (called by processing, REQ-081, and reopening, REQ-082, after saving) and the list. |
 | `server/src/services/dashboard.service.js` | The pending-work summary and students list. |
 | `server/src/routes/schedule-activity.routes.js`, `dashboard.routes.js` | URLs, role checks and Joi validation. |
-| `server/seeds/12-schedule-activity-demo.seed.js` | Demo processed, reopened and processed entries for up to 3 advising schedules. |
+| `server/seeds/18-schedule-activity-demo.seed.js` | Demo history for up to 3 advising schedules, matching each one's status: processed, reopened and processed again for a processed schedule; processed then reopened for a draft. Runs after seed 15, which creates the schedules. |
 | `client/src/pages/dashboard/` | `PendingWorkPage.jsx` (`/pending-work`) and `PendingWorkWidget.jsx` (Coordinator home widget). |
-| `client/src/pages/scheduleActivity/ScheduleActivityPage.jsx` | `/schedule-activity`; `?student=<id>` shows one student's history. |
+| `client/src/pages/scheduleActivity/ScheduleActivityPage.jsx` | `/schedule-activity`; `?student=<id>` shows one student's history, opened from the "View schedule history" button on an advising student's details (`StudentDetailsPage.jsx`, `/students/:id`). |
 | `client/src/areas/pendingWork.jsx`, `scheduleActivity.jsx` | Routes, sidebar links and the home widget. |
 | `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
 

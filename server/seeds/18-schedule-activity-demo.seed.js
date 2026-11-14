@@ -1,15 +1,19 @@
 // REQ-123/124 demo data: processing and reopening history for up to 3 existing advising schedules, so the schedule
 // activity page shows processed and reopened rows with versions, staff snapshots and a reopening reason.
-// Owner: Omar Elhousseiny (seed number 12). Uses existing data only (schedules from the advising seeds, the advisor and
-// coordinator users from 01-users). Safe to run twice: a schedule that already has activity is skipped.
-// Rows are inserted with explicit createdAt values (spread over the last few weeks); the version numbers follow the rule
-// in recordScheduleActivity (processed v1, reopened v2, processed v2).
+// Owner: Omar Elhousseiny. Numbered 18 so it runs after 15-advising-deadline-reminders, which creates the schedules.
+// Uses existing data only (the schedules, the advisor and coordinator users from 01-users). Safe to run twice: a
+// schedule that already has activity is skipped.
+// The history always matches the schedule's current status (version numbers follow recordScheduleActivity):
+//   processed schedule   -> processed v1, reopened v2, processed v2 (it was reopened once and processed again)
+//   any other schedule   -> processed v1, reopened v2 (reopening returned it to draft, REQ-082)
+// Rows are inserted with explicit createdAt values spread over the last few weeks.
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import ScheduleActivity from '../src/models/ScheduleActivity.js';
 import { ADVISING_SCHEDULE_STATUS, ROLES, SCHEDULE_ACTIVITY_ACTIONS } from '../src/config/constants.js';
 
+const NAME = '18-schedule-activity-demo';
 const { PROCESSED, REOPENED } = SCHEDULE_ACTIVITY_ACTIONS;
 const DAY = 24 * 60 * 60 * 1000;
 const REASONS = [
@@ -26,11 +30,11 @@ export default async function seed() {
     User.findOne({ role: ROLES.COORDINATOR }).sort({ createdAt: 1 }).lean(),
   ]);
   if (!advisorUser || !coordinator) {
-    console.log('  12-schedule-activity-demo: no advisor or coordinator user, skipped');
+    console.log(`  ${NAME}: no advisor or coordinator user, skipped`);
     return;
   }
 
-  // Prefer processed schedules, then any others
+  // Prefer processed schedules (they show the full history), then any others
   const processed = await AdvisingSchedule.find({ status: ADVISING_SCHEDULE_STATUS.PROCESSED }).sort({ _id: 1 }).limit(3).lean();
   const others =
     processed.length < 3
@@ -41,7 +45,7 @@ export default async function seed() {
       : [];
   const schedules = [...processed, ...others];
   if (schedules.length === 0) {
-    console.log('  12-schedule-activity-demo: no advising schedules found, skipped');
+    console.log(`  ${NAME}: no advising schedules found, skipped`);
     return;
   }
 
@@ -64,12 +68,15 @@ export default async function seed() {
       const date = new Date(start + days * DAY);
       return { createdAt: date, updatedAt: date };
     };
-    await ScheduleActivity.insertMany([
+    const rows = [
       { ...base, action: PROCESSED, version: 1, ...snapshot(advisor), ...at(0) },
       { ...base, action: REOPENED, version: 2, ...snapshot(coordinator), reason: REASONS[index % REASONS.length], ...at(3) },
-      { ...base, action: PROCESSED, version: 2, ...snapshot(advisor), ...at(5) },
-    ], { timestamps: false }); // keep the explicit createdAt / updatedAt
-    created += 3;
+    ];
+    if (schedule.status === ADVISING_SCHEDULE_STATUS.PROCESSED) {
+      rows.push({ ...base, action: PROCESSED, version: 2, ...snapshot(advisor), ...at(5) });
+    }
+    await ScheduleActivity.insertMany(rows, { timestamps: false }); // keep the explicit createdAt / updatedAt
+    created += rows.length;
   }
-  console.log(`  12-schedule-activity-demo: ${created} activity rows created`);
+  console.log(`  ${NAME}: ${created} activity rows created`);
 }
