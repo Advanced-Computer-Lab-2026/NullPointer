@@ -27,3 +27,12 @@ export const chooseOptionSchema = Joi.object({
     .required()
     .messages({ '*': 'Choose pay now or next installment' }),
 });
+
+// REQ-091, 093: the Stripe Checkout session id of a card payment (sandbox only: "cs_test_...").
+export const confirmCardSchema = Joi.object({
+  sessionId: Joi.string()
+    .pattern(/^cs_test_[A-Za-z0-9]+$/)
+    .max(255)
+    .required()
+    .messages({ '*': 'The card payment reference is missing or not valid' }),
+});

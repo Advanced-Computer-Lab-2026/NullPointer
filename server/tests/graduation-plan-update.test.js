@@ -19,16 +19,20 @@ import {
   OTHER_ADVISOR_ID,
   PLAN_ID,
   SPRING_TERM,
+  TERM_DOCS,
   WINTER_TERM,
   catalogue,
   catalogueCourse,
   chain,
   draftPlan,
+  extraHoursRequest,
+  extraHoursStore,
   id,
   record,
   records,
   student,
   term,
+  termLookup,
   validTerms,
 } from './helpers/graduationPlan.fixtures.js';
 
@@ -46,7 +50,7 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findById: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
-vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 
 const BASE = '/api/graduation-plan-updates';
 
@@ -83,7 +87,7 @@ beforeEach(() => {
     history: [change.$push.history],
   }));
   ExitExamRequest.findOne.mockReturnValue(chain(null));
-  ExtraHoursRequest.findOne.mockReturnValue(chain(null));
+  ExtraHoursRequest.find.mockReturnValue(chain([]));
 });
 
 describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
@@ -364,7 +368,7 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       Course.find.mockReturnValue(
         chain([
           ...catalogue,
-          catalogueCourse('CSEN 811', 6, ALL_SEASONS),
+          catalogueCourse('CSEN 811', 8, ALL_SEASONS),
           catalogueCourse('CSEN 812', 12, ALL_SEASONS),
         ]),
       );
@@ -396,11 +400,11 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       expect(res.body.message).toContain('CSEN 802 must come after its prerequisite CSEN 801');
     });
 
-    it('400 for a Summer above 10 credit hours', async () => {
+    it('400 for a Summer above 12 credit hours', async () => {
       const res = await update([term('Summer', 8, 'CSEN 804', 'CSEN 811')]);
       expect(res.status).toBe(400);
       expect(res.body.message).toContain(
-        'Summer 8 has 11 credit hours, which is above its limit of 10 credit hours',
+        'Summer 8 has 13 credit hours, which is above its limit of 12 credit hours',
       );
     });
 
@@ -421,12 +425,31 @@ describe('PATCH /api/graduation-plan-updates/:id (REQ-104)', () => {
       );
     });
 
-    it('approved extra hours add to the first remaining term only', async () => {
-      ExtraHoursRequest.findOne.mockReturnValue(chain({ totalHours: 3 }));
+    it('approved extra hours add to the term they were requested for, and to no other term', async () => {
+      Term.findOne.mockImplementation(termLookup());
+      ExtraHoursRequest.find.mockImplementation(
+        extraHoursStore([
+          // Paid for Summer 8 (2 hours) and deferred for Summer 8 (5 hours): the largest, 5, counts.
+          extraHoursRequest({ term: TERM_DOCS.summer8, hoursAboveAllowance: 2 }),
+          extraHoursRequest({
+            term: TERM_DOCS.summer8,
+            hoursAboveAllowance: 5,
+            settlementStatus: 'deferred_to_next_installment',
+          }),
+          // Not counted: still waiting for the payment choice.
+          extraHoursRequest({
+            term: TERM_DOCS.winter9,
+            hoursAboveAllowance: 9,
+            settlementStatus: 'awaiting_payment_choice',
+          }),
+        ]),
+      );
 
+      // Summer 8: 13 hours fit in 12 + 5.
       const first = await update([term('Summer', 8, 'CSEN 804', 'CSEN 811')]);
       expect(first.status).toBe(200);
 
+      // Winter 9 has no counted extra hours: 27 hours are above its limit of 24.
       const later = await update([
         term('Winter', 9, 'CSEN 801', 'CSEN 803', 'CSEN 804', 'CSEN 812'),
       ]);

@@ -11,7 +11,7 @@
 //
 // | studentId | Name          | State on the Bachelor project page                       | In the draft editor (Spring 2026/2027)            |
 // | --------- | ------------- | -------------------------------------------------------- | ------------------------------------------------- |
-// | 68-10001  | Hady Mansour  | eligible, no project: pick up to 2 core + 2 humanities  | normal term                                       |
+// | 68-10001  | Hazem Mansour | eligible, no project: pick up to 2 core + 2 humanities  | normal term                                       |
 // | 68-10002  | Rania Fawzy   | project with CSEN 961 + HUMA 1001, request PENDING       | bachelor term: no course can be added yet         |
 // | 68-10003  | Yassin Adly   | project with CSEN 962 + CSEN 1004, request APPROVED      | bachelor term: only CSEN 962 and CSEN 1004        |
 // |           |               | (awaiting the payment choice)                            | (processing waits for the payment choice)         |
@@ -96,8 +96,9 @@ const ENGLISH = [
 export const DEMO_STUDENTS = [
   {
     studentId: '68-10001',
-    fullName: 'Hady Mansour',
-    email: 'hady.mansour@student.guc.edu.eg',
+    // Not "Hady Mansour": that account is a normal student from 05-normal-students-demo.seed.js.
+    fullName: 'Hazem Mansour',
+    email: 'hazem.mansour@student.guc.edu.eg',
     scenario: 'eligible, no project yet: add it with up to 2 core and 2 humanities courses',
   },
   {
@@ -184,6 +185,14 @@ async function ensureStudent({ studentId, fullName }) {
   const user =
     (await User.findOne({ email })) ??
     (await User.create({ email, fullName, role: ROLES.ADVISING_STUDENT, password: env.seedPassword }));
+  // Another seed may already own this email: never reuse a normal student or a second profile.
+  const other = await Student.findOne({ user: user._id }, 'studentId').lean();
+  if (user.role !== ROLES.ADVISING_STUDENT || other) {
+    throw new Error(
+      `${email} already belongs to ${other ? `student ${other.studentId}` : `a ${user.role}`}; ` +
+        `give ${studentId} another email in DEMO_STUDENTS`,
+    );
+  }
   return Student.create({
     user: user._id,
     studentId,

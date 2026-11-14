@@ -10,6 +10,7 @@ import {
   ADVISING_WORKFLOW_STATUSES,
   BLOCKING_STEPS,
   SLOT_TYPE_VALUES,
+  SCHEDULE_ACTIVITY_ACTIONS,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { pendingSlotChangeBlockers } from './slotChangeRequest.service.js';
@@ -17,6 +18,7 @@ import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js'
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
 import { extraHoursProcessingBlockers } from './extraHours.service.js';
+import { recordScheduleActivity } from './scheduleActivity.service.js';
 import {
   bachelorAddProblem,
   bachelorTermIssues,
@@ -661,6 +663,8 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
+  // REQ-123: the history entry is written after the save; it never throws, so it cannot undo the processing
+  await recordScheduleActivity({ schedule: saved, action: SCHEDULE_ACTIVITY_ACTIONS.PROCESSED, performedBy: viewer });
   return presentDraft(student, term, saved, {
     ...catalogue,
     blockers: await processingBlockers(saved, student, catalogue),

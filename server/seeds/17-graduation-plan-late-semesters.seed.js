@@ -29,14 +29,15 @@
 //   node seeds/17-graduation-plan-late-semesters.seed.js --cleanup         removes ONLY what this seed made
 import { env } from '../src/config/env.js';
 import { connectDB, disconnectDB } from '../src/config/db.js';
-import {
-  CREDIT_HOUR_LIMITS,
-  EXIT_EXAM_STATUS,
-  EXTRA_HOURS_DECISION,
-  EXTRA_HOURS_RATES,
-  ROLES,
-} from '../src/config/constants.js';
+import { EXIT_EXAM_STATUS, ROLES, SETTLEMENT_STATUS } from '../src/config/constants.js';
 import { allowedCreditHours } from '../src/services/creditRules.service.js';
+import { academicTermsOf } from '../src/services/graduationPlan.service.js';
+import { remainingTerms } from '../src/services/graduationPlanRules.js';
+import {
+  createExtraHoursRequest,
+  ensurePlanTermDoc,
+  removePlanTermDocs,
+} from './planExtraHours.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import User from '../src/models/User.js';
@@ -224,50 +225,28 @@ async function ensureExitExam(studentId, advisorUser, coordinator, courseCode) {
   );
 }
 
-// The approved extra-hours request of one student (REQ-083 to 087) for one catalogue course, in the latest term, with
-// no settlement yet. The plan adds its hours to the first term (graduating within a year, so it counts).
+// The approved, PAID extra-hours request of one student (REQ-083 to 087) for one catalogue course. The plan adds its
+// hours above the allowance (the course's hours) to the limit of the term the request is for: here the first term of
+// the student's plan (see planExtraHours.js for the Term document of that plan term).
 async function ensureExtraHours(studentId, student, advisorUser, coordinator, course) {
-  const term = await Term.findOne().sort({ termStart: -1 }).lean();
-  if (!term) throw new Error('Late semesters demo: an academic term is needed for the extra-hours request');
+  const latest = await Term.findOne().sort({ termStart: -1 }).lean();
+  if (!latest) throw new Error('Late semesters demo: an academic term is needed for the extra-hours request');
   const hours = course.creditHours;
-  const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
-  const asked = new Date('2026-10-12T10:00:00+03:00');
-  const decided = new Date('2026-10-14T12:00:00+03:00');
-  const responseNote = 'Approved: the student graduates within a year.';
-  await ExtraHoursRequest.deleteMany({ student: studentId, term: { $ne: term._id } });
-  await ExtraHoursRequest.updateOne(
-    { student: studentId, term: term._id, status: EXTRA_HOURS_DECISION.APPROVED },
-    {
-      $set: {
-        requestedBy: advisorUser._id,
-        courses: [
-          { course: course._id, courseCode: course.code, hours, isRepeat: false, rate, subtotal: hours * rate },
-        ],
-        totalHours: hours,
-        totalCost: hours * rate,
-        eligibility: {
-          notOnProbation: true,
-          graduatingWithinYear: true,
-          allowance: allowedCreditHours(student),
-          scheduledHours: 0,
-          otherExtraHours: 0,
-          projectedHours: hours,
-          maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
-          hoursAboveAllowance: hours,
-          hoursAboveAllowanceLimit: null,
-          passed: true,
-        },
-        decidedBy: coordinator._id,
-        decidedAt: decided,
-        responseNote,
-        history: [
-          { status: EXTRA_HOURS_DECISION.PENDING, by: advisorUser._id, at: asked, note: 'Extra hours' },
-          { status: EXTRA_HOURS_DECISION.APPROVED, by: coordinator._id, at: decided, note: responseNote },
-        ],
-      },
-    },
-    { upsert: true },
-  );
+  const planTerms = remainingTerms(student.currentSemester, latest.season);
+  const [firstAcademicTerm] = academicTermsOf(planTerms, latest);
+  const term = await ensurePlanTermDoc(firstAcademicTerm);
+
+  await ExtraHoursRequest.deleteMany({ student: studentId });
+  await createExtraHoursRequest({
+    studentId,
+    allowance: allowedCreditHours(student),
+    term,
+    course,
+    advisorUser,
+    coordinator,
+    hoursAboveAllowance: hours,
+    settlementStatus: SETTLEMENT_STATUS.PAID,
+  });
   return hours;
 }
 
@@ -291,7 +270,7 @@ async function applySeason(season) {
 }
 
 // The student with this ID. A student that already exists keeps its ID and is updated to the values here.
-async function ensureStudent(spec, facts, advisorUser) {
+export async function ensureStudent(spec, facts, advisorUser) {
   const fields = {
     major: 'CS',
     currentSemester: spec.currentSemester,
@@ -321,7 +300,7 @@ async function ensureStudent(spec, facts, advisorUser) {
 }
 
 // Opens the advisor assignment (history is append-only: another open one is closed, never deleted).
-async function ensureAssignment(studentId, advisor, coordinator) {
+export async function ensureAssignment(studentId, advisor, coordinator) {
   await AdvisorAssignment.updateMany(
     { student: studentId, unassignedAt: null, advisor: { $ne: advisor._id } },
     { $set: { unassignedAt: new Date() } },
@@ -342,7 +321,7 @@ async function ensureAssignment(studentId, advisor, coordinator) {
 
 // Writes the records of one student, updating the ones that exist, and removes records of this student that are no
 // longer in the list.
-async function ensureRecords(studentId, rows, courseIds) {
+export async function ensureRecords(studentId, rows, courseIds) {
   for (const row of rows) {
     const { courseCode, academicYear, season, sitting, grade, gradePoint, ...rest } = row;
     const update = { $set: { ...rest, course: courseIds.get(courseCode) } };
@@ -443,6 +422,8 @@ export async function cleanup() {
   const removed = await Student.deleteMany({ _id: { $in: studentIds } });
   await User.deleteMany({ _id: { $in: userIds }, role: ROLES.ADVISING_STUDENT });
   const terms = await applySeason('Spring');
+  const standIns = await removePlanTermDocs(); // the stand-in Term documents made for extra hours (planExtraHours.js)
+  if (standIns) terms.push(`removed ${standIns} stand-in Term documents`);
 
   console.log(
     `  late semesters demo removed: ${removed.deletedCount} students${terms.length ? `; ${terms.join(', ')}` : ''}`,
