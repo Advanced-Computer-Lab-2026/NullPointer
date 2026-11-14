@@ -4,11 +4,14 @@ import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
 import { checkPlanTerms } from './graduationPlanRules.js';
 import {
+  ALREADY_SUBMITTED,
   NOT_A_DRAFT,
   blockedMessage,
   findApprovedExitExam,
   plannedTermsFor,
 } from './graduationPlan.service.js';
+
+const DUPLICATE_KEY = 11000; // MongoDB's error code when a unique index refuses a write
 
 // REQ-107: submit a finalized graduation plan, with or without a saved draft. The terms the advisor sends are checked
 // with every REQ-103 rule (every remaining course placed, seasons, prerequisite order, credit-hour limits, no
@@ -75,32 +78,39 @@ export async function submitGraduationPlan(
     status: GRADUATION_PLAN_STATUS.DRAFT,
   }).lean();
 
-  if (draft) {
-    // The status is part of the filter: if the draft was submitted or deleted a moment ago, nothing is changed.
-    const submitted = await GraduationPlan.findOneAndUpdate(
-      { _id: draft._id, advisor: viewer._id, status: GRADUATION_PLAN_STATUS.DRAFT },
-      {
-        $set: {
-          terms,
-          status: GRADUATION_PLAN_STATUS.SUBMITTED,
-          submittedAt: now,
-          exitExamRequest,
+  try {
+    if (draft) {
+      // The status is part of the filter: if the draft was submitted or deleted a moment ago, nothing is changed.
+      const submitted = await GraduationPlan.findOneAndUpdate(
+        { _id: draft._id, advisor: viewer._id, status: GRADUATION_PLAN_STATUS.DRAFT },
+        {
+          $set: {
+            terms,
+            status: GRADUATION_PLAN_STATUS.SUBMITTED,
+            submittedAt: now,
+            exitExamRequest,
+          },
+          $push: { history: historyEntry },
         },
-        $push: { history: historyEntry },
-      },
-      { new: true, runValidators: true },
-    );
-    if (!submitted) throw ApiError.conflict(NOT_A_DRAFT);
-    return submitted;
-  }
+        { new: true, runValidators: true },
+      );
+      if (!submitted) throw ApiError.conflict(NOT_A_DRAFT);
+      return submitted;
+    }
 
-  return GraduationPlan.create({
-    student: student._id,
-    advisor: viewer._id,
-    status: GRADUATION_PLAN_STATUS.SUBMITTED,
-    submittedAt: now,
-    terms,
-    exitExamRequest,
-    history: [historyEntry],
-  });
+    return await GraduationPlan.create({
+      student: student._id,
+      advisor: viewer._id,
+      status: GRADUATION_PLAN_STATUS.SUBMITTED,
+      submittedAt: now,
+      terms,
+      exitExamRequest,
+      history: [historyEntry],
+    });
+  } catch (error) {
+    // Two submits at the same moment both passed the check above: the unique index on submitted plans refuses the
+    // second one.
+    if (error?.code === DUPLICATE_KEY) throw ApiError.conflict(ALREADY_SUBMITTED);
+    throw error;
+  }
 }

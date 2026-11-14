@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { friendlyError } from '../../utils/friendlyError';
+import { GRADUATION_PLAN_STATUS } from '../../utils/constants';
 import { getAcademicHistory } from '../../api/academicHistory';
 import DeleteDraftButton from './DeleteDraftButton';
 import {
@@ -100,7 +101,7 @@ export default function NewGraduationPlanPage() {
   const [studentId, setStudentId] = useState(urlStudentId ?? searchParams.get('student') ?? '');
   const [fieldErrors, setFieldErrors] = useState({});
   const [loadError, setLoadError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(urlStudentId)); // a student in the URL is loaded at once
   // { studentName, currentSemester, remainingCourses, remainingNote, exitExam, plannedTerms }
   const [history, setHistory] = useState(null);
   const [choices, setChoices] = useState({}); // course code -> term key ('' = not assigned)
@@ -123,6 +124,7 @@ export default function NewGraduationPlanPage() {
     setFoundEarlier(false);
     setEditing(false);
     setProblems([]);
+    setSubmitError('');
     setLoadError('');
     setFieldErrors({});
   };
@@ -134,15 +136,54 @@ export default function NewGraduationPlanPage() {
     setFoundEarlier(false);
     setChoices({});
     setProblems([]);
+    setSubmitError('');
   };
 
   // Step 1: the student's remaining courses (REQ-054), remaining terms with their limits, the approved exit exam and
   // the draft this advisor saved earlier, if any.
-  const loadStudent = useCallback(async (value) => {
+  // fetchStudent only sets state in the callbacks of the requests (once the answers are back), so the effect below can
+  // call it directly.
+  const fetchStudent = useCallback(
+    (ref) =>
+      Promise.all([
+        getAcademicHistory(ref),
+        getPlanTerms(ref),
+        getApprovedExitExam(ref),
+        getDraftGraduationPlan(ref),
+      ])
+        .then(([data, plannedTerms, exitExam, saved]) => {
+          const remainingCourses = data.remainingCourses ?? [];
+          setHistory({
+            studentName: data.student?.fullName ?? ref,
+            currentSemester: data.student?.currentSemester ?? null,
+            remainingCourses,
+            remainingNote: data.remainingNote ?? null,
+            exitExam,
+            plannedTerms: plannedTerms ?? [],
+          });
+          setChoices(choicesFromDraft(saved, remainingCourses, plannedTerms ?? [], exitExam));
+          setDraft(saved);
+          setFoundEarlier(Boolean(saved));
+          setEditing(false);
+          setProblems([]);
+          setSubmitError('');
+          setLoadError('');
+        })
+        .catch((error) => {
+          setHistory(null);
+          setDraft(null);
+          setLoadError(friendlyError(error));
+        })
+        .finally(() => setLoading(false)),
+    [],
+  );
+
+  // Clears what was shown, then loads the student (the Student ID step, and Retry).
+  const loadStudent = (value) => {
     const ref = value.trim();
     if (!ref) {
       setFieldErrors({ studentId: 'Enter the ID of the student to plan for' });
-      return;
+      return undefined;
     }
     setLoading(true);
     setLoadError('');
@@ -151,32 +192,9 @@ export default function NewGraduationPlanPage() {
     setDraft(null);
     setFoundEarlier(false);
     setProblems([]);
-    try {
-      const [data, plannedTerms, exitExam, saved] = await Promise.all([
-        getAcademicHistory(ref),
-        getPlanTerms(ref),
-        getApprovedExitExam(ref),
-        getDraftGraduationPlan(ref),
-      ]);
-      const remainingCourses = data.remainingCourses ?? [];
-      setHistory({
-        studentName: data.student?.fullName ?? ref,
-        currentSemester: data.student?.currentSemester ?? null,
-        remainingCourses,
-        remainingNote: data.remainingNote ?? null,
-        exitExam,
-        plannedTerms: plannedTerms ?? [],
-      });
-      setChoices(choicesFromDraft(saved, remainingCourses, plannedTerms ?? [], exitExam));
-      setDraft(saved);
-      setFoundEarlier(Boolean(saved));
-    } catch (error) {
-      setHistory(null);
-      setLoadError(friendlyError(error));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setSubmitError('');
+    return fetchStudent(ref);
+  };
 
   // The "Go to graduation plan" button of the Student ID step.
   const loadCourses = (event) => {
@@ -186,9 +204,10 @@ export default function NewGraduationPlanPage() {
 
   // With the student in the URL there is no Student ID step: load that student as if the ID had been typed and
   // "Go to graduation plan" pressed.
+  // `loading` starts true in that case, so nothing needs resetting before the answers arrive.
   useEffect(() => {
-    if (urlStudentId) loadStudent(urlStudentId);
-  }, [urlStudentId, loadStudent]);
+    if (urlStudentId) fetchStudent(urlStudentId);
+  }, [urlStudentId, fetchStudent]);
 
   const remaining = history?.remainingCourses ?? [];
   const plannedTerms = history?.plannedTerms ?? [];
@@ -204,6 +223,7 @@ export default function NewGraduationPlanPage() {
   const chooseTerm = (code, key) => {
     setChoices((current) => ({ ...current, [code]: key }));
     setProblems([]);
+    setSubmitError(''); // the refusal was about the choices before this change
   };
 
   // Courses of the saved draft that are not remaining any more (for example passed since), or that sit in a term that
@@ -373,8 +393,8 @@ export default function NewGraduationPlanPage() {
   // A submitted plan is shown read-only: it cannot be changed, deleted or submitted again.
   // An accepted plan (of any advisor) closes the student: no plan can be created or submitted for them, so the page only
   // shows that plan, with no Create, Save, Submit, Update or Delete button.
-  const isSubmitted = draft?.status === 'submitted';
-  const isAccepted = draft?.status === 'accepted';
+  const isSubmitted = draft?.status === GRADUATION_PLAN_STATUS.SUBMITTED;
+  const isAccepted = draft?.status === GRADUATION_PLAN_STATUS.ACCEPTED;
   const isClosed = isSubmitted || isAccepted;
   const updating = Boolean(draft) && !isClosed;
   const canPlan = Boolean(history) && remaining.length > 0 && plannedTerms.length > 0;
@@ -385,6 +405,14 @@ export default function NewGraduationPlanPage() {
   let mainLabel = 'Save changes';
   if (!editing) mainLabel = draft ? 'Update plan' : 'Create plan';
   else if (!draft) mainLabel = 'Save as draft';
+
+  // Closes the panel without saving: the choices go back to what was saved (nothing chosen for a new plan).
+  const cancelEditing = () => {
+    setChoices(draft ? choicesFromDraft(draft, remaining, plannedTerms, exitExam) : {});
+    setProblems([]);
+    setSubmitError('');
+    setEditing(false);
+  };
 
   return (
     <PageContainer>
@@ -528,6 +556,9 @@ export default function NewGraduationPlanPage() {
                   title="Assign the remaining courses"
                   actions={
                     <Stack direction="row" spacing={1.5}>
+                      <Button onClick={cancelEditing} disabled={saving || submitting}>
+                        Cancel
+                      </Button>
                       <Button
                         type="submit"
                         variant="contained"

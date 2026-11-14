@@ -223,6 +223,23 @@ describe('POST /api/graduation-plan-submits (REQ-107)', () => {
       });
     });
 
+    it('409 when a second submit at the same moment hits the unique index (no draft)', async () => {
+      GraduationPlan.create.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+      const res = await submit();
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('You already submitted a graduation plan for this student');
+    });
+
+    it('409 when a second submit at the same moment hits the unique index (from a draft)', async () => {
+      plansOf({ draft: draftPlan });
+      GraduationPlan.findOneAndUpdate.mockRejectedValue(
+        Object.assign(new Error('E11000'), { code: 11000 }),
+      );
+      const res = await submit();
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('You already submitted a graduation plan for this student');
+    });
+
     it('a submitted plan of another advisor does not block: the plan is submitted', async () => {
       const res = await submit(validTerms, {}, login(ROLES.ADVISOR, OTHER_ADVISOR_ID));
       expect(res.status).toBe(200);

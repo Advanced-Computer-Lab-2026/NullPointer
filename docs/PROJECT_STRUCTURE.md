@@ -467,7 +467,7 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then `node 
 
 | Path | What it is |
 | --- | --- |
-| `server/src/models/GraduationPlan.js` | The plan: student, advisor, status, terms (`order`, `season`, `semester`, `courseCodes`, `creditHours`), linked exit exam, history; one draft per advisor and student. |
+| `server/src/models/GraduationPlan.js` | The plan: student, advisor, status, terms (`order`, `season`, `semester`, `courseCodes`, `creditHours`), linked exit exam, history; one draft and one submitted plan per advisor and student (partial unique indexes; a second submit at the same moment gets 409). |
 | `server/src/models/ExitExamRequest.js` | The exit exam request (model only for now; REQ-108 and 109 add the endpoints). REQ-103 reads an approved one. |
 | `server/src/routes/graduation-plans.routes.js` | The three reads above (terms, exit exam, draft). |
 | `server/src/routes/graduation-plan-drafts.routes.js` | `POST` (create) and the Joi term schema shared with the update route. |

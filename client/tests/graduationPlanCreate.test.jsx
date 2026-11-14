@@ -178,7 +178,7 @@ describe('the plan page before "Create plan" is pressed', () => {
 });
 
 describe('"Create plan" opens the assign panel', () => {
-  it('only opens it: nothing is saved, and the button becomes "Save as draft" with no Cancel beside it', async () => {
+  it('only opens it: nothing is saved, and the button becomes "Save as draft" with a Cancel beside it', async () => {
     renderPage();
     await loadCourses();
     await openCreate();
@@ -187,8 +187,9 @@ describe('"Create plan" opens the assign panel', () => {
     expect(screen.getByText('Assign the remaining courses')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create plan' })).toBeNull();
-    // The only Cancel left is the one of the student form.
-    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+    // The Cancel of the student form, and the Cancel of the panel.
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(2);
+    expectInAssignCard('Cancel');
   });
 
   it('puts the buttons in the "Assign the remaining courses" card', async () => {

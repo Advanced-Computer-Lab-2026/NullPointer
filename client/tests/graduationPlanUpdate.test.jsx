@@ -98,8 +98,9 @@ describe('opening a saved draft', () => {
 
     expect(screen.queryByRole('button', { name: 'Update plan' })).toBeNull();
     expectInAssignCard('Save changes');
-    // No Cancel beside it: the only Cancel left is the one of the student form.
-    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+    // A Cancel beside it closes the panel without saving (the other Cancel is the one of the student form).
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(2);
+    expectInAssignCard('Cancel');
   });
 
   it('shows the credit hours of the saved terms against their limits once the panel is open', async () => {

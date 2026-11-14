@@ -71,6 +71,10 @@ async function expectSubmittedCard() {
 
 const submitButton = () => screen.getByRole('button', { name: 'Submit plan' });
 
+// The Cancel of the assign panel. The Student ID card above it has its own Cancel (back to Home), so the panel's is the
+// last one on the page.
+const panelCancel = () => screen.getAllByRole('button', { name: 'Cancel' }).at(-1);
+
 const openDialog = () => {
   fireEvent.click(submitButton());
   return screen.findByRole('dialog');
@@ -126,6 +130,43 @@ describe('where the "Submit plan" button is', () => {
 
     expectInAssignCard('Save changes', 'Submit plan');
     expect(screen.getAllByRole('button', { name: 'Submit plan' })).toHaveLength(1);
+  });
+});
+
+describe('Cancel on the panel', () => {
+  it('closes the panel of a new plan without saving or submitting, and the choices are dropped', async () => {
+    getDraftGraduationPlan.mockResolvedValue(null);
+    renderWithHome();
+    await loadCourses();
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+
+    fireEvent.click(panelCancel());
+
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(screen.getByText('No graduation plan yet')).toBeTruthy();
+    expect(createGraduationPlan).not.toHaveBeenCalled();
+    expect(submitGraduationPlan).not.toHaveBeenCalled();
+    await openCreate();
+    expect(screen.getByRole('combobox', { name: 'Term for CSEN 801' }).textContent).not.toBe(
+      'Winter 9',
+    );
+  });
+
+  it('closes the panel of a saved draft and puts back the saved terms', async () => {
+    renderWithHome();
+    await loadCourses();
+    await openUpdate();
+    assign('CSEN 801', 'Spring 10');
+
+    fireEvent.click(panelCancel());
+
+    expect(screen.queryByText('Assign the remaining courses')).toBeNull();
+    expect(updateGraduationPlan).not.toHaveBeenCalled();
+    await openUpdate();
+    expect(screen.getByRole('combobox', { name: 'Term for CSEN 801' }).textContent).toBe(
+      'Winter 9',
+    );
   });
 });
 
@@ -314,6 +355,26 @@ describe('submitting from the saved draft card', () => {
     expect(screen.getByRole('combobox', { name: 'Term for CSEN 801' }).textContent).toBe(
       'Winter 9',
     );
+  });
+
+  it('hides the message of the server once a term is changed', async () => {
+    getDraftGraduationPlan.mockResolvedValue(null);
+    submitGraduationPlan.mockRejectedValue(
+      serverError(
+        'Cannot save the plan: these remaining courses are not assigned to a term: CSEN 803',
+        400,
+      ),
+    );
+    renderWithHome();
+    await loadCourses();
+    await openCreate();
+    assign('CSEN 801', 'Winter 9');
+    confirm(await openDialog());
+    expect(await screen.findByText('The plan could not be submitted')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    assign('CSEN 802', 'Spring 10');
+    expect(screen.queryByText('The plan could not be submitted')).toBeNull();
   });
 
   it('disables the buttons of the card while sending, so it cannot be sent twice', async () => {

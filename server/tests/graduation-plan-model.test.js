@@ -110,11 +110,22 @@ describe('the GraduationPlan schema', () => {
   it('allows only one draft for each student and advisor: a partial unique index on drafts', () => {
     const index = GraduationPlan.schema
       .indexes()
-      .find(([fields]) => fields.student === 1 && fields.advisor === 1);
+      .find(([, options]) => options.partialFilterExpression?.status === 'draft');
 
     expect(index).toBeDefined();
-    const [, options] = index;
+    const [fields, options] = index;
+    expect(fields).toEqual({ student: 1, advisor: 1 });
     expect(options.unique).toBe(true);
-    expect(options.partialFilterExpression).toEqual({ status: 'draft' });
+  });
+
+  it('allows only one submitted plan for each advisor and student: a partial unique index on submitted plans', () => {
+    const index = GraduationPlan.schema
+      .indexes()
+      .find(([, options]) => options.partialFilterExpression?.status === 'submitted');
+
+    expect(index).toBeDefined();
+    const [fields, options] = index;
+    expect(fields).toEqual({ advisor: 1, student: 1 });
+    expect(options.unique).toBe(true);
   });
 });

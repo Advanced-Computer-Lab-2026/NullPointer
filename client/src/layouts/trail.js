@@ -44,9 +44,7 @@ export function buildTrail(pathname, items, from, currentLabel) {
 
   const ancestorPath = activeNavPath(path, items);
   const ancestor = ancestorPath ? items.find((item) => item.path === ancestorPath) : null;
-  const parent = ancestor
-    ? { label: ancestor.label, to: ancestor.path }
-    : { label: 'Home', to: '/' };
+  const parent = ancestor ? { label: ancestor.label, to: ancestor.path } : { label: 'Home', to: '/' };
 
   // The current page is named by its last URL segment; an id at the end becomes "Details" (".../65f0.../draft" -> "Draft").
   const last = path.split('/').filter(Boolean).pop() ?? '';
