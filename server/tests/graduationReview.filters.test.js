@@ -90,6 +90,49 @@ describe('REQ-112 search', () => {
     await listGraduationReviews(advisor, { q: '67' });
     expect(GraduationPlan.find.mock.calls[0][0].advisor).toBe('a1');
   });
+
+  it('finds an advisor by part of their name or of their GUC email', async () => {
+    const advisors = [
+      { _id: 'a7', fullName: 'Omar Fathy', email: 'omar.fathy@guc.edu.eg', role: ROLES.ADVISOR },
+      { _id: 'a8', fullName: 'Hana Adel', email: 'advisor1@guc.edu.eg', role: ROLES.ADVISOR },
+    ];
+    // The User mock applies the real query: role, then fullName or email against the search pattern.
+    const matching = (filter) =>
+      advisors.filter(
+        (user) => user.role === filter.role && filter.$or.some((clause) => Object.entries(clause).every(([key, re]) => re.test(user[key]))),
+      );
+
+    User.find.mockImplementation((filter) => query(matching(filter)));
+    await listGraduationReviews(coordinator, { q: 'fathy' });
+    expect(GraduationPlan.find.mock.calls[0][0].$or[1]).toEqual({ advisor: { $in: ['a7'] } });
+
+    await listGraduationReviews(coordinator, { q: 'ADVISOR1@guc' });
+    expect(GraduationPlan.find.mock.calls[1][0].$or[1]).toEqual({ advisor: { $in: ['a8'] } });
+
+    await listGraduationReviews(coordinator, { q: 'nobody' });
+    expect(GraduationPlan.find.mock.calls[2][0].$or).toEqual([{ student: { $in: [] } }, { advisor: { $in: [] } }]);
+  });
+});
+
+describe('Coordinator-only filters', () => {
+  it('ignores the search and the dates for an advisor', async () => {
+    await listGraduationReviews(advisor, { q: '67', submittedFrom: '2026-10-01T00:00:00.000Z', status: 'submitted' });
+    expect(Student.find).not.toHaveBeenCalled();
+    expect(User.find).not.toHaveBeenCalled();
+    expect(GraduationPlan.find).toHaveBeenCalledWith({ status: 'submitted', advisor: 'a1' });
+  });
+
+  it('refuses an end date before the start date', async () => {
+    await expect(
+      listGraduationReviews(coordinator, { submittedFrom: '2026-10-31T00:00:00.000Z', submittedTo: '2026-10-01T00:00:00.000Z' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(GraduationPlan.find).not.toHaveBeenCalled();
+  });
+
+  it('accepts a range of a single day', async () => {
+    await listGraduationReviews(coordinator, { submittedFrom: '2026-10-01T00:00:00.000Z', submittedTo: '2026-10-01T23:59:59.999Z' });
+    expect(GraduationPlan.find).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('listReviewAdvisors', () => {

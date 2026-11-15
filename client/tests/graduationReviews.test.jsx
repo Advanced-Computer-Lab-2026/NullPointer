@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GraduationReviewsPage from '../src/pages/graduationReviews/GraduationReviewsPage';
 import GraduationReviewDetailsPage from '../src/pages/graduationReviews/GraduationReviewDetailsPage';
@@ -17,7 +18,7 @@ const plan = {
   updatedAt: '2026-11-10T10:00:00Z',
   terms: [{ order: 1 }, { order: 2 }],
   student: { studentId: '67-10001', user: { fullName: 'Sara Ali' } },
-  advisor: { fullName: 'Dr Omar' },
+  advisor: { fullName: 'Dr Omar', email: 'omar.fathy@guc.edu.eg' },
 };
 
 const renderPage = () =>
@@ -59,6 +60,7 @@ describe('GraduationReviewsPage', () => {
     const row = (await screen.findByText('Sara Ali')).closest('tr');
     expect(within(row).getByText('67-10001')).toBeTruthy();
     expect(within(row).getByText('Dr Omar')).toBeTruthy();
+    expect(within(row).getByText('omar.fathy@guc.edu.eg')).toBeTruthy(); // the email under the advisor's name
     expect(within(row).getByText('Submitted')).toBeTruthy();
     expect(within(row).getByText('9 Nov 2026')).toBeTruthy();
   });
@@ -155,7 +157,8 @@ describe('GraduationReviewsPage filters and search (REQ-111, REQ-112)', () => {
     expect(getGraduationReviewAdvisors).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Advisor')).toBeNull();
     expect(screen.queryByLabelText('Search by student ID, advisor name or email')).toBeNull();
-    expect(screen.queryByLabelText('Submitted')).toBeNull();
+    expect(screen.queryByLabelText('Submitted from')).toBeNull();
+    expect(screen.queryByLabelText('Submitted to')).toBeNull();
   });
 
   it('hides the advisor filter when the advisor list cannot be loaded', async () => {
@@ -165,11 +168,41 @@ describe('GraduationReviewsPage filters and search (REQ-111, REQ-112)', () => {
     expect(screen.queryByLabelText('Advisor')).toBeNull();
   });
 
-  it('filters by submission date', async () => {
+  it('filters by a submission date range covering the whole first and last day', async () => {
     renderPage();
     await screen.findByText('Sara Ali');
-    fireEvent.mouseDown(screen.getByLabelText('Submitted'));
-    fireEvent.click(screen.getByRole('option', { name: 'Last 30 days' }));
-    await waitFor(() => expect(typeof lastParams().submittedFrom).toBe('string'));
+    fireEvent.change(screen.getByLabelText('Submitted from'), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText('Submitted to'), { target: { value: '2026-10-31' } });
+    await waitFor(() => expect(lastParams().submittedTo).toBeDefined());
+    expect(lastParams().submittedFrom).toBe(dayjs('2026-10-01').startOf('day').toISOString());
+    expect(lastParams().submittedTo).toBe(dayjs('2026-10-31').endOf('day').toISOString());
+  });
+
+  it('warns about an end date before the start date and does not load', async () => {
+    renderPage();
+    await screen.findByText('Sara Ali');
+    const calls = getGraduationReviews.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Submitted to'), { target: { value: '2026-10-01' } });
+    await waitFor(() => expect(getGraduationReviews.mock.calls.length).toBe(calls + 1));
+    fireEvent.change(screen.getByLabelText('Submitted from'), { target: { value: '2026-10-31' } });
+    expect(await screen.findByText(/The end date is before the start date/)).toBeTruthy();
+    expect(getGraduationReviews.mock.calls.length).toBe(calls + 1);
+    expect(screen.queryByText('Sara Ali')).toBeNull();
+  });
+
+  it('keeps the newest answer when an older request finishes last', async () => {
+    let finishOld;
+    getGraduationReviews
+      .mockResolvedValueOnce({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } })
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
+      .mockResolvedValueOnce({ items: [], meta: { page: 1, pages: 0, total: 0, limit: 20 } });
+    renderPage();
+    await screen.findByText('Sara Ali');
+    fireEvent.change(screen.getByLabelText('Submitted from'), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText('Submitted from'), { target: { value: '2026-10-02' } });
+    expect(await screen.findByText('No graduation plans')).toBeTruthy();
+    finishOld({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText('Sara Ali')).toBeNull();
   });
 });

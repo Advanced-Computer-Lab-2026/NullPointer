@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GRADUATION_PLAN_STATUS } from '../src/config/constants.js';
-import seed, { REVIEW_STUDENTS, buildPlanTerms } from '../seeds/20-graduationReview-demo.seed.js';
+import seed, { REVIEW_STUDENTS, buildPlanTerms, planFor } from '../seeds/20-graduationReview-demo.seed.js';
 
 // REQ-110 demo seed: opt-in, its own students, and plans that pass the REQ-103/107 rules.
 const course = (code, creditHours, offeringSeasons, prerequisites = []) => ({ code, creditHours, offeringSeasons, prerequisites });
@@ -26,6 +26,23 @@ describe('20-graduationReview-demo seed', () => {
     const statuses = new Set(REVIEW_STUDENTS.map(({ status }) => status));
     expect(statuses).toEqual(new Set(Object.values(GRADUATION_PLAN_STATUS)));
     expect(new Set(REVIEW_STUDENTS.map(({ advisor }) => advisor)).size).toBe(2);
+  });
+
+  it('submits the plans on different days, so the REQ-111 date range tells them apart', () => {
+    const now = Date.parse('2026-11-15T12:00:00.000Z');
+    const advisorUser = { _id: 'a1' };
+    const coordinator = { _id: 'c1' };
+    const plans = REVIEW_STUDENTS.map((spec) => planFor(spec, spec.studentId, advisorUser, coordinator, [], now));
+    const days = plans
+      .filter((plan) => plan.status !== GRADUATION_PLAN_STATUS.DRAFT)
+      .map((plan) => Math.round((now - plan.submittedAt.getTime()) / (24 * 60 * 60 * 1000)));
+    expect(days).toEqual([3, 20, 60]);
+
+    const draft = plans.find((plan) => plan.status === GRADUATION_PLAN_STATUS.DRAFT);
+    expect(draft.submittedAt).toBeUndefined();
+    const accepted = plans.find((plan) => plan.status === GRADUATION_PLAN_STATUS.ACCEPTED);
+    expect(accepted.decidedAt.getTime()).toBeGreaterThan(accepted.submittedAt.getTime());
+    expect(accepted.history.map(({ status }) => status)).toEqual([GRADUATION_PLAN_STATUS.SUBMITTED, GRADUATION_PLAN_STATUS.ACCEPTED]);
   });
 
   it('places courses in their offering season, never one with a prerequisite, and counts the hours', () => {

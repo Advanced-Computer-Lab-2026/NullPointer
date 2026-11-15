@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildMeta, paginate } from '../utils/pagination.js';
+import { escapeRegex } from '../utils/escapeRegex.js';
 
 const PLAN_POPULATE = [
   { path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName email' } },
@@ -12,8 +13,6 @@ const PLAN_POPULATE = [
 
 // The details page also names who made each history entry.
 const DETAILS_POPULATE = [...PLAN_POPULATE, { path: 'history.by', select: 'fullName' }];
-
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // REQ-112: plans of the students whose student ID contains the text, or of the advisors whose name or GUC email does.
 async function searchClause(text) {
@@ -30,7 +29,9 @@ async function searchClause(text) {
 }
 
 // REQ-110, 111, 112: submitted and accepted plans only. A draft is never shown here (it belongs to its advisor's draft pages).
-// A Coordinator sees every plan and can filter by status, advisor and submission date and search; an Advisor sees only their own.
+// A Coordinator sees every plan and can filter by status, advisor and submission date and search (REQ-111, 112 are
+// Coordinator stories). An Advisor sees only their own plans, filtered by status; their advisor, date and search
+// parameters are ignored, the same way the Coordinator-only controls are hidden on the page.
 export async function listGraduationReviews(
   viewer,
   { page = 1, limit = 20, status, advisor, q, submittedFrom, submittedTo } = {},
@@ -43,13 +44,21 @@ export async function listGraduationReviews(
   }
 
   const filter = { status: status || { $ne: GRADUATION_PLAN_STATUS.DRAFT } };
-  if (viewer.role === ROLES.ADVISOR) filter.advisor = viewer._id;
-  else if (advisor) filter.advisor = advisor;
+  if (viewer.role === ROLES.ADVISOR) {
+    filter.advisor = viewer._id;
+    return paginate(GraduationPlan, filter, { page, limit, sort: { updatedAt: -1 }, populate: PLAN_POPULATE });
+  }
 
+  if (advisor) filter.advisor = advisor;
   if (submittedFrom || submittedTo) {
+    const from = submittedFrom ? new Date(submittedFrom) : null;
+    const to = submittedTo ? new Date(submittedTo) : null;
+    if (from && to && to < from) {
+      throw ApiError.badRequest('The end date is before the start date. Change one of them and try again.');
+    }
     filter.submittedAt = {};
-    if (submittedFrom) filter.submittedAt.$gte = new Date(submittedFrom);
-    if (submittedTo) filter.submittedAt.$lte = new Date(submittedTo);
+    if (from) filter.submittedAt.$gte = from;
+    if (to) filter.submittedAt.$lte = to;
   }
   if (q?.trim()) Object.assign(filter, await searchClause(q));
 

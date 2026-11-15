@@ -71,6 +71,23 @@ describe('GET /api/graduation-reviews filters and search', () => {
     expect(res.status).toBe(400);
   });
 
+  it('answers 400 when the end date is before the start date', async () => {
+    const res = await request(app)
+      .get(`${BASE}?submittedFrom=2026-10-31T00:00:00.000Z&submittedTo=2026-10-01T00:00:00.000Z`)
+      .set('Authorization', as(ROLES.COORDINATOR));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/end date is before the start date/);
+  });
+
+  it('ignores the search and the dates for an advisor', async () => {
+    const res = await request(app)
+      .get(`${BASE}?q=omar&submittedFrom=2026-10-01T00:00:00.000Z`)
+      .set('Authorization', as(ROLES.ADVISOR));
+    expect(res.status).toBe(200);
+    expect(Student.find).not.toHaveBeenCalled();
+    expect(GraduationPlan.find.mock.calls[0][0]).toEqual({ status: { $ne: GRADUATION_PLAN_STATUS.DRAFT }, advisor: VIEWER_ID });
+  });
+
   it('answers 400 for a search text over 100 characters', async () => {
     const res = await request(app).get(`${BASE}?q=${'a'.repeat(101)}`).set('Authorization', as(ROLES.COORDINATOR));
     expect(res.status).toBe(400);
