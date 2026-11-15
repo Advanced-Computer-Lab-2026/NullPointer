@@ -533,7 +533,9 @@ export default function NewGraduationPlanPage() {
       {history && updating && rejection && (
         <InlineAlert severity="warning" title="The Coordinator rejected this plan">
           {formatDate(rejection.at) ? `On ${formatDate(rejection.at)}: ` : ''}
-          {rejection.note ? `Note from coordinator: ${rejection.note}` : 'No note was given.'}{' '}
+          {rejection.note
+            ? `Note from coordinator: "${rejection.note}"`
+            : 'No note was given.'}{' '}
           Change the plan, then submit it again.
         </InlineAlert>
       )}
@@ -542,7 +544,7 @@ export default function NewGraduationPlanPage() {
         <InlineAlert severity="success" title="The Coordinator accepted this plan">
           {formatDate(draft.decidedAt) ? `On ${formatDate(draft.decidedAt)}: ` : ''}
           {draft.responseNote
-            ? `Note from coordinator: ${draft.responseNote}`
+            ? `Note from coordinator: "${draft.responseNote}"`
             : 'No note was given.'}
         </InlineAlert>
       )}
@@ -566,7 +568,7 @@ export default function NewGraduationPlanPage() {
           {covered.code} ({covered.name}) is a failed course with an approved exit exam, so it can
           stay without a term. Every other remaining course needs one.
           {exitExam.reason ? ` Reason given: ${exitExam.reason}` : ''}
-          {exitExam.responseNote ? ` Coordinator's note: ${exitExam.responseNote}` : ''}
+          {exitExam.responseNote ? ` Coordinator's note: "${exitExam.responseNote}"` : ''}
         </InlineAlert>
       )}
       {canPlan && exitExam && !covered && (
@@ -580,9 +582,8 @@ export default function NewGraduationPlanPage() {
         <InlineAlert severity="warning" title="Exit exam request rejected">
           The Coordinator rejected the exit exam request for {history.rejectedExitExam.courseCode}.
           {history.rejectedExitExam.responseNote
-            ? ` Coordinator's note: ${history.rejectedExitExam.responseNote}`
-            : ''}{' '}
-          Place the course in a term.
+            ? ` Coordinator's note: "${history.rejectedExitExam.responseNote}"`
+            : ''}
         </InlineAlert>
       )}
 

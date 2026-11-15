@@ -85,7 +85,7 @@ describe('a draft the Coordinator sent back (REQ-113)', () => {
     expect(
       screen.getByText(
         new RegExp(
-          `On ${date}: Note from coordinator: Place CSEN 802 earlier\\. Change the plan, then submit it again\\.`,
+          `On ${date}: Note from coordinator: "Place CSEN 802 earlier\\." Change the plan, then submit it again\\.`,
         ),
       ),
     ).toBeTruthy();
@@ -125,7 +125,7 @@ describe('a draft the Coordinator sent back (REQ-113)', () => {
 
     expect(screen.getByText('The Coordinator rejected this plan')).toBeTruthy();
     expect(
-      screen.getByText(/^Note from coordinator: Fix the terms\. Change the plan/),
+      screen.getByText(/^Note from coordinator: "Fix the terms\." Change the plan/),
     ).toBeTruthy();
   });
 
@@ -177,7 +177,7 @@ describe("the Coordinator's note on an accepted plan (REQ-113)", () => {
     expect(await screen.findByText('The Coordinator accepted this plan')).toBeTruthy();
     const date = dayjs(ACCEPTED_AT).format('D MMM YYYY, HH:mm');
     expect(
-      screen.getByText(`On ${date}: Note from coordinator: The plan is complete.`),
+      screen.getByText(`On ${date}: Note from coordinator: "The plan is complete."`),
     ).toBeTruthy();
   });
 
@@ -230,7 +230,9 @@ describe("the Coordinator's note on the exit exam of the student (REQ-109)", () 
 
     expect(screen.getByText('Approved exit exam')).toBeTruthy();
     expect(
-      screen.getByText(/Reason given: Failed once\. Coordinator's note: Approved: the last step\./),
+      screen.getByText(
+        /Reason given: Failed once\. Coordinator's note: "Approved: the last step\."/,
+      ),
     ).toBeTruthy();
   });
 
@@ -251,9 +253,10 @@ describe("the Coordinator's note on the exit exam of the student (REQ-109)", () 
     expect(screen.getByText('Exit exam request rejected')).toBeTruthy();
     expect(
       screen.getByText(
-        /The Coordinator rejected the exit exam request for CSEN 702\. Coordinator's note: Place it in a term\. Place the course in a term\./,
+        /The Coordinator rejected the exit exam request for CSEN 702\. Coordinator's note: "Place it in a term\."$/,
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/Place the course in a term/)).toBeNull();
   });
 
   it('tells the advisor the request was rejected when the rejection has no note', async () => {
@@ -261,11 +264,8 @@ describe("the Coordinator's note on the exit exam of the student (REQ-109)", () 
     renderPage();
     await loadCourses();
 
-    expect(
-      screen.getByText(
-        /rejected the exit exam request for CSEN 702\. Place the course in a term\./,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/rejected the exit exam request for CSEN 702\.$/)).toBeTruthy();
+    expect(screen.queryByText(/Place the course in a term/)).toBeNull();
     expect(screen.queryByText(/Coordinator's note/)).toBeNull();
   });
 
