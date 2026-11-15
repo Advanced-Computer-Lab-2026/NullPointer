@@ -154,6 +154,8 @@ describe('GraduationReviewsPage filters and search (REQ-111, REQ-112)', () => {
     await screen.findByText('Sara Ali');
     expect(getGraduationReviewAdvisors).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Advisor')).toBeNull();
+    expect(screen.queryByLabelText('Search by student ID, advisor name or email')).toBeNull();
+    expect(screen.queryByLabelText('Submitted')).toBeNull();
   });
 
   it('hides the advisor filter when the advisor list cannot be loaded', async () => {

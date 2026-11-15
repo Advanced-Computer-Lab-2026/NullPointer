@@ -62,16 +62,19 @@ export default function GraduationReviewsPage() {
     { name: 'status', label: 'Status', value: values.status, onChange: (v) => setValue('status', v), options: STATUS_OPTIONS },
     ...(advisors.length
       ? [
-          {
-            name: 'advisor',
-            label: 'Advisor',
-            value: values.advisor,
-            onChange: (v) => setValue('advisor', v),
-            options: advisors.map((advisor) => ({ value: advisor._id, label: advisor.fullName })),
-          },
-        ]
+        {
+          name: 'advisor',
+          label: 'Advisor',
+          value: values.advisor,
+          onChange: (v) => setValue('advisor', v),
+          options: advisors.map((advisor) => ({ value: advisor._id, label: advisor.fullName })),
+        },
+      ]
       : []),
-    { name: 'submitted', label: 'Submitted', value: values.submitted, onChange: (v) => setValue('submitted', v), options: SUBMITTED_OPTIONS },
+        // REQ-111: the date filter, like the advisor filter and the search (REQ-112), is for the Coordinator.
+    ...(isAdvisor
+      ? []
+      : [{ name: 'submitted', label: 'Submitted', value: values.submitted, onChange: (v) => setValue('submitted', v), options: SUBMITTED_OPTIONS }]),
   ];
 
   const columns = [
@@ -107,11 +110,11 @@ export default function GraduationReviewsPage() {
       />
       <SectionCard>
         <FilterBar
-          search={{
-            value: values.q,
-            onChange: (v) => setValue('q', v),
-            placeholder: 'Search by student ID, advisor name or email',
-          }}
+          search={
+            isAdvisor
+              ? undefined
+              : { value: values.q, onChange: (v) => setValue('q', v), placeholder: 'Search by student ID, advisor name or email' }
+          }
           filters={filters}
           onReset={reset}
           showReset={hasFilters}
