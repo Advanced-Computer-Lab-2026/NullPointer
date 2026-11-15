@@ -264,7 +264,24 @@ export const electiveCourses = electiveRows.map(([code, name, semesters, seasons
   }),
 );
 
-export const evalCourses = [...curriculumCourses, ...electiveCourses];
+// REQ-060: the bachelor project (the sheet's whole semester 8) as a catalogue course, the same values as seed 03.
+// It is kept out of curriculumCourses, so the cohort records and timetable (records.js, timetable.js) never give it to
+// a student: it is added to a schedule only through the bachelor project page.
+export const projectCourses = [
+  toCourse({
+    code: 'CSEN 6801',
+    name: 'Bachelor Project',
+    lecture: 2,
+    tutorial: 0,
+    lab: 18,
+    type: 'core',
+    semesters: { CSEN: 8, DMET: 8 },
+    seasons: ['Winter', 'Spring'],
+    prerequisites: ['CSEN 301'],
+  }),
+];
+
+export const evalCourses = [...curriculumCourses, ...electiveCourses, ...projectCourses];
 
 // Same checks as the normal catalogue seed, plus: every prerequisite is in this list.
 export function validateEvalCourses(list = evalCourses) {

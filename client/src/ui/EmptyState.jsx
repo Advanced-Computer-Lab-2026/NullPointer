@@ -1,4 +1,5 @@
 import { Box, Typography } from '@mui/material';
+import { palette } from './themeVars';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 
 // Shown when a list or section has no data. Always say what the area is for and, when possible, what to do next.
@@ -22,8 +23,10 @@ export default function EmptyState({ title = 'Nothing here yet', description, ac
           width: 56,
           height: 56,
           borderRadius: '50%',
-          bgcolor: 'action.hover',
-          color: 'text.secondary',
+          border: '1.5px dashed',
+          borderColor: (t) => palette(t).seam ?? palette(t).divider,
+          bgcolor: 'background.paper',
+          color: (t) => palette(t).thread?.ink ?? palette(t).text.secondary,
         }}
       >
         <Icon fontSize="large" />

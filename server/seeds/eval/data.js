@@ -50,7 +50,7 @@ export const advisors = [
 export const staffAccounts = [administrator, coordinator, ...advisors];
 
 // ---------------------------------------------------------------------------------------------
-// Normal student (the only one): Khalid, CS semester 7, assigned to CS 7 group 1 by the seed.
+// Normal students: Khalid (CS 7, group 1) and Nour (CS 7, group 2), assigned by the seed. They can swap with each other.
 // ---------------------------------------------------------------------------------------------
 export const normalStudents = [
   {
@@ -60,6 +60,15 @@ export const normalStudents = [
     major: 'CS',
     currentSemester: 7,
     groupNumber: 1,
+  },
+  // Second normal student for the swap demo (REQ-035 to 037): same major, semester and courses as Khalid, in group 2.
+  {
+    email: 'nour.hossam@student.guc.edu.eg',
+    fullName: 'Nour Hossam',
+    studentId: '58-10002',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
   },
 ];
 
@@ -85,6 +94,14 @@ export const advisingStudents = [
     events: { 'CSEN 602': 'failed', 'CSEN 604': 'summer', 'MNGT 601': 'first_makeup' },
     workflow: 'ready',
     draft: { group: 2 },
+    // REQ-040 to 042: one request in every status. `pick` = the nth slot of that type in his schedule;
+    // approved/rejected are decided by his advisor, and an approved one gets a replacement slot of another group.
+    slotChanges: [
+      { pick: ['lecture', 0], status: 'approved', hoursAgo: 30, note: 'Prefer group 1 on Sunday.', response: 'Approved. See the replacement slot.' },
+      { pick: ['lecture', 1], status: 'rejected', hoursAgo: 20, note: 'Any morning group.', response: 'No free seats in the other groups.' },
+      { pick: ['tutorial', 0], status: 'withdrawn', hoursAgo: 12, note: 'Found a better arrangement.' },
+      { pick: ['lab', 0], status: 'pending', hoursAgo: 3, note: 'Group 1 or a Tuesday, please.' },
+    ],
     preferences: {
       items: [
         { type: 'desiredDayOff', day: 'Thursday' },
@@ -142,7 +159,8 @@ export const advisingStudents = [
     active: true,
     advisor: 1,
     profile: 'strong',
-    events: { 'PHYSt 301': 'unattended' },
+    events: {},
+    transfer: true,
     workflow: 'processed',
     draft: { group: 1 },
     wallet: [
@@ -211,6 +229,13 @@ export const advisingStudents = [
     events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
     workflow: 'ready',
     draft: { group: 1 },
+    // Three requests for the staff list (REQ-043): Tarek's advisor (the third) sees these, Ahmed's advisor (the first)
+    // sees his four, the other advisors see an empty list, and the coordinator sees all seven.
+    slotChanges: [
+      { pick: ['lecture', 0], status: 'pending', hoursAgo: 2, note: '' },
+      { pick: ['tutorial', 0], status: 'rejected', hoursAgo: 26, note: 'A Monday group, please.', response: 'The Monday groups are full.' },
+      { pick: ['lab', 0], status: 'pending', hoursAgo: 8, note: 'Any group after 12:00.' },
+    ],
     preferences: {
       items: [{ type: 'avoidedTimeRange', day: 'Wednesday', startTime: '13:45', endTime: '17:15' }],
       note: 'Training on Wednesday afternoons.',
@@ -275,6 +300,50 @@ export const advisingStudents = [
   email: `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
   role: ROLES.ADVISING_STUDENT,
 }));
+
+// ---------------------------------------------------------------------------------------------
+// Mandatory-course removal requests (REQ-064 to 069), one in every state, from two advisors on different days.
+// Every course is a failed or unattended course of that student (a REQ-061 mandatory candidate). The odd semesters
+// are offered in this Winter term and every candidate here is from an even semester, so the course is never part of
+// a draft's picked slots; it is chosen as one of the draft's mandatory courses instead (REQ-063).
+//   pending   built through the real services on a draft: the course is chosen as mandatory (saveMandatoryCourses),
+//             then the advisor requests its removal (createRemovalRequest), so the student is Pending Approval.
+//             Approving Nour's shows the course leave her draft's mandatory courses; Farida's is the one to reject.
+//   approved / rejected  decided earlier, stored directly (the schedule is Ready for Student Review now, and a
+//             request can only be made on a draft).
+// ---------------------------------------------------------------------------------------------
+export const mandatoryRemovals = [
+  {
+    student: 'Nour Ibrahim',
+    course: 'DMET 603',
+    reason: 'makeup_eligibility',
+    note: 'She failed the regular sitting only, so the first makeup is still open. The course should not be mandatory yet.',
+    daysAgo: 1,
+  },
+  {
+    student: 'Farida Samir',
+    course: 'MATH 203',
+    reason: 'restricted_course_pair',
+    note: 'MATH 203 and MATH 301 would be in the same term. Please defer MATH 203 to Spring.',
+    daysAgo: 2,
+  },
+  {
+    student: 'Ahmed Hassan',
+    course: 'CSEN 602',
+    reason: 'makeup_eligibility',
+    note: 'He can still sit the first makeup of Operating Systems.',
+    daysAgo: 9,
+    decision: { status: 'rejected', note: 'The makeup period for CSEN 602 is over, so the course stays mandatory.', daysAgo: 8 },
+  },
+  {
+    student: 'Tarek Wael',
+    course: 'ENGD 301',
+    reason: 'makeup_eligibility',
+    note: 'He missed the final with an accepted excuse, so the first makeup applies.',
+    daysAgo: 6,
+    decision: { status: 'approved', note: 'Approved: the excuse was accepted, the first makeup applies.', daysAgo: 5 },
+  },
+];
 
 // ---------------------------------------------------------------------------------------------
 // Cohorts with offerings in the evaluation term (all odd semesters, both majors) and their study groups.

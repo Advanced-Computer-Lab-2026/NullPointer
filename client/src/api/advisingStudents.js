@@ -20,3 +20,11 @@ export const getAdvisingStudentDetails = (id) =>
 // GET /api/advising-students/:id/preferences -> the student's latest submitted preferences (REQ-058)
 export const getAdvisingStudentPreferences = (id) =>
   http.get(`/advising-students/${id}/preferences`).then((res) => res.data.data);
+
+// GET /api/advising-students/:id/advising-summary (REQ-059)
+export const getAdvisingStudentSummary = (id) =>
+  http.get(`/advising-students/${id}/advising-summary`).then((res) => res.data.data);
+
+// GET /api/advising-students/find?studentId=64-10001 -> { id, studentId, fullName } (REQ-059)
+export const findAdvisingStudent = (studentId) =>
+  http.get('/advising-students/find', { params: { studentId } }).then((res) => res.data.data);

@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 import Course from '../src/models/Course.js';
 import Offering from '../src/models/Offering.js';
 import Term from '../src/models/Term.js';
-import { ROLES } from '../src/config/constants.js';
+import { MANDATORY_REMOVAL_REASON_VALUES, ROLES } from '../src/config/constants.js';
+import { buildMandatoryCandidates } from '../src/services/academicHistory.service.js';
 import { termDateIssues } from '../src/utils/termDates.js';
 import { validateTemplate, timesOverlap } from '../src/services/scheduleTemplateRules.js';
 import { validateDraft } from '../src/services/advisingSchedule.service.js';
@@ -16,6 +17,7 @@ import {
   advisors,
   cohorts,
   evalTerm,
+  mandatoryRemovals,
   normalStudents,
   staffAccounts,
   templates,
@@ -44,8 +46,14 @@ describe('evaluation seed data', () => {
     expect(electiveCourses).toHaveLength(SHEET_COUNTS.electives);
   });
 
-  it("includes Khalid's real GUC email as the only normal student", () => {
-    expect(normalStudents.map((s) => s.email)).toEqual(['khalid.khedr@student.guc.edu.eg']);
+  it("includes Khalid's real GUC email and a second CS 7 student in group 2 for the swap demo", () => {
+    expect(normalStudents.map((s) => s.email)).toEqual([
+      'khalid.khedr@student.guc.edu.eg',
+      'nour.hossam@student.guc.edu.eg',
+    ]);
+    const [khalid, nour] = normalStudents;
+    expect([nour.major, nour.currentSemester]).toEqual([khalid.major, khalid.currentSemester]);
+    expect([khalid.groupNumber, nour.groupNumber]).toEqual([1, 2]);
   });
 
   it('gives every advising student the fields the sheet lists, with unique IDs and emails', () => {
@@ -169,5 +177,26 @@ describe('evaluation seed data', () => {
       ].sort(),
     );
     expect(summaries.filter((s) => s.academicStanding === 'Probation').length).toBeGreaterThan(0);
+  });
+
+  it('has one removal request in every state, each on a real mandatory course of the student (REQ-064 to 069)', () => {
+    expect(mandatoryRemovals.map((r) => r.decision?.status ?? 'pending').sort()).toEqual(
+      ['approved', 'pending', 'pending', 'rejected'],
+    );
+    expect(new Set(mandatoryRemovals.map((r) => advisingStudents.find((s) => s.fullName === r.student).advisor)).size)
+      .toBeGreaterThan(1); // the Coordinator can filter by advisor
+    for (const r of mandatoryRemovals) {
+      const s = advisingStudents.find((x) => x.fullName === r.student);
+      expect(s, r.student).toBeTruthy();
+      expect(s.active, r.student).toBe(true);
+      expect(MANDATORY_REMOVAL_REASON_VALUES).toContain(r.reason);
+      const candidate = buildMandatoryCandidates(s, recordsFor(s)).courses.find((c) => c.courseCode === r.course);
+      expect(candidate, `${r.course} is a mandatory candidate of ${r.student}`).toBeTruthy();
+      // the service's makeup rule: a first makeup is always left after a failed regular sitting
+      if (r.reason === 'makeup_eligibility' && candidate.reason === 'failed') expect(candidate.sitting).toBe('regular');
+      // a new request can only be made on a draft (REQ-064), so the pending ones are on draft students
+      if (!r.decision) expect(s.workflow, r.student).toBe('draft');
+      if (r.decision) expect(r.decision.daysAgo).toBeLessThan(r.daysAgo);
+    }
   });
 });

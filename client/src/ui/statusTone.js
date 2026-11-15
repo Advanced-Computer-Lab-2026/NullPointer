@@ -4,15 +4,16 @@ const TONES = {
   success: [
     'active', 'approved', 'accepted', 'completed', 'processed', 'paid', 'passed', 'published', 'confirmed',
     'connected', 'schedule assigned', 'swap completed', 'resolved', 'refunded', 'granted', 'verified',
+    'eligible',
   ],
   warning: [
     'pending', 'pending approval', 'awaiting payment choice', 'change request pending', 'swap request open',
-    'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'reopened',
+    'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'deferred', 'reopened',
     'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting', 'needs reconnect',
   ],
   error: [
     'rejected', 'declined', 'failed', 'expired', 'swap expired', 'cancelled', 'canceled', 'overdue', 'blocked',
-    'inactive', 'revoked', 'unattended', 'reversed', 'error',
+    'inactive', 'revoked', 'unattended', 'reversed', 'error', 'not eligible',
   ],
   info: ['current', 'in progress', 'draft', 'not started', 'swap withdrawn', 'withdrawn', 'new'],
 };

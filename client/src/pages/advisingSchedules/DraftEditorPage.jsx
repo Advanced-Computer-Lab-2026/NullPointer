@@ -22,6 +22,8 @@ import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
+import EligibleCoursesPanel from '../../components/draft/EligibleCoursesPanel';
+import MandatoryCoursesPanel from '../../components/draft/MandatoryCoursesPanel';
 import {
   getDraft,
   saveDraft,
@@ -546,6 +548,15 @@ export default function DraftEditorPage() {
         </SectionCard>
       )}
 
+      {/* REQ-063/064: the mandatory courses and their removal requests */}
+      <MandatoryCoursesPanel
+        studentId={studentId}
+        termId={term.id}
+        editable={editable}
+        entries={picks}
+        offerings={offerings}
+      />
+
       <ConfirmDialog
         open={Boolean(step)}
         title={step?.title}
@@ -734,6 +745,11 @@ export default function DraftEditorPage() {
             </Stack>
           )}
         </SectionCard>
+      </Box>
+
+      {/* REQ-070: the courses the student is eligible for */}
+      <Box component="section">
+        <EligibleCoursesPanel studentId={student.studentId} termId={term.id} />
       </Box>
 
       <SectionCard title="Week preview">

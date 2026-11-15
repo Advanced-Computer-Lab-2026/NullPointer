@@ -18,6 +18,8 @@ const entrySchema = new mongoose.Schema(
     slotId: { type: ObjectId, required: true },
     // A or B = held every other week, null = every week
     week: { type: String, enum: [...ALTERNATING_WEEKS, null], default: null },
+    // REQ-063: true when the course is one of the schedule's mandatory courses
+    isMandatory: { type: Boolean, default: false },
   },
   { _id: false },
 );
@@ -38,6 +40,8 @@ const advisingScheduleSchema = new mongoose.Schema(
       required: true,
     },
     entries: { type: [entrySchema], default: [] },
+    // REQ-063: the codes of the mandatory courses chosen for this schedule (REQ-069 removes one when its removal is approved)
+    mandatoryCourses: { type: [String], default: [] },
     // the Advisor or Coordinator who created the draft
     createdBy: { type: ObjectId, ref: 'User', required: true },
     updatedBy: { type: ObjectId, ref: 'User' }, // the last staff member who changed it

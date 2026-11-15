@@ -1,6 +1,7 @@
 // The evaluation seed steps, in order. They expect an EMPTY database (the runner drops it first) and build
 // every workflow state through the app's own services where one exists (templates, the standard-group
 // assignment, preferences, advising drafts), so the data obeys exactly the rules the evaluators will test.
+import mongoose from 'mongoose';
 import { env } from '../../src/config/env.js';
 import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
@@ -12,11 +13,17 @@ import Term from '../../src/models/Term.js';
 import Offering from '../../src/models/Offering.js';
 import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
+import AdvisingSchedule from '../../src/models/AdvisingSchedule.js';
+import SlotChangeRequest from '../../src/models/SlotChangeRequest.js';
+import MandatoryRemovalRequest from '../../src/models/MandatoryRemovalRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
+import { NOTIFICATION_EVENTS } from '../../src/config/notificationEvents.js';
 import { termDateIssues } from '../../src/utils/termDates.js';
 import { createTemplate } from '../../src/services/scheduleTemplate.service.js';
 import { assignStudent } from '../../src/services/scheduleAssignment.service.js';
+import { saveMandatoryCourses } from '../../src/services/advisingCourses.service.js';
+import { createRemovalRequest } from '../../src/services/mandatoryRemoval.service.js';
 import { saveMyPreferences } from '../../src/services/preference.service.js';
 import {
   createDraft,
@@ -33,6 +40,7 @@ import {
   advisors,
   coordinator,
   evalTerm,
+  mandatoryRemovals,
   normalStudents,
   staffAccounts,
   templates,
@@ -259,6 +267,112 @@ async function advisingWorkflow() {
     .join(', ')}`;
 }
 
+// 8b. Slot-change requests (REQ-040 to 042) on the Ready for Student Review schedules, every status once.
+async function slotChangeRequests() {
+  let count = 0;
+  for (const s of advisingStudents.filter((x) => x.slotChanges)) {
+    const student = studentOf(s.email);
+    const schedule = await AdvisingSchedule.findOne({ student: student._id, term: ctx.term._id });
+    const decider = userOf(advisors[s.advisor].email)._id;
+    const used = new Set();
+    for (const sc of s.slotChanges) {
+      const [type, nth] = sc.pick;
+      const entry = schedule.entries.filter((e) => e.slotType === type)[nth];
+      if (!entry) throw new Error(`${s.fullName} has no ${type} #${nth} in the schedule`);
+      const offering = await Offering.findById(entry.offering).lean();
+      const current = offering.slots.find((x) => String(x._id) === String(entry.slotId));
+      const taken = new Set(schedule.entries.map((e) => String(e.slotId)));
+      const replacement =
+        sc.status === 'approved' &&
+        offering.slots.find(
+          (x) => x.type === type && x.groupNumber !== current.groupNumber && !taken.has(String(x._id)),
+        );
+      if (sc.status === 'approved' && !replacement)
+        throw new Error(`No replacement slot for ${entry.courseCode} ${type}`);
+      if (used.has(String(entry.slotId))) throw new Error('Two requests on the same slot');
+      used.add(String(entry.slotId));
+
+      const at = new Date(Date.now() - sc.hoursAgo * HOUR);
+      const decidedAt = ['approved', 'rejected'].includes(sc.status) ? new Date(at.getTime() + HOUR) : null;
+      await SlotChangeRequest.create({
+        student: student._id,
+        advisingSchedule: schedule._id,
+        term: ctx.term._id,
+        offering: entry.offering,
+        courseCode: entry.courseCode,
+        slotType: type,
+        currentSlotId: entry.slotId,
+        preferenceNote: sc.note,
+        status: sc.status,
+        replacementSlotId: replacement ? replacement._id : null,
+        decidedBy: decidedAt ? decider : null,
+        decidedAt,
+        responseNote: sc.response ?? '',
+        history: [
+          { status: 'pending', by: userOf(s.email)._id, at },
+          ...(sc.status === 'pending'
+            ? []
+            : [{ status: sc.status, by: decidedAt ? decider : userOf(s.email)._id, at: decidedAt ?? at, note: sc.response ?? '' }]),
+        ],
+        createdAt: at,
+      });
+      count += 1;
+    }
+  }
+  return `${count} slot-change requests`;
+}
+
+// 8c. Mandatory-course removal requests (REQ-064 to 069) in every state; see `mandatoryRemovals` in data.js.
+async function mandatoryRemovalRequests() {
+  const termId = String(ctx.term._id);
+  const coord = userOf(coordinator.email);
+  const daysAgo = (days) => new Date(Date.now() - days * 24 * HOUR);
+  const counts = { pending: 0, approved: 0, rejected: 0 };
+  for (const r of mandatoryRemovals) {
+    const s = advisingStudents.find((x) => x.fullName === r.student);
+    const advisorUser = userOf(advisors[s.advisor].email);
+    const requestedAt = daysAgo(r.daysAgo);
+    if (!r.decision) {
+      const viewer = { _id: advisorUser._id, role: ROLES.ADVISOR, fullName: advisorUser.fullName };
+      // REQ-063 then REQ-064, through the real services: every rule of the request is checked
+      await saveMandatoryCourses(viewer, s.studentId, { termId, courseCodes: [r.course] });
+      const created = await createRemovalRequest(viewer, {
+        studentId: s.studentId,
+        termId,
+        courseCode: r.course,
+        reason: r.reason,
+        note: r.note,
+      });
+      // createdAt is immutable in Mongoose, so the submission day is set on the collection itself
+      await MandatoryRemovalRequest.collection.updateOne(
+        { _id: new mongoose.Types.ObjectId(created.id) },
+        { $set: { createdAt: requestedAt, updatedAt: requestedAt, 'history.0.at': requestedAt } },
+      );
+    } else {
+      const decidedAt = daysAgo(r.decision.daysAgo);
+      await MandatoryRemovalRequest.create({
+        student: studentOf(s.email)._id,
+        term: ctx.term._id,
+        courseCode: r.course,
+        reason: r.reason,
+        note: r.note,
+        requestedBy: advisorUser._id,
+        status: r.decision.status,
+        decidedBy: coord._id,
+        decidedAt,
+        decisionNote: r.decision.note,
+        history: [
+          { action: 'requested', by: advisorUser._id, at: requestedAt, note: r.note },
+          { action: r.decision.status, by: coord._id, at: decidedAt, note: r.decision.note },
+        ],
+        createdAt: requestedAt,
+      });
+    }
+    counts[r.decision?.status ?? 'pending'] += 1;
+  }
+  return `${mandatoryRemovals.length} removal requests (${counts.pending} pending, ${counts.approved} approved, ${counts.rejected} rejected)`;
+}
+
 // 9. Wallets with their history (REQ-089); balances are calculated, never typed.
 async function wallets() {
   let count = 0;
@@ -289,17 +403,25 @@ async function notifications() {
   const now = Date.now();
   const docs = [];
   // [hoursAgo, isRead, type, title, message]
-  const add = (email, hoursAgo, isRead, type, title, message) => {
+  const add = (email, hoursAgo, isRead, type, title, message, event) => {
     const createdAt = new Date(now - hoursAgo * HOUR);
     docs.push({
       user: userOf(email)._id,
       type,
+      event,
       title,
       message,
       isRead,
       readAt: isRead ? createdAt : undefined,
       createdAt,
     });
+  };
+  // Schedules that exist but are not processed are the "open" ones the reminder counts.
+  const openCount = (list) => list.filter((s) => ['draft', 'ready'].includes(s.workflow)).length;
+  const addDeadlineReminder = (email, students) => {
+    const payload = { count: openCount(students), deadline: evalTerm.advisingDeadline.toISOString() };
+    const event = NOTIFICATION_EVENTS['advising.deadlineReminder'];
+    add(email, 1, false, event.type, event.title(payload), event.message(payload), 'advising.deadlineReminder');
   };
   const termName = `${evalTerm.season} ${evalTerm.academicYear}`;
   const everyone = [...staffAccounts, ...normalStudents, ...advisingStudents];
@@ -378,15 +500,10 @@ async function notifications() {
       'Advising students assigned',
       `You advise ${mine.join(' and ')} this term.`,
     );
-    add(
-      a.email,
-      8,
-      false,
-      'general',
-      'Advising deadline',
-      `Advising for ${termName} closes on ${evalTerm.advisingDeadline.toDateString()}.`,
-    );
+    // REQ-121: the advising-deadline reminder the job sends in the last 7 days, same text as the catalogue.
+    addDeadlineReminder(a.email, advisingStudents.filter((s) => s.advisor === i));
   });
+  addDeadlineReminder(coordinator.email, advisingStudents);
   add(
     coordinator.email,
     20,
@@ -432,6 +549,8 @@ export const steps = [
   ['schedule templates', standardTemplates],
   ['standard group assignment', standardGroups],
   ['preferences and advising schedules', advisingWorkflow],
+  ['slot-change requests', slotChangeRequests],
+  ['mandatory-course removal requests', mandatoryRemovalRequests],
   ['wallets', wallets],
   ['notifications', notifications],
 ];

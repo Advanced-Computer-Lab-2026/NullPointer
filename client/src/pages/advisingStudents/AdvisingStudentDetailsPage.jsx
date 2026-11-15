@@ -1,24 +1,25 @@
-import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { Button, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
   getAdvisingStudentPreferences,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
-
-// One label/value line
-function Field({ label, value }) {
-  return (
-    <Stack direction="row" spacing={2}>
-      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0 }}>
-        {label}
-      </Typography>
-      <Typography variant="body2">{value ?? '—'}</Typography>
-    </Stack>
-  );
-}
+import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
+import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
+import {
+  DetailsList,
+  ErrorState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+} from '../../ui';
 
 // Readable names for the preference types. Keep in sync with PREFERENCE_TYPES in server/src/config/constants.js.
 const TYPE_LABELS = {
@@ -29,6 +30,8 @@ const TYPE_LABELS = {
   avoidedTimeRange: 'Avoided time range',
   preferredGroup: 'Preferred group',
 };
+
+const formatDate = (value) => dayjs(value).format('D MMM YYYY, HH:mm');
 
 // One preference as a readable sentence, whatever its type
 function describeItem(item) {
@@ -45,142 +48,159 @@ function describeItem(item) {
 
 // REQ-053: an advisor opens an advising student from the list to see their advising details.
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
+// REQ-059: advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility.
+// REQ-083: the student's assigned advisor can request extra credit hours for them.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
+  const { user } = useAuth();
+  const [extraHoursOpen, setExtraHoursOpen] = useState(false); // REQ-083
 
   // Each result remembers which student it belongs to, so another student's data is never shown by mistake.
+  // The preferences load on their own: if they fail, the rest of the page still shows (REQ-058).
   const [result, setResult] = useState({ id: null, student: null, error: '' });
-  const [prefsResult, setPrefsResult] = useState({ id: null, data: null, error: '' });
+  const [prefsResult, setPrefsResult] = useState({ id: null, prefs: null, error: '' });
 
-  useEffect(() => {
-    let ignore = false;
+  const loadStudent = useCallback(() => {
     getAdvisingStudentDetails(id)
-      .then((student) => {
-        if (!ignore) setResult({ id, student, error: '' });
-      })
-      .catch((e) => {
-        if (!ignore) setResult({ id, student: null, error: getErrorMessage(e) });
-      });
-    return () => {
-      ignore = true;
-    };
+      .then((student) => setResult({ id, student, error: '' }))
+      .catch((err) => setResult({ id, student: null, error: getErrorMessage(err) }));
+  }, [id]);
+
+  const loadPrefs = useCallback(() => {
+    getAdvisingStudentPreferences(id)
+      .then((prefs) => setPrefsResult({ id, prefs, error: '' }))
+      .catch((err) => setPrefsResult({ id, prefs: null, error: getErrorMessage(err) }));
   }, [id]);
 
   useEffect(() => {
-    let ignore = false;
-    getAdvisingStudentPreferences(id)
-      .then((data) => {
-        if (!ignore) setPrefsResult({ id, data, error: '' });
-      })
-      .catch((e) => {
-        if (!ignore) setPrefsResult({ id, data: null, error: getErrorMessage(e) });
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [id]);
+    loadStudent();
+    loadPrefs();
+  }, [loadStudent, loadPrefs]);
 
-  const loading = result.id !== id;
-  const student = loading ? null : result.student;
-  const error = loading ? '' : result.error;
+  if (result.id !== id) return <LoadingState />;
+  if (result.error) return <ErrorState message={result.error} onRetry={loadStudent} />;
 
+  const { student } = result;
   const prefsLoading = prefsResult.id !== id;
-  const prefs = prefsLoading ? null : prefsResult.data;
-  const prefsError = prefsLoading ? '' : prefsResult.error;
+  const { prefs, error: prefsError } = prefsLoading ? { prefs: null, error: '' } : prefsResult;
 
-  // One step back in the browser history = the same search/filter URL the advisor came from.
-  // If the page was opened directly (no history), go to the plain list instead.
-  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/advising-students'));
+  // REQ-083: only the advisor assigned to this student can request extra hours (the server checks it again)
+  const myId = user?.id ?? user?._id;
+  const advisorId = student.advisor?._id ?? student.advisor?.id;
+  const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
 
   return (
-    <>
-      <Button onClick={goBack} sx={{ mb: 2 }}>
-        ← Back to advising students
-      </Button>
+    <PageContainer>
+      <PageHeader
+        title={student.user?.fullName}
+        description="Student details and scheduling preferences."
+        meta={<StatusChip status={student.workflowStatus} />}
+        actions={
+          <>
+            <Button variant="outlined" onClick={() => navigate(`/advising-summary/${id}`)}>
+              View advising summary
+            </Button>
+            {user?.role === ROLES.ADVISOR && (
+              <Button
+                variant="outlined"
+                onClick={() =>
+                  navigate(
+                    `/graduation-plans/new?studentId=${encodeURIComponent(student.studentId)}`,
+                    // The plan page shows "Advising Students › Details › Graduation plan", and its Back returns to
+                    // this page.
+                    {
+                      state: {
+                        label: 'Graduation plan',
+                        trail: [
+                          { label: 'Advising Students', to: '/advising-students' },
+                          { label: 'Details', to: `/advising-students/${id}` },
+                        ],
+                      },
+                    },
+                  )
+                }
+              >
+                Go to graduation plan
+              </Button>
+            )}
+            {isAssignedAdvisor && (
+              <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
+                Request extra hours
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {loading && <CircularProgress />}
-      {error && <Alert severity="error">{error}</Alert>}
+      <SectionCard title="Student details">
+        <DetailsList
+          items={[
+            { label: 'Student ID', value: student.studentId },
+            { label: 'GUC email', value: student.user?.email },
+            { label: 'Major', value: student.major ?? '—' },
+            { label: 'Current semester', value: student.currentSemester },
+            { label: 'GPA', value: student.gpa },
+            { label: 'Completed hours', value: student.completedHours },
+            { label: 'Academic standing', value: student.academicStanding },
+            {
+              label: 'Assigned advisor',
+              value: student.advisor
+                ? `${student.advisor.fullName} (${student.advisor.email})`
+                : 'Unassigned',
+            },
+            { label: 'Blocking step', value: student.blockingStep ?? '—' },
+            { label: 'Last update', value: formatDate(student.lastUpdated) },
+          ]}
+        />
+      </SectionCard>
 
-      {student && (
-        <Paper sx={{ p: 3, maxWidth: 640 }}>
-          <Typography variant="h5" component="h1" gutterBottom>
-            {student.user?.fullName}
-          </Typography>
+      <SectionCard
+        title="Scheduling preferences"
+        description="The latest preferences the student submitted, in priority order."
+      >
+        {prefsLoading ? (
+          <LoadingState />
+        ) : prefsError ? (
+          <ErrorState title="Could not load preferences" message={prefsError} onRetry={loadPrefs} />
+        ) : !prefs.submitted ? (
+          <InlineAlert severity="info">
+            This student has not submitted scheduling preferences. They can still receive a
+            schedule.
+          </InlineAlert>
+        ) : (
           <Stack spacing={1.5}>
-            <Field label="Student ID" value={student.studentId} />
-            <Field label="GUC email" value={student.user?.email} />
-            <Field label="Major" value={student.major} />
-            <Field label="Current semester" value={student.currentSemester} />
-            <Field label="GPA" value={student.gpa} />
-            <Field label="Completed hours" value={student.completedHours} />
-            <Field label="Academic standing" value={student.academicStanding} />
-            <Field
-              label="Advising reasons"
-              value={student.advisingReasons?.length ? student.advisingReasons.join(', ') : null}
-            />
-            <Field
-              label="Assigned advisor"
-              value={
-                student.advisor
-                  ? `${student.advisor.fullName} (${student.advisor.email})`
-                  : 'Unassigned'
-              }
-            />
-            <Field label="Workflow status" value={student.workflowStatus} />
-            <Field label="Blocking step" value={student.blockingStep} />
-            <Field
-              label="Last update"
-              value={dayjs(student.lastUpdated).format('YYYY-MM-DD HH:mm')}
-            />
-          </Stack>
-        </Paper>
-      )}
-
-      {student && (
-        <Paper sx={{ p: 3, maxWidth: 640, mt: 2 }}>
-          <Typography variant="h6" component="h2" gutterBottom>
-            Scheduling preferences
-          </Typography>
-
-          {prefsLoading && <CircularProgress size={24} />}
-          {prefsError && <Alert severity="error">{prefsError}</Alert>}
-
-          {!prefsLoading && !prefsError && prefs && !prefs.submitted && (
-            <Alert severity="info">
-              This student has not submitted scheduling preferences. They can still receive a schedule.
-            </Alert>
-          )}
-
-          {!prefsLoading && !prefsError && prefs?.submitted && (
-            <Stack spacing={1.5}>
-              {prefs.term && (
-                <Typography variant="body2" color="text.secondary">
-                  {prefs.term.season} {prefs.term.academicYear}
-                </Typography>
-              )}
-              {prefs.preferences.items.map((item) => (
-                <Typography key={item.priority} variant="body2">
-                  {item.priority}. {describeItem(item)}
-                </Typography>
-              ))}
-              {prefs.preferences.note && (
-                <Field label="Student's note" value={prefs.preferences.note} />
-              )}
-              <Field
-                label="Last updated"
-                value={dayjs(prefs.preferences.lastUpdated).format('YYYY-MM-DD HH:mm')}
-              />
-              <Typography variant="caption" color="text.secondary">
-                Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
-                published offerings, capacity, timetable-clash rules, credit-hour limits or approved
-                extra-hour rules.
+            {prefs.term && (
+              <Typography variant="body2" color="text.secondary">
+                {prefs.term.season} {prefs.term.academicYear}
               </Typography>
-            </Stack>
-          )}
-        </Paper>
-      )}
-    </>
+            )}
+            {prefs.preferences.items.map((item) => (
+              <Typography key={item.priority} variant="body2">
+                {item.priority}. {describeItem(item)}
+              </Typography>
+            ))}
+            <DetailsList
+              items={[
+                { label: "Student's note", value: prefs.preferences.note || '—' },
+                { label: 'Last updated', value: formatDate(prefs.preferences.lastUpdated) },
+              ]}
+            />
+            <Typography variant="caption" color="text.secondary">
+              Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
+              published offerings, capacity, timetable-clash rules, credit-hour limits or approved
+              extra-hour rules.
+            </Typography>
+          </Stack>
+        )}
+      </SectionCard>
+
+      <RequestExtraHoursDialog
+        open={extraHoursOpen}
+        studentId={student.studentId}
+        onClose={() => setExtraHoursOpen(false)}
+        onRequested={() => setExtraHoursOpen(false)}
+      />
+    </PageContainer>
   );
 }

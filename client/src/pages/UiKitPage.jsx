@@ -16,9 +16,27 @@ import {
   SectionCard,
   StatCard,
   StatusChip,
+  Timetable,
   WorkflowStepper,
+  BrandLockup,
   useNotify,
 } from '../ui';
+import { palette } from '../ui/themeVars';
+
+const DEMO_DAYS = [
+  { day: 'Saturday', sessions: [{ key: 1, code: 'CSEN 701', detail: 'Lecture 4 · H12', type: 'lecture', startTime: '08:15', endTime: '09:45' }] },
+  { day: 'Sunday', isDayOff: true, sessions: [] },
+  {
+    day: 'Monday',
+    sessions: [
+      { key: 2, code: 'CSEN 701', detail: 'Tutorial 4 · C3.110', type: 'tutorial', startTime: '10:00', endTime: '11:30', hasClash: true },
+      { key: 3, code: 'DMET 502', detail: 'Tutorial 2 · C3.202', type: 'tutorial', startTime: '10:00', endTime: '11:30', hasClash: true },
+    ],
+  },
+  { day: 'Tuesday', sessions: [{ key: 4, code: 'CSEN 703', detail: 'Lab 1 · C6.201', type: 'lab', week: 'A', startTime: '13:45', endTime: '15:15' }] },
+  { day: 'Wednesday', sessions: [{ key: 5, code: 'CSEN 704', detail: 'Lecture 1 · H2', type: 'lecture', startTime: '08:15', endTime: '09:45' }] },
+  { day: 'Thursday', sessions: [{ key: 6, code: 'CSEN 702', detail: 'Lecture 2 · H10', type: 'lecture', startTime: '10:00', endTime: '11:30' }] },
+];
 
 const ROWS = [
   { id: 1, name: 'Layla Hassan', status: 'Draft' },
@@ -51,6 +69,16 @@ export default function UiKitPage() {
           </Button>
         }
       />
+      <SectionCard title="Brand" description="The Wovn lockup on ink (sidebar, login) and on paper.">
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
+          <Box sx={{ p: 3, borderRadius: 1, bgcolor: (t) => palette(t).sidebar?.main }}>
+            <BrandLockup tone="dark" />
+          </Box>
+          <Box sx={{ p: 3, borderRadius: 1, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+            <BrandLockup tone="light" />
+          </Box>
+        </Box>
+      </SectionCard>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' } }}>
         <StatCard label="Pending requests" value="12" hint="3 need your decision" tone="warning" to="/" />
         <StatCard label="Processed schedules" value="148" tone="success" />
@@ -75,6 +103,12 @@ export default function UiKitPage() {
           <DetailsList items={[{ label: 'Student', value: 'Layla Hassan' }, { label: 'Term', value: 'Winter 2026/2027' }, { label: 'Notes', value: '' }]} />
           <WorkflowStepper steps={['Submitted', 'Under review', 'Decided']} activeStep={1} />
         </Stack>
+      </SectionCard>
+      <SectionCard
+        title="Timetable"
+        description="The one weekly grid. WeeklyCalendar and WeeklySchedule both draw through it; never build another."
+      >
+        <Timetable days={DEMO_DAYS} highlightToday />
       </SectionCard>
       <SectionCard title="Messages, dialogs and states">
         <Stack spacing={2}>

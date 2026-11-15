@@ -23,6 +23,15 @@ vi.mock('../src/api/advisingSchedules', () => ({
   getValidation: vi.fn(),
   reopenSchedule: vi.fn(),
 }));
+// REQ-070: the eligible courses panel is mounted in the editor; it has its own test (eligibleCoursesPanel.test.jsx).
+vi.mock('../src/api/eligibleCourses', () => ({
+  getEligibleCourses: vi.fn().mockResolvedValue({ items: [], meta: null, term: null }),
+}));
+// REQ-063/064: the mandatory courses panel loads its own data; it never answers here
+vi.mock('../src/api/advisingCourses', () => ({
+  getAdvisingCourses: vi.fn(() => new Promise(() => {})),
+  saveMandatoryCourses: vi.fn(),
+}));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
