@@ -1,12 +1,15 @@
 // Demo data for REQ-110 (view submitted graduation plans): four students of its own, so no other demo is touched.
 // Opt-in: `npm run seed` skips it. Password: SEED_PASSWORD.
 //
-// | studentId | Name        | Advisor                  | Plan                                      | Who sees it in Graduation plan reviews |
-// | --------- | ----------- | ------------------------ | ----------------------------------------- | -------------------------------------- |
-// | 67-50001  | Laila Sami  | advisor1 (Hana Adel)     | submitted                                 | advisor1 and the coordinator           |
-// | 67-50002  | Hossam Ezz  | advisor1 (Hana Adel)     | accepted by the coordinator, with a note  | advisor1 and the coordinator           |
-// | 67-50003  | Nour Fathy  | advisor1 (Hana Adel)     | private draft                             | nobody (only advisor1's plan page)     |
-// | 67-50004  | Tarek Badr  | advisor2 (Omar Fathy)    | submitted                                 | advisor2 and the coordinator, not advisor1 |
+// | studentId | Name        | Advisor                  | Plan                                      | Submitted    | Who sees it in Graduation plan reviews |
+// | --------- | ----------- | ------------------------ | ----------------------------------------- | ------------ | -------------------------------------- |
+// | 67-50001  | Laila Sami  | advisor1 (Hana Adel)     | submitted                                 | 3 days ago   | advisor1 and the coordinator           |
+// | 67-50002  | Hossam Ezz  | advisor1 (Hana Adel)     | accepted by the coordinator, with a note  | 20 days ago  | advisor1 and the coordinator           |
+// | 67-50003  | Nour Fathy  | advisor1 (Hana Adel)     | private draft                             | -            | nobody (only advisor1's plan page)     |
+// | 67-50004  | Tarek Badr  | advisor2 (Omar Fathy)    | submitted                                 | 60 days ago  | advisor2 and the coordinator, not advisor1 |
+//
+// REQ-111 / 112 (Coordinator): the different submission dates let the date range show 1, 2 or 3 plans; the Advisor
+// filter separates advisor1 from advisor2; the search finds "67-50004", "Omar" or "advisor2@guc".
 //
 // The students are in Winter semester 9, so their next 3 terms are Spring 10, Summer 10 and Winter 11. Each plan places
 // catalogue courses without prerequisites, offered in the season of their term and within the term's hour limit, and is
@@ -39,19 +42,37 @@ const COURSES_PER_TERM = 2;
 const ADVISOR1 = 'advisor1@guc.edu.eg';
 const ADVISOR2 = 'advisor2@guc.edu.eg';
 
+// submittedDaysAgo: when the plan was submitted, so the REQ-111 date range can tell the plans apart.
 export const REVIEW_STUDENTS = [
-  { studentId: '67-50001', fullName: 'Laila Sami', email: 'laila.sami@student.guc.edu.eg', advisor: ADVISOR1, status: SUBMITTED },
+  {
+    studentId: '67-50001',
+    fullName: 'Laila Sami',
+    email: 'laila.sami@student.guc.edu.eg',
+    advisor: ADVISOR1,
+    status: SUBMITTED,
+    submittedDaysAgo: 3,
+  },
   {
     studentId: '67-50002',
     fullName: 'Hossam Ezz',
     email: 'hossam.ezz@student.guc.edu.eg',
     advisor: ADVISOR1,
     status: ACCEPTED,
+    submittedDaysAgo: 20,
     responseNote: 'The plan completes every remaining course within one year.',
   },
   { studentId: '67-50003', fullName: 'Nour Fathy', email: 'nour.fathy@student.guc.edu.eg', advisor: ADVISOR1, status: DRAFT },
-  { studentId: '67-50004', fullName: 'Tarek Badr', email: 'tarek.badr@student.guc.edu.eg', advisor: ADVISOR2, status: SUBMITTED },
+  {
+    studentId: '67-50004',
+    fullName: 'Tarek Badr',
+    email: 'tarek.badr@student.guc.edu.eg',
+    advisor: ADVISOR2,
+    status: SUBMITTED,
+    submittedDaysAgo: 60,
+  },
 ];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The plan terms: catalogue courses with no prerequisites, offered in each term's season, COURSES_PER_TERM per term and
 // within its limit. Checked with the REQ-103/107 rules, so the demo never shows a plan the app would refuse.
@@ -99,15 +120,15 @@ export function buildPlanTerms(catalogue) {
 }
 
 // The plan document for one demo student: the history follows the real flow (submitted, then the decision).
-function planFor(spec, studentId, advisorUser, coordinator, terms) {
+export function planFor(spec, studentId, advisorUser, coordinator, terms, now = Date.now()) {
   const plan = { student: studentId, advisor: advisorUser._id, status: spec.status, terms, history: [] };
   if (spec.status === DRAFT) return plan;
 
-  const submittedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  const submittedAt = new Date(now - spec.submittedDaysAgo * DAY_MS);
   plan.submittedAt = submittedAt;
   plan.history.push({ status: SUBMITTED, by: advisorUser._id, at: submittedAt, note: '' });
   if (spec.status === ACCEPTED) {
-    const decidedAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const decidedAt = new Date(submittedAt.getTime() + 2 * DAY_MS); // decided two days after it was submitted
     Object.assign(plan, { decidedBy: coordinator._id, decidedAt, responseNote: spec.responseNote });
     plan.history.push({ status: ACCEPTED, by: coordinator._id, at: decidedAt, note: spec.responseNote });
   }
