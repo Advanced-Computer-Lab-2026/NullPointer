@@ -171,7 +171,27 @@ describe('REQ-062 draft setup (GET)', () => {
       lean({ _id: '64b0000000000000000000c1', status: 'draft', entries: [] }),
     );
     const res = await request(app).get(URL).set('Authorization', advisor());
-    expect(res.body.data.schedule).toMatchObject({ status: 'draft', entryCount: 0 });
+    expect(res.body.data.schedule).toMatchObject({
+      status: 'draft',
+      entryCount: 0,
+      reopened: false,
+    });
+  });
+
+  it('marks a reopened draft as reopened (REQ-082), but not once it is processed again', async () => {
+    const reopened = {
+      _id: '64b0000000000000000000c1',
+      status: 'draft',
+      entries: [],
+      reopenedAt: new Date('2026-11-09T10:00:00Z'),
+    };
+    AdvisingSchedule.findOne.mockReturnValue(lean(reopened));
+    let res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.body.data.schedule).toMatchObject({ status: 'draft', reopened: true });
+
+    AdvisingSchedule.findOne.mockReturnValue(lean({ ...reopened, status: 'processed' }));
+    res = await request(app).get(URL).set('Authorization', advisor());
+    expect(res.body.data.schedule).toMatchObject({ status: 'processed', reopened: false });
   });
 
   it('returns no term when no term is open for advising', async () => {

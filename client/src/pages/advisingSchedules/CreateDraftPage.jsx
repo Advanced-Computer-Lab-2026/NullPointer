@@ -277,9 +277,14 @@ export default function CreateDraftPage() {
             )}
             {schedule ? (
               <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                {/* REQ-082: a reopened draft is labelled like in the draft editor */}
                 <StatusChip
-                  status={schedule.status}
-                  label={STATUS_LABELS[schedule.status] ?? schedule.status}
+                  status={schedule.reopened ? 'reopened' : schedule.status}
+                  label={
+                    schedule.reopened
+                      ? 'Reopened draft'
+                      : (STATUS_LABELS[schedule.status] ?? schedule.status)
+                  }
                 />
                 <Typography color="textSecondary">
                   {schedule.entryCount} assigned {schedule.entryCount === 1 ? 'slot' : 'slots'} ·

@@ -39,7 +39,8 @@ import { academicIssues } from './draftValidation.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
-// Courses and slots are added later (REQ-063, 071, 076); saving and editing drafts is REQ-074.
+// Courses and slots are then added in the draft editor (REQ-063, 075-078): every save (REQ-074) takes the seats of
+// newly assigned slots and gives back the seats of removed ones (advisingSeats.js).
 
 const idOf = (value) => String(value?._id ?? value ?? '');
 
@@ -112,6 +113,9 @@ function present(student, term, preference, schedule) {
       ? {
           id: idOf(schedule),
           status: schedule.status,
+          // REQ-082: a processed schedule that was reopened and is a draft again
+          reopened:
+            Boolean(schedule.reopenedAt) && schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT,
           entryCount: schedule.entries?.length ?? 0,
           createdAt: schedule.createdAt ?? null,
           updatedAt: schedule.updatedAt ?? null,
@@ -197,8 +201,9 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
 // REQ-074: save an incomplete draft and continue editing it later
 // ---------------------------------------------------------------------------
 // Saving keeps whatever has been picked so far, even if courses or slots are still missing.
-// Seats are not taken here: capacity, clashes and completeness are checked when slots are assigned
-// (REQ-076/077/078) and before processing (REQ-079). Only drafts can be edited.
+// Each save also takes a seat in every newly assigned slot and gives back the seat of every removed one, in one
+// transaction with the new entries (REQ-076/077/078, advisingSeats.js); overlapping slots are never saved.
+// Completeness and the other checks run before marking ready and processing (REQ-079). Only drafts can be edited.
 
 const byId = (docs) => new Map(docs.map((d) => [idOf(d), d]));
 
