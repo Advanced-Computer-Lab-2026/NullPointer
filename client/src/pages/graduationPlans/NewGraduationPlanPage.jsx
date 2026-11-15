@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { friendlyError } from '../../utils/friendlyError';
 import { GRADUATION_PLAN_STATUS } from '../../utils/constants';
+import { latestRejection } from '../../utils/planRejection';
 import { getAcademicHistory } from '../../api/academicHistory';
 import DeleteDraftButton from './DeleteDraftButton';
 import {
@@ -11,6 +12,7 @@ import {
   getApprovedExitExam,
   getDraftGraduationPlan,
   getPlanTerms,
+  getRejectedExitExam,
   submitGraduationPlan,
   updateGraduationPlan,
 } from '../../api/graduationPlans';
@@ -117,6 +119,8 @@ export default function NewGraduationPlanPage() {
 
   // A new student ID starts over: the courses shown belong to the student that was loaded.
   const changeStudent = (value) => {
+    latestRequest.current += 1; // an answer for the previous student is not wanted any more
+    setLoading(false);
     setStudentId(value);
     setHistory(null);
     setChoices({});
@@ -143,40 +147,51 @@ export default function NewGraduationPlanPage() {
   // the draft this advisor saved earlier, if any.
   // fetchStudent only sets state in the callbacks of the requests (once the answers are back), so the effect below can
   // call it directly.
-  const fetchStudent = useCallback(
-    (ref) =>
-      Promise.all([
-        getAcademicHistory(ref),
-        getPlanTerms(ref),
-        getApprovedExitExam(ref),
-        getDraftGraduationPlan(ref),
-      ])
-        .then(([data, plannedTerms, exitExam, saved]) => {
-          const remainingCourses = data.remainingCourses ?? [];
-          setHistory({
-            studentName: data.student?.fullName ?? ref,
-            currentSemester: data.student?.currentSemester ?? null,
-            remainingCourses,
-            remainingNote: data.remainingNote ?? null,
-            exitExam,
-            plannedTerms: plannedTerms ?? [],
-          });
-          setChoices(choicesFromDraft(saved, remainingCourses, plannedTerms ?? [], exitExam));
-          setDraft(saved);
-          setFoundEarlier(Boolean(saved));
-          setEditing(false);
-          setProblems([]);
-          setSubmitError('');
-          setLoadError('');
-        })
-        .catch((error) => {
-          setHistory(null);
-          setDraft(null);
-          setLoadError(friendlyError(error));
-        })
-        .finally(() => setLoading(false)),
-    [],
-  );
+  // Only the LATEST request may change the page. Without that, an older request that answers late (the page asks twice
+  // while it opens in development, or the advisor loads another student) would run `setEditing(false)` after the advisor
+  // pressed "Create plan", and the panel would close again: the button would need a second click.
+  const latestRequest = useRef(0);
+  const fetchStudent = useCallback((ref) => {
+    latestRequest.current += 1;
+    const mine = latestRequest.current;
+    const current = () => mine === latestRequest.current;
+    return Promise.all([
+      getAcademicHistory(ref),
+      getPlanTerms(ref),
+      getApprovedExitExam(ref),
+      getDraftGraduationPlan(ref),
+      getRejectedExitExam(ref),
+    ])
+      .then(([data, plannedTerms, exitExam, saved, rejectedExitExam]) => {
+        if (!current()) return;
+        const remainingCourses = data.remainingCourses ?? [];
+        setHistory({
+          studentName: data.student?.fullName ?? ref,
+          currentSemester: data.student?.currentSemester ?? null,
+          remainingCourses,
+          remainingNote: data.remainingNote ?? null,
+          exitExam,
+          rejectedExitExam: rejectedExitExam ?? null,
+          plannedTerms: plannedTerms ?? [],
+        });
+        setChoices(choicesFromDraft(saved, remainingCourses, plannedTerms ?? [], exitExam));
+        setDraft(saved);
+        setFoundEarlier(Boolean(saved));
+        setEditing(false);
+        setProblems([]);
+        setSubmitError('');
+        setLoadError('');
+      })
+      .catch((error) => {
+        if (!current()) return;
+        setHistory(null);
+        setDraft(null);
+        setLoadError(friendlyError(error));
+      })
+      .finally(() => {
+        if (current()) setLoading(false);
+      });
+  }, []);
 
   // Clears what was shown, then loads the student (the Student ID step, and Retry).
   const loadStudent = (value) => {
@@ -395,8 +410,12 @@ export default function NewGraduationPlanPage() {
   // shows that plan, with no Create, Save, Submit, Update or Delete button.
   const isSubmitted = draft?.status === GRADUATION_PLAN_STATUS.SUBMITTED;
   const isAccepted = draft?.status === GRADUATION_PLAN_STATUS.ACCEPTED;
-  const isClosed = isSubmitted || isAccepted;
+  // Another advisor's plan was accepted while this advisor has a draft or a submitted plan of their own: it is shown
+  // read-only, with a line that the student already has an accepted plan, and no button.
+  const acceptedElsewhere = Boolean(draft?.acceptedElsewhere);
+  const isClosed = isSubmitted || isAccepted || acceptedElsewhere;
   const updating = Boolean(draft) && !isClosed;
+  const rejection = updating ? latestRejection(draft) : null;
   const canPlan = Boolean(history) && remaining.length > 0 && plannedTerms.length > 0;
 
   // The assign panel opens only after "Create plan" (a new plan) or "Update plan" (a saved draft) is pressed. Then the
@@ -422,18 +441,24 @@ export default function NewGraduationPlanPage() {
             ? 'Accepted graduation plan'
             : isSubmitted
               ? 'Submitted graduation plan'
-              : updating
-                ? 'Update graduation plan'
-                : 'New graduation plan'
+              : acceptedElsewhere
+                ? 'Draft graduation plan'
+                : updating
+                  ? 'Update graduation plan'
+                  : 'New graduation plan'
         }
         description={
           isAccepted
             ? 'A graduation plan was accepted for this student, so no plan can be created or submitted.'
             : isSubmitted
-              ? "This plan was submitted. It waits for the Coordinator's decision and can no longer be changed."
-              : updating
-                ? 'Change the term of any course and save. The plan stays a draft that only you can see.'
-                : 'Choose the term of every remaining course of an advising student. The plan is saved as a draft that only you can see.'
+              ? acceptedElsewhere
+                ? 'This plan was submitted, but another plan was accepted for this student, so it can no longer be decided or changed.'
+                : "This plan was submitted. It waits for the Coordinator's decision and can no longer be changed."
+              : acceptedElsewhere
+                ? 'This is your saved draft. Only you can see it.'
+                : updating
+                  ? 'Change the term of any course and save. The plan stays a draft that only you can see.'
+                  : 'Choose the term of every remaining course of an advising student. The plan is saved as a draft that only you can see.'
         }
         actions={
           // While the panel is closed, the one button that opens it stays up here. Once it is open, the buttons move
@@ -497,6 +522,30 @@ export default function NewGraduationPlanPage() {
         </InlineAlert>
       )}
 
+      {/* Another advisor's plan was accepted: this advisor keeps seeing their own plan, but can do nothing with it. */}
+      {history && acceptedElsewhere && (
+        <InlineAlert severity="warning" title="This student already has an accepted plan">
+          A graduation plan was already accepted for {history.studentName}
+          {isSubmitted ? '.' : ", so you can't take any action on your draft."}
+        </InlineAlert>
+      )}
+      {/* REQ-113: the Coordinator sent the plan back. Only a draft that was rejected shows this, never a new one. */}
+      {history && updating && rejection && (
+        <InlineAlert severity="warning" title="The Coordinator rejected this plan">
+          {formatDate(rejection.at) ? `On ${formatDate(rejection.at)}: ` : ''}
+          {rejection.note ? `Note from coordinator: ${rejection.note}` : 'No note was given.'}{' '}
+          Change the plan, then submit it again.
+        </InlineAlert>
+      )}
+      {/* REQ-113: the plan of this advisor was accepted: the Coordinator's note is shown too. */}
+      {history && isAccepted && !draft.hidden && (
+        <InlineAlert severity="success" title="The Coordinator accepted this plan">
+          {formatDate(draft.decidedAt) ? `On ${formatDate(draft.decidedAt)}: ` : ''}
+          {draft.responseNote
+            ? `Note from coordinator: ${draft.responseNote}`
+            : 'No note was given.'}
+        </InlineAlert>
+      )}
       {history && foundEarlier && updating && (
         <InlineAlert severity="info" title="Draft plan found">
           You already saved a draft plan for {history.studentName}
@@ -517,6 +566,7 @@ export default function NewGraduationPlanPage() {
           {covered.code} ({covered.name}) is a failed course with an approved exit exam, so it can
           stay without a term. Every other remaining course needs one.
           {exitExam.reason ? ` Reason given: ${exitExam.reason}` : ''}
+          {exitExam.responseNote ? ` Coordinator's note: ${exitExam.responseNote}` : ''}
         </InlineAlert>
       )}
       {canPlan && exitExam && !covered && (
@@ -524,6 +574,15 @@ export default function NewGraduationPlanPage() {
           {history.studentName} has an approved exit exam for {exitExam.courseCode}, but it is not a
           failed course that is still remaining, so it replaces nothing: every remaining course
           needs a term.
+        </InlineAlert>
+      )}
+      {canPlan && history.rejectedExitExam && !exitExam && (
+        <InlineAlert severity="warning" title="Exit exam request rejected">
+          The Coordinator rejected the exit exam request for {history.rejectedExitExam.courseCode}.
+          {history.rejectedExitExam.responseNote
+            ? ` Coordinator's note: ${history.rejectedExitExam.responseNote}`
+            : ''}{' '}
+          Place the course in a term.
         </InlineAlert>
       )}
 
@@ -590,7 +649,7 @@ export default function NewGraduationPlanPage() {
 
                 <SectionCard
                   title="Terms"
-                  description="The credit hours chosen for each remaining term, and its limit: the semester's allowance for Winter and Spring, 12 hours for a Summer."
+                  description="The credit hours chosen for each remaining term, and its limit."
                 >
                   <Box
                     sx={{

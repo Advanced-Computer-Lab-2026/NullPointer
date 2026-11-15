@@ -40,7 +40,10 @@ beforeEach(() => {
 describe('GraduationReviewsPage', () => {
   it('lets an advisor open the page that creates a graduation plan', async () => {
     useAuth.mockReturnValue({ user: { role: 'advisor' } });
-    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    getGraduationReviews.mockResolvedValue({
+      items: [plan],
+      meta: { page: 1, pages: 1, total: 1, limit: 20 },
+    });
     renderPage();
     expect(screen.getByRole('heading', { name: 'Graduation plans' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create graduation plan' }));
@@ -48,14 +51,20 @@ describe('GraduationReviewsPage', () => {
   });
 
   it('shows no create button to the coordinator', async () => {
-    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    getGraduationReviews.mockResolvedValue({
+      items: [plan],
+      meta: { page: 1, pages: 1, total: 1, limit: 20 },
+    });
     renderPage();
     await screen.findByText('Sara Ali');
     expect(screen.queryByRole('button', { name: 'Create graduation plan' })).toBeNull();
   });
 
   it('lists the submitted plans with their status and submission date', async () => {
-    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    getGraduationReviews.mockResolvedValue({
+      items: [plan],
+      meta: { page: 1, pages: 1, total: 1, limit: 20 },
+    });
     renderPage();
     const row = (await screen.findByText('Sara Ali')).closest('tr');
     expect(within(row).getByText('67-10001')).toBeTruthy();
@@ -66,7 +75,10 @@ describe('GraduationReviewsPage', () => {
   });
 
   it('offers no Draft filter', async () => {
-    getGraduationReviews.mockResolvedValue({ items: [plan], meta: { page: 1, pages: 1, total: 1, limit: 20 } });
+    getGraduationReviews.mockResolvedValue({
+      items: [plan],
+      meta: { page: 1, pages: 1, total: 1, limit: 20 },
+    });
     renderPage();
     await screen.findByText('Sara Ali');
     fireEvent.mouseDown(screen.getByLabelText('Status'));
@@ -87,12 +99,23 @@ const details = {
   status: 'accepted',
   responseNote: 'Looks complete',
   terms: [
-    { order: 1, season: 'Spring', semester: 10, courseCodes: ['CSEN 1001', 'CSEN 1002'], creditHours: 8 },
+    {
+      order: 1,
+      season: 'Spring',
+      semester: 10,
+      courseCodes: ['CSEN 1001', 'CSEN 1002'],
+      creditHours: 8,
+    },
     { order: 2, season: 'Summer', semester: 10, courseCodes: ['CSEN 1003'], creditHours: 4 },
   ],
   history: [
     { status: 'submitted', by: { fullName: 'Dr Omar' }, at: '2026-11-09T10:00:00Z', note: '' },
-    { status: 'accepted', by: { fullName: 'Karim Coordinator' }, at: '2026-11-10T10:00:00Z', note: 'Looks complete' },
+    {
+      status: 'accepted',
+      by: { fullName: 'Karim Coordinator' },
+      at: '2026-11-10T10:00:00Z',
+      note: 'Looks complete',
+    },
   ],
 };
 
@@ -113,13 +136,16 @@ describe('GraduationReviewDetailsPage', () => {
     expect(getGraduationReview).toHaveBeenCalledWith('p1');
     expect(screen.getByText('Spring 10')).toBeTruthy();
     expect(screen.getByText('CSEN 1001, CSEN 1002')).toBeTruthy();
-    expect(screen.getByText('Karim Coordinator')).toBeTruthy();
+    // The Coordinator who decided is named in "Decided by" and in the History table.
+    expect(screen.getAllByText('Karim Coordinator').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Looks complete').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Accepted').length).toBeGreaterThan(0);
   });
 
   it('shows the server message with a retry that loads again', async () => {
-    getGraduationReview.mockRejectedValueOnce(new Error('Graduation plan not found')).mockResolvedValueOnce(details);
+    getGraduationReview
+      .mockRejectedValueOnce(new Error('Graduation plan not found'))
+      .mockResolvedValueOnce(details);
     renderDetails();
     expect(await screen.findByText('Graduation plan not found')).toBeTruthy();
     fireEvent.click(screen.getByText('Try again'));

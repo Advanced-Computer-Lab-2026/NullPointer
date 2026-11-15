@@ -38,6 +38,11 @@ export const ALREADY_ACCEPTED = 'A graduation plan for this student was already 
 // Why a student is closed to this advisor: an accepted plan (any advisor) or this advisor's own submitted plan.
 export const blockedMessage = (plan) =>
   plan.status === 'accepted' ? ALREADY_ACCEPTED : ALREADY_SUBMITTED;
+
+// The accepted plan of a student, from ANY advisor, or null. One lookup for the page read (getDraftPlan) and for the
+// Coordinator's decision (REQ-113).
+export const findAcceptedPlan = (studentId) =>
+  GraduationPlan.findOne({ student: studentId, status: GRADUATION_PLAN_STATUS.ACCEPTED }).lean();
 export const PLAN_NOT_FOUND = 'Graduation plan not found';
 export const NOT_A_DRAFT = 'A submitted plan can no longer be updated';
 export const NO_TERM_LEFT = 'This student has no term left to plan';
@@ -136,7 +141,19 @@ export async function getApprovedExitExam(viewer, studentRef) {
   const student = await findViewableStudent(viewer, studentRef);
 
   const approved = await findApprovedExitExam(student._id);
-  if (!approved) return { exitExam: null };
+  if (!approved) {
+    // REQ-109: with no approved exit exam, an advisor whose LATEST request for the student was rejected gets it back
+    // (`rejectedExitExam`), with the Coordinator's note.
+    const latest = await ExitExamRequest.findOne({ student: student._id, advisor: viewer._id })
+      .sort({ createdAt: -1 })
+      .lean();
+    if (latest?.status !== EXIT_EXAM_STATUS.REJECTED) return { exitExam: null };
+    const { _id, courseCode, reason, decidedAt, responseNote } = latest;
+    return {
+      exitExam: null,
+      rejectedExitExam: { _id, courseCode, reason, decidedAt, responseNote },
+    };
+  }
   const { _id, courseCode, reason, decidedAt, responseNote } = approved;
   return { exitExam: { _id, courseCode, reason, decidedAt, responseNote } };
 }
@@ -144,9 +161,10 @@ export async function getApprovedExitExam(viewer, studentRef) {
 // REQ-103 and REQ-104: the draft this advisor already saved for the student, or null. The page opens it for editing, so
 // a plan saved earlier is found again. A draft is private: only the advisor who created it gets it back.
 // With no draft, the plan this advisor already SUBMITTED for the student is answered instead (REQ-107), so the advisor
-// sees it, read-only. An ACCEPTED plan of any advisor is answered before both: its owner gets the plan, every other
-// advisor only gets { status: 'accepted', terms: [], hidden: true } (the student is closed; the plan stays private).
-// Another advisor's draft or submitted plan is never answered.
+// sees it, read-only. An ACCEPTED plan of any advisor closes the student: its owner gets the plan. Every other advisor
+// gets their OWN draft or submitted plan, marked `acceptedElsewhere: true` (the page shows it read-only, with a line that
+// the student already has an accepted plan); with neither, they only get { status: 'accepted', terms: [], hidden: true }
+// (the student is closed; the accepted plan stays private). Another advisor's draft or submitted plan is never answered.
 export async function getDraftPlan(viewer, studentRef) {
   if (viewer.role !== ROLES.ADVISOR) {
     throw ApiError.forbidden('Only advisors can create a graduation plan');
@@ -155,29 +173,26 @@ export async function getDraftPlan(viewer, studentRef) {
 
   // An accepted plan of ANY advisor closes the student: it is answered first, so the page can say from the start that
   // no plan can be created or submitted.
-  const accepted = await GraduationPlan.findOne({
-    student: student._id,
-    status: GRADUATION_PLAN_STATUS.ACCEPTED,
-  }).lean();
-  if (accepted) {
-    if (idOf(accepted.advisor) === idOf(viewer._id)) return { plan: accepted };
-    // Another advisor's accepted plan is private to its owner: only the fact that the student is closed is answered.
-    return {
-      plan: { _id: accepted._id, status: GRADUATION_PLAN_STATUS.ACCEPTED, terms: [], hidden: true },
-    };
-  }
+  const accepted = await findAcceptedPlan(student._id);
+  if (accepted && idOf(accepted.advisor) === idOf(viewer._id)) return { plan: accepted };
 
-  const plan = await GraduationPlan.findOne({
-    student: student._id,
-    advisor: viewer._id,
-    status: GRADUATION_PLAN_STATUS.DRAFT,
-  }).lean();
-  if (plan) return { plan };
+  // This advisor's own plan: the draft, or else the submitted one.
+  const own =
+    (await GraduationPlan.findOne({
+      student: student._id,
+      advisor: viewer._id,
+      status: GRADUATION_PLAN_STATUS.DRAFT,
+    }).lean()) ??
+    (await GraduationPlan.findOne({
+      student: student._id,
+      advisor: viewer._id,
+      status: GRADUATION_PLAN_STATUS.SUBMITTED,
+    }).lean());
 
-  const submitted = await GraduationPlan.findOne({
-    student: student._id,
-    advisor: viewer._id,
-    status: GRADUATION_PLAN_STATUS.SUBMITTED,
-  }).lean();
-  return { plan: submitted };
+  if (!accepted) return { plan: own };
+  // Another advisor's plan was accepted: the advisor still sees their own plan, but cannot act on it.
+  if (own) return { plan: { ...own, acceptedElsewhere: true } };
+  return {
+    plan: { _id: accepted._id, status: GRADUATION_PLAN_STATUS.ACCEPTED, terms: [], hidden: true },
+  };
 }

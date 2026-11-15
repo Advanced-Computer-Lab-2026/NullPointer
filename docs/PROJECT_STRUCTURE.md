@@ -435,7 +435,7 @@ Files: `models/AcademicRecord.js`, `services/academicHistory.service.js` (rules 
 Rules: remaining courses = core and huma courses of the student's major that are not passed or in progress (electives are chosen by the student, so they are not listed). A course failed and then passed in a makeup counts as completed.
 How to test: `npm run seed`, log in as `ahmed.hassan@student.guc.edu.eg` -> Academic History -> pick a year -> Download PDF. Then log in as `advisor1@guc.edu.eg` -> Advising Students -> View.
 
-## Graduation plans (REQ-103 to REQ-107)
+## Graduation plans (REQ-103 to REQ-109, REQ-113)
 
 An advisor puts the remaining courses of an advising student in the student's **next 3 terms**: the next Winter, the next Spring and the next Summer, one year in total (confirmed with the PM; it matches REQ-107, 108 and 113). The advisor chooses the term of each course; the server only checks the choice. The plan is saved as a draft only its creator sees (REQ-106), and it may be unfinished: every remaining course must have a term only when the plan is submitted (REQ-107). A plan can be submitted with or without a saved draft. Any advisor may plan for any advising student (REQ-053). Advisors only: 401 without login, 403 for any other role.
 
@@ -443,15 +443,23 @@ The plan starts from the **Go to graduation plan** button on the Advising Studen
 
 One advisor has at most one draft and one submitted plan per student. An **accepted** plan of any advisor closes the student: nobody can create or submit a plan for them. Another advisor's draft or submitted plan does not block you.
 
+**Exit exams (REQ-108, 109):** an advisor requests an exit exam for one failed remaining course from the Advising Student details page (a reason is required), and the Coordinator approves or rejects it, with a response note, on the "Exit exam requests" page; an approved exit exam is the one a plan can use to leave that course out (REQ-103, 107).
+
+**Plan decision (REQ-113):** the Coordinator accepts or rejects a submitted plan, with a response note, from the graduation plan details page; accepting is final, and rejecting sends the plan back to a private draft for the advisor who made it, with the note shown on the plan page.
+
 | Endpoint | Request body | What it does |
 | --- | --- | --- |
 | `GET /api/graduation-plans/terms/:studentId` | - | The next 3 terms `{ success, data: { terms: [{ season, semester, limit }] } }`, each with its credit-hour limit. |
 | `GET /api/graduation-plans/exit-exam/:studentId` | - | The latest APPROVED exit exam `{ _id, courseCode, reason, decidedAt, responseNote }` or `null`, in `data.exitExam`. |
-| `GET /api/graduation-plans/draft/:studentId` | - | The plan to show for the student, in `data.plan` (`_id`, `status`, `terms`, `exitExamRequest`, `history`, `updatedAt`), or `null`. In order: an ACCEPTED plan (its owner gets it; any other advisor gets only `{ _id, status: 'accepted', terms: [], hidden: true }`), then the caller's own draft, then the caller's own submitted plan. Never another advisor's draft or submitted plan. |
+| `GET /api/graduation-plans/draft/:studentId` | - | The plan to show for the student, in `data.plan` (`_id`, `status`, `terms`, `exitExamRequest`, `history`, `updatedAt`), or `null`. In order: an ACCEPTED plan (its owner gets it; any other advisor gets their own draft or submitted plan marked `acceptedElsewhere: true`, or, with neither, only `{ _id, status: 'accepted', terms: [], hidden: true }`), then the caller's own draft, then the caller's own submitted plan. Never another advisor's draft or submitted plan. |
 | `POST /api/graduation-plan-drafts` | `{ studentId, terms: [{ season, semester, courseCodes: [...] }], coveredByExitExam? }`: 0 to 3 terms, at least 1 course in each term sent | Creates the draft (REQ-103, 106) and answers 201 `{ success, data: plan }`. |
 | `PATCH /api/graduation-plan-updates/:id` | `{ terms: [...], coveredByExitExam? }`: 0 to 3 terms | Replaces the terms of a draft you created and adds the history entry "Plan updated" (REQ-104). Answers 200 `{ success, data: plan, meta: { changed } }`; `changed` is false when the same courses are in the same terms (nothing is written). |
 | `DELETE /api/graduation-plan-deletes/:id` | - | Deletes a draft you created (REQ-105) and answers 200 `{ success, data: { deleted: true } }`. |
 | `POST /api/graduation-plan-submits` | `{ studentId, terms: [...], coveredByExitExam? }`, the same body as creating | Submits the plan on the screen (REQ-107), with or without a saved draft, and answers 200 `{ success, data: plan }`. The terms are checked with `requireComplete: true`. Your draft for the student, if any, becomes the submitted plan with these terms (one atomic update filtered by status draft); otherwise the submitted plan is created. History entry "Plan submitted". Nothing is created or changed when a check fails. No notification (REQ-120). |
+| `POST /api/exit-exam-requests` | `{ studentId, courseCode, reason }` | Any advisor requests an exit exam for ONE failed remaining course of an advising student (REQ-108) and gets 201 `{ success, data: request }`: status `pending`, first history entry. 400 when the course is not a failed remaining course (the student may have other failed courses); 409 when the student already has an approved exit exam (any advisor) or this advisor already has a pending request for the student. No notification (REQ-120). |
+| `GET /api/exit-exam-reviews?status&page&limit` | - | Coordinator only (REQ-109): the requests, pending first and then the decided ones, newest first inside each group, with the student, the advisor and who decided. `status` filters one group. |
+| `PATCH /api/exit-exam-reviews/:id` | `{ decision, responseNote }`: `decision` is `approved` or `rejected`; the note is required for both | Coordinator only (REQ-109): decides a pending request, saves `decidedBy`, `decidedAt`, `responseNote` and appends a history entry. 404 unknown request; 409 already decided, or an approval when the student already has an approved exit exam (a rejection is always allowed). |
+| `PATCH /api/graduation-plan-decisions/:id` | `{ decision, responseNote }`: `decision` is `accepted` or `rejected`; the note is required for both | Coordinator only (REQ-113): accepts a SUBMITTED plan (status `accepted`) or rejects it (status back to `draft`, still owned by its advisor, terms and exit exam link kept). Saves `decidedBy`, `decidedAt`, `responseNote` and appends a history entry; a rejection entry has status `draft` and the Coordinator in `by`. 404 unknown plan; 409 when the plan is not submitted, or an acceptance when the student already has an accepted plan. The advisor sees the rejection note on the plan page. |
 
 `studentId` is a student ID such as `64-10001` or a Student `_id`. `season` is `Winter`, `Spring` or `Summer` and `semester` is a whole number of at least 1 (there is no last semester: a student may plan semesters 11, 12 and more). Each course is sent once; `order` and `creditHours` are never sent: the server works them out and drops empty terms.
 
@@ -479,17 +487,18 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then, from 
 | Path | What it is |
 | --- | --- |
 | `server/src/models/GraduationPlan.js` | The plan: student, advisor, status, terms (`order`, `season`, `semester`, `courseCodes`, `creditHours`), linked exit exam, history; one draft and one submitted plan per advisor and student (partial unique indexes; a second submit at the same moment gets 409). |
-| `server/src/models/ExitExamRequest.js` | The exit exam request (model only for now; REQ-108 and 109 add the endpoints). REQ-103 reads an approved one. |
+| `server/src/models/ExitExamRequest.js` | The exit exam request: REQ-108 creates it, REQ-109 decides it. REQ-103 and REQ-107 read an approved one. |
 | `server/src/routes/graduation-plans.routes.js` | The three reads above (terms, exit exam, draft). |
 | `server/src/routes/graduation-plan-drafts.routes.js` | `POST` (create) and the Joi term schema shared with the update route. |
 | `server/src/routes/graduation-plan-updates.routes.js` | `PATCH` (update a draft). |
 | `server/src/routes/graduation-plan-deletes.routes.js` | `DELETE` (delete a draft). |
 | `server/src/routes/graduation-plan-submits.routes.js` | `POST` (submit a plan; reuses the create body schema from the drafts route). |
+| `server/src/routes/exit-exam-requests.routes.js`, `exit-exam-reviews.routes.js`, `graduation-plan-decisions.routes.js` | REQ-108 (`POST`), REQ-109 (`GET` list, `PATCH` decide), REQ-113 (`PATCH` decide a plan), with their controllers `exitExamRequest`, `exitExamReview`, `graduationPlanDecision` and services of the same names. |
 | `server/src/controllers/graduationPlan.controller.js`, `graduationPlanSave.controller.js`, `graduationPlanUpdate.controller.js`, `graduationPlanDelete.controller.js`, `graduationPlanSubmit.controller.js` | Call the service and send `{ success: true, data }`. |
 | `server/src/services/graduationPlan.service.js` | The reads, the terms and their limits (`plannedTermsFor`), the extra hours of each term (`academicTermsOf`), exit exam, and the messages that close a student (`blockedMessage`). Exports `PLAN_SEASONS`, `SUMMER_MAX_HOURS`. |
 | `server/src/services/graduationPlanSave.service.js`, `graduationPlanUpdate.service.js`, `graduationPlanDelete.service.js`, `graduationPlanSubmit.service.js` | `createGraduationPlan`, `updateGraduationPlan`, `deleteGraduationPlan`, `submitGraduationPlan`: access, remaining courses, rules, saving. |
 | `server/src/services/graduationPlanRules.js` | Pure: `remainingTerms` (the next 3 terms), `checkPlanTerms` (seasons, prerequisites, hours, completeness) and `exitExamCovers`. |
-| `server/seeds/14-graduation-plan-demo.seed.js` | Opt-in demo (skipped by `npm run seed`): the 67-1 students built from the catalogue in the database, the scenario courses, approved exit exams and extra hours, and `--cleanup`. |
+| `server/seeds/14-graduation-plan-demo.seed.js` | Opt-in demo (skipped by `npm run seed`): the 67-1 students built from the catalogue in the database, the scenario courses, exit exam requests (approved, pending for the Coordinator, rejected; at most one approved per student) and extra hours, and `--cleanup`. Every run resets the plans and exit exam requests of these students to the table. |
 | `server/seeds/17-graduation-plan-late-semesters.seed.js` | Demo students in semesters 10 and 11 (`--season` sets the latest term), and `--cleanup`. |
 | `server/seeds/18-graduation-plan-extra-hours.seed.js`, `server/seeds/planExtraHours.js` | Opt-in demo of per-term extra hours (students 67-30001 to 67-30004) and its helper (stand-in Term documents, extra-hours requests), with `--cleanup`. |
 | `server/tests/graduation-plan-rules.test.js` | The rules, pure. |
@@ -501,6 +510,10 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then, from 
 | `client/src/pages/advisingStudents/AdvisingStudentDetailsPage.jsx` | Has the advisor-only "Go to graduation plan" button. |
 | `client/src/layouts/trail.js`, `client/src/layouts/AppLayout.jsx` | The breadcrumb can take the trail of the page the user came from (navigation state `trail` and `label`), so the plan page shows "Advising Students > Details > Graduation plan" and Back returns to the student. |
 | `client/src/areas/graduationPlans.jsx` | Registers the route for advisors. It has no sidebar item. |
+| `client/src/pages/advisingStudents/RequestExitExamDialog.jsx` | The advisor's "Request exit exam" dialog on the Advising Student details page (REQ-108): one failed remaining course and a required reason. |
+| `client/src/pages/exitExamReviews/`, `client/src/areas/exitExamReviews.jsx`, `client/src/api/exitExamReviews.js` | The Coordinator's "Exit exam requests" page (REQ-109): list with a status filter, and a dialog to approve or reject with a note (sidebar, group Students). |
+| `client/src/pages/graduationPlans/DecideGraduationPlanDialog.jsx`, `client/src/utils/planRejection.js` | The Coordinator's Accept and Reject dialog, opened from the graduation plan details page (REQ-113), and the rejection note the advisor sees on a draft that was sent back. |
+| `server/tests/exit-exam-requests.test.js`, `exit-exam-request.service.test.js`, `exit-exam-reviews.test.js`, `exit-exam-review.service.test.js`, `client/tests/exitExamRequest.test.jsx`, `exitExamReviews.test.jsx` | REQ-108 and REQ-109. |
 | `client/tests/graduationPlanCreate.test.jsx`, `graduationPlanUpdate.test.jsx`, `graduationPlanDelete.test.jsx`, `graduationPlanSubmit.test.jsx`, `graduationPlanFromStudent.test.jsx`, `graduationPlanView.test.jsx`, `helpers/graduationPlanPage.jsx` | The page. |
 
 ## Graduation plans list (REQ-110, REQ-111, REQ-112)
@@ -692,13 +705,13 @@ normal students only.
 | `client/src/components/WeeklySchedule.jsx` | The shared weekly timetable, used here for every group. Two every-other-week sessions at the same time (week A and week B) share one box, and on wide screens the rows line up by time across the days. |
 
 ## Eligible courses: current implementation (REQ-070)
-An advisor or coordinator sees the other courses an advising student can take in a term, besides the mandatory ones
-(REQ-061). A course is listed when its offering is published in the term and: the student has not completed it (a
+An advisor or coordinator sees the courses an advising student can take in a term. A course is listed when its offering is
+published in the term and: the student has not completed it (a
 failed course passed in a makeup counts as completed) and is not taking it now; the student has passed every
 prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); and the term's season
-is in the course's `offeringSeasons`. Failed and unattended courses are the mandatory candidates and are not repeated
-here. An advisor can read only the advising students assigned to them (403 otherwise); a coordinator can read any
-advising student. Read only: nothing is written, so there is no transaction, notification or workflow change.
+is in the course's `offeringSeasons`. A course that passes these rules is listed even if it is a mandatory candidate
+(a failed or unattended course, REQ-061): PM decision. Any advisor or coordinator can read any advising student (the
+student lookup is the one REQ-061 uses). Read only: nothing is written, so there is no transaction, notification or workflow change.
 The semester progression is information only (`recommendedSemester` and `recommendedSemesters` are returned, not
 used as a filter); the PO has not defined a progression rule. The list is computed in memory and paged with
 `parsePage` and `buildMeta`.
@@ -711,7 +724,7 @@ used as a filter); the PO has not defined a progression rule. The list is comput
 |---|---|
 | `server/src/routes/eligible-courses.routes.js` | The URL above, with `authenticate`, the advisor/coordinator role check and Joi validation of the params and query. |
 | `server/src/controllers/eligibleCourses.controller.js` | Calls the service and sends `{ success: true, data }`. |
-| `server/src/services/eligibleCourses.service.js` | `getEligibleCourses` (role and assigned-advisor check, term lookup, one query for records and one for offerings) and the pure `computeEligibleCourses`, reusing `findViewableStudent`, `buildAcademicHistory` and `buildMandatoryCandidates`. |
+| `server/src/services/eligibleCourses.service.js` | `getEligibleCourses` (role check, term lookup, one query for records and one for offerings) and the pure `computeEligibleCourses`, reusing `findViewableStudent` and `buildAcademicHistory`. |
 | `client/src/api/eligibleCourses.js` | `getEligibleCourses(studentId, params)`: the API call; empty params are not sent. |
 | `client/src/components/draft/EligibleCoursesPanel.jsx` | The "Eligible courses" card (all course fields, loading, empty, error with retry, paging), mounted in `DraftEditorPage.jsx` with `studentId` and `termId`. |
 | `server/seeds/14-eligible-courses-demo.seed.js` | Students 64-14001 to 64-14007 (advisor1): completed, unmet prerequisite, unpublished, mandatory, current and not-offered cases give an empty list; 64-14007 has every case and exactly CSEN 958 and CSEN 959 eligible in Spring 2026/2027. |
