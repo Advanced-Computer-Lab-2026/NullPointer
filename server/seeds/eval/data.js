@@ -302,6 +302,50 @@ export const advisingStudents = [
 }));
 
 // ---------------------------------------------------------------------------------------------
+// Mandatory-course removal requests (REQ-064 to 069), one in every state, from two advisors on different days.
+// Every course is a failed or unattended course of that student (a REQ-061 mandatory candidate). The odd semesters
+// are offered in this Winter term and every candidate here is from an even semester, so the course is never part of
+// a draft's picked slots; it is chosen as one of the draft's mandatory courses instead (REQ-063).
+//   pending   built through the real services on a draft: the course is chosen as mandatory (saveMandatoryCourses),
+//             then the advisor requests its removal (createRemovalRequest), so the student is Pending Approval.
+//             Approving Nour's shows the course leave her draft's mandatory courses; Farida's is the one to reject.
+//   approved / rejected  decided earlier, stored directly (the schedule is Ready for Student Review now, and a
+//             request can only be made on a draft).
+// ---------------------------------------------------------------------------------------------
+export const mandatoryRemovals = [
+  {
+    student: 'Nour Ibrahim',
+    course: 'DMET 603',
+    reason: 'makeup_eligibility',
+    note: 'She failed the regular sitting only, so the first makeup is still open. The course should not be mandatory yet.',
+    daysAgo: 1,
+  },
+  {
+    student: 'Farida Samir',
+    course: 'MATH 203',
+    reason: 'restricted_course_pair',
+    note: 'MATH 203 and MATH 301 would be in the same term. Please defer MATH 203 to Spring.',
+    daysAgo: 2,
+  },
+  {
+    student: 'Ahmed Hassan',
+    course: 'CSEN 602',
+    reason: 'makeup_eligibility',
+    note: 'He can still sit the first makeup of Operating Systems.',
+    daysAgo: 9,
+    decision: { status: 'rejected', note: 'The makeup period for CSEN 602 is over, so the course stays mandatory.', daysAgo: 8 },
+  },
+  {
+    student: 'Tarek Wael',
+    course: 'ENGD 301',
+    reason: 'makeup_eligibility',
+    note: 'He missed the final with an accepted excuse, so the first makeup applies.',
+    daysAgo: 6,
+    decision: { status: 'approved', note: 'Approved: the excuse was accepted, the first makeup applies.', daysAgo: 5 },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
 // Cohorts with offerings in the evaluation term (all odd semesters, both majors) and their study groups.
 // CS 7 has three groups: 1 and 2 published (Khalid is in 1, 2 is his swap destination), 3 a draft.
 // ---------------------------------------------------------------------------------------------

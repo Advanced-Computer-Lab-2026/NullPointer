@@ -4,6 +4,10 @@ import http from './http';
 export const getCurrentSwapRequest = (term) =>
   http.get('/swap-requests/current', { params: { term } }).then((res) => res.data.data);
 
+// GET /api/swap-requests?page=<n> -> { items, meta }: my submitted and completed swap requests (REQ-038)
+export const listMySwapRequests = ({ page }) =>
+  http.get('/swap-requests', { params: { page } }).then((res) => res.data.data);
+
 // POST /api/swap-requests/:id/withdraw -> { _id, status }: withdraw my own open request (REQ-039)
 export const withdrawSwapRequest = (id) =>
   http.post(`/swap-requests/${id}/withdraw`).then((res) => res.data.data);
