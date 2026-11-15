@@ -36,3 +36,12 @@ export const confirmCardSchema = Joi.object({
     .required()
     .messages({ '*': 'The card payment reference is missing or not valid' }),
 });
+
+// REQ-094: the payment record id in the URL.
+export const recordIdParams = Joi.object({
+  id: Joi.string()
+    .hex()
+    .length(24)
+    .required()
+    .messages({ '*': 'Record id must be a 24-character id' }),
+});
