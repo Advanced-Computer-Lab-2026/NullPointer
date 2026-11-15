@@ -249,6 +249,8 @@ and filters (REQ-050/052) and the profile (REQ-004) read these values.
 | `PUT /api/advising-courses/students/:studentId/mandatory` | Advisor, coordinator | Choose the mandatory courses of the draft: `{ termId?, courseCodes[] }` replaces the earlier choice. Only open drafts; every code must be a current candidate (REQ-063). |
 | `POST /api/mandatory-removals` | Advisor | Ask the Coordinator to remove a mandatory course: `{ studentId, termId?, courseCode, reason, note }`. `reason` is one of `MANDATORY_REMOVAL_REASONS`; `makeup_eligibility` needs a makeup left (the first always; the second only when the student has one or two failed courses); `deferral_over_157_hours` needs more than `MANDATORY_REMOVAL_DEFERRAL_HOURS` (157) completed hours. Only while the term's schedule is a draft (or before it exists). One pending request per student, term and course. The student becomes Pending Approval and the Coordinators are notified (REQ-064). |
 | `GET /api/mandatory-removals` | Coordinator | One page of removal requests, newest first, as `{ items, meta }` (REQ-065). An item has the student, the course (code and name), the reason, the note, the requesting Advisor, the term, the status and the dates. Optional query, all combined: `q` searches a student ID, a course code (however it is typed: `CSEN 301`, `csen301`) or the Advisor's name or GUC email (REQ-066); `advisorId`, `status` and `dateFrom` / `dateTo` (`YYYY-MM-DD`, Cairo days, both included) filter (REQ-067); `page`, `limit`. |
+| `GET /api/mandatory-removals/:id` | Coordinator | One request with everything needed to decide it (REQ-068): the student, course, term, reason, advisor note, the history, and `checks` from the student's record (completed hours, how many courses are failed, and the course's sitting). `canDecide` is true while it is pending. |
+| `POST /api/mandatory-removals/:id/decision` | Coordinator | `{ decision: 'approved' | 'rejected', note }`, the note is always required (REQ-069). Only a pending request, and only once (409 otherwise). Approval takes the course out of `mandatoryCourses` and `entries[]` of the student's draft or ready-for-review schedule of that term (a plain `$pull` of the stored spellings), in the same transaction; a processed schedule is left as it is. On a ready-for-review schedule the student's pending slot-change requests for that course are closed as `withdrawn` in the same transaction, and the student gets a `mandatoryRemoval.scheduleChanged` notification. Rejection changes nothing else: the course stays mandatory. The student's status is recalculated and the advisor gets a `mandatoryRemoval.decided` notification. |
 
 Advisors work only on their assigned students; coordinators on any advising student. The mandatory courses are stored on the
 schedule (`AdvisingSchedule.mandatoryCourses`, the source of truth); `entries[].isMandatory` is kept in step by the REQ-063 save.
@@ -257,7 +259,10 @@ Choosing them does not change the editor's `version`, so an unsaved slot selecti
 The allowance is `allowedCreditHours()` of REQ-059 (`creditRules.service.js`); it is `null` for semesters without one.
 Processing (REQ-081) is blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code `CREDIT_HOURS_OVER`) while the
 schedule's hours are above the allowance plus the student's approved extra hours (REQ-063). Demo data:
-`seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael).
+`seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
+seed (`npm run seed:eval`, `mandatoryRemovals` in `seeds/eval/data.js`) has one in every state: pending for Nour Ibrahim (DMET 603,
+chosen as mandatory in her draft, the one to approve) and Farida Samir (MATH 203, the one to reject), rejected for Ahmed Hassan, approved
+for Tarek Wael.
 Mandatory courses come first (REQ-061/063): a draft save that adds a non-mandatory course is refused while a mandatory course
 offered in the term is not chosen, and the draft cannot be marked ready while one is left out (`MANDATORY_LEFT_OUT`) or has
 no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved
@@ -265,7 +270,7 @@ removal takes a course out; a pending or rejected one leaves it mandatory.
 
 The Coordinator's page is `/mandatory-removals` ("Mandatory course removals" in the Scheduling menu): `areas/mandatoryRemovals.jsx` and
 `pages/mandatoryRemovals/MandatoryRemovalsPage.jsx`. Search, filters and page are kept in the URL (`?q=&advisor=&status=&from=&to=&page=`).
-Opening a request and deciding it come with REQ-068/069.
+A request opens by clicking its row (or its Open button) at `/mandatory-removals/:id`, `pages/mandatoryRemovals/MandatoryRemovalDetailsPage.jsx` (REQ-068). Approve and Reject are in the page header while the request is pending; each opens `MandatoryRemovalDecisionDialog.jsx` (a `FormDialog`, UI_GUIDE recipe 4.4) that says what the decision does and asks for the response note (REQ-069).
 
 ## Course offerings: current implementation (REQ-022 / REQ-023 / USS-35)
 
@@ -466,7 +471,7 @@ Rules (`graduationPlanRules.js`; every problem is listed in one 400 message "Can
 
 After a submit the page shows the submitted plan, read-only: no Create, Save, Update, Delete or Submit button. For an accepted plan it shows the same, and another advisor sees only a message that the student already has an accepted plan.
 
-How to test: run `npm run seed` (it skips the graduation plan demo), then `node server/seeds/14-graduation-plan-demo.seed.js`. Log in as `advisor1@guc.edu.eg`, open Advising Students, pick a student and press Go to graduation plan (or open `/graduation-plans/new?studentId=67-10001`); the table at the top of the seed lists every scenario. Seed 14 adds core CSEN scenario courses and a Winter 2027/2028 term, so remove it after the demo with `node server/seeds/14-graduation-plan-demo.seed.js --cleanup`. Students past semester 10: `node server/seeds/17-graduation-plan-late-semesters.seed.js --season=Spring` (or `Summer`, `Winter`), removed with `--cleanup`. Per-term extra hours: `node server/seeds/18-graduation-plan-extra-hours.seed.js` (students 67-30001 to 67-30004), removed with `--cleanup`.
+How to test: run `npm run seed` (it skips the graduation plan demo), then, from the `server` folder (the seeds read `server/.env`), `node seeds/14-graduation-plan-demo.seed.js`. Log in as `advisor1@guc.edu.eg`, open Advising Students, pick a student and press Go to graduation plan (or open `/graduation-plans/new?studentId=67-10001`); the table at the top of the seed lists every scenario. Seed 14 adds core CSEN scenario courses and a Winter 2027/2028 term, so remove it after the demo with `node seeds/14-graduation-plan-demo.seed.js --cleanup`. Students past semester 10: `node seeds/17-graduation-plan-late-semesters.seed.js --season=Spring` (or `Summer`, `Winter`), removed with `--cleanup`. Per-term extra hours: `node seeds/18-graduation-plan-extra-hours.seed.js` (students 67-30001 to 67-30004), removed with `--cleanup`.
 
 | Path | What it is |
 | --- | --- |
@@ -495,25 +500,28 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then `node 
 | `client/src/areas/graduationPlans.jsx` | Registers the route for advisors. It has no sidebar item. |
 | `client/tests/graduationPlanCreate.test.jsx`, `graduationPlanUpdate.test.jsx`, `graduationPlanDelete.test.jsx`, `graduationPlanSubmit.test.jsx`, `graduationPlanFromStudent.test.jsx`, `graduationPlanView.test.jsx`, `helpers/graduationPlanPage.jsx` | The page. |
 
-## Graduation plans list (REQ-110)
+## Graduation plans list (REQ-110, REQ-111, REQ-112)
 
 Advisors and the Coordinator see submitted and accepted graduation plans with their status. An Advisor sees only the plans they created; the Coordinator sees every one. A draft never shows here (it stays on its advisor's plan page, REQ-106), so a plan the Coordinator rejects (REQ-113, back to draft) leaves the list. 401 without login, 403 for any other role. Sidebar: **Graduation plans** (group Students). Advisors get a **Create graduation plan** button there that opens `/graduation-plans/new` (REQ-103) at its Student ID step; Back returns to the list.
 
+The Coordinator can also search by student ID, advisor name or GUC email (REQ-112) and filter by status, Advisor and a submission date range (REQ-111). An Advisor gets only the Status filter; the server ignores their `advisor`, `q`, `submittedFrom` and `submittedTo`.
+
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`. Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`; Coordinator only: `?advisor=<user id>`, `?submittedFrom=` and `?submittedTo=` (ISO dates, inclusive; 400 when the end is before the start) and `?q=` (at most 100 characters, matched literally, case-insensitive). Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews/advisors` | `{ success, data: { items: [{ _id, fullName, email }] } }`: the advisors with a submitted or accepted plan, by name, for the Advisor filter. Coordinator only (403 otherwise). |
 | `GET /api/graduation-reviews/:id` | `{ success, data: { plan } }` with the student, the advisor, the terms and the history (who and when). 404 for a draft, for another advisor's plan, or for an unknown id. |
 
-How to test: `npm run seed`, then `node server/seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). Remove it with `--cleanup`.
+How to test: `npm run seed`, then, from the `server` folder (the seed reads `server/.env`), `node seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). The plans were submitted 3, 20 and 60 days ago (67-50001, 67-50002, 67-50004), so as the Coordinator a submission range from 10 days ago shows one plan and from 30 days ago two; the Advisor filter splits advisor1 (two) from advisor2 (one); searching `67-50004`, `Omar` or `advisor2@guc` finds Tarek Badr's plan. Remove it with `node seeds/20-graduationReview-demo.seed.js --cleanup`.
 
 | Path | What it is |
 | --- | --- |
-| `server/src/routes/graduation-reviews.routes.js` | The two reads, Joi for the query and the id. |
-| `server/src/controllers/graduationReview.controller.js`, `server/src/services/graduationReview.service.js` | `listGraduationReviews`, `getGraduationReview`: drafts excluded, advisor limited to their own plans. |
-| `server/seeds/20-graduationReview-demo.seed.js` | Opt-in demo above, with `--cleanup`; its plans pass `checkPlanTerms`. |
-| `server/tests/graduationReview.routes.test.js`, `graduationReview.service.test.js`, `graduationReview.seed.test.js` | Access, drafts hidden, filter, validation, 404s, the seed. |
-| `client/src/api/graduationReviews.js`, `client/src/areas/graduationReviews.jsx`, `client/src/pages/graduationReviews/` | The list (status filter) and the details page (terms, history). |
-| `client/tests/graduationReviews.test.jsx` | Both pages: list, no Draft filter, details, error with retry. |
+| `server/src/routes/graduation-reviews.routes.js` | The list, the advisors and the details reads; Joi for the query and the id. |
+| `server/src/controllers/graduationReview.controller.js`, `server/src/services/graduationReview.service.js` | `listGraduationReviews` (filters and search), `listReviewAdvisors`, `getGraduationReview`: drafts excluded, advisor limited to their own plans. |
+| `server/seeds/20-graduationReview-demo.seed.js` | Opt-in demo above, with `--cleanup`; its plans pass `checkPlanTerms` and have different submission dates. |
+| `server/tests/graduationReview.routes.test.js`, `graduationReview.service.test.js`, `graduationReview.seed.test.js`, `graduationReview.filters.test.js`, `graduationReview.filters.routes.test.js` | Access, drafts hidden, filters and search, validation, 404s, the seed. |
+| `client/src/api/graduationReviews.js`, `client/src/areas/graduationReviews.jsx`, `client/src/pages/graduationReviews/` | The list (search, status, Advisor and submission date range) and the details page (terms, history). |
+| `client/tests/graduationReviews.test.jsx` | Both pages: list, no Draft filter, search, filters, date range warning, details, error with retry. |
 
 ## Wallet: current implementation (REQ-089)
 An advising student views their own wallet balance and transaction history (refund credits and payment debits).
@@ -787,7 +795,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-slots.routes.js` (`/api/advising-slots`); reopen is added to `advising-schedules.routes.js` | `advisingSlots.service.js`, `advisingValidation.service.js` (keeps the `BACHELOR_TERM` issues, schema decision 22), `advisingSchedule.service.js` (existing) | `components/draft/SlotPicker.jsx`, `ValidationIssuesPanel.jsx`; he owns `DraftEditorPage.jsx` |
 | Draft courses, mandatory courses, hours | 063, 071-073 | Abdelrahman Ossama | `advising-courses.routes.js` (`/api/advising-courses`) | `advisingCourses.service.js`; REQ-071 must follow the bachelor term (`bachelorTermOf`, schema decision 22) | `components/draft/MandatoryCoursesPanel.jsx`, `CreditHoursSummary.jsx` |
 | Eligible courses | 070 | Zeiad | `eligible-courses.routes.js` (`/api/eligible-courses`) | `eligibleCourses.service.js` | `components/draft/EligibleCoursesPanel.jsx` |
-| Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |
+| Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `mandatoryRemovalList.service.js`, `mandatoryRemovalReview.service.js`, `mandatoryRemovalReview.controller.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |
 | Advising summary, allowance, bachelor project | 059, 060 | Abdulrahman Mohamed | `advising-students.routes.js` (`/api/advising-students/:id/advising-summary` and `/api/advising-students/find`), `bachelor-projects.routes.js` (`/api/bachelor-projects`) | `creditRules.service.js` (`allowedCreditHours`), `bachelorProject.service.js`, `bachelorTerm.js` (the bachelor term rule, decision 22), `BachelorProject.js`, `bachelorProject.controller.js`; seed `18-bachelor-project-demo.seed.js`; the bachelor-project mode of `requestExtraHours` (agreed with Eslam) | `AdvisingStudentDetailsPage.jsx` (only a "View advising summary" button), `AdvisingSummaryPage.jsx`, `areas/advisingSummary.jsx`, `pages/bachelorProjects/BachelorProjectPage.jsx`, `api/bachelorProjects.js`, `areas/bachelorProjects.jsx` |
 | Extra hours: advisor and Coordinator | 083-087, 095, 096 | Eslam | `extra-hours.routes.js` (`/api/extra-hours`) | `extraHours.controller.js`, `extraHours.service.js`, `ExtraHoursRequest.js`, `workflowRules/approval.rule.js`; also adds the extra-hours blocker to `advisingSchedule.service.js` (REQ-081); seed `11-extraHours-demo.seed.js` | `api/extraHours.js`, `areas/extraHours.jsx`, `pages/extraHours/` (requests list, details with history, request and decision dialogs); the "Request extra hours" button is on `AdvisingStudentDetailsPage.jsx` |
 | Extra hours: student settlement | 088 (see above), 090-094, 097 | Omar Ahmed | `my-extra-hours.routes.js` (`/api/my-extra-hours`) | `myExtraHours.controller.js`, `myExtraHours.service.js`, `myExtraHours.validation.js` (middleware), `settlement.service.js`, `workflowRules/settlement.rule.js`, `payment.service.js`, `stripeGateway.js`, `receiptPdf.service.js`, `FinancialRecord.js` (built), `seeds/15-extra-hours-settlement-demo.seed.js` | `api/myExtraHours.js`, `pages/myExtraHours/`, `areas/myExtraHours.jsx` |
@@ -798,7 +806,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
-| Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Graduation lists, student views | 110, 111, 112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |
