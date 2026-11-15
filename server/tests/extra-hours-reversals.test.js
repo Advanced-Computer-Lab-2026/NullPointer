@@ -411,6 +411,7 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
       actor: USER_ID,
       requestId: RECORD_ID,
       amount: 2400,
+      note: 'Student dropped HUMA 201 before the term',
     });
   });
 
@@ -453,7 +454,13 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
     expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
     expect(res.body.data.removedCourses).toEqual([]);
     expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_ID);
-    expect(notifyEvent).not.toHaveBeenCalled();
+    expect(notifyEvent).toHaveBeenCalledWith('payment.deferralCancelled', {
+      users: [STUDENT_USER_ID],
+      actor: USER_ID,
+      requestId: RECORD_ID,
+      amount: 2400,
+      note: 'Request cancelled by the faculty',
+    });
   });
 
   it('leaves a processed schedule alone: it only looks among draft and ready-for-review schedules', async () => {

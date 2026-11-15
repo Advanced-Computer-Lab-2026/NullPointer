@@ -606,8 +606,9 @@ settlement become `cancelled`. In both cases the request no longer holds its hou
 `isActiveRequest` in `bachelorTerm.js`, and `creditHourBlockers` in `advisingCourses.service.js`, which now skips
 refunded and cancelled requests), and its courses are removed from the term's advising schedule while it is a draft or
 ready for review (no seats are held by advising entries, decision 14); a processed schedule is applied and left as it is.
-Then `recomputeWorkflowState` runs and a refund sends `payment.refunded` to the student. A cancelled deferred charge sends
-nothing yet: there is no event for it in `notificationEvents.js` (asked of Khalid). The student sees the reversal on the
+Then `recomputeWorkflowState` runs and the student is notified with the reason as the note: `payment.refunded` for a
+refund, `payment.deferralCancelled` for a cancelled deferred charge (added to `notificationEvents.js` with Khalid's
+agreement). The student sees the reversal on the
 settled card, in Payment history (Details) and on the receipt or confirmation and its PDF.
 
 | Endpoint | What it does |

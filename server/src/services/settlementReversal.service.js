@@ -295,7 +295,8 @@ async function removeUnappliedCourses(request, by, session) {
 }
 
 // POST /api/extra-hours-reversals/:id/reverse { reason }: refunds a paid request to the wallet or cancels a deferred
-// charge, in one transaction, then updates the student's workflow and tells them about a refund.
+// charge, in one transaction, then updates the student's workflow and notifies them (payment.refunded or
+// payment.deferralCancelled, with the reason).
 export async function reverseSettlement(viewer, id, { reason }) {
   const at = new Date();
   const by = viewer._id;
@@ -343,19 +344,18 @@ export async function reverseSettlement(viewer, id, { reason }) {
     return { request, record: reversed, refunding, removedCourses };
   });
 
-  // After the save and outside the transaction (AGENTS.md): the workflow status and the student's notification.
-  // A cancelled deferred charge has no notification event yet (asked for in notificationEvents.js).
+  // After the save and outside the transaction (AGENTS.md): the workflow status and the student's notification, which
+  // carries the reason as its note.
   await recomputeWorkflowState(result.request.student);
-  if (result.refunding) {
-    const owner = await Student.findById(result.request.student, 'user').lean();
-    if (owner?.user) {
-      await notifyEvent('payment.refunded', {
-        users: [owner.user],
-        actor: by,
-        requestId: result.record._id,
-        amount: result.record.amount,
-      });
-    }
+  const owner = await Student.findById(result.request.student, 'user').lean();
+  if (owner?.user) {
+    await notifyEvent(result.refunding ? 'payment.refunded' : 'payment.deferralCancelled', {
+      users: [owner.user],
+      actor: by,
+      requestId: result.record._id,
+      amount: result.record.amount,
+      note: reason,
+    });
   }
 
   return {
