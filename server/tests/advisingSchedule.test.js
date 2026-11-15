@@ -1391,6 +1391,52 @@ describe('REQ-079 validation issues', () => {
     expect(res.body.data.issues).toEqual([]);
   });
 
+  it('notes a mandatory course with no offering this term without blocking the schedule (REQ-061/079)', async () => {
+    AcademicRecord.find.mockReturnValue(records([record('MATH 501', 'failed')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data).toMatchObject({ canMarkReady: true, issues: [] });
+    expect(res.body.data.notes).toEqual([
+      {
+        code: 'MANDATORY_NOT_OFFERED',
+        message: 'MATH 501 is mandatory but has no published offering in this term, so it cannot be taken now',
+      },
+    ]);
+  });
+
+  it('flags a mandatory course that is offered this term but left out, next to the other courses (REQ-063/079)', async () => {
+    // MATH 301 was failed and has a published offering this term; the draft holds only CSEN 301
+    Offering.find.mockReturnValue(lean([csen301, math301]));
+    Course.find.mockReturnValue(
+      lean([
+        { _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 },
+        { _id: 'c2', code: 'MATH 301', name: 'Numerics', creditHours: 4 },
+      ]),
+    );
+    AcademicRecord.find.mockReturnValue(records([record('MATH 301', 'failed')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.canMarkReady).toBe(false);
+    expect(res.body.data.issues).toEqual([
+      {
+        code: 'MANDATORY_LEFT_OUT',
+        message: 'MATH 301 is mandatory: include it in the schedule or request its removal',
+      },
+    ]);
+    expect(res.body.data.notes).toEqual([]);
+    const ready = await request(app)
+      .post(`${DRAFT_URL}/ready`)
+      .set('Authorization', advisor())
+      .send({ version: VERSION });
+    expect(ready.status).toBe(400);
+  });
+
+  it('lists the mandatory courses still to add even while the draft is empty', async () => {
+    Offering.find.mockReturnValue(lean([csen301]));
+    AcademicRecord.find.mockReturnValue(records([record('CSEN 301', 'failed')]));
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([])));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues.map((i) => i.code)).toEqual(['EMPTY', 'MANDATORY_LEFT_OUT']);
+  });
+
   it('lists a course the student already passed (REQ-070 rule, checked again)', async () => {
     AcademicRecord.find.mockReturnValue(records([record('CSEN 301', 'passed')]));
     const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());

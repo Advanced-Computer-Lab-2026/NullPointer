@@ -567,13 +567,14 @@ describe('REQ-079 a course that was added but has no slots yet', () => {
   });
 
   it('is part of the draft validation, even before any slot is picked', () => {
-    const schedule = draft({ addedCourses: ['CSEN 401'], entries: [] });
+    // no mandatory course chosen, so only the added course without slots is reported next to EMPTY
+    const schedule = draft({ addedCourses: ['CSEN 401'], entries: [], mandatoryCourses: [] });
     const issues = validateDraft(schedule, openTerm, { ...catalogue(), mandatory: [] });
     expect(issues.map((issue) => issue.code)).toEqual(['EMPTY', 'ADDED_NO_SLOTS']);
   });
 
   it('does not change the validation of a draft that has no added course', () => {
-    const issues = validateDraft(draft({ entries: [] }), openTerm, { ...catalogue(), mandatory: [] });
+    const issues = validateDraft(draft({ entries: [], mandatoryCourses: [] }), openTerm, { ...catalogue(), mandatory: [] });
     expect(issues.map((issue) => issue.code)).toEqual(['EMPTY']);
   });
 });

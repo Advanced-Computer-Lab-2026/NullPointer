@@ -117,6 +117,7 @@ async function present({ viewer, student, term, schedule }) {
       creditHours: course.creditHours,
       type: course.type,
       recommendedSemester: course.recommendedSemester,
+      prerequisites: course.prerequisites ?? [], // REQ-070 details, shown in the editor's course list
     }));
 
   // REQ-063: other courses wait until the mandatory courses are chosen (or their removal is approved)

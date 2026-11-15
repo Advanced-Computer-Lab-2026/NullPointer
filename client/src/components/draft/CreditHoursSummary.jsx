@@ -69,7 +69,7 @@ export default function CreditHoursSummary({ summary, allowance = 'none', bachel
       {!isBachelorTerm && extra > 0 && (
         <InlineAlert severity="warning" title="Over the allowed hours">
           This schedule is {extra} {extra === 1 ? 'hour' : 'hours'} over the allowance. The extra hours need
-          Coordinator approval before the schedule can be processed, and the student pays for them.
+          Coordinator approval before the schedule can be marked ready, and the student pays for them.
         </InlineAlert>
       )}
       {!isBachelorTerm && extra === 0 && mandatoryUsesAllHours && (

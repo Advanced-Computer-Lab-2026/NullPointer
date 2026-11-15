@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import DraftEditorPage from '../src/pages/advisingSchedules/DraftEditorPage';
 import { NotifyProvider } from '../src/ui';
+import { getAdvisingCourses, getDraftCourses, saveMandatoryCourses } from '../src/api/advisingCourses';
 import {
   getDraft,
   saveDraft,
@@ -23,18 +24,16 @@ vi.mock('../src/api/advisingSchedules', () => ({
   getValidation: vi.fn(),
   reopenSchedule: vi.fn(),
 }));
-// REQ-070: the eligible courses panel is mounted in the editor; it has its own test (eligibleCoursesPanel.test.jsx).
-vi.mock('../src/api/eligibleCourses', () => ({
-  getEligibleCourses: vi.fn().mockResolvedValue({ items: [], meta: null, term: null }),
-}));
-// REQ-063/064: the mandatory courses panel loads its own data; it never answers here
+// The courses panel (REQ-063/070/071/072/073) loads its own data; it has its own test (draftCoursesPanel.test.jsx).
+// Here CSEN 301 is a course of the draft, so its row offers Pick slots.
 vi.mock('../src/api/advisingCourses', () => ({
-  getAdvisingCourses: vi.fn(() => new Promise(() => {})),
+  getAdvisingCourses: vi.fn(),
   saveMandatoryCourses: vi.fn(),
-  getDraftCourses: vi.fn(() => new Promise(() => {})),
+  getDraftCourses: vi.fn(),
   addDraftCourse: vi.fn(),
   removeDraftCourse: vi.fn(),
 }));
+vi.mock('../src/hooks/useAuth', () => ({ default: () => ({ user: { role: 'advisor' } }) }));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -57,7 +56,35 @@ const LECTURE_1 = slot('s1', 'lecture', 1, 'Saturday', '08:15', '09:45');
 const LECTURE_2 = slot('s2', 'lecture', 2, 'Sunday', '08:15', '09:45');
 const FULL_LAB = slot('s3', 'lab', 1, 'Monday', '10:00', '11:30', 0);
 const CLASHING_LAB = slot('s4', 'lab', 2, 'Saturday', '09:00', '10:30');
-const LECTURE_1_LABEL = 'Lecture 1 · Sat 08:15–09:45 · H13 · 26 left';
+const asOffered = (s, overrides = {}) => ({
+  ...s,
+  isFull: s.remainingCapacity <= 0,
+  isAssigned: false,
+  week: null,
+  ...overrides,
+});
+// GET .../draft/offerings/o1 (REQ-075), read fresh by the slot picker
+const offeringSlots = (slots = [LECTURE_1, LECTURE_2, FULL_LAB, CLASHING_LAB].map((s) => asOffered(s))) => ({
+  offering: { id: 'o1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 },
+  needs: null,
+  slots,
+});
+const mandatoryCourses = (overrides = {}) => ({
+  isEditable: true,
+  allowedHours: 34,
+  candidates: [],
+  removedCourses: [],
+  bachelorProject: null,
+  ...overrides,
+});
+const draftCourses = (overrides = {}) => ({
+  isEditable: true,
+  courses: [{ courseCode: 'CSEN 301', courseName: 'Data Structures', creditHours: 6, offered: true, added: true }],
+  eligible: [],
+  addBlockedReason: null,
+  bachelorTerm: null,
+  ...overrides,
+});
 
 const draft = (entries = [], overrides = {}) => ({
   student: { studentId: '64-10001', fullName: 'Ahmed Hassan' },
@@ -97,41 +124,55 @@ const renderPage = () =>
     </NotifyProvider>,
   );
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  getAdvisingCourses.mockResolvedValue(mandatoryCourses());
+  getDraftCourses.mockResolvedValue(draftCourses());
+  getOfferingSlots.mockResolvedValue(offeringSlots());
+});
 
-describe('REQ-071/075 only the courses of the draft get slots', () => {
-  const withMath = (overrides) => {
-    const data = draft([], overrides);
-    data.offerings.push({
-      id: 'o2',
-      code: 'MATH 301',
-      name: 'Numerical Analysis',
-      creditHours: 4,
-      instructors: [],
-      slots: [slot('m1', 'lecture', 1, 'Tuesday', '08:15', '09:45')],
-    });
-    return data;
-  };
+// The courses panel loads after the page itself, so its first button may take a moment under a full test run.
+const findPickSlots = () => screen.findByRole('button', { name: 'Pick slots' }, { timeout: 4000 });
 
-  it('lists only the chosen courses, not every published course of the term', async () => {
-    getDraft.mockResolvedValue(withMath());
+// Opens CSEN 301's slot picker from the courses list, assigns its lecture 1 and closes the picker (REQ-075/076).
+async function assignLecture1() {
+  fireEvent.click(await findPickSlots());
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click((await within(dialog).findAllByRole('button', { name: 'Assign' }))[0]);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+describe('REQ-063/071/075 the courses of the draft, then their slots', () => {
+  it('lists the courses first and opens the slot picker of a course from its row', async () => {
+    getDraft.mockResolvedValue(draft());
     renderPage();
-    expect(await screen.findByText(LECTURE_1_LABEL)).toBeTruthy();
-    expect(screen.queryByText('Numerical Analysis')).toBeNull();
+    fireEvent.click(await findPickSlots());
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('CSEN 301 Data Structures')).toBeTruthy();
+    expect(getOfferingSlots).toHaveBeenCalledWith('64-10001', 'o1');
+    expect(screen.getByText(/Nothing assigned yet\. Use Pick slots next to a course above/)).toBeTruthy();
   });
 
-  it('says how to get a course into the draft when none is chosen yet', async () => {
-    getDraft.mockResolvedValue(withMath({ chosenCourses: [] }));
+  it('removing a mandatory course also drops its picked slots', async () => {
+    getDraft.mockResolvedValue(draft(picked));
+    const csen301 = {
+      courseCode: 'CSEN 301',
+      courseName: 'Data Structures',
+      creditHours: 6,
+      reason: 'failed',
+      selected: true,
+      removalRequest: null,
+    };
+    getAdvisingCourses.mockResolvedValue(mandatoryCourses({ candidates: [csen301] }));
+    getDraftCourses.mockResolvedValue(draftCourses({ courses: [] }));
+    saveMandatoryCourses.mockResolvedValue(mandatoryCourses({ candidates: [{ ...csen301, selected: false }] }));
     renderPage();
-    expect(await screen.findByText('No courses in this draft yet')).toBeTruthy();
-    expect(screen.queryByText(LECTURE_1_LABEL)).toBeNull();
-  });
-
-  it('still lists a course whose slots the saved draft holds', async () => {
-    getDraft.mockResolvedValue(withMath({ chosenCourses: [], entries: picked }));
-    renderPage();
-    expect(await screen.findByText('Data Structures')).toBeTruthy();
-    expect(screen.queryByText('Numerical Analysis')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove CSEN 301' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove course' }));
+    expect(await screen.findByText(/Nothing assigned yet/)).toBeTruthy();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy(); // the save gives the seat back
   });
 });
 
@@ -145,7 +186,7 @@ describe('REQ-074 draft editor page', () => {
     const save = screen.getByRole('button', { name: 'Save draft' });
     expect(save.disabled).toBe(true);
 
-    fireEvent.click(screen.getByText(LECTURE_1_LABEL));
+    await assignLecture1();
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     fireEvent.click(save);
 
@@ -166,7 +207,7 @@ describe('REQ-074 draft editor page', () => {
       response: { data: { message: 'CSEN 301 lecture 1 (Saturday 08:15) has no seats left' } },
     });
     renderPage();
-    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    await assignLecture1();
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText(/has no seats left/)).toBeTruthy();
   });
@@ -187,20 +228,16 @@ describe('REQ-074 draft editor page', () => {
 });
 
 describe('REQ-075/076/077/078 slots and seats', () => {
-  it('shows the seats left on every slot and blocks a full slot', async () => {
-    getDraft.mockResolvedValue(draft());
-    renderPage();
-    expect(await screen.findByText(LECTURE_1_LABEL)).toBeTruthy();
-    const full = screen.getByText('Lab 1 · Mon 10:00–11:30 · H13 · full');
-    fireEvent.click(full);
-    expect(screen.queryByText('Unsaved changes')).toBeNull();
-  });
-
   it('does not let a slot that overlaps an assigned one be picked (REQ-076)', async () => {
     getDraft.mockResolvedValue(draft(picked));
+    getOfferingSlots.mockResolvedValue(
+      offeringSlots([asOffered(LECTURE_1, { isAssigned: true }), asOffered(CLASHING_LAB)]),
+    );
     renderPage();
-    fireEvent.click(await screen.findByText('Lab 2 · Sat 09:00–10:30 · H13 · 26 left'));
-    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    fireEvent.click(await findPickSlots());
+    const dialog = await screen.findByRole('dialog');
+    const assign = await within(dialog).findByRole('button', { name: 'Assign' }); // only the lab is not picked
+    expect(assign.disabled).toBe(true);
   });
 
   it('opens a course and lists its slots with the seats left, then assigns one (REQ-075/076)', async () => {
@@ -218,7 +255,7 @@ describe('REQ-075/076/077/078 slots and seats', () => {
       ],
     });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View slots' }));
+    fireEvent.click(await findPickSlots());
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('26 of 30')).toBeTruthy();
     expect(within(dialog).getByText('Full (30)')).toBeTruthy();
@@ -363,10 +400,25 @@ describe('REQ-079/080 validation and mark ready', () => {
     expect(screen.getByText(/so it can no longer be edited here/)).toBeTruthy();
   });
 
+  it('shows the notes that do not block the schedule, such as a mandatory course not offered this term', async () => {
+    getDraft.mockResolvedValue({
+      ...draft(picked),
+      readiness: {
+        canMarkReady: true,
+        issues: [],
+        notes: [{ code: 'MANDATORY_NOT_OFFERED', message: 'MATH 501 is mandatory but has no published offering in this term, so it cannot be taken now' }],
+      },
+    });
+    renderPage();
+    expect(await screen.findByText('Not required this term')).toBeTruthy();
+    expect(screen.getByText(/MATH 501 is mandatory but has no published offering/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mark ready for review' }).disabled).toBe(false);
+  });
+
   it('needs unsaved changes to be saved first', async () => {
     getDraft.mockResolvedValue({ ...draft(), readiness: { canMarkReady: true, issues: [] } });
     renderPage();
-    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    await assignLecture1();
     expect(screen.getByText(/Save your changes first/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Mark ready for review' }).disabled).toBe(true);
   });
@@ -500,7 +552,7 @@ describe('auto-save', () => {
     getDraft.mockResolvedValue(draft());
     saveDraft.mockResolvedValue(draft(picked));
     renderPage();
-    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    await assignLecture1();
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     await waitFor(
       () =>
@@ -530,7 +582,7 @@ describe('auto-save', () => {
       response: { data: { message: 'CSEN 301 lecture 1 (Saturday 08:15) has no seats left' } },
     });
     renderPage();
-    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    await assignLecture1();
     expect(
       await screen.findByText(/Could not save automatically\. CSEN 301 lecture 1/, undefined, {
         timeout: 3500,

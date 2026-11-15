@@ -546,7 +546,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
       (`docs/SERVER_HELPERS.md`, section 6). It returns `null` for a normal term. Its pure helpers give the draft-save problem
       (`bachelorAddProblem`), the validation issues (`bachelorTermIssues`, code `BACHELOR_TERM`) and what the panels show
       (`bachelorTermView`). Already wired into: REQ-063/073 (`advisingCourses.service.js`, `CreditHoursSummary.jsx`),
-      REQ-070 (`eligibleCourses.service.js`, `EligibleCoursesPanel.jsx`), REQ-074/080/081 (`advisingSchedule.service.js`:
+      REQ-070 (`eligibleCourses.service.js`, the editor's course list in `DraftCoursesPanel.jsx`), REQ-074/080/081 (`advisingSchedule.service.js`:
       `saveDraft` and `validateDraft`) and REQ-083/087 (`extraHours.service.js`). REQ-071 (`draftCourses.service.js`: the add endpoint calls `bachelorAddProblem`). **Still to follow when built:** REQ-079 (the validation
       list must keep the `BACHELOR_TERM` issues of `validateDraft`, or call `bachelorTermIssues`), and any later feature
       that adds a course to a term or counts its hours (for example slot assignment, REQ-076).

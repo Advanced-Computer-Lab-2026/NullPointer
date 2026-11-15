@@ -92,6 +92,13 @@ export function missingMandatoryCourses(schedule, term, { offeringsById, courses
   return mandatory.filter((c) => offered.has(codeKey(c.courseCode)) && !chosen.has(codeKey(c.courseCode)));
 }
 
+// REQ-079: the mandatory courses with no published offering in the term. They cannot be taken now, so they do not block
+// the schedule, but the advisor is told about them (a note in the validation list, not an issue).
+export function notOfferedMandatoryCourses(term, { offeringsById, coursesById, mandatory = [] }) {
+  const offered = offeredKeys(term, { offeringsById, coursesById });
+  return mandatory.filter((c) => !offered.has(codeKey(c.courseCode)));
+}
+
 // The issues that stop marking the draft ready: a mandatory course left out, or chosen without slots.
 export function mandatoryCourseIssues(schedule, term, catalogue) {
   const issues = missingMandatoryCourses(schedule, term, catalogue).map((c) => ({

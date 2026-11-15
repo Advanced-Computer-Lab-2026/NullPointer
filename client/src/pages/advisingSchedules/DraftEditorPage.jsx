@@ -1,27 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
-import {
-  Box,
-  Button,
-  Chip,
-  IconButton,
-  InputAdornment,
-  MenuItem,
-  Stack,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
-import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
-import EligibleCoursesPanel from '../../components/draft/EligibleCoursesPanel';
 import {
   getDraft,
   saveDraft,
@@ -31,10 +18,9 @@ import {
   reopenSchedule,
 } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
-import { SLOT_TYPE_LABELS, SLOT_TYPE_ORDER } from '../../utils/scheduleConstants';
+import { SLOT_TYPE_LABELS } from '../../utils/scheduleConstants';
 import {
   buildDays,
-  clashesWith,
   hasChanges,
   sessionsFromPicks,
   setPickWeek,
@@ -43,7 +29,6 @@ import {
 import DraftCoursesPanel from '../../components/draft/DraftCoursesPanel';
 import {
   ConfirmDialog,
-  EmptyState,
   ErrorState,
   FormDialog,
   InlineAlert,
@@ -96,75 +81,10 @@ function groupIssues(issues) {
   return groups.filter((g) => g.issues.length);
 }
 
-// One course of the term with its slots and the seats left in each. Clicking a slot assigns or removes it
-// (REQ-076/078); "View slots" opens the course's full slot list (REQ-075).
-function OfferingCard({ offering, picks, sessions, heldSeats, editable, onToggle, onView }) {
-  const picked = new Set(picks.map((p) => p.slotId));
-  const count = offering.slots.filter((s) => picked.has(s.id)).length;
-  return (
-    <Box sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
-        <Typography sx={mono}>{offering.code}</Typography>
-        <Typography color="textSecondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
-          {offering.name}
-        </Typography>
-        <Typography variant="body2" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
-          {offering.creditHours} cr
-        </Typography>
-        <Button size="small" onClick={() => onView(offering.id)}>
-          View slots
-        </Button>
-      </Stack>
-      <Stack spacing={1}>
-        {SLOT_TYPE_ORDER.map((type) => {
-          const slots = offering.slots.filter((s) => s.type === type);
-          if (!slots.length) return null;
-          return (
-            <Stack key={type} direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-              {slots.map((s) => {
-                const on = picked.has(s.id);
-                const full = s.remainingCapacity <= 0 && !heldSeats.has(s.id);
-                const clash = on ? [] : clashesWith(sessions, s);
-                const blocked = !on && (full || clash.length > 0);
-                const tip = full
-                  ? 'No seats left in this slot'
-                  : clash.length
-                    ? `Overlaps with ${clash.map((c) => c.courseCode).join(', ')}`
-                    : `${s.remainingCapacity} of ${s.maxCapacity} seats left`;
-                return (
-                  <Tooltip key={s.id} title={tip}>
-                    <span>
-                      <Chip
-                        label={`${slotText(s)} · ${full ? 'full' : `${s.remainingCapacity} left`}`}
-                        onClick={
-                          editable && !blocked ? () => onToggle(offering.id, s.id) : undefined
-                        }
-                        color={on ? 'primary' : 'default'}
-                        variant={on ? 'filled' : 'outlined'}
-                        aria-pressed={on}
-                        disabled={(!editable && !on) || blocked}
-                      />
-                    </span>
-                  </Tooltip>
-                );
-              })}
-            </Stack>
-          );
-        })}
-      </Stack>
-      {count > 0 && (
-        <Typography variant="caption" color="primary" sx={{ display: 'block', mt: 1 }}>
-          {count} {count === 1 ? 'slot' : 'slots'} picked
-        </Typography>
-      )}
-    </Box>
-  );
-}
-
 // REQ-079: every validation issue of the saved schedule, checked again on demand.
 // REQ-080 (mark ready) and REQ-081 (process) are allowed only when nothing is left.
 function ValidationCard({ status, readiness, dirty, editable, busy, checking, onCheck, onAction }) {
-  const { issues = [], checkedAt } = readiness;
+  const { issues = [], notes = [], checkedAt } = readiness;
   const isDraft = status === 'draft';
   const can = isDraft ? readiness.canMarkReady : readiness.canProcess;
   const description = dirty
@@ -218,6 +138,14 @@ function ValidationCard({ status, readiness, dirty, editable, busy, checking, on
           ))}
         </Stack>
       )}
+      {/* REQ-079: worth knowing, but they do not block the schedule */}
+      {notes.length > 0 && (
+        <Box sx={{ mt: 1.5 }}>
+          <InlineAlert severity="info" title="Not required this term">
+            {notes.map((note) => note.message).join('. ')}.
+          </InlineAlert>
+        </Box>
+      )}
       {checkedAt && (
         <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
           Checked {dayjs(checkedAt).format(DATE_TIME)}
@@ -237,7 +165,6 @@ export default function DraftEditorPage() {
   const notify = useNotify();
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
   const [picks, setPicks] = useState([]);
-  const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null); // 'ready' | 'process' | null
   // REQ-078: slots waiting for a confirmed removal: { slotIds, title, text }. Saving gives their seats back.
@@ -345,22 +272,9 @@ export default function DraftEditorPage() {
   }
 
   const { student, term, schedule } = data;
-  // The saved draft already holds a seat in these slots, so they can be picked again even when full.
-  const heldSeats = new Set(data.schedule.entries.map((e) => e.slotId));
   const credits = new Map(sessions.map((s) => [s.offeringId, s.creditHours]));
   const totalCredits = [...credits.values()].reduce((sum, c) => sum + c, 0);
   const clashes = days.flatMap((d) => d.sessions.filter((s) => s.hasClash));
-  // REQ-071/075: only the courses of the draft get slots: the mandatory courses chosen (REQ-063), the courses added
-  // under Other courses (REQ-071), and any course with a slot picked. The server refuses the others when saving.
-  const chosenKeys = new Set([
-    ...(schedule.chosenCourses ?? []).map(codeKey),
-    ...sessions.map((s) => codeKey(s.courseCode)),
-  ]);
-  const chosenOfferings = offerings.filter((o) => chosenKeys.has(codeKey(o.code)));
-  const query = filter.trim().toLowerCase();
-  const shown = chosenOfferings.filter(
-    (o) => !query || `${o.code} ${o.name}`.toLowerCase().includes(query),
-  );
 
   const handleSave = () => persist(picks, { quiet: false });
 
@@ -371,25 +285,10 @@ export default function DraftEditorPage() {
     setPicks(draft.schedule.entries);
   }
 
-  // REQ-063/071: choosing the mandatory courses or adding a course changes which courses get slots. Only that list is
-  // read again: the picks and the draft's version stay, because neither action changes the saved slots.
-  async function handleCoursesChanged() {
-    try {
-      const fresh = await getDraft(studentId);
-      setLoad((prev) =>
-        prev.data
-          ? {
-              ...prev,
-              data: {
-                ...prev.data,
-                schedule: { ...prev.data.schedule, chosenCourses: fresh.schedule.chosenCourses },
-              },
-            }
-          : prev,
-      );
-    } catch (err) {
-      notify.error(`Could not update the list of courses. Reload the page. ${getErrorMessage(err)}`);
-    }
+  // REQ-063: a mandatory course left the draft, so its picked slots go too (their seats are given back on save)
+  function handleSlotsRemoved(courseCode) {
+    const ids = new Set(offerings.filter((o) => codeKey(o.code) === codeKey(courseCode)).map((o) => o.id));
+    setPicks((p) => p.filter((x) => !ids.has(x.offeringId)));
   }
 
   async function handleCheck() {
@@ -567,44 +466,7 @@ export default function DraftEditorPage() {
         </InlineAlert>
       )}
 
-      {['draft', 'ready_for_review'].includes(schedule.status) && (
-        <ValidationCard
-          status={schedule.status}
-          readiness={data.readiness ?? { canMarkReady: false, canProcess: false, issues: [] }}
-          dirty={dirty}
-          editable={editable}
-          busy={moving}
-          checking={checking}
-          onCheck={handleCheck}
-          onAction={() => setConfirm(schedule.status === 'draft' ? 'ready' : 'process')}
-        />
-      )}
-      {schedule.status === 'processed' && (
-        <SectionCard
-          title="Reopen schedule"
-          description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
-          actions={
-            schedule.canReopen && (
-              <Button
-                variant="outlined"
-                color="warning"
-                startIcon={<LockOpenOutlinedIcon />}
-                onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
-              >
-                Reopen schedule
-              </Button>
-            )
-          }
-        >
-          <Typography color="textSecondary">
-            {schedule.canReopen
-              ? 'A reason is required. The student is told that the schedule was reopened.'
-              : 'The advising deadline has passed, so only the Coordinator can reopen this schedule.'}
-          </Typography>
-        </SectionCard>
-      )}
-
-      {/* REQ-063/064: the mandatory courses; REQ-071/072: the other courses added to the draft */}
+      {/* 01: REQ-063/064 mandatory courses, REQ-070/071/072 eligible and added courses, REQ-073 hours */}
       <DraftCoursesPanel
         studentId={studentId}
         termId={term.id}
@@ -614,7 +476,8 @@ export default function DraftEditorPage() {
         offerings={offerings}
         draftVersion={schedule.version}
         onDraftChanged={handleCourseRemoved}
-        onCoursesChanged={handleCoursesChanged}
+        onSlotsRemoved={handleSlotsRemoved}
+        onPickSlots={(offeringId) => setPicker({ offeringId, replacing: null })}
       />
 
       <ConfirmDialog
@@ -678,64 +541,22 @@ export default function DraftEditorPage() {
         />
       )}
 
+      {/* 02: REQ-076/077/078 the assigned slots, next to the week they make */}
       <Box
         sx={{
           display: 'grid',
           gap: 3,
-          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 7fr) minmax(0, 5fr)' },
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 7fr)' },
           alignItems: 'start',
         }}
       >
         <SectionCard
-          title="Courses this term"
-          description="The courses of this draft. Pick a slot, or open a course to see all its slots and the seats left."
+          title="Assigned slots"
+          description="Change a slot, set an every-other-week slot to week A or B, or remove it."
         >
-          <Stack spacing={1.5}>
-            <TextField
-              size="small"
-              placeholder="Search by code or name"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon color="action" />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-            />
-            {shown.length === 0 &&
-              (chosenOfferings.length ? (
-                <Typography color="textSecondary">No course matches your search.</Typography>
-              ) : (
-                <EmptyState
-                  title="No courses in this draft yet"
-                  description="Choose the mandatory courses or add a course under Other courses above, then pick its slots here."
-                />
-              ))}
-            {shown.map((o) => (
-              <OfferingCard
-                key={o.id}
-                offering={o}
-                picks={picks}
-                sessions={sessions}
-                heldSeats={heldSeats}
-                editable={editable}
-                onToggle={(offeringId, slotId) =>
-                  setPicks((p) => togglePick(p, offeringId, slotId))
-                }
-                onView={(offeringId) => setPicker({ offeringId, replacing: null })}
-              />
-            ))}
-          </Stack>
-        </SectionCard>
-
-        <SectionCard title="Assigned slots">
           {sessions.length === 0 ? (
             <Typography color="textSecondary">
-              Nothing assigned yet. Pick a slot on the left to add it.
+              Nothing assigned yet. Use Pick slots next to a course above.
             </Typography>
           ) : (
             <Stack spacing={1}>
@@ -826,16 +647,50 @@ export default function DraftEditorPage() {
             </Stack>
           )}
         </SectionCard>
+
+        <SectionCard title="Week preview">
+          <WeeklyCalendar days={days} />
+        </SectionCard>
       </Box>
 
-      {/* REQ-070: the courses the student is eligible for */}
-      <Box component="section">
-        <EligibleCoursesPanel studentId={student.studentId} termId={term.id} />
-      </Box>
+      {/* 03: REQ-079 validation, REQ-080 mark ready, REQ-081 process, REQ-082 reopen */}
+      {['draft', 'ready_for_review'].includes(schedule.status) && (
+        <ValidationCard
+          status={schedule.status}
+          readiness={data.readiness ?? { canMarkReady: false, canProcess: false, issues: [] }}
+          dirty={dirty}
+          editable={editable}
+          busy={moving}
+          checking={checking}
+          onCheck={handleCheck}
+          onAction={() => setConfirm(schedule.status === 'draft' ? 'ready' : 'process')}
+        />
+      )}
+      {schedule.status === 'processed' && (
+        <SectionCard
+          title="Reopen schedule"
+          description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
+          actions={
+            schedule.canReopen && (
+              <Button
+                variant="outlined"
+                color="warning"
+                startIcon={<LockOpenOutlinedIcon />}
+                onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
+              >
+                Reopen schedule
+              </Button>
+            )
+          }
+        >
+          <Typography color="textSecondary">
+            {schedule.canReopen
+              ? 'A reason is required. The student is told that the schedule was reopened.'
+              : 'The advising deadline has passed, so only the Coordinator can reopen this schedule.'}
+          </Typography>
+        </SectionCard>
+      )}
 
-      <SectionCard title="Week preview">
-        <WeeklyCalendar days={days} />
-      </SectionCard>
     </PageContainer>
   );
 }

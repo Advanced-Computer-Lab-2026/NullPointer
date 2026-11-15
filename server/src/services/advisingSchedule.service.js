@@ -31,6 +31,7 @@ import {
   mandatoryCourseIssues,
   mandatoryFirstProblem,
   missingMandatoryCourses,
+  notOfferedMandatoryCourses,
 } from './advisingCourses.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
 import { notifyEvent } from './notification.service.js';
@@ -654,6 +655,8 @@ export function validateDraft(
       { code: 'EMPTY', message: 'Add at least one course before marking the schedule ready' },
       // REQ-071/079: a course that was added but has no slots yet is reported even before any slot is picked
       ...addedCourseIssues(schedule, term, { offeringsById, coursesById }),
+      // REQ-079: every issue is listed, so the mandatory courses still to add are too
+      ...mandatoryIssues(schedule, term, { offeringsById, coursesById, mandatory, bachelor }),
     ];
   }
 
@@ -690,22 +693,25 @@ export function validateDraft(
     ...academicIssues({ schedule, term, student, records, offeringsById, coursesById }),
   );
   issues.push(...addedCourseIssues(schedule, term, { offeringsById, coursesById })); // REQ-071/079
+  issues.push(...mandatoryIssues(schedule, term, { offeringsById, coursesById, mandatory, bachelor }));
+  return issues;
+}
+
+// REQ-061/063/079: a mandatory course offered this term but left out, or chosen without slots.
+function mandatoryIssues(schedule, term, { offeringsById, coursesById, mandatory, bachelor }) {
   const catalogue = { offeringsById, coursesById, mandatory };
   // mandatoryCourseIssues lists the left-out courses first, in the order of missingMandatoryCourses
   const leftOut = missingMandatoryCourses(schedule, term, catalogue);
-  mandatoryCourseIssues(schedule, term, catalogue).forEach((issue, i) => {
+  return mandatoryCourseIssues(schedule, term, catalogue).map((issue, i) => {
     // In the bachelor term a mandatory course can only be taken as one of the project's courses (REQ-060)
     const code = issue.code === 'MANDATORY_LEFT_OUT' ? leftOut[i]?.courseCode : null;
-    if (code && isOutsideProject(bachelor, code)) {
-      issues.push({
-        ...issue,
-        message: `${code} is mandatory: in the bachelor term it can only be taken as one of the bachelor project's courses, so add it there or request its removal`,
-      });
-    } else {
-      issues.push(issue);
-    }
+    return code && isOutsideProject(bachelor, code)
+      ? {
+          ...issue,
+          message: `${code} is mandatory: in the bachelor term it can only be taken as one of the bachelor project's courses, so add it there or request its removal`,
+        }
+      : issue;
   });
-  return issues;
 }
 
 // `catalogue.hours` count like the schedule's own issues (they block marking ready); `catalogue.requests`
@@ -720,6 +726,11 @@ function readinessOf(viewer, schedule, term, catalogue) {
     canMarkReady: canMark,
     canProcess,
     issues: ready ? [...issues, ...requests] : issues,
+    // REQ-079: what the advisor should know but does not block the schedule
+    notes: notOfferedMandatoryCourses(term, catalogue).map((c) => ({
+      code: 'MANDATORY_NOT_OFFERED',
+      message: `${c.courseCode} is mandatory but has no published offering in this term, so it cannot be taken now`,
+    })),
     checkedAt: new Date(),
   };
 }
