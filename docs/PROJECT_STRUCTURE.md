@@ -755,6 +755,21 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 | `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
 | `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
 
+## Financial records (REQ-098, REQ-099, REQ-100)
+
+Owner: Omar Elhousseiny. Read-only: `FinancialRecord` rows are written by the settlement flow (see `schema.md`). The relevant date is `reversal.at` for refunded or cancelled records, `paidAt` for paid ones, otherwise `createdAt`; it is defined once (`RELEVANT_DATE` in the service) and used for the date filter and the order (newest first).
+
+| Method / endpoint | Roles | What it does |
+| --- | --- | --- |
+| `GET /api/financial-records?q&option&status&from&to&page&limit` | Coordinator, administrator | Extra-hours financial records: student, request (`code` = last 8 hex characters of its id, upper case, and `totalHours`), amount, option, method, status, `reference` / `referenceType` (`transaction`, `deferred_charge` or `null`), relevant date. `q` (up to 100 characters) matches the GUC student ID, the request ID (full id, or a 4 to 24 hex fragment at its end), the transaction reference or the deferred-charge reference; `option` is `pay_now` or `next_installment`; `status` is a financial record status; `from`/`to` are ISO date-times on the relevant date (`to` before `from` is 400). Replies `{ items, meta }`. REQ-098, REQ-099, REQ-100. |
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/financial-records.routes.js` | URL, role check and Joi validation (unknown query keys are 400). |
+| `server/src/controllers/financialRecord.controller.js` | Calls the service and sends `{ success: true, data }`. |
+| `server/src/services/financialRecord.service.js` | One aggregation (`buildFinancialRecordPipeline`: filters, relevant date, sort, `$facet` page and total), then one batched lookup each for students and requests. |
+| `server/tests/financial-records.test.js` | Tests. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each
