@@ -77,3 +77,15 @@ export function hasChanges(saved, picks) {
   const b = picks.map(key).sort();
   return a.length !== b.length || a.some((k, i) => k !== b[i]);
 }
+
+/**
+ * REQ-076/077: the picked sessions that `slot` would overlap if it were added every week.
+ * `ignoreSlotId` leaves out the slot being replaced (changing a slot). Week A and B picks still count, because the
+ * new slot starts as every week.
+ */
+export function clashesWith(sessions, slot, ignoreSlotId = null) {
+  return sessions.filter(
+    (s) =>
+      s.slotId !== slot.id && s.slotId !== ignoreSlotId && s.day === slot.day && overlaps(s, slot),
+  );
+}

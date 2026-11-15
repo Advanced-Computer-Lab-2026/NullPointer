@@ -14,7 +14,7 @@ import {
 } from '../config/constants.js';
 import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
-import { isAdvisingOpen } from './preference.service.js';
+import { assertDraftEditable, canEditDraft } from './draftAccess.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
 import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
 
@@ -90,6 +90,13 @@ export function missingMandatoryCourses(schedule, term, { offeringsById, courses
   const offered = offeredKeys(term, { offeringsById, coursesById });
   const chosen = new Set((schedule.mandatoryCourses ?? []).map(codeKey));
   return mandatory.filter((c) => offered.has(codeKey(c.courseCode)) && !chosen.has(codeKey(c.courseCode)));
+}
+
+// REQ-079: the mandatory courses with no published offering in the term. They cannot be taken now, so they do not block
+// the schedule, but the advisor is told about them (a note in the validation list, not an issue).
+export function notOfferedMandatoryCourses(term, { offeringsById, coursesById, mandatory = [] }) {
+  const offered = offeredKeys(term, { offeringsById, coursesById });
+  return mandatory.filter((c) => !offered.has(codeKey(c.courseCode)));
 }
 
 // The issues that stop marking the draft ready: a mandatory course left out, or chosen without slots.
@@ -220,7 +227,7 @@ export async function scheduleContext(viewer, studentId, termId) {
   return { student, term, schedule };
 }
 
-function present(student, term, schedule, { candidates, removed }, bachelor = null) {
+function present(student, term, schedule, { candidates, removed }, bachelor = null, viewer = null) {
   const selected = new Set((schedule.mandatoryCourses ?? []).map(codeKey));
   const rows = candidates.map((course) => ({
     courseCode: course.courseCode,
@@ -243,8 +250,8 @@ function present(student, term, schedule, { candidates, removed }, bachelor = nu
       advisingDeadline: term.advisingDeadline,
     },
     status: schedule.status,
-    // only an open draft can change which courses are mandatory
-    isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
+    // only an open draft can change which courses are mandatory (a reopened one too, for the Coordinator, REQ-082)
+    isEditable: canEditDraft(term, schedule, viewer),
     allowedHours: allowedCreditHours(student),
     maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
     mandatoryHours: rows.filter((r) => r.selected).reduce((sum, r) => sum + (r.creditHours ?? 0), 0),
@@ -267,7 +274,7 @@ export async function getAdvisingCourses(viewer, studentId, { termId } = {}) {
     mandatoryCandidatesFor(student, term),
     bachelorTermOf(student._id, term),
   ]);
-  return present(student, term, schedule, found, bachelor);
+  return present(student, term, schedule, found, bachelor, viewer);
 }
 
 // PUT (REQ-063): choose which mandatory candidates the schedule includes. Replaces the earlier choice.
@@ -275,12 +282,8 @@ export async function getAdvisingCourses(viewer, studentId, { termId } = {}) {
 // is possible but needs approved extra hours (REQ-083), so it is only shown as a warning in the editor.
 export async function saveMandatoryCourses(viewer, studentId, { termId, courseCodes = [] } = {}) {
   const { student, term, schedule } = await scheduleContext(viewer, studentId, termId);
-  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
-    throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
-  }
-  if (!isAdvisingOpen(term)) {
-    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
-  }
+  // before the advising deadline, or a reopened draft for the Coordinator after it (REQ-082, draftAccess.js)
+  assertDraftEditable(term, schedule, viewer);
 
   const found = await mandatoryCandidatesFor(student, term);
   const byKey = new Map(found.candidates.map((c) => [codeKey(c.courseCode), c]));
@@ -339,5 +342,5 @@ export async function saveMandatoryCourses(viewer, studentId, { termId, courseCo
   if (!saved) {
     throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
   }
-  return present(student, term, saved, found, await bachelorTermOf(student._id, term));
+  return present(student, term, saved, found, await bachelorTermOf(student._id, term), viewer);
 }

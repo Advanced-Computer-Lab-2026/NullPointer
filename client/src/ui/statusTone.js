@@ -13,7 +13,7 @@ const TONES = {
   ],
   error: [
     'rejected', 'declined', 'failed', 'expired', 'swap expired', 'cancelled', 'canceled', 'overdue', 'blocked',
-    'inactive', 'revoked', 'unattended', 'reversed', 'error', 'not eligible',
+    'inactive', 'revoked', 'unattended', 'reversed', 'error', 'not eligible', 'full',
   ],
   info: ['current', 'in progress', 'draft', 'not started', 'swap withdrawn', 'withdrawn', 'new'],
 };

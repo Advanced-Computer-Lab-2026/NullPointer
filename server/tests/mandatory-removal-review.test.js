@@ -6,6 +6,7 @@ import AcademicRecord from '../src/models/AcademicRecord.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import Course from '../src/models/Course.js';
 import MandatoryRemovalRequest from '../src/models/MandatoryRemovalRequest.js';
+import Offering from '../src/models/Offering.js';
 import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import Student from '../src/models/Student.js';
 import { notifyEvent } from '../src/services/notification.service.js';
@@ -28,6 +29,8 @@ vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({
 vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
 vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
+// REQ-076/078: the removed slots give their seats back
+vi.mock('../src/models/Offering.js', () => ({ default: { updateOne: vi.fn(async () => ({ modifiedCount: 1 })) } }));
 
 const COORDINATOR_ID = '64b000000000000000000013';
 const ADVISOR_ID = '64b000000000000000000011';
@@ -225,6 +228,29 @@ describe('REQ-069 approve or reject a removal request', () => {
     expect(notifyEvent).not.toHaveBeenCalledWith('mandatoryRemoval.scheduleChanged', expect.anything());
 
     expect(res.body.data.id).toBe(REQUEST_ID); // the answer is the request as the details page shows it
+  });
+
+  it("approving gives back the seats of the course's slots, in the same transaction (REQ-076/078)", async () => {
+    const held = (courseCode, n) => ({ courseCode, offering: `o-${n}`, slotId: `s-${n}`, slotType: 'lecture' });
+    AdvisingSchedule.findOne.mockReturnValue(
+      chain({
+        _id: SCHEDULE_ID,
+        status: 'draft',
+        seatsHeld: true,
+        mandatoryCourses: ['CSEN 301'],
+        entries: [held('CSEN 301', 1), held('csen 301', 2), held('MATH 201', 3)],
+      }),
+    );
+    expect((await decide({ decision: 'approved', note: 'Approved: the first makeup applies.' })).status).toBe(200);
+    expect(Offering.updateOne.mock.calls.map(([filter]) => filter)).toEqual([
+      { _id: 'o-1', slots: { $elemMatch: { _id: 's-1', assignedCount: { $gt: 0 } } } },
+      { _id: 'o-2', slots: { $elemMatch: { _id: 's-2', assignedCount: { $gt: 0 } } } },
+    ]);
+  });
+
+  it('gives back no seat for a schedule saved before REQ-076 (it holds none)', async () => {
+    expect((await decide({ decision: 'approved', note: 'Approved: the first makeup applies.' })).status).toBe(200);
+    expect(Offering.updateOne).not.toHaveBeenCalled();
   });
 
   it('rejects: saves the decision and leaves the schedule alone, so the course stays mandatory', async () => {
