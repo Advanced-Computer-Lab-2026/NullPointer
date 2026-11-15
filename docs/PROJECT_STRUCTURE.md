@@ -728,7 +728,7 @@ used as a filter); the PO has not defined a progression rule. The list is comput
 | `server/seeds/16-mandatory-removals-demo.seed.js` | Three removal requests for Winter 2026/2027 from two advisors on different days: Mariam Khaled's failed course (pending), her CSEN 802 (rejected), Tarek Wael's CSEN 801 (approved). |
 | `server/tests/eligible-courses.test.js`, `eligible-courses-seed.test.js`, `client/tests/eligibleCoursesPanel.test.jsx` | The tests for the rules, roles, paging, seed and panel. |
 
-## Pending-work dashboard and schedule activity history (REQ-122, REQ-123, REQ-124)
+## Pending-work dashboard and schedule activity history (REQ-122 to REQ-126)
 
 Owner: Omar Elhousseiny. Both areas only read workflow data: `workflowStatus` and `blockingStep` are derived by `recomputeWorkflowState` and never written here.
 
@@ -736,21 +736,23 @@ Owner: Omar Elhousseiny. Both areas only read workflow data: `workflowStatus` an
 | --- | --- | --- |
 | `GET /api/dashboard/pending-work` | Coordinator | Totals, and counts grouped by student type (with each workflow status), request type (awaiting action and completed) and Advisor (advising students; `advisorId: null` is "Unassigned"). REQ-122. |
 | `GET /api/dashboard/pending-work/students?studentType&workflowStatus&blockingStep&requestType&advisor&page&limit` | Coordinator | Every student with workflow status, blocking step, Advisor and requests; `blockingStep=none` = not blocked, `advisor=none` = advising students without an Advisor. Replies `{ items, meta }`. REQ-122. |
-| `GET /api/schedule-activity?student&action&from&to&page&limit` | Coordinator, administrator | The processing and reopening history, newest first. `student` is a Student id or GUC student ID (adds `data.student`); `action` is `processed` or `reopened`; `from`/`to` are ISO date-times (`to` before `from` is 400). REQ-123, REQ-124. |
+| `GET /api/schedule-activity?student&action&from&to&q&page&limit` | Coordinator, administrator | The processing and reopening history, newest first. `student` is a Student id or GUC student ID (adds `data.student`); `action` is `processed` or `reopened`; `from`/`to` are ISO date-times (`to` before `from` is 400); `q` (up to 100 characters, blank ignored) matches the student ID, staff name or staff GUC email, case-insensitive. REQ-123, REQ-124, REQ-125. |
+| `GET /api/schedule-activity/export?student&action&from&to&q` | Coordinator, administrator | The same filtered history as a CSV download (`schedule-activity-YYYY-MM-DD.csv`), newest first, at most 5000 rows; `page`/`limit` are rejected (400). Columns: date and time (Cairo), student ID, student name, action, version, staff name, staff email, staff role, reason. REQ-126. |
 
 Request types on the dashboard: group swaps (open, completed), slot-change requests, mandatory-course removals, extra-hours decisions and settlements; graduation plans and exit exams are counted automatically once their models exist.
 
 | Path | What it is |
 | --- | --- |
 | `server/src/models/ScheduleActivity.js` | The append-only log (see `schema.md`). |
-| `server/src/services/scheduleActivity.service.js` | `recordScheduleActivity()` (called by processing, REQ-081, and reopening, REQ-082, after saving) and the list. |
+| `server/src/services/scheduleActivity.service.js` | `recordScheduleActivity()` (called by processing, REQ-081, and reopening, REQ-082, after saving), the list with search, and the CSV export. |
+| `server/src/utils/csvExport.js` | The shared CSV helper (`toCsv`, `sendCsv`): BOM, CRLF, quoting and formula-injection guard. Reused by REQ-127. |
 | `server/src/services/dashboard.service.js` | The pending-work summary and students list. |
 | `server/src/routes/schedule-activity.routes.js`, `dashboard.routes.js` | URLs, role checks and Joi validation. |
 | `server/seeds/18-schedule-activity-demo.seed.js` | Demo history for up to 3 advising schedules, matching each one's status: processed, reopened and processed again for a processed schedule; processed then reopened for a draft. Runs after seed 15, which creates the schedules. |
 | `client/src/pages/dashboard/` | `PendingWorkPage.jsx` (`/pending-work`) and `PendingWorkWidget.jsx` (Coordinator home widget). |
 | `client/src/pages/scheduleActivity/ScheduleActivityPage.jsx` | `/schedule-activity`; `?student=<id>` shows one student's history, opened from the "View schedule history" button on an advising student's details (`StudentDetailsPage.jsx`, `/students/:id`). |
 | `client/src/areas/pendingWork.jsx`, `scheduleActivity.jsx` | Routes, sidebar links and the home widget. |
-| `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
+| `server/tests/dashboard.test.js`, `schedule-activity.test.js`, `csvExport.test.js`, `client/tests/pendingWork.test.jsx`, `scheduleActivity.test.jsx` | Tests. |
 
 ## Student exit-exam responses: current implementation (REQ-115)
 
