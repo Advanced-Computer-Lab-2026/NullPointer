@@ -10,6 +10,7 @@ import {
   CREDIT_HOUR_LIMITS,
   EXTRA_HOURS_DECISION,
   MANDATORY_REMOVAL_STATUS,
+  SETTLEMENT_STATUS,
   ROLES,
 } from '../config/constants.js';
 import { allowedCreditHours } from './creditRules.service.js';
@@ -131,8 +132,14 @@ export async function creditHourBlockers(student, schedule, catalogue) {
   const selected = scheduleHours(schedule, catalogue);
   if (selected <= allowed) return [];
 
+  // REQ-102: a refunded or cancelled request no longer gives its hours
   const approved = await ExtraHoursRequest.find(
-    { student: schedule.student, term: schedule.term, status: EXTRA_HOURS_DECISION.APPROVED },
+    {
+      student: schedule.student,
+      term: schedule.term,
+      status: EXTRA_HOURS_DECISION.APPROVED,
+      'settlement.status': { $nin: [SETTLEMENT_STATUS.REFUNDED, SETTLEMENT_STATUS.CANCELLED] },
+    },
     'totalHours',
   ).lean();
   const approvedHours = approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);

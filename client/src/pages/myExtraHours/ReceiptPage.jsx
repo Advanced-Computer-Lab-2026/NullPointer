@@ -58,6 +58,19 @@ function documentItems(doc) {
   ];
 }
 
+// The one-line page description; REQ-102: a refunded payment or a cancelled deferred charge says so.
+function description(doc, isReceipt) {
+  const amount = formatMoney(doc.amount);
+  if (isReceipt) {
+    return doc.reversal
+      ? `Proof of your ${amount} payment for approved extra hours, since refunded to your wallet.`
+      : `Proof of your ${amount} payment for approved extra hours.`;
+  }
+  return doc.reversal
+    ? `This ${amount} deferred charge was cancelled. Nothing is due.`
+    : `Confirms that ${amount} was added to your next installment. Nothing has been paid yet.`;
+}
+
 // REQ-094 (recipe 4.2, details page): the advising student views a payment receipt or a deferred-payment confirmation
 // and downloads it as a PDF. A deferred-payment confirmation is never labelled a paid receipt.
 export default function ReceiptPage() {
@@ -93,11 +106,7 @@ export default function ReceiptPage() {
     <PageContainer>
       <PageHeader
         title={doc.title}
-        description={
-          isReceipt
-            ? `Proof of your ${formatMoney(doc.amount)} payment for approved extra hours.`
-            : `Confirms that ${formatMoney(doc.amount)} was added to your next installment. Nothing has been paid yet.`
-        }
+        description={description(doc, isReceipt)}
         actions={
           <Button
             variant="contained"
@@ -109,6 +118,18 @@ export default function ReceiptPage() {
           </Button>
         }
       />
+
+      {doc.reversal && (
+        <InlineAlert
+          severity="warning"
+          title={isReceipt ? 'This payment was refunded' : 'This deferred charge was cancelled'}
+        >
+          {isReceipt
+            ? `${formatMoney(doc.amount)} was refunded to your wallet on ${formatDateTime(doc.reversal.at)}.`
+            : `It was removed from your installment on ${formatDateTime(doc.reversal.at)}. Nothing is due.`}
+          {doc.reversal.reason ? ` Reason: ${doc.reversal.reason}` : ''}
+        </InlineAlert>
+      )}
 
       {!isReceipt && (
         <InlineAlert severity="info" title="This is not a payment receipt">

@@ -256,4 +256,43 @@ describe('Opening a receipt or confirmation (REQ-094)', () => {
     expect(await screen.findByRole('heading', { name: 'Payment receipt' })).toBeTruthy();
     expect(getMyRecordDocument).toHaveBeenCalledWith(PAID_ID);
   });
+
+  // REQ-102: after a refund the settled card says so, with the reason, and still opens the receipt
+  it('shows a refunded payment on the settled card with its reason', async () => {
+    getMySettlement.mockResolvedValue({
+      id: REQUEST_ID,
+      term: request.term,
+      courses: request.courses.map((c) => ({ ...c, rate: 800 })),
+      totalHours: 3,
+      totalCost: 2400,
+      decidedAt: '2026-10-03T10:00:00.000Z',
+      responseNote: '',
+      settlement: { status: 'refunded', option: 'pay_now', method: 'wallet' },
+      canChooseOption: false,
+      canConfirmDeferral: false,
+      canPay: false,
+      nextInstallment: null,
+      payment: null,
+      record: {
+        id: PAID_ID,
+        status: 'refunded',
+        method: 'wallet',
+        amount: 2400,
+        paidAt: '2026-11-13T18:00:00.000Z',
+        transactionRef: 'WAL-1',
+        deferredChargeRef: null,
+        installment: null,
+        createdAt: '2026-11-13T18:00:00.000Z',
+        reversal: { at: '2026-11-20T10:00:00.000Z', reason: 'Course dropped' },
+      },
+    });
+    renderAt(`/extra-hours-settlement/${REQUEST_ID}`);
+
+    expect(await screen.findByText('Refunded payment')).toBeTruthy();
+    expect(
+      screen.getByText(/was refunded to your wallet. These extra hours are no longer active/),
+    ).toBeTruthy();
+    expect(screen.getByText('Course dropped')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View receipt' })).toBeTruthy();
+  });
 });

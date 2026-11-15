@@ -574,6 +574,16 @@ These are read by several features. Adding a field is fine; renaming, removing o
     as a `paid` record for a refund, the request is not changed, and the 409 reply carries `details.cardCharged`. A retry is a new Checkout session. Stripe adds the session id only to the
     success link, so the page keeps it in `sessionStorage` before leaving; a student who closes the tab on Stripe leaves
     no record (the session expires after 30 minutes and nothing is charged). No notification is sent.
+25. **Refunds and cancelled deferred charges (REQ-102, decided with the team; the PM did not answer).** An approved
+    extra-hours request is cancelled outside the app (the student asks the university); there is no student refund
+    button and `EXTRA_HOURS_DECISION` gets no new value. The Coordinator or Administrator records it on **Extra-hours
+    refunds** with a required reason, which is the cancellation. A `paid` settlement becomes `refunded` (wallet credit,
+    decision 15 in reverse); a `deferred_to_next_installment` one becomes `cancelled` (the deferred `FinancialRecord`
+    becomes `cancelled`, so no installment includes it; the wallet is not touched). Both write `FinancialRecord.reversal`
+    and a request `history` entry with the reason; nothing is deleted. A refunded or cancelled request holds no hours
+    (the `ACTIVE` rule), and its courses leave the term's advising schedule only while it is a draft or ready for review;
+    a processed schedule is applied and is not changed. The receipt and confirmation stay, marked with the reversal.
+    A card payment recorded as `paid` without settling its request (decision 24) is not covered yet.
 
 ## Open questions (decide once, then update constants and this file)
 
@@ -583,8 +593,6 @@ These are read by several features. Adding a field is fine; renaming, removing o
 - Probation threshold used by the seed data: GPA 3.7 or higher counts as probation (taken from the workbook); real rules belong to the student-standing feature.
 - Swap destinations (REQ-034): the workbook only says groups "whose registered course-code set exactly matches the student's subjects". The code also excludes the student's own group and offers groups of another major or semester when the course set is identical. Both points are provisional until the PO confirms them and live in `isEligibleDestination` (`swapDestination.service.js`). No model change.
 - **Eligible courses (REQ-070).** The requirement says eligibility "follows the student's semester progression", but the workbook defines no rule. The code returns `recommendedSemester` as information and does not filter on it (decided by the team; confirm with the PO). Failed and unattended courses are never listed (they are the REQ-061 mandatory candidates), so a course whose mandatory status is removed by an approved REQ-069 request is listed nowhere until the PO says otherwise; Abdelrahman Ossama decides how REQ-069 records the approval. No model change.
-- **Cancelled extra-hours request (REQ-102).** The refund needs an "eligible cancelled request", but no requirement says how an
-  approved request becomes cancelled (REQ-096 only covers withdrawing before approval; REQ-093 is about payments). Ask the PM.
 - **"Graduating within one year" (REQ-083).** How the system decides it (remaining credit hours, a graduation plan, a flag).
   Provisional in the code: `currentSemester` 7 or later (`isGraduatingWithinYear()` in `extraHours.service.js`, one place to change).
 - **Notify the Advisor of the extra-hours decision (REQ-087).** `extraHours.decided` is written for the student ("Choose how to pay").

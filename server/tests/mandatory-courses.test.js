@@ -364,7 +364,12 @@ describe('REQ-063 hours above the allowance block processing', () => {
       expect.objectContaining({ code: 'CREDIT_HOURS_OVER', message: expect.stringMatching(/30 hours but 24/) }),
     ]);
     expect(ExtraHoursRequest.find).toHaveBeenCalledWith(
-      { student: STUDENT_PROFILE_ID, term: TERM_ID, status: 'approved' },
+      {
+        student: STUDENT_PROFILE_ID,
+        term: TERM_ID,
+        status: 'approved',
+        'settlement.status': { $nin: ['refunded', 'cancelled'] },
+      },
       'totalHours',
     );
   });
