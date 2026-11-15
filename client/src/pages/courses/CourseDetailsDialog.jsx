@@ -1,36 +1,14 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { getCourse } from '../../api/courses';
 import { getErrorMessage } from '../../api/http';
+import { DetailsList, FormDialog, LoadingState } from '../../ui';
 
 const formatDate = (value) => dayjs(value).format('YYYY-MM-DD HH:mm');
 
-function Field({ label, children }) {
-  return (
-    <Box>
-      <Typography variant="caption" color="text.secondary">
-        {label}
-      </Typography>
-      <Box>{children}</Box>
-    </Box>
-  );
-}
-
 function ChipList({ items }) {
-  if (!items.length) return <Typography>None</Typography>;
+  if (!items.length) return 'None';
   return (
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
       {items.map((item) => (
@@ -41,6 +19,7 @@ function ChipList({ items }) {
 }
 
 // REQ-19: every field of one course. onEdit(id) opens the edit form (REQ-20), onDelete(course) the delete dialog (REQ-21).
+// It is a read-only view: the main button is Edit, Cancel closes it, Delete sits under the fields.
 export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelete }) {
   const [course, setCourse] = useState(null);
   const [error, setError] = useState('');
@@ -59,73 +38,66 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
     };
   }, [courseId]);
 
+  const items = course && [
+    { label: 'Code', value: course.code },
+    { label: 'Name', value: course.name },
+    {
+      label: 'Type',
+      value: (
+        <Box component="span" sx={{ textTransform: 'capitalize' }}>
+          {course.type}
+        </Box>
+      ),
+    },
+    { label: 'Credit hours', value: course.creditHours },
+    {
+      label: 'Lecture / tutorial / lab hours',
+      value: `${course.lectureHours} / ${course.tutorialHours} / ${course.labHours}`,
+    },
+    { label: 'Majors', value: <ChipList items={course.majors} /> },
+    {
+      label: 'Recommended semester',
+      value: course.recommendedSemesters.length
+        ? course.recommendedSemesters.map((s) => (
+            <Typography key={s.major} component="span" sx={{ display: 'block' }}>
+              {s.major}: semester {s.semester}
+            </Typography>
+          ))
+        : 'None',
+    },
+    { label: 'Offering seasons', value: <ChipList items={course.offeringSeasons} /> },
+    { label: 'Prerequisites', value: <ChipList items={course.prerequisites} /> },
+    { label: 'Created', value: formatDate(course.createdAt) },
+    { label: 'Last updated', value: formatDate(course.updatedAt) },
+  ];
+
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{course ? `${course.code} - ${course.name}` : 'Course details'}</DialogTitle>
-      <DialogContent dividers>
-        {error && <Alert severity="error">{error}</Alert>}
-        {!course && !error && (
-          <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-            <CircularProgress />
+    <FormDialog
+      open
+      title={course ? `${course.code} - ${course.name}` : 'Course details'}
+      submitLabel="Edit"
+      error={error}
+      onClose={onClose}
+      onSubmit={() => {
+        if (course) onEdit(courseId);
+      }}
+    >
+      {!course && !error && <LoadingState />}
+      {course && (
+        <>
+          <DetailsList items={items} columns={1} />
+          {/* FormDialog has no slot for a third button, so Delete is lifted onto the Cancel / Edit row (16px = the row's top padding). */}
+          <Box sx={{ position: 'relative', height: 0 }}>
+            <Button
+              color="error"
+              onClick={() => onDelete(course)}
+              sx={{ position: 'absolute', top: 16, left: 0 }}
+            >
+              Delete
+            </Button>
           </Box>
-        )}
-        {course && (
-          <Stack spacing={2}>
-            <Field label="Code">
-              <Typography>{course.code}</Typography>
-            </Field>
-            <Field label="Name">
-              <Typography>{course.name}</Typography>
-            </Field>
-            <Field label="Type">
-              <Typography sx={{ textTransform: 'capitalize' }}>{course.type}</Typography>
-            </Field>
-            <Field label="Credit hours">
-              <Typography>{course.creditHours}</Typography>
-            </Field>
-            <Field label="Lecture / tutorial / lab hours">
-              <Typography>
-                {course.lectureHours} / {course.tutorialHours} / {course.labHours}
-              </Typography>
-            </Field>
-            <Field label="Majors">
-              <ChipList items={course.majors} />
-            </Field>
-            <Field label="Recommended semester">
-              {course.recommendedSemesters.length ? (
-                course.recommendedSemesters.map((s) => (
-                  <Typography key={s.major}>
-                    {s.major}: semester {s.semester}
-                  </Typography>
-                ))
-              ) : (
-                <Typography>None</Typography>
-              )}
-            </Field>
-            <Field label="Offering seasons">
-              <ChipList items={course.offeringSeasons} />
-            </Field>
-            <Field label="Prerequisites">
-              <ChipList items={course.prerequisites} />
-            </Field>
-            <Field label="Created">
-              <Typography>{formatDate(course.createdAt)}</Typography>
-            </Field>
-            <Field label="Last updated">
-              <Typography>{formatDate(course.updatedAt)}</Typography>
-            </Field>
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button color="error" disabled={!course} onClick={() => onDelete(course)} sx={{ mr: 'auto' }}>
-          Delete
-        </Button>
-        <Button onClick={onClose}>Close</Button>
-        <Button variant="contained" disabled={!course} onClick={() => onEdit(courseId)}>
-          Edit
-        </Button>
-      </DialogActions>
-    </Dialog>
+        </>
+      )}
+    </FormDialog>
   );
 }

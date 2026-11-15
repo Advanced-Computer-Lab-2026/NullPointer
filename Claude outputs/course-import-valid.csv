@@ -1,0 +1,6 @@
+code,name,creditHours,lectureHours,tutorialHours,labHours,type,majors,recommendedSemesters,offeringSeasons,prerequisites
+TEST 101,Import Test Foundations,6,2,1,3,core,CSEN|DMET,CSEN:1|DMET:1,Winter|Spring,
+TEST 201,Import Test Algorithms,7,3,1,3,core,CSEN|DMET,CSEN:3|DMET:3,Winter|Spring,TEST 101
+TEST 301,Import Test Elective,4,2,0,2,elective,CSEN,CSEN:5,Spring|Summer,TEST 201
+TEST 401,Import Test Humanities,2,2,0,0,huma,DMET,DMET:2,Winter,
+test 501,Mixed Case Row,4,2,1,1,Core,csen,csen:7,winter|summer,TEST 301
