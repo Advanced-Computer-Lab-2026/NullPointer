@@ -49,12 +49,11 @@ export const recordUnfinishedCardPayment = (id, sessionId) =>
 export const getMyRecordDocument = (recordId) =>
   http.get(`/my-extra-hours/records/${recordId}`).then((res) => res.data.data);
 
-// The file name the server gives the PDF, e.g. "receipt-WAL-3F9A1C2B7D4E.pdf".
-export const recordFileName = (doc) => {
-  const safe = (value) => String(value ?? '').replace(/[^A-Za-z0-9_-]+/g, '-');
-  return doc.kind === 'payment_receipt'
-    ? `receipt-${safe(doc.payment?.transactionRef ?? doc.id)}.pdf`
-    : `deferred-payment-confirmation-${safe(doc.deferral?.deferredChargeRef ?? doc.id)}.pdf`;
+// The file name the server gives the PDF in Content-Disposition, e.g. "receipt-WAL-3F9A1C2B7D4E.pdf". The server
+// (receiptPdf.service.js receiptFileName) is the only place that builds it; `fallback` is used if the header is missing.
+export const fileNameFromDisposition = (header, fallback) => {
+  const match = /filename="?([^";]+)"?/i.exec(header ?? '');
+  return match ? match[1] : fallback;
 };
 
 // REQ-094: GET /api/my-extra-hours/records/:id/pdf -> saves the receipt or confirmation as a PDF in the browser
@@ -76,7 +75,10 @@ export async function downloadMyRecordPdf(doc) {
   const url = URL.createObjectURL(response.data);
   const link = document.createElement('a');
   link.href = url;
-  link.download = recordFileName(doc);
+  link.download = fileNameFromDisposition(
+    response.headers?.['content-disposition'],
+    doc.kind === 'payment_receipt' ? 'receipt.pdf' : 'deferred-payment-confirmation.pdf',
+  );
   document.body.appendChild(link);
   link.click();
   link.remove();

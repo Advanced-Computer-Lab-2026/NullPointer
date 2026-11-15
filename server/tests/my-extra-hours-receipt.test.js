@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import PDFDocument from 'pdfkit';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
 import RevokedToken from '../src/models/RevokedToken.js';
@@ -344,11 +345,66 @@ describe('REQ-094 receipt PDF', () => {
     expect(second.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
-  it('renders a refunded receipt and a cancelled confirmation (REQ-102)', async () => {
-    const reversal = { at: new Date(), reason: 'Course dropped' };
-    const refunded = await buildReceiptPdf({ ...receipt, status: 'refunded', reversal });
-    expect(refunded.subarray(0, 5).toString()).toBe('%PDF-');
-    const cancelled = await buildReceiptPdf({
+  // The PDF text is compressed, so the test records every string written to the page instead.
+  const writtenText = async (document) => {
+    const spy = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      await buildReceiptPdf(document);
+      return spy.mock.calls.map(([text]) => String(text)).join('\n');
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it('prints the payment method and transaction reference on a receipt', async () => {
+    const text = await writtenText(receipt);
+    expect(text).toContain('Payment receipt');
+    expect(text).toContain('Payment method');
+    expect(text).toContain('Card (online)');
+    expect(text).toContain('Transaction reference');
+    expect(text).toContain('pi_3Abc/123');
+    expect(text).toContain('EGP 2,400.00');
+    expect(text).not.toMatch(/not a payment receipt/i);
+  });
+
+  it('prints the installment, amount due and confirmation date on a confirmation, never as a receipt', async () => {
+    const text = await writtenText({
+      ...receipt,
+      kind: 'deferred_payment_confirmation',
+      title: 'Deferred-payment confirmation',
+      payment: null,
+      deferral: {
+        deferredChargeRef: 'DEF-0A1B2C3D4E5F',
+        installment: {
+          label: 'Spring 2027 installment',
+          dueDate: new Date('2027-02-01T00:00:00Z'),
+        },
+        amountDue: 2400,
+        confirmedAt: new Date('2026-11-10T09:30:00Z'),
+      },
+    });
+    expect(text).toContain('Deferred-payment confirmation');
+    expect(text).toContain('not a payment receipt');
+    expect(text).toContain('Spring 2027 installment');
+    expect(text).toContain('1 Feb 2027');
+    expect(text).toContain('Amount due');
+    expect(text).toContain('EGP 2,400.00');
+    expect(text).toContain('Confirmed on');
+    expect(text).toContain('10 Nov 2026');
+    expect(text).toContain('DEF-0A1B2C3D4E5F');
+    expect(text).not.toContain('Payment receipt');
+    expect(text).not.toMatch(/Amount paid|Transaction reference|Payment method/);
+  });
+
+  // REQ-102: a refunded receipt and a cancelled confirmation say so at the top, with the reason
+  it('prints the refund or the cancelled charge, with its reason (REQ-102)', async () => {
+    const reversal = { at: new Date('2026-11-20T10:00:00Z'), reason: 'Course dropped' };
+    const refunded = await writtenText({ ...receipt, status: 'refunded', reversal });
+    expect(refunded).toContain("Refunded: this payment was refunded to the student's wallet");
+    expect(refunded).toContain('Reason: Course dropped');
+    expect(refunded).toContain('Transaction reference');
+
+    const cancelled = await writtenText({
       ...receipt,
       kind: 'deferred_payment_confirmation',
       title: 'Deferred-payment confirmation',
@@ -360,8 +416,11 @@ describe('REQ-094 receipt PDF', () => {
         amountDue: 2400,
         confirmedAt: new Date(),
       },
-      reversal: { at: new Date(), reason: '' },
+      reversal: { at: new Date('2026-11-20T10:00:00Z'), reason: '' },
     });
-    expect(cancelled.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(cancelled).toContain('Cancelled: this deferred charge was removed from the installment');
+    expect(cancelled).toContain('Nothing is due.');
+    expect(cancelled).toContain('not a payment receipt');
+    expect(cancelled).not.toContain('Reason:');
   });
 });

@@ -7,6 +7,7 @@ import { downloadMyRecordPdf, getMyRecordDocument } from '../../api/myExtraHours
 import {
   DataTable,
   DetailsList,
+  EmptyState,
   ErrorState,
   InlineAlert,
   LoadingState,
@@ -20,6 +21,14 @@ import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatDateTime, formatMoney, methodLabel, termLabel } from './format';
 
 const RECEIPT = 'payment_receipt';
+
+// Loads the document; a record without one (404) or a malformed id (400) resolves to null, so the page can say so
+// without a Retry that would never work.
+const fetchDocument = (recordId) =>
+  getMyRecordDocument(recordId).catch((err) => {
+    if ([400, 404].includes(err.response?.status)) return null;
+    throw err;
+  });
 
 const courseColumns = [
   { key: 'courseCode', header: 'Course' },
@@ -82,11 +91,34 @@ export default function ReceiptPage() {
     loading,
     error,
     reload,
-  } = useRemoteData(() => getMyRecordDocument(recordId), recordId);
+  } = useRemoteData(() => fetchDocument(recordId), recordId);
   const [downloading, setDownloading] = useState(false);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!doc || (loading && String(doc.id) !== recordId)) return <LoadingState />;
+  if (doc === undefined || (loading && String(doc?.id) !== recordId)) return <LoadingState />;
+
+  // No document for this record: retrying cannot help, so offer the way back instead.
+  if (doc === null) {
+    return (
+      <PageContainer>
+        <PageHeader
+          title="Document not found"
+          description="There is no payment receipt or deferred-payment confirmation for this record."
+        />
+        <SectionCard>
+          <EmptyState
+            title="No receipt or confirmation"
+            description="Only a payment has a receipt and only a deferred charge has a confirmation. Open one from your payment history."
+            action={
+              <Button variant="contained" onClick={() => navigate('/extra-hours-payments')}>
+                Go to payment history
+              </Button>
+            }
+          />
+        </SectionCard>
+      </PageContainer>
+    );
+  }
 
   const isReceipt = doc.kind === RECEIPT;
 

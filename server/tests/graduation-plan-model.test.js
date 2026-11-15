@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
 import GraduationPlan from '../src/models/GraduationPlan.js';
+import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import { GRADUATION_PLAN_STATUS_VALUES } from '../src/config/constants.js';
 
 // REQ-103 to 106: the rules of the GraduationPlan model itself. No database: only the schema is checked.
@@ -126,6 +127,30 @@ describe('the GraduationPlan schema', () => {
     expect(index).toBeDefined();
     const [fields, options] = index;
     expect(fields).toEqual({ advisor: 1, student: 1 });
+    expect(options.unique).toBe(true);
+  });
+
+  it('allows only one accepted plan for each student, from any advisor: a partial unique index (REQ-113)', () => {
+    const index = GraduationPlan.schema
+      .indexes()
+      .find(([, options]) => options.partialFilterExpression?.status === 'accepted');
+
+    expect(index).toBeDefined();
+    const [fields, options] = index;
+    expect(fields).toEqual({ student: 1 });
+    expect(options.unique).toBe(true);
+  });
+});
+
+describe('ExitExamRequest indexes', () => {
+  it('allows only one approved exit exam for each student, from any advisor: a partial unique index (REQ-109)', () => {
+    const index = ExitExamRequest.schema
+      .indexes()
+      .find(([, options]) => options.partialFilterExpression?.status === 'approved');
+
+    expect(index).toBeDefined();
+    const [fields, options] = index;
+    expect(fields).toEqual({ student: 1 });
     expect(options.unique).toBe(true);
   });
 });
