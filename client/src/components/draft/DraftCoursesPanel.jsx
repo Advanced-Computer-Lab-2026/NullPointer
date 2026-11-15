@@ -6,7 +6,9 @@ import MandatoryCoursesPanel from './MandatoryCoursesPanel';
 // The courses of a draft in the editor: the credit-hours summary and the mandatory courses (REQ-063/064/073), then the other
 // courses the advisor adds and removes (REQ-071/072). The two panels load their own data; this one only tells the summary
 // which other courses are in the draft, so their hours count before their slots are picked.
-//   <DraftCoursesPanel studentId termId editable dirty entries={picks} offerings onDraftChanged />
+//   <DraftCoursesPanel studentId termId editable dirty entries={picks} offerings draftVersion onDraftChanged />
+// `draftVersion`: the saved draft's version. When it changes (the draft was saved) the other courses load again, so a course
+// whose slots were just picked and saved shows in the list and leaves the "add" choices.
 // `onDraftChanged(draft)` is called with the draft (as getDraft answers) when removing a course changed its slots and version.
 export default function DraftCoursesPanel({
   studentId,
@@ -15,6 +17,7 @@ export default function DraftCoursesPanel({
   dirty = false,
   entries = [],
   offerings = [],
+  draftVersion = null,
   onDraftChanged,
 }) {
   const [addedCourses, setAddedCourses] = useState([]);
@@ -39,7 +42,7 @@ export default function DraftCoursesPanel({
         dirty={dirty}
         entries={entries}
         offerings={offerings}
-        refreshKey={refreshKey}
+        refreshKey={`${refreshKey}:${draftVersion ?? ''}`}
         onLoaded={setAddedCourses}
         onDraftChanged={onDraftChanged}
       />

@@ -3,6 +3,7 @@ import { Autocomplete, Button, Stack, TextField, Tooltip, Typography } from '@mu
 import { addDraftCourse, getDraftCourses, removeDraftCourse } from '../../api/advisingCourses';
 import { getErrorMessage } from '../../api/http';
 import {
+  ConfirmDialog,
   DataTable,
   ErrorState,
   InlineAlert,
@@ -17,11 +18,12 @@ const optionLabel = (course) => `${course.courseCode} - ${course.courseName} (${
 
 // REQ-071 (add an eligible non-mandatory course to the draft) and REQ-072 (remove one from it).
 // A course is added first and its slots are picked next, in "Courses this term" of the editor (REQ-075/076). Removing a course
-// also removes its slots, so the editor shows the draft the server answers with. The confirmation is a step in the row (no
-// pop-up). The server decides what may be added: eligible, not mandatory, mandatory courses chosen first, the allowed
-// hours (REQ-063) and the bachelor term (REQ-060); its message is shown when it refuses.
+// also removes its slots, so it is confirmed in a ConfirmDialog and the editor shows the draft the server answers with. The
+// server decides what may be added: eligible, not mandatory, mandatory courses chosen first, the allowed hours (REQ-063) and
+// the bachelor term (REQ-060); its message is shown when it refuses.
 //   <AddedCoursesCard studentId termId editable dirty entries={picks} offerings refreshKey onLoaded onDraftChanged />
-// `refreshKey`: change it to load again (the mandatory courses were saved, so "choose the mandatory courses first" may be gone).
+// `refreshKey`: change it to load again (the mandatory courses or the draft were saved, so the list or "choose the mandatory
+// courses first" may have changed).
 export default function AddedCoursesCard({
   studentId,
   termId,
@@ -37,7 +39,7 @@ export default function AddedCoursesCard({
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
   const [selected, setSelected] = useState(null); // the eligible course chosen to add
   const [busy, setBusy] = useState(null); // 'add' or the code being removed
-  const [confirming, setConfirming] = useState(null); // the code whose removal waits for the second click
+  const [confirming, setConfirming] = useState(null); // the course whose removal waits for confirmation
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -100,7 +102,8 @@ export default function AddedCoursesCard({
     }
   }
 
-  async function handleRemove(code) {
+  async function handleRemove() {
+    const code = confirming.courseCode;
     setBusy(code);
     try {
       const { draft, ...courses } = await removeDraftCourse(studentId, code, { termId });
@@ -132,39 +135,24 @@ export default function AddedCoursesCard({
     {
       key: 'actions',
       header: '',
-      render: (course) =>
-        confirming === course.courseCode ? (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Typography variant="body2">Remove with its slots?</Typography>
+      render: (course) => (
+        <Tooltip title={canEdit && dirty ? 'Save the draft first' : ''}>
+          <span>
             <Button
               size="small"
               color="error"
-              variant="contained"
-              loading={busy === course.courseCode}
-              onClick={() => handleRemove(course.courseCode)}
+              disabled={!canEdit || dirty || Boolean(busy)}
+              onClick={() => setConfirming(course)}
             >
-              Yes, remove
+              Remove
             </Button>
-            <Button size="small" onClick={() => setConfirming(null)} disabled={busy === course.courseCode}>
-              Cancel
-            </Button>
-          </Stack>
-        ) : (
-          <Tooltip title={canEdit && dirty ? 'Save the draft first' : ''}>
-            <span>
-              <Button
-                size="small"
-                color="error"
-                disabled={!canEdit || dirty || Boolean(busy)}
-                onClick={() => setConfirming(course.courseCode)}
-              >
-                Remove
-              </Button>
-            </span>
-          </Tooltip>
-        ),
+          </span>
+        </Tooltip>
+      ),
     },
   ];
+
+  const confirmingSlots = confirming ? (pickedByCourse.get(keyOf(confirming.courseCode)) ?? 0) : 0;
 
   return (
     <SectionCard
@@ -220,6 +208,24 @@ export default function AddedCoursesCard({
           emptyDescription="Add an eligible course above, then pick its slots."
         />
       </Stack>
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title={confirming ? `Remove ${confirming.courseCode} from the draft?` : ''}
+        description={
+          confirming
+            ? `${confirming.courseCode}${confirming.courseName ? ` ${confirming.courseName}` : ''} leaves this draft` +
+              (confirmingSlots > 0
+                ? `, with its ${confirmingSlots} picked ${confirmingSlots === 1 ? 'slot' : 'slots'}.`
+                : '.') +
+              ' You can add it again later if it is still eligible.'
+            : ''
+        }
+        confirmLabel="Remove course"
+        tone="error"
+        loading={Boolean(confirming) && busy === confirming.courseCode}
+        onConfirm={handleRemove}
+        onClose={() => setConfirming(null)}
+      />
     </SectionCard>
   );
 }

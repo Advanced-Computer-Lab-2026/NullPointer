@@ -432,6 +432,7 @@ export default function DraftEditorPage() {
         dirty={dirty}
         entries={picks}
         offerings={offerings}
+        draftVersion={schedule.version}
         onDraftChanged={handleCourseRemoved}
       />
 

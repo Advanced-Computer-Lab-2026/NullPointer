@@ -240,6 +240,15 @@ describe('REQ-071 add an eligible non-mandatory course', () => {
     const res = await add({ courseCode: 'CSEN 301' });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/CSEN 301 is a mandatory course/);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a mandatory course even before it is chosen, though the eligible list shows it (REQ-070)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(chain(draft({ mandatoryCourses: [] })));
+    const res = await add({ courseCode: 'csen 301' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/is a mandatory course/);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('refuses a course that is already in the draft, added or with slots picked (409)', async () => {
@@ -463,6 +472,19 @@ describe('REQ-072 remove a non-mandatory course', () => {
   it('answers 409 when the draft changed status meanwhile', async () => {
     AdvisingSchedule.findOneAndUpdate.mockReturnValue(chain(null));
     expect((await remove('CSEN 402')).status).toBe(409);
+  });
+
+  it('validates the params and the query (400)', async () => {
+    expect((await remove('X'.repeat(21))).status).toBe(400);
+    const badStudent = await request(app)
+      .delete('/api/advising-courses/students/not-an-id/courses/CSEN%20402')
+      .set('Authorization', advisor());
+    expect(badStudent.status).toBe(400);
+    const badTerm = await request(app)
+      .delete(`${URL}/CSEN%20402?termId=nope`)
+      .set('Authorization', advisor());
+    expect(badTerm.status).toBe(400);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('is for the advisor of the student or a coordinator', async () => {

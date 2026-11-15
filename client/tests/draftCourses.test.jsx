@@ -206,23 +206,28 @@ describe('REQ-071 the other courses of the draft and adding one', () => {
 });
 
 describe('REQ-072 remove a non-mandatory course', () => {
-  it('asks in the row first, with no pop-up, then removes the course and its slots and hands over the draft', async () => {
+  it('asks in a confirmation dialog first, then removes the course and its slots and hands over the draft', async () => {
     const user = userEvent.setup();
     const draft = { schedule: { id: 's1', entries: [], version: '2026-11-10T10:00:00.000Z' } };
     removeDraftCourse.mockResolvedValue({ ...courses({ courses: [] }), draft });
-    renderCard();
+    renderCard({
+      entries: [{ offeringId: 'o1', slotId: 's1' }, { offeringId: 'o1', slotId: 's2' }],
+      offerings: [{ id: 'o1', code: 'CSEN 401' }],
+    });
     await screen.findByText('CSEN 401');
 
     await user.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(screen.getByText('Remove with its slots?')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Remove CSEN 401 from the draft?')).toBeTruthy();
+    expect(within(dialog).getByText(/CSEN 401 Databases leaves this draft, with its 2 picked slots/)).toBeTruthy();
     expect(removeDraftCourse).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Yes, remove' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove course' }));
     await waitFor(() => expect(removeDraftCourse).toHaveBeenCalledWith(STUDENT_ID, 'CSEN 401', { termId: TERM_ID }));
     expect(await screen.findByText('No other courses yet')).toBeTruthy();
     expect(onDraftChanged).toHaveBeenCalledWith(draft);
     expect(await screen.findByText('CSEN 401 removed from the draft.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('can be cancelled before anything is removed', async () => {
@@ -230,8 +235,10 @@ describe('REQ-072 remove a non-mandatory course', () => {
     renderCard();
     await screen.findByText('CSEN 401');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('CSEN 401')).toBeTruthy();
     expect(removeDraftCourse).not.toHaveBeenCalled();
   });
 
@@ -242,7 +249,7 @@ describe('REQ-072 remove a non-mandatory course', () => {
     expect(screen.getByText('Save the draft before removing a course.')).toBeTruthy();
   });
 
-  it('shows the way the server refuses (a mandatory course) and closes the question', async () => {
+  it('shows the way the server refuses (a mandatory course) and closes the dialog', async () => {
     const user = userEvent.setup();
     removeDraftCourse.mockRejectedValue({
       response: { data: { message: 'CSEN 401 is a mandatory course. To take it out of the schedule, request its removal and wait for the Coordinator\'s decision' } },
@@ -250,9 +257,9 @@ describe('REQ-072 remove a non-mandatory course', () => {
     renderCard();
     await screen.findByText('CSEN 401');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, remove' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove course' }));
     expect(await screen.findByText(/is a mandatory course. To take it out of the schedule/)).toBeTruthy();
-    expect(screen.queryByText('Remove with its slots?')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onDraftChanged).not.toHaveBeenCalled();
   });
 });
@@ -282,6 +289,24 @@ describe('the courses panel in the editor (REQ-073 with REQ-071)', () => {
     expect(await screen.findByText('CSEN 401')).toBeTruthy();
     await waitFor(() => expect(cardValue('Selected hours').getByText('6')).toBeTruthy());
     expect(cardValue('Remaining hours').getByText('24')).toBeTruthy();
+  });
+
+  it('loads the other courses again when the draft is saved (a new version)', async () => {
+    getAdvisingCourses.mockResolvedValue(mandatory());
+    const panel = (draftVersion) => (
+      <NotifyProvider>
+        <DraftCoursesPanel studentId={STUDENT_ID} termId={TERM_ID} editable dirty={false} entries={[]} offerings={[]} draftVersion={draftVersion} onDraftChanged={onDraftChanged} />
+      </NotifyProvider>
+    );
+    const { rerender } = render(panel('2026-11-10T10:00:00.000Z'));
+    await screen.findByText('CSEN 401');
+    expect(getDraftCourses).toHaveBeenCalledTimes(1);
+    getDraftCourses.mockResolvedValue(
+      courses({ courses: [added(), added({ courseCode: 'MATH 301', courseName: 'Calculus', added: false })] }),
+    );
+    rerender(panel('2026-11-10T11:00:00.000Z'));
+    expect(await screen.findByText('Calculus')).toBeTruthy();
+    expect(getDraftCourses).toHaveBeenCalledTimes(2);
   });
 
   it('lifts the "choose the mandatory courses first" warning as soon as the mandatory courses are saved', async () => {

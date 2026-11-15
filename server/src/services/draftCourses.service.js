@@ -107,10 +107,12 @@ async function present({ student, term, schedule }) {
     }))
     .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
 
-  // REQ-070: the same eligibility as the eligible-courses list; in the bachelor term only the project's approved courses
+  // REQ-070: the same eligibility as the eligible-courses list; in the bachelor term only the project's approved courses.
+  // The eligible list shows mandatory candidates too (REQ-070 PM decision), but they are chosen in REQ-063, not added here.
   const eligibleAll = computeEligibleCourses({ student, term, offerings, records });
   const allowed = new Set((bachelor?.allowedCodes ?? []).map(codeKey));
   const eligible = eligibleAll
+    .filter((course) => !mandatoryKeys.has(codeKey(course.code)))
     .filter((course) => !codes.has(codeKey(course.code)))
     .filter((course) => !bachelor || allowed.has(codeKey(course.code)))
     .map((course) => ({
@@ -169,16 +171,19 @@ export async function addCourseToDraft(viewer, studentId, { termId, courseCode }
   ]);
   const key = codeKey(courseCode);
 
+  // REQ-063: a mandatory candidate is chosen with the mandatory courses, never added here. Checked before eligibility,
+  // because the eligible list includes mandatory candidates (REQ-070 PM decision).
+  if (mandatory.candidates.some((c) => codeKey(c.courseCode) === key)) {
+    throw ApiError.badRequest(
+      `${courseCode} is a mandatory course for this student: choose it with the mandatory courses`,
+      [{ path: 'courseCode', message: 'This is a mandatory course' }],
+    );
+  }
+
   // REQ-070: only an eligible course
   const eligible = computeEligibleCourses({ student, term, offerings: data.offerings, records: data.records });
   const course = eligible.find((item) => codeKey(item.code) === key);
   if (!course) {
-    if (mandatory.candidates.some((c) => codeKey(c.courseCode) === key)) {
-      throw ApiError.badRequest(
-        `${courseCode} is a mandatory course for this student: choose it with the mandatory courses`,
-        [{ path: 'courseCode', message: 'This is a mandatory course' }],
-      );
-    }
     throw ApiError.badRequest(
       `${courseCode} is not an eligible course for ${studentId} in ${termLabel(term)}`,
       [{ path: 'courseCode', message: 'This course is not eligible' }],
@@ -250,6 +255,9 @@ export async function removeCourseFromDraft(viewer, studentId, courseCode, { ter
 
   // One atomic update: the course leaves the added list and its slots leave the entries. The version changes, because the
   // entries do: an editor that still has the old draft is told to reload when it saves.
+  // TODO(REQ-076): draft entries hold no seat yet. Once slot assignment takes a seat per entry (Offering.slots.assignedCount,
+  // schema decision 14), removing the course must give those seats back in the same runInTransaction(), never below 0,
+  // the way REQ-078 does.
   const saved = await AdvisingSchedule.findOneAndUpdate(
     { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT },
     [
