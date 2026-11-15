@@ -1,6 +1,10 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePage } from '../utils/pagination.js';
-import { listSlotChangeReviews as listSlotChangeReviewsService } from '../services/slotChangeReview.service.js';
+import {
+  decideSlotChangeRequest as decideSlotChangeRequestService,
+  getSlotChangeReview as getSlotChangeReviewService,
+  listSlotChangeReviews as listSlotChangeReviewsService,
+} from '../services/slotChangeReview.service.js';
 import { listSlotChangeReviewCourses as listSlotChangeReviewCoursesService } from '../services/slotChangeReview.service.js';
 
 // GET /api/slot-change-reviews/filter-options: course codes available to the authorized staff viewer.
@@ -23,4 +27,16 @@ export const listSlotChangeReviews = asyncHandler(async (req, res) => {
     limit,
   });
   res.json({ success: true, data: { items, meta } });
+});
+
+// GET /api/slot-change-reviews/:id: one request visible to the current staff member (REQ-046).
+export const getSlotChangeReview = asyncHandler(async (req, res) => {
+  const data = await getSlotChangeReviewService(req.user, req.params.id);
+  res.json({ success: true, data });
+});
+
+// POST /api/slot-change-reviews/:id/decision: decide one staff-visible pending request (REQ-048).
+export const decideSlotChangeRequest = asyncHandler(async (req, res) => {
+  const data = await decideSlotChangeRequestService(req.user, req.params.id, req.body);
+  res.json({ success: true, data });
 });

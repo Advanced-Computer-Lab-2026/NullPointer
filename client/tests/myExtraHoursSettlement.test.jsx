@@ -4,12 +4,14 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { NotifyProvider } from '../src/ui';
 import ApprovedExtraHoursPage from '../src/pages/myExtraHours/ApprovedExtraHoursPage';
 import SettlementPage from '../src/pages/myExtraHours/SettlementPage';
+import PaymentHistoryPage from '../src/pages/myExtraHours/PaymentHistoryPage';
 import {
   chooseSettlementOption,
   confirmCardPayment,
   confirmDeferral,
   getMySettlement,
   listMyApprovedRequests,
+  listMyPaymentHistory,
   payWithWallet,
   recordUnfinishedCardPayment,
   startCardPayment,
@@ -417,6 +419,21 @@ describe('Pay now (REQ-091)', () => {
     expect(await screen.findByRole('button', { name: 'Pay with card' })).toBeTruthy();
   });
 
+  it('never says "not recorded" when the card was charged but the request was already settled', async () => {
+    getMySettlement.mockResolvedValue(paidView('wallet', 'WAL-ABCDEF123456'));
+    const message =
+      'This request was already settled before your card payment finished. Your payment of EGP 5,200.00 ' +
+      'was recorded (reference pi_3Abc123); ask the finance office for a refund';
+    confirmCardPayment.mockRejectedValue({
+      response: {
+        data: { message, details: { cardCharged: true, transactionRef: 'pi_3Abc123' } },
+      },
+    });
+    renderAt(`/extra-hours-settlement/${ID}?payment=done&session_id=cs_test_a1B2`);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText(/was not recorded/)).toBeNull();
+  });
+
   it('says nothing was charged when I cancel on the gateway page', async () => {
     getMySettlement.mockResolvedValue(payNowView());
     renderAt(`/extra-hours-settlement/${ID}?payment=cancelled`);
@@ -508,5 +525,41 @@ describe('Retry a failed or cancelled card payment (REQ-093)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to payment' }));
     await waitFor(() => expect(rememberCheckout).toHaveBeenCalledWith(ID, 'cs_test_2'));
     expect(goToCheckout).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_2');
+  });
+});
+
+describe('Payment history shows why a card payment failed (REQ-093, 097)', () => {
+  it('shows the gateway reason of a failed attempt in its details', async () => {
+    listMyPaymentHistory.mockResolvedValue({
+      items: [
+        {
+          _id: 'f1',
+          createdAt: '2026-11-13T18:00:00.000Z',
+          option: 'pay_now',
+          method: 'gateway',
+          amount: 5200,
+          status: 'failed',
+          transactionRef: 'pi_3Abc123',
+          deferredChargeRef: null,
+          installment: null,
+          paidAt: null,
+          failureReason: 'Your card was declined.',
+          reversal: null,
+          request: { _id: ID, courseCodes: ['CSEN 601'], term: null },
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 1, pages: 1 },
+    });
+    render(
+      <NotifyProvider>
+        <MemoryRouter initialEntries={['/extra-hours-payments']}>
+          <Routes>
+            <Route path="/extra-hours-payments" element={<PaymentHistoryPage />} />
+          </Routes>
+        </MemoryRouter>
+      </NotifyProvider>,
+    );
+    expect(await screen.findByText('Your card was declined.')).toBeTruthy();
+    expect(screen.getByText('pi_3Abc123')).toBeTruthy();
   });
 });

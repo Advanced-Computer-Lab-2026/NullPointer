@@ -462,6 +462,10 @@ describe('exitExamCovers: when an approved exit exam may replace a course', () =
     expect(covers('csen 803')).toBe(true);
   });
 
+  it('a term without a course list places nothing', () => {
+    expect(covers('CSEN 803', [{ season: 'Winter', semester: 9 }])).toBe(true);
+  });
+
   it('does not cover the course when it is also placed in a term', () => {
     expect(covers('CSEN 803', [{ courseCodes: ['CSEN 801', 'CSEN 803'] }])).toBe(false);
   });

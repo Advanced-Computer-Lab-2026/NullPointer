@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Stack, TextField, Typography } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
+import { Button, Stack, TextField, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { listMandatoryRemovals } from '../../api/mandatoryRemovals';
 import { getAdvisorDropdownData } from '../../api/advisor';
@@ -28,6 +29,9 @@ const STATUS_OPTIONS = [
 // REQ-067: filter by advisor, request status and submission date. Search, filters and page live in the URL.
 export default function MandatoryRemovalsPage() {
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
+  const navigate = useNavigate();
+  // REQ-068: a request opens from the list as it is shown now; Back returns to the same search and filters
+  const openRequest = (request) => navigate(`/mandatory-removals/${request.id}`);
   const [advisorOptions, setAdvisorOptions] = useState([]);
   // `key` says which search the answer belongs to, so the page is loading while it differs from the current one
   const [result, setResult] = useState({ key: null, data: null, error: '' });
@@ -123,6 +127,21 @@ export default function MandatoryRemovalsPage() {
     },
     { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status} /> },
     { key: 'createdAt', header: 'Submitted', render: (r) => dayjs(r.createdAt).format('D MMM YYYY') },
+    {
+      key: 'open',
+      header: '',
+      render: (r) => (
+        <Button
+          size="small"
+          onClick={(event) => {
+            event.stopPropagation(); // the row opens it too: one click, one step in the history
+            openRequest(r);
+          }}
+        >
+          Open
+        </Button>
+      ),
+    },
   ];
 
   const filters = [
@@ -179,6 +198,7 @@ export default function MandatoryRemovalsPage() {
             onRetry={() => setReloadKey((key) => key + 1)}
             meta={shown.data?.meta}
             onPageChange={setPage}
+            onRowClick={openRequest}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No removal requests'}
             emptyDescription={
               hasFilters

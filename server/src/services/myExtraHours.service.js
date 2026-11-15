@@ -33,6 +33,7 @@ const toHistoryItem = (record) => ({
     ? { label: record.installment.label, dueDate: record.installment.dueDate }
     : null,
   paidAt: record.paidAt,
+  failureReason: record.failureReason ?? null, // REQ-093: why a card payment failed
   reversal: record.reversal ? { at: record.reversal.at, reason: record.reversal.reason } : null,
   request: record.request
     ? {

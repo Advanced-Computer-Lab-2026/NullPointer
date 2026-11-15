@@ -70,6 +70,10 @@ const OPTIONS = [
   },
 ];
 
+// The server marks a card payment that WAS charged and recorded but could not settle this request (settled another way
+// meanwhile, no longer approved, or a different amount) with details.cardCharged; its message then says so in full.
+const cardWasCharged = (err) => Boolean(err?.response?.data?.details?.cardCharged);
+
 // What the settled card says for each kind of record: a deferred charge (REQ-092, never called a receipt), a payment
 // (REQ-091) or anything else (failed, cancelled, refunded), which never claims the hours are active.
 function describeRecord(record) {
@@ -163,7 +167,13 @@ export default function SettlementPage() {
     if (returned === 'done' && sessionId) {
       confirmCardPayment(id, sessionId)
         .then(() => notify.success('Payment received. Your extra hours are now active.'))
-        .catch((err) => notify.error(`Your card payment was not recorded. ${getErrorMessage(err)}`))
+        .catch((err) =>
+          notify.error(
+            cardWasCharged(err)
+              ? getErrorMessage(err)
+              : `Your card payment was not recorded. ${getErrorMessage(err)}`,
+          ),
+        )
         .finally(() => {
           setConfirmingCard(false);
           clearReturn();

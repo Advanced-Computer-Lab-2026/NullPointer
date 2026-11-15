@@ -36,7 +36,7 @@ vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({
-  default: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },
+  default: { findOne: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn() },
 }));
 vi.mock('../src/models/FinancialRecord.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), exists: vi.fn() },
@@ -121,6 +121,7 @@ beforeEach(() => {
   Student.findOne.mockReturnValue(chain({ _id: STUDENT_ID, user: USER_ID }));
   ExtraHoursRequest.findOne.mockReturnValue(chain(payNowRequest()));
   ExtraHoursRequest.findOneAndUpdate.mockReturnValue(chain({ _id: REQUEST_ID }));
+  ExtraHoursRequest.updateOne.mockResolvedValue({ modifiedCount: 1 });
   FinancialRecord.findOne.mockReturnValue(chain(null));
   FinancialRecord.create.mockImplementation(async ([doc]) => [{ _id: RECORD_ID, ...doc }]);
   FinancialRecord.exists.mockResolvedValue(null);
@@ -535,7 +536,41 @@ describe('POST /requests/:id/pay/card/confirm (REQ-091)', () => {
       'This request was already settled before your card payment finished. Your payment of EGP 5,200.00 ' +
         `was recorded (reference ${INTENT_ID}); ask the finance office for a refund`,
     );
+    // the page reads this to say the card WAS charged and recorded
+    expect(res.body.details).toEqual({ cardCharged: true, transactionRef: INTENT_ID });
     expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps a charged payment when the request is no longer approved, and never marks it paid', async () => {
+    getCheckoutSession.mockResolvedValue(checkoutSession());
+    ExtraHoursRequest.findOne.mockReturnValue(
+      chain({ ...payNowRequest(), status: EXTRA_HOURS_DECISION.WITHDRAWN }),
+    );
+    const res = await confirm();
+    expect(res.status).toBe(409);
+    expect(FinancialRecord.create.mock.calls[0][0][0]).toMatchObject({
+      request: REQUEST_ID,
+      status: FINANCIAL_RECORD_STATUS.PAID,
+      transactionRef: INTENT_ID,
+    });
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(res.body.message).toMatch(/^This request can no longer be paid/);
+    expect(res.body.message).toMatch(/was recorded \(reference pi_3Abc123\)/);
+    expect(res.body.details.cardCharged).toBe(true);
+    expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps a charged payment of the wrong amount or currency, and never marks the request paid', async () => {
+    for (const paid of [{ amount: 4000 }, { currency: 'usd' }]) {
+      vi.clearAllMocks();
+      getCheckoutSession.mockResolvedValue(checkoutSession(paid));
+      const res = await confirm();
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/does not match the approved total \(EGP 5,200.00\)/);
+      expect(FinancialRecord.create).toHaveBeenCalled();
+      expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(notifyEvent).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -572,6 +607,19 @@ describe('POST /requests/:id/pay/card/cancel (REQ-093)', () => {
       transactionRef: INTENT_ID,
       failureReason: 'Your card was declined.',
     });
+    // REQ-095: the attempt is added to the request's history, but its settlement status is not changed
+    const [filter, update] = ExtraHoursRequest.updateOne.mock.calls[0];
+    expect(filter).toEqual({
+      _id: REQUEST_ID,
+      student: STUDENT_ID,
+      'settlement.status': SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE,
+    });
+    expect(Object.keys(update)).toEqual(['$push']);
+    expect(update.$push.history).toMatchObject({
+      status: FINANCIAL_RECORD_STATUS.FAILED,
+      by: USER_ID,
+      note: 'Card payment failed: Your card was declined. Nothing was charged; the request still awaits payment.',
+    });
     // the request stays awaiting payment: nothing else changes and no one is notified
     expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
     expect(Wallet.findOneAndUpdate).not.toHaveBeenCalled();
@@ -593,6 +641,26 @@ describe('POST /requests/:id/pay/card/cancel (REQ-093)', () => {
       transactionRef: SESSION_ID,
       failureReason: null,
     });
+    expect(ExtraHoursRequest.updateOne.mock.calls[0][1].$push.history).toMatchObject({
+      status: FINANCIAL_RECORD_STATUS.CANCELLED,
+      note: 'Card payment cancelled. Nothing was charged; the request still awaits payment.',
+    });
+  });
+
+  it('records no attempt when the request was settled meanwhile (another tab), after closing the session', async () => {
+    getCheckoutSession.mockResolvedValue(
+      checkoutSession({ paid: false, status: 'open', paymentIntentId: null }),
+    );
+    expireCheckoutSession.mockResolvedValue(
+      checkoutSession({ paid: false, status: 'expired', paymentIntentId: null }),
+    );
+    ExtraHoursRequest.findOne.mockReturnValue(chain(paidRequest(PAYMENT_METHODS.WALLET)));
+    const res = await cancel();
+    expect(res.status).toBe(200);
+    expect(expireCheckoutSession).toHaveBeenCalledWith(SESSION_ID);
+    expect(FinancialRecord.create).not.toHaveBeenCalled();
+    expect(ExtraHoursRequest.updateOne).not.toHaveBeenCalled();
+    expect(res.body.data.settlement.status).toBe(SETTLEMENT_STATUS.PAID);
   });
 
   it('does not close a session that is already expired', async () => {
@@ -633,6 +701,7 @@ describe('POST /requests/:id/pay/card/cancel (REQ-093)', () => {
     expect(res.status).toBe(200);
     expect(FinancialRecord.exists).toHaveBeenCalledWith({ transactionRef: INTENT_ID });
     expect(FinancialRecord.create).not.toHaveBeenCalled();
+    expect(ExtraHoursRequest.updateOne).not.toHaveBeenCalled();
   });
 
   it('treats a duplicate reference at the same moment as already recorded', async () => {

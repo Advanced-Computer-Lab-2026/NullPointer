@@ -66,6 +66,7 @@ export default function PaymentHistoryPage() {
       header: 'Details',
       render: (row) => {
         if (row.reversal) return `Reversed on ${formatDate(row.reversal.at)}`;
+        if (row.failureReason) return row.failureReason;
         if (row.installment)
           return `${row.installment.label}, due ${formatDate(row.installment.dueDate)}`;
         return '-';

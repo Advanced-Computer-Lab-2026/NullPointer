@@ -120,6 +120,20 @@ export const NOTIFICATION_EVENTS = Object.freeze({
     title: () => 'Mandatory-course removal needs a decision',
     message: (p) => `${text(p.advisorName, 'An advisor')} asked to remove a mandatory course${forCourse(p)}.`,
   },
+  'mandatoryRemoval.decided': {
+    type: 'request', recipients: USERS, ref: ref('MandatoryRemovalRequest'),
+    title: (p) => `Mandatory-course removal ${decision(p)}`,
+    message: (p) => `Your request to remove a mandatory course${forCourse(p)} was ${decision(p)}.${withNote(p)}`,
+  },
+  // To the advising student: an approved removal took a course out of the schedule they are reviewing (REQ-069)
+  'mandatoryRemoval.scheduleChanged': {
+    type: 'advising', recipients: USERS, ref: ref('AdvisingSchedule'),
+    title: (p) => `${text(p.courseCode, 'A course')} was removed from your schedule`,
+    message: (p) =>
+      `The Coordinator approved removing ${text(p.courseCode, 'a mandatory course')} from your mandatory courses, so it is no longer in the schedule you are reviewing.${
+        p.closedSlotChanges ? ` Your open slot-change request${p.closedSlotChanges > 1 ? 's' : ''} for it ${p.closedSlotChanges > 1 ? 'were' : 'was'} closed.` : ''
+      }`,
+  },
   'extraHours.requested': {
     type: 'request', recipients: COORDINATORS, ref: ref('ExtraHoursRequest'),
     title: () => 'Extra-hours request needs a decision',

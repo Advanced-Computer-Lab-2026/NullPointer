@@ -222,7 +222,10 @@ describe('REQ-067 filters', () => {
 
 describe('the page in the app', () => {
   it('is a page and a menu item for the Coordinator only', () => {
-    expect(routes.map((route) => [route.path, route.roles])).toEqual([['/mandatory-removals', ['coordinator']]]);
+    expect(routes.map((route) => [route.path, route.roles])).toEqual([
+      ['/mandatory-removals', ['coordinator']],
+      ['/mandatory-removals/:id', ['coordinator']],
+    ]);
     expect(navItems.map((nav) => [nav.path, nav.roles, nav.group])).toEqual([
       ['/mandatory-removals', ['coordinator'], 'Scheduling'],
     ]);

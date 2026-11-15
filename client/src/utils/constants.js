@@ -18,6 +18,13 @@ export const ROLE_LABELS = {
 
 export const MAJORS = ['CS', 'DMET'];
 
+// REQ-103 to 114: graduation plan statuses (copied from GRADUATION_PLAN_STATUS in server/src/config/constants.js).
+export const GRADUATION_PLAN_STATUS = {
+  DRAFT: 'draft',
+  SUBMITTED: 'submitted',
+  ACCEPTED: 'accepted',
+};
+
 // REQ-006 to REQ-008: students list filters (copied from server/src/config/constants.js).
 export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
 export const WORKFLOW_STATUSES = [
@@ -72,6 +79,14 @@ export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab:
 
 // Slot-change requests (REQ-040 to 042). Keep aligned with server/src/config/constants.js.
 export const SLOT_CHANGE_STATUS = { PENDING: 'pending' };
+
+// Exit-exam requests (REQ-108, 109, 115). Keep aligned with EXIT_EXAM_STATUS in server/src/config/constants.js.
+export const EXIT_EXAM_STATUS = Object.freeze({ PENDING: 'pending', APPROVED: 'approved', REJECTED: 'rejected' });
+export const EXIT_EXAM_STATUS_OPTIONS = [
+  { value: EXIT_EXAM_STATUS.PENDING, label: 'Pending' },
+  { value: EXIT_EXAM_STATUS.APPROVED, label: 'Approved' },
+  { value: EXIT_EXAM_STATUS.REJECTED, label: 'Rejected' },
+];
 export const PREFERENCE_NOTE_MAX = 500;
 
 export const TEMPLATE_STATUS_LABELS = { draft: 'Draft', published: 'Published' };
