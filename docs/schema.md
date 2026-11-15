@@ -368,7 +368,7 @@ that file for Sprint 2 constants)
 
 **Changes to built models**
 
-- `AdvisingSchedule`: add `mandatoryCourses[]` (course codes chosen as mandatory in REQ-063; REQ-069 removes from it) and `entries[].isMandatory`. Reopening (REQ-082) sets the status back to `draft`, increases `version` and writes a `ScheduleActivity`. Processing (REQ-081) writes one too. Built for REQ-063: `mandatoryCourses[]` is the source of truth. `entries[].isMandatory` is set by the REQ-063 save; the slot save (REQ-074) rebuilds `entries[]`, so readers use `mandatoryCourses`, not the flag.
+- `AdvisingSchedule`: add `mandatoryCourses[]` (course codes chosen as mandatory in REQ-063; REQ-069 removes from it) and `entries[].isMandatory`. Reopening (REQ-082) sets the status back to `draft`, increases `version` and writes a `ScheduleActivity`. Processing (REQ-081) writes one too. Built for REQ-063: `mandatoryCourses[]` is the source of truth. `entries[].isMandatory` is set by the REQ-063 save; the slot save (REQ-074) rebuilds `entries[]`, so readers use `mandatoryCourses`, not the flag. Built for REQ-071/072: `addedCourses[]` holds the codes of the other (non-mandatory) courses an advisor added. A course whose slots were picked in the editor without being added is still a course of the draft (it is listed and can be removed); validation reports an added course that has no slots (`ADDED_NO_SLOTS`) or is no longer offered (`ADDED_NOT_OFFERED`), REQ-079.
   
 - `Schedule`: a swap (REQ-037) exchanges `groupNumber` and `template` between the two students' schedules. Seat counts do
   not change because each group loses one student and gains one.
@@ -547,8 +547,7 @@ These are read by several features. Adding a field is fine; renaming, removing o
       (`bachelorAddProblem`), the validation issues (`bachelorTermIssues`, code `BACHELOR_TERM`) and what the panels show
       (`bachelorTermView`). Already wired into: REQ-063/073 (`advisingCourses.service.js`, `CreditHoursSummary.jsx`),
       REQ-070 (`eligibleCourses.service.js`, `EligibleCoursesPanel.jsx`), REQ-074/080/081 (`advisingSchedule.service.js`:
-      `saveDraft` and `validateDraft`) and REQ-083/087 (`extraHours.service.js`). **Still to follow when built:** REQ-071 (an
-      "add course" endpoint that does not go through `saveDraft` must call `bachelorAddProblem`), REQ-079 (the validation
+      `saveDraft` and `validateDraft`) and REQ-083/087 (`extraHours.service.js`). REQ-071 (`draftCourses.service.js`: the add endpoint calls `bachelorAddProblem`). **Still to follow when built:** REQ-079 (the validation
       list must keep the `BACHELOR_TERM` issues of `validateDraft`, or call `bachelorTermIssues`), and any later feature
       that adds a course to a term or counts its hours (for example slot assignment, REQ-076).
 24. **Payment gateway (REQ-091, confirmed by Khalid).** The gateway is **Stripe Checkout in a sandbox** (test mode).
