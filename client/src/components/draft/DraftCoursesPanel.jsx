@@ -1,0 +1,43 @@
+import { useState } from 'react';
+import { Stack } from '@mui/material';
+import AddedCoursesCard from './AddedCoursesCard';
+import MandatoryCoursesPanel from './MandatoryCoursesPanel';
+
+// The courses of a draft in the editor: the credit-hours summary and the mandatory courses (REQ-063/064/073), then the other
+// courses the advisor adds and removes (REQ-071/072). The two panels load their own data; this one only tells the summary
+// which other courses are in the draft, so their hours count before their slots are picked.
+//   <DraftCoursesPanel studentId termId editable dirty entries={picks} offerings onDraftChanged />
+// `onDraftChanged(draft)` is called with the draft (as getDraft answers) when removing a course changed its slots and version.
+export default function DraftCoursesPanel({
+  studentId,
+  termId,
+  editable = true,
+  dirty = false,
+  entries = [],
+  offerings = [],
+  onDraftChanged,
+}) {
+  const [addedCourses, setAddedCourses] = useState([]);
+  return (
+    <Stack spacing={3}>
+      <MandatoryCoursesPanel
+        studentId={studentId}
+        termId={termId}
+        editable={editable}
+        entries={entries}
+        offerings={offerings}
+        extraCourses={addedCourses}
+      />
+      <AddedCoursesCard
+        studentId={studentId}
+        termId={termId}
+        editable={editable}
+        dirty={dirty}
+        entries={entries}
+        offerings={offerings}
+        onLoaded={setAddedCourses}
+        onDraftChanged={onDraftChanged}
+      />
+    </Stack>
+  );
+}

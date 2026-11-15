@@ -31,6 +31,7 @@ export default function MandatoryCoursesPanel({
   editable = true,
   entries = [],
   offerings = [],
+  extraCourses = [], // REQ-071: the other courses added to the draft, [{ courseCode, creditHours }]
 }) {
   const notify = useNotify();
   const auth = useAuth();
@@ -78,9 +79,10 @@ export default function MandatoryCoursesPanel({
         candidates,
         offerings,
         entries,
+        extraCourses,
         bachelorProject: data?.bachelorProject ?? null, // REQ-060: the bachelor term
       }),
-    [data, candidates, offerings, entries],
+    [data, candidates, offerings, entries, extraCourses],
   );
 
   if (load.loading && !data) return <LoadingState variant="list" rows={3} />;
