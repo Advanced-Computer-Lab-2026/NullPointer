@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import dayjs from 'dayjs';
-import { Button } from '@mui/material';
+import { Button, Stack } from '@mui/material';
 import { listExitExamReviews } from '../../api/exitExamReviews';
 import useRemoteData from '../extraHours/useRemoteData';
 import {
@@ -23,11 +23,19 @@ const STATUS_OPTIONS = [
 
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY') : '-');
 
+// The decision of a decided request, in one cell: the note, who decided and when.
+const decisionOf = (row) =>
+  row.status === 'pending'
+    ? '-'
+    : `${row.responseNote || 'No note'} (${row.decidedBy?.fullName ?? '-'}, ${formatDate(row.decidedAt)})`;
+
 // REQ-109: the Coordinator reads the exit exam requests the advisors sent (REQ-108), pending first, and approves or
-// rejects each one with a response note. The status filter and the page live in the URL.
+// rejects each pending one with a response note. A decided request shows its decision in the table. The status filter
+// and the page live in the URL.
 export default function ExitExamReviewsPage() {
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
-  const [selected, setSelected] = useState(null);
+  // The request and the decision being confirmed: { request, decision: 'approved' | 'rejected' }, or null.
+  const [deciding, setDeciding] = useState(null);
   const { status } = values;
   const params = useMemo(() => ({ page, status: status || undefined }), [page, status]);
   const list = useRemoteData(() => listExitExamReviews(params), JSON.stringify(params));
@@ -43,15 +51,31 @@ export default function ExitExamReviewsPage() {
     { key: 'reason', header: 'Reason' },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
     { key: 'createdAt', header: 'Requested', render: (row) => formatDate(row.createdAt) },
+    { key: 'decision', header: 'Decision', render: decisionOf },
     {
-      key: 'review',
+      key: 'actions',
       header: '',
       align: 'right',
-      render: (row) => (
-        <Button size="small" variant="outlined" onClick={() => setSelected(row)}>
-          {row.status === 'pending' ? 'Review' : 'View'}
-        </Button>
-      ),
+      render: (row) =>
+        row.status === 'pending' ? (
+          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+            <Button
+              size="small"
+              variant="outlined"
+              color="error"
+              onClick={() => setDeciding({ request: row, decision: 'rejected' })}
+            >
+              Reject
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => setDeciding({ request: row, decision: 'approved' })}
+            >
+              Approve
+            </Button>
+          </Stack>
+        ) : null,
     },
   ];
 
@@ -83,7 +107,6 @@ export default function ExitExamReviewsPage() {
           onRetry={list.reload}
           meta={list.data?.meta}
           onPageChange={setPage}
-          onRowClick={setSelected}
           emptyTitle={hasFilters ? 'No requests match this filter' : 'No exit exam requests'}
           emptyDescription={
             hasFilters
@@ -94,11 +117,12 @@ export default function ExitExamReviewsPage() {
       </SectionCard>
 
       <ExitExamReviewDialog
-        key={selected?.id ?? 'closed'}
-        request={selected}
-        onClose={() => setSelected(null)}
+        key={deciding ? `${deciding.request.id}-${deciding.decision}` : 'closed'}
+        request={deciding?.request ?? null}
+        decision={deciding?.decision ?? null}
+        onClose={() => setDeciding(null)}
         onDecided={() => {
-          setSelected(null);
+          setDeciding(null);
           list.reload();
         }}
       />

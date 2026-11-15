@@ -66,10 +66,12 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
     });
     decideExitExamReview.mockResolvedValue({});
     renderReviews();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('- (-)')).toBeTruthy();
+    // The text of what approving does speaks of "the student" and "the course" it does not know.
+    expect(within(dialog).getByText(/the student's graduation plan/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: 'Ok.' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
@@ -81,24 +83,18 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
     );
   });
 
-  it('shows dashes for a decided request with no note, no Coordinator and no time', async () => {
+  it('shows "No note" and dashes for a decided request with no note, no Coordinator and no time', async () => {
     listExitExamReviews.mockResolvedValue({
       items: [bare('r2', 'rejected')],
       meta: { page: 1, limit: 20, total: 1, pages: 1 },
     });
     renderReviews();
-    fireEvent.click(await screen.findByRole('button', { name: 'View' }));
-    const dialog = await screen.findByRole('dialog');
 
-    // Student, advisor, requested time, response note, decided by and decided time: all unknown.
-    expect(within(dialog).getAllByText('-').length).toBeGreaterThanOrEqual(5);
-    expect(within(dialog).getByText('Response note')).toBeTruthy();
-    expect(within(dialog).getByText('Decided by')).toBeTruthy();
-    expect(within(dialog).getByText('Decided')).toBeTruthy();
-    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
+    const cell = await screen.findByText('No note (-, -)');
+    expect(within(cell.closest('tr')).queryByRole('button')).toBeNull();
   });
 
-  it('opens the request when the row itself is clicked, not only its button', async () => {
+  it('opens nothing when the row itself is clicked: only the Approve and Reject buttons decide', async () => {
     listExitExamReviews.mockResolvedValue({
       items: [bare('r1', 'pending')],
       meta: { page: 1, limit: 20, total: 1, pages: 1 },
@@ -106,8 +102,7 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
     renderReviews();
     fireEvent.click(await screen.findByText('Failed once.'));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Review exit exam request')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows a dash for a student with no name or no student ID', async () => {

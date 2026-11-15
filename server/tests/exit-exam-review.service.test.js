@@ -114,6 +114,22 @@ describe('decideExitExamReview', () => {
       decideExitExamReview(coordinator, REQUEST_ID, { decision: 'rejected', responseNote: 'No.' }),
     ).rejects.toMatchObject({ statusCode: 409, message: ALREADY_DECIDED });
   });
+
+  it('turns a duplicate-key error (one approved exit exam per student) into a 409', async () => {
+    ExitExamRequest.findOneAndUpdate.mockRejectedValue(
+      Object.assign(new Error('E11000'), { code: 11000 }),
+    );
+    await expect(
+      decideExitExamReview(coordinator, REQUEST_ID, { decision: 'approved', responseNote: 'Ok.' }),
+    ).rejects.toMatchObject({ statusCode: 409, message: STUDENT_ALREADY_APPROVED });
+  });
+
+  it('does not hide any other error of the update', async () => {
+    ExitExamRequest.findOneAndUpdate.mockRejectedValue(new Error('the database is down'));
+    await expect(
+      decideExitExamReview(coordinator, REQUEST_ID, { decision: 'approved', responseNote: 'Ok.' }),
+    ).rejects.toThrow('the database is down');
+  });
 });
 
 describe('listExitExamReviews', () => {

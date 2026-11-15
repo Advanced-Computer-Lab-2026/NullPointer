@@ -1,20 +1,68 @@
 import GraduationPlan from '../models/GraduationPlan.js';
+import ExitExamRequest from '../models/ExitExamRequest.js';
 import { ApiError } from '../utils/ApiError.js';
-import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
-import { ALREADY_ACCEPTED, PLAN_NOT_FOUND, findAcceptedPlan } from './graduationPlan.service.js';
+import { EXIT_EXAM_STATUS, GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
+import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
+import { checkPlanTerms } from './graduationPlanRules.js';
+import {
+  ALREADY_ACCEPTED,
+  PLAN_NOT_FOUND,
+  findAcceptedPlan,
+  plannedTermsFor,
+} from './graduationPlan.service.js';
 
 // REQ-113: the Coordinator accepts or rejects a SUBMITTED graduation plan, always with a response note. Any Coordinator
-// can decide any submitted plan. The plan rules (credit hours, prerequisites, completeness) were checked at submit and
-// are not run again; the exit exam requests are not touched. Listing and opening the submitted plans is REQ-110 to 112.
+// can decide any submitted plan. Acceptance is final and confirms the student can finish within one year, so the plan is
+// checked again with the REQ-107 rules on the student's record as it is NOW (it may have changed since the advisor
+// submitted). Rejecting is never checked: it sends the plan back to the advisor to correct. The exit exam requests are
+// not touched. Listing and opening the submitted plans is REQ-110 to 112.
 // No notification is sent here: telling the advisor is REQ-120.
 
 // "rejected" is a decision only: there is no such plan status. A rejection sends the plan back to draft.
 export const REJECTED_DECISION = 'rejected';
 
 export const NOT_SUBMITTED = 'Only a submitted graduation plan can be decided';
+export const NO_LONGER_VALID =
+  "This plan no longer fits the student's record, so it cannot be accepted. Reject it so the advisor can correct it";
 
 const DUPLICATE_KEY = 11000; // MongoDB's error code when a unique index refuses a write
 const ADVISOR_HAS_DRAFT = 'The advisor already has another draft graduation plan for this student';
+const RULES_PREFIX = 'Cannot save the plan: ';
+
+// The REQ-107 submit check, run again on the saved terms. Every remaining course must still be placed (only the failed
+// course of the linked, approved exit exam may stay out), in a remaining term of the student, within its limit, in a
+// season the course is offered in and after its prerequisites. Throws 409 with every problem found.
+async function recheckPlan(viewer, plan) {
+  const studentRef = String(plan.student);
+  const student = await findViewableStudent(viewer, studentRef);
+  const { remainingCourses, remainingNote } = await getAcademicHistory(viewer, studentRef);
+  if (remainingNote) throw ApiError.conflict(`${NO_LONGER_VALID}: ${remainingNote}`);
+
+  const plannedTerms = await plannedTermsFor(student);
+  const exitExam = plan.exitExamRequest
+    ? await ExitExamRequest.findById(plan.exitExamRequest).lean()
+    : null;
+  const exitExamCourseCode =
+    exitExam?.status === EXIT_EXAM_STATUS.APPROVED ? exitExam.courseCode : null;
+
+  try {
+    checkPlanTerms({
+      requestedTerms: (plan.terms ?? []).map(({ season, semester, courseCodes }) => ({
+        season,
+        semester,
+        courseCodes,
+      })),
+      remainingCourses,
+      plannedTerms,
+      requireComplete: true,
+      exitExamCourseCode,
+    });
+  } catch (error) {
+    if (error?.statusCode !== 400) throw error;
+    const problems = String(error.message).replace(RULES_PREFIX, '');
+    throw ApiError.conflict(`${NO_LONGER_VALID}: ${problems}`);
+  }
+}
 
 export async function decideGraduationPlan(viewer, planId, { decision, responseNote }) {
   if (viewer.role !== ROLES.COORDINATOR) {
@@ -30,10 +78,13 @@ export async function decideGraduationPlan(viewer, planId, { decision, responseN
 
   const accepting = decision === GRADUATION_PLAN_STATUS.ACCEPTED;
 
-  // 3. A student has one accepted plan, whichever advisor made it. Rejecting is always allowed, so the Coordinator can
-  // close a plan that can no longer be accepted.
-  if (accepting && (await findAcceptedPlan(plan.student)))
-    throw ApiError.conflict(ALREADY_ACCEPTED);
+  if (accepting) {
+    // 3. A student has one accepted plan, whichever advisor made it. Rejecting is always allowed, so the Coordinator
+    // can close a plan that can no longer be accepted.
+    if (await findAcceptedPlan(plan.student)) throw ApiError.conflict(ALREADY_ACCEPTED);
+    // 4. The plan must still hold on the student's record of today.
+    await recheckPlan(viewer, plan);
+  }
 
   // Accept: the plan is final. Reject: it goes back to draft, still owned by the advisor who made it (its `advisor` is
   // not touched), so it is private to that advisor again. The terms and the exit exam link stay as they are. The
@@ -53,8 +104,11 @@ export async function decideGraduationPlan(viewer, planId, { decision, responseN
       { new: true },
     );
   } catch (error) {
-    // The unique draft index refuses a second draft of the same advisor and student.
-    if (error?.code === DUPLICATE_KEY) throw ApiError.conflict(ADVISOR_HAS_DRAFT);
+    // A unique index refused the write: for an acceptance, another plan of the student was accepted a moment ago (one
+    // accepted plan per student); for a rejection, the advisor already has a draft for the student (one draft each).
+    if (error?.code === DUPLICATE_KEY) {
+      throw ApiError.conflict(accepting ? ALREADY_ACCEPTED : ADVISOR_HAS_DRAFT);
+    }
     throw error;
   }
   if (!decided) throw ApiError.conflict(NOT_SUBMITTED);

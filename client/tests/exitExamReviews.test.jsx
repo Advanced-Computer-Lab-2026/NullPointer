@@ -10,7 +10,9 @@ import { decideExitExamReview, listExitExamReviews } from '../src/api/exitExamRe
 import { serverError } from './helpers/graduationPlanPage';
 
 // REQ-109: the Coordinator lists the exit exam requests (pending first), filters them by status, and approves or rejects
-// each pending one with a required response note. The server rules are tested in server/tests/exit-exam-reviews.test.js.
+// each pending one with a required response note: the Approve or Reject button of the row opens a dialog that says what
+// the decision does and asks for the note. A decided request shows its decision in the table. The server rules are
+// tested in server/tests/exit-exam-reviews.test.js.
 
 vi.mock('../src/api/exitExamReviews', () => ({
   listExitExamReviews: vi.fn(),
@@ -63,12 +65,16 @@ const renderPage = (url = '/exit-exam-reviews') =>
 // accessibility tree.
 const rowsOf = () => screen.getAllByRole('row', { hidden: true }).slice(1);
 
-const openFirstPending = async () => {
+// Opens the dialog of one decision from the button of a row (the first pending row by default).
+const openDecision = async (button, rowIndex = 0) => {
   renderPage();
-  const [review] = await screen.findAllByRole('button', { name: 'Review' });
-  fireEvent.click(review);
+  await screen.findByText('Ahmed Hassan (64-10001)');
+  fireEvent.click(within(rowsOf()[rowIndex]).getByRole('button', { name: button }));
   return screen.findByRole('dialog');
 };
+
+const noteIn = (dialog, text) =>
+  fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: text } });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -103,12 +109,28 @@ describe('the list', () => {
     ).toBeTruthy();
   });
 
-  it('has a Review button for a pending request and a View button for a decided one', async () => {
+  it('has Approve and Reject on each pending request, and no button on a decided one', async () => {
     renderPage();
     await screen.findByText('Ahmed Hassan (64-10001)');
 
-    expect(screen.getAllByRole('button', { name: 'Review' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2);
+    for (const row of rowsOf().slice(0, 2)) {
+      expect(within(row).getByRole('button', { name: 'Approve' })).toBeTruthy();
+      expect(within(row).getByRole('button', { name: 'Reject' })).toBeTruthy();
+    }
+    for (const row of rowsOf().slice(2)) {
+      expect(within(row).queryByRole('button')).toBeNull();
+    }
+  });
+
+  it('shows the decision of a decided request: the note, who decided and when', async () => {
+    renderPage();
+    await screen.findByText('Ahmed Hassan (64-10001)');
+
+    const decided = dayjs('2026-11-06T09:30:00.000Z').format('D MMM YYYY');
+    expect(
+      within(rowsOf()[2]).getByText(`The course cannot be placed. (Dr Coordinator, ${decided})`),
+    ).toBeTruthy();
+    expect(within(rowsOf()[3]).getByText(/Place the course in a term\./)).toBeTruthy();
   });
 
   it('asks for the first page with no status at first', async () => {
@@ -176,24 +198,36 @@ describe('the status filter', () => {
   });
 });
 
-describe('deciding a pending request', () => {
-  it('opens with the details of the request, a response note field, and Approve, Reject and Cancel', async () => {
-    const dialog = await openFirstPending();
+describe('confirming a decision', () => {
+  it('Approve opens "Approve exit exam request": what approving does, the request, a note, Approve and Cancel', async () => {
+    const dialog = await openDecision('Approve');
 
-    expect(within(dialog).getByText('Review exit exam request')).toBeTruthy();
+    expect(within(dialog).getByText('Approve exit exam request')).toBeTruthy();
+    expect(within(dialog).getByText(/Approving is final/)).toBeTruthy();
+    expect(within(dialog).getByText(/only one approved exit exam/)).toBeTruthy();
     expect(within(dialog).getByText('Ahmed Hassan (64-10001)')).toBeTruthy();
     expect(within(dialog).getByText('CSEN 6711')).toBeTruthy();
     expect(within(dialog).getByText('Reason of Ahmed Hassan.')).toBeTruthy();
     expect(within(dialog).getByLabelText(/Response note/)).toBeTruthy();
-    for (const name of ['Approve', 'Reject', 'Cancel']) {
-      expect(within(dialog).getByRole('button', { name })).toBeTruthy();
-    }
+    expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Reject' })).toBeNull();
+  });
+
+  it('Reject opens "Reject exit exam request": the advisor must place the course, with Reject and Cancel', async () => {
+    const dialog = await openDecision('Reject');
+
+    expect(within(dialog).getByText('Reject exit exam request')).toBeTruthy();
+    expect(within(dialog).getByText(/Rejecting is final/)).toBeTruthy();
+    expect(within(dialog).getByText(/must place CSEN 6711 in a term/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Reject' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
   it.each(['Approve', 'Reject'])(
     '%s needs a response note: nothing is sent without one',
     async (button) => {
-      const dialog = await openFirstPending();
+      const dialog = await openDecision(button);
       fireEvent.click(within(dialog).getByRole('button', { name: button }));
 
       expect(
@@ -204,8 +238,8 @@ describe('deciding a pending request', () => {
   );
 
   it('does not accept a response note of only spaces', async () => {
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: '   ' } });
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, '   ');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
     expect(
@@ -215,7 +249,7 @@ describe('deciding a pending request', () => {
   });
 
   it('Cancel closes it and sends nothing', async () => {
-    const dialog = await openFirstPending();
+    const dialog = await openDecision('Reject');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -224,10 +258,8 @@ describe('deciding a pending request', () => {
 
   it('Approve sends the id, the decision approved and the trimmed note, then says so and refreshes the list', async () => {
     decideExitExamReview.mockResolvedValue({ ...PAGE.items[0], status: 'approved' });
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), {
-      target: { value: '  The course cannot be placed.  ' },
-    });
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, '  The course cannot be placed.  ');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
     expect(await screen.findByText(/Exit exam approved/)).toBeTruthy();
@@ -243,10 +275,8 @@ describe('deciding a pending request', () => {
 
   it('Reject sends the id, the decision rejected and the note, then says so and refreshes the list', async () => {
     decideExitExamReview.mockResolvedValue({ ...PAGE.items[0], status: 'rejected' });
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), {
-      target: { value: 'Place the course in a term.' },
-    });
+    const dialog = await openDecision('Reject');
+    noteIn(dialog, 'Place the course in a term.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
 
     expect(await screen.findByText(/Exit exam rejected/)).toBeTruthy();
@@ -257,33 +287,42 @@ describe('deciding a pending request', () => {
     await waitFor(() => expect(listExitExamReviews).toHaveBeenCalledTimes(2));
   });
 
-  it('opens the request of the row that was chosen', async () => {
-    renderPage();
-    const reviews = await screen.findAllByRole('button', { name: 'Review' });
-    fireEvent.click(reviews[1]);
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: 'Ok.' } });
+  it('decides the request of the row whose button was pressed', async () => {
     decideExitExamReview.mockResolvedValue({});
+    const dialog = await openDecision('Approve', 1);
+    expect(within(dialog).getByText('Mona Samy (64-10001)')).toBeTruthy();
+    noteIn(dialog, 'Ok.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
     await waitFor(() => expect(decideExitExamReview).toHaveBeenCalledWith('r2', expect.anything()));
   });
 
-  it('disables the buttons while the decision is being sent', async () => {
+  it('starts with an empty note each time it is opened', async () => {
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, 'Typed and cancelled.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(within(rowsOf()[0]).getByRole('button', { name: 'Reject', hidden: true }));
+    const again = await screen.findByRole('dialog');
+    expect(within(again).getByLabelText(/Response note/).value).toBe('');
+  });
+
+  it('disables Cancel while the decision is being sent, and sends it only once', async () => {
     let finish;
     decideExitExamReview.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
       }),
     );
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: 'Ok.' } });
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, 'Ok.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' }).disabled).toBe(true),
     );
-    expect(within(dialog).getByRole('button', { name: 'Reject' }).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     expect(decideExitExamReview).toHaveBeenCalledTimes(1);
 
     finish({});
@@ -294,28 +333,41 @@ describe('deciding a pending request', () => {
 describe('the server refuses a decision', () => {
   const APPROVED = 'This student already has an approved exit exam';
 
-  it('shows the message of the approve 409, keeps the request pending, and still lets the Coordinator reject it', async () => {
+  it('shows the message of the approve 409 in the dialog and as a message, and keeps the request pending', async () => {
     decideExitExamReview.mockRejectedValueOnce(serverError(APPROVED, 409));
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: 'Ok.' } });
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, 'Ok.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
 
     expect(await within(dialog).findByText(APPROVED)).toBeTruthy();
+    // In the dialog and in the snackbar.
+    expect(screen.getAllByText(APPROVED)).toHaveLength(2);
     // The dialog stays, the note is kept, the request is still pending, and the list was not asked again.
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(within(dialog).getByLabelText(/Response note/).value).toBe('Ok.');
-    expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeTruthy();
     expect(listExitExamReviews).toHaveBeenCalledTimes(1);
     expect(within(rowsOf()[0]).getByText('Pending')).toBeTruthy();
-    expect(within(rowsOf()[0]).queryByText('Approved')).toBeNull();
+  });
 
-    // Reject is still possible.
+  it('after a refused approval, Cancel and Reject still decide the request', async () => {
+    decideExitExamReview.mockRejectedValueOnce(serverError(APPROVED, 409));
+    const dialog = await openDecision('Approve');
+    noteIn(dialog, 'Ok.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await within(dialog).findByText(APPROVED);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
     decideExitExamReview.mockResolvedValueOnce({});
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    fireEvent.click(within(rowsOf()[0]).getByRole('button', { name: 'Reject' }));
+    const reject = await screen.findByRole('dialog');
+    noteIn(reject, 'Place it in a term.');
+    fireEvent.click(within(reject).getByRole('button', { name: 'Reject' }));
+
     expect(await screen.findByText(/Exit exam rejected/)).toBeTruthy();
     expect(decideExitExamReview).toHaveBeenLastCalledWith('r1', {
       decision: 'rejected',
-      responseNote: 'Ok.',
+      responseNote: 'Place it in a term.',
     });
   });
 
@@ -326,46 +378,12 @@ describe('the server refuses a decision', () => {
     [400, 'Write a response note'],
   ])('shows the message of a %s answer', async (status, message) => {
     decideExitExamReview.mockRejectedValue(serverError(message, status));
-    const dialog = await openFirstPending();
-    fireEvent.change(within(dialog).getByLabelText(/Response note/), { target: { value: 'Ok.' } });
+    const dialog = await openDecision('Reject');
+    noteIn(dialog, 'Ok.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
 
     expect(await within(dialog).findByText(message)).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
-  });
-});
-
-describe('a decided request', () => {
-  const openDecided = async (name) => {
-    renderPage();
-    const views = await screen.findAllByRole('button', { name: 'View' });
-    fireEvent.click(views[name === 'approved' ? 0 : 1]);
-    return screen.findByRole('dialog');
-  };
-
-  it('opens read-only with the decision, the note, who decided and when', async () => {
-    const dialog = await openDecided('approved');
-
-    expect(within(dialog).getByText('Exit exam request')).toBeTruthy();
-    expect(within(dialog).getByText('Approved')).toBeTruthy();
-    expect(within(dialog).getByText('The course cannot be placed.')).toBeTruthy();
-    expect(within(dialog).getByText('Dr Coordinator')).toBeTruthy();
-    // The time is shown in the viewer's own time zone.
-    expect(
-      within(dialog).getByText(dayjs('2026-11-06T09:30:00.000Z').format('D MMM YYYY, HH:mm')),
-    ).toBeTruthy();
-  });
-
-  it('has no note field and no Approve or Reject button, only Close', async () => {
-    const dialog = await openDecided('rejected');
-
-    expect(within(dialog).getByText('Place the course in a term.')).toBeTruthy();
-    expect(within(dialog).queryByLabelText(/Response note/)).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Approve' })).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Reject' })).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(decideExitExamReview).not.toHaveBeenCalled();
   });
 });
 

@@ -89,6 +89,11 @@ export async function submitGraduationPlan(
             status: GRADUATION_PLAN_STATUS.SUBMITTED,
             submittedAt: now,
             exitExamRequest,
+            // A draft the Coordinator rejected (REQ-113) still holds that decision; the new submission waits for a new
+            // one. The old decision stays in the history.
+            decidedBy: null,
+            decidedAt: null,
+            responseNote: '',
           },
           $push: { history: historyEntry },
         },

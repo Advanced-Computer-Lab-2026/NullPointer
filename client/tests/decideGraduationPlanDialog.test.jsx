@@ -5,9 +5,9 @@ import { NotifyProvider } from '../src/ui';
 import { decideGraduationPlan } from '../src/api/graduationPlans';
 import { serverError } from './helpers/graduationPlanPage';
 
-// REQ-113: the Coordinator accepts or rejects a submitted plan with a required response note. The dialog shows the plan
-// summary it receives and sends { decision, responseNote }. The server rules are tested in
-// server/tests/graduation-plan-decisions.test.js.
+// REQ-113: the Coordinator confirms ONE decision (accept or reject) for a submitted plan with a required response note.
+// The dialog shows the plan summary it receives, says what the decision does, and sends { decision, responseNote }. The
+// server rules are tested in server/tests/graduation-plan-decisions.test.js.
 
 vi.mock('../src/api/graduationPlans', () => ({ decideGraduationPlan: vi.fn() }));
 
@@ -24,6 +24,7 @@ const TERMS = [
 
 const baseProps = () => ({
   open: true,
+  decision: 'accepted',
   planId: 'p1',
   studentName: 'Tamer Wahba',
   studentId: '67-40002',
@@ -46,6 +47,7 @@ const renderDialog = (props = {}) => {
 const note = (text) =>
   fireEvent.change(screen.getByLabelText(/Response note/), { target: { value: text } });
 const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+const dialog = () => screen.getByRole('dialog');
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -88,25 +90,21 @@ describe('the summary of the plan', () => {
   });
 });
 
-describe('the buttons', () => {
-  it('shows Accept, Reject and Cancel, titled "Decide graduation plan", when no decision is given', () => {
-    renderDialog();
-    expect(screen.getByText('Decide graduation plan')).toBeTruthy();
-    for (const name of ['Accept', 'Reject', 'Cancel']) {
-      expect(screen.getByRole('button', { name })).toBeTruthy();
-    }
-  });
-
-  it('with decision "accepted" it is titled "Accept graduation plan" and only Accept is shown', () => {
+describe('one decision per dialog', () => {
+  it('"accepted": titled "Accept graduation plan", says it is final and checked again, with Accept and Cancel', () => {
     renderDialog({ decision: 'accepted' });
     expect(screen.getByText('Accept graduation plan')).toBeTruthy();
+    expect(screen.getByText(/Accepting is final/)).toBeTruthy();
+    expect(screen.getByText(/checked again on the student's record/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
   });
 
-  it('with decision "rejected" it is titled "Reject graduation plan" and only Reject is shown', () => {
+  it('"rejected": titled "Reject graduation plan", says the plan goes back to its advisor, with Reject and Cancel', () => {
     renderDialog({ decision: 'rejected' });
     expect(screen.getByText('Reject graduation plan')).toBeTruthy();
+    expect(screen.getByText(/goes back to Hana Adel as a private draft/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
   });
@@ -118,8 +116,6 @@ describe('the buttons', () => {
         <DecideGraduationPlanDialog {...props} open={false} decision={undefined} />
       </NotifyProvider>,
     );
-
-    // Still the "Accept" dialog, never both buttons for a moment.
     expect(screen.queryByRole('button', { name: 'Reject', hidden: true })).toBeNull();
     expect(screen.queryByText('Decide graduation plan')).toBeNull();
   });
@@ -137,16 +133,16 @@ describe('the buttons', () => {
 });
 
 describe('the response note', () => {
-  it.each(['Accept', 'Reject'])(
-    '%s needs a response note: nothing is sent without one',
-    (button) => {
-      renderDialog();
-      press(button);
+  it.each([
+    ['accepted', 'Accept'],
+    ['rejected', 'Reject'],
+  ])('%s needs a response note: nothing is sent without one', (decision, button) => {
+    renderDialog({ decision });
+    press(button);
 
-      expect(screen.getByText('Write a response note before you continue')).toBeTruthy();
-      expect(decideGraduationPlan).not.toHaveBeenCalled();
-    },
-  );
+    expect(screen.getByText('Write a response note before you continue')).toBeTruthy();
+    expect(decideGraduationPlan).not.toHaveBeenCalled();
+  });
 
   it('does not accept a note of only spaces', () => {
     renderDialog();
@@ -190,7 +186,7 @@ describe('sending the decision', () => {
 
   it('Reject sends the decision rejected and says the plan is back to draft', async () => {
     decideGraduationPlan.mockResolvedValue({ _id: 'p1', status: 'draft' });
-    const { props } = renderDialog();
+    const { props } = renderDialog({ decision: 'rejected' });
     note('Place CSEN 6733 earlier.');
     press('Reject');
 
@@ -211,21 +207,7 @@ describe('sending the decision', () => {
     expect(await screen.findByText('Graduation plan accepted.')).toBeTruthy();
   });
 
-  it('the single button of a one-decision dialog sends its decision', async () => {
-    decideGraduationPlan.mockResolvedValue({ status: 'draft' });
-    renderDialog({ decision: 'rejected' });
-    note('No.');
-    press('Reject');
-
-    await waitFor(() =>
-      expect(decideGraduationPlan).toHaveBeenCalledWith('p1', {
-        decision: 'rejected',
-        responseNote: 'No.',
-      }),
-    );
-  });
-
-  it('disables the buttons while the decision is being sent, so it cannot be sent twice', async () => {
+  it('disables Cancel while the decision is being sent, and it is sent only once', async () => {
     let finish;
     decideGraduationPlan.mockReturnValue(
       new Promise((resolve) => {
@@ -237,55 +219,49 @@ describe('sending the decision', () => {
     press('Accept');
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true));
-    expect(screen.getByRole('button', { name: 'Reject' }).disabled).toBe(true);
+    press('Accept');
     expect(decideGraduationPlan).toHaveBeenCalledTimes(1);
 
     finish({ status: 'accepted' });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Reject' }).disabled).toBe(false),
+      expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(false),
     );
   });
 });
 
 describe('the server refuses a decision', () => {
-  const ACCEPTED = 'A graduation plan for this student was already accepted';
+  const NO_LONGER_VALID =
+    "This plan no longer fits the student's record, so it cannot be accepted. Reject it so the advisor can correct it: CSEN 6752 is not offered in Summer";
 
-  it('shows the message of the accept 409, keeps the note and the dialog, and the plan can still be rejected', async () => {
-    decideGraduationPlan.mockRejectedValueOnce(serverError(ACCEPTED, 409));
+  it('shows the message of the accept 409 in the dialog and as a message, and keeps the note and the dialog', async () => {
+    decideGraduationPlan.mockRejectedValueOnce(serverError(NO_LONGER_VALID, 409));
     const { props } = renderDialog();
     note('Ok.');
     press('Accept');
 
-    expect(await screen.findByText(ACCEPTED)).toBeTruthy();
+    expect(await within(dialog()).findByText(NO_LONGER_VALID)).toBeTruthy();
+    // In the dialog and in the snackbar.
+    expect(screen.getAllByText(NO_LONGER_VALID)).toHaveLength(2);
     expect(props.onDecided).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/Response note/).value).toBe('Ok.');
     expect(screen.queryByText(/Graduation plan accepted/)).toBeNull();
-
-    // Reject is still possible, and it clears the message.
-    decideGraduationPlan.mockResolvedValueOnce({ status: 'draft' });
-    press('Reject');
-    expect(await screen.findByText(/Graduation plan rejected/)).toBeTruthy();
-    expect(decideGraduationPlan).toHaveBeenLastCalledWith('p1', {
-      decision: 'rejected',
-      responseNote: 'Ok.',
-    });
-    await waitFor(() => expect(screen.queryByText(ACCEPTED)).toBeNull());
   });
 
   it.each([
+    [409, 'A graduation plan for this student was already accepted'],
     [409, 'Only a submitted graduation plan can be decided'],
     [404, 'Graduation plan not found'],
     [403, 'Only a Coordinator can decide a graduation plan'],
     [400, 'Write a response note'],
   ])('shows the message of a %s answer', async (status, message) => {
     decideGraduationPlan.mockRejectedValue(serverError(message, status));
-    const { props } = renderDialog();
+    const { props } = renderDialog({ decision: 'rejected' });
     note('Ok.');
     press('Reject');
 
-    expect(await screen.findByText(message)).toBeTruthy();
+    expect(await within(dialog()).findByText(message)).toBeTruthy();
     expect(props.onDecided).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(dialog()).toBeTruthy();
   });
 });
 
@@ -303,25 +279,20 @@ describe('Cancel', () => {
   });
 
   it('also empties an error message from the server', async () => {
-    decideGraduationPlan.mockRejectedValue(
-      serverError('Only a submitted graduation plan can be decided', 409),
-    );
+    const message = 'Only a submitted graduation plan can be decided';
+    decideGraduationPlan.mockRejectedValue(serverError(message, 409));
     renderDialog();
     note('Ok.');
     press('Accept');
-    await screen.findByText('Only a submitted graduation plan can be decided');
+    await within(dialog()).findByText(message);
     press('Cancel');
 
-    await waitFor(() =>
-      expect(screen.queryByText('Only a submitted graduation plan can be decided')).toBeNull(),
-    );
+    await waitFor(() => expect(within(dialog()).queryByText(message)).toBeNull());
   });
 
   it('is closed by the Escape key through onClose', () => {
     const { props } = renderDialog();
-    fireEvent.keyDown(within(screen.getByRole('dialog')).getByLabelText(/Response note/), {
-      key: 'Escape',
-    });
+    fireEvent.keyDown(within(dialog()).getByLabelText(/Response note/), { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalled();
   });
 });

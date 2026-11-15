@@ -64,13 +64,24 @@ graduationPlanSchema.index(
 
 // One SUBMITTED plan per advisor and student (REQ-107), for the same reason: two "Submit" requests at the same moment
 // cannot both create a submitted plan (the service answers 409). The key order differs from the draft index so the two
-// partial indexes never share a key pattern. Accepted plans are not limited here.
+// partial indexes never share a key pattern. Accepted plans have their own index below.
 graduationPlanSchema.index(
   { advisor: 1, student: 1 },
   {
     name: 'one_submitted_plan_per_advisor_and_student',
     unique: true,
     partialFilterExpression: { status: GRADUATION_PLAN_STATUS.SUBMITTED },
+  },
+);
+
+// One ACCEPTED plan per student, whichever advisor made it (REQ-113): two Coordinators accepting two plans of the same
+// student at the same moment cannot both succeed (the service answers 409).
+graduationPlanSchema.index(
+  { student: 1 },
+  {
+    name: 'one_accepted_plan_per_student',
+    unique: true,
+    partialFilterExpression: { status: GRADUATION_PLAN_STATUS.ACCEPTED },
   },
 );
 

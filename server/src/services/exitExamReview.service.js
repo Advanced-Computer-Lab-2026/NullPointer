@@ -15,6 +15,7 @@ export const ALREADY_DECIDED = 'This exit exam request was already decided';
 export const STUDENT_ALREADY_APPROVED = 'This student already has an approved exit exam';
 
 const NEWEST_FIRST = { createdAt: -1, _id: -1 };
+const DUPLICATE_KEY = 11000; // MongoDB's error code when a unique index refuses a write
 
 // The student (with the name of its user), the advisor who asked and the Coordinator who decided, for one list.
 const populateRequest = (query) =>
@@ -109,14 +110,22 @@ export async function decideExitExamReview(viewer, requestId, { decision, respon
 
   // The status is part of the filter: if the request was decided a moment ago, nothing is changed.
   const now = new Date();
-  const decidedRequest = await ExitExamRequest.findOneAndUpdate(
-    { _id: request._id, status: EXIT_EXAM_STATUS.PENDING },
-    {
-      $set: { status: decision, decidedBy: viewer._id, decidedAt: now, responseNote },
-      $push: { history: { status: decision, by: viewer._id, at: now, note: responseNote } },
-    },
-    { new: true },
-  );
+  let decidedRequest;
+  try {
+    decidedRequest = await ExitExamRequest.findOneAndUpdate(
+      { _id: request._id, status: EXIT_EXAM_STATUS.PENDING },
+      {
+        $set: { status: decision, decidedBy: viewer._id, decidedAt: now, responseNote },
+        $push: { history: { status: decision, by: viewer._id, at: now, note: responseNote } },
+      },
+      { new: true },
+    );
+  } catch (error) {
+    // The unique index (one approved exit exam per student) refused it: another request of the student was approved a
+    // moment ago, after the check above.
+    if (error?.code === DUPLICATE_KEY) throw ApiError.conflict(STUDENT_ALREADY_APPROVED);
+    throw error;
+  }
   if (!decidedRequest) throw ApiError.conflict(ALREADY_DECIDED);
 
   return decidedRequest;

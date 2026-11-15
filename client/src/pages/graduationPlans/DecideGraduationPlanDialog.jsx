@@ -1,16 +1,8 @@
 import { useState } from 'react';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  TextField,
-} from '@mui/material';
+import { TextField, Typography } from '@mui/material';
 import { friendlyError } from '../../utils/friendlyError';
 import { decideGraduationPlan } from '../../api/graduationPlans';
-import { DataTable, DetailsList, InlineAlert, StatusChip, useNotify } from '../../ui';
+import { DataTable, DetailsList, FormDialog, StatusChip, useNotify } from '../../ui';
 
 const DONE = {
   accepted: 'Graduation plan accepted.',
@@ -18,6 +10,13 @@ const DONE = {
 };
 
 const TITLES = { accepted: 'Accept graduation plan', rejected: 'Reject graduation plan' };
+const LABELS = { accepted: 'Accept', rejected: 'Reject' };
+
+// What the decision does, said before the Coordinator confirms it.
+const consequence = (decision, advisorName) =>
+  decision === 'accepted'
+    ? "Accepting is final. It confirms the student can finish the remaining courses within one year, and no other plan can be accepted for this student. The plan is checked again on the student's record first."
+    : `The plan goes back to ${advisorName ?? 'its advisor'} as a private draft, with your note, to correct and submit again.`;
 
 const termColumns = [
   { key: 'order', header: 'Term', width: 90, render: (row) => `Term ${row.order}` },
@@ -26,15 +25,14 @@ const termColumns = [
   { key: 'creditHours', header: 'Credit hours', align: 'right' },
 ];
 
-// REQ-113: the Coordinator reads a submitted graduation plan and accepts or rejects it, with a required response note.
-// Reusable: the page that lists or opens the submitted plans (REQ-110 to 112) mounts it for a plan whose status is
-// submitted and passes the summary it already has:
-//   <DecideGraduationPlanDialog key={plan.id} open={Boolean(plan)} planId={plan.id} studentName={...}
-//     studentId={...} advisorName={...} terms={plan.terms} onClose={...} onDecided={refreshTheList} />
-// The server decides every case (an accepted plan of the student, a plan decided a moment ago) and its message is shown:
-// the dialog stays open and the plan stays submitted, so a plan that cannot be accepted can still be rejected.
-// `decision` ('accepted' or 'rejected') is optional: when a page has one button for each decision, it opens the dialog
-// for that one decision and only its button is shown. Without it, both Accept and Reject are shown.
+// REQ-113: the Coordinator confirms ONE decision (accept or reject) for a submitted graduation plan, with a required
+// response note. The page has one button for each decision and passes it in `decision` ('accepted' or 'rejected'); the
+// dialog is the confirmation: it shows the plan and says what will happen.
+//   <DecideGraduationPlanDialog key={plan.id} open={Boolean(decision)} decision={decision} planId={plan.id}
+//     studentName={...} studentId={...} advisorName={...} terms={plan.terms} onClose={...} onDecided={...} />
+// The server decides every case (an accepted plan of the student, a plan that no longer fits the student's record, a
+// plan decided a moment ago) and its message is shown: the dialog stays open and the plan stays submitted, so the
+// Coordinator can cancel and reject instead.
 export default function DecideGraduationPlanDialog({
   open,
   decision: decisionProp,
@@ -50,15 +48,15 @@ export default function DecideGraduationPlanDialog({
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
   const [formError, setFormError] = useState('');
-  const [saving, setSaving] = useState(null); // 'accepted' | 'rejected' while a decision is being sent
+  const [saving, setSaving] = useState(false);
 
-  // A page that clears `decision` when it closes the dialog would make the dialog show BOTH buttons for a moment while it
-  // fades out. Remember the last decision so the closing dialog keeps looking the same.
+  // The page clears `decision` when it closes the dialog. Remember the last one so the closing dialog keeps its title,
+  // text and button while it fades out.
   const [lastDecision, setLastDecision] = useState(decisionProp);
   if (decisionProp && decisionProp !== lastDecision) setLastDecision(decisionProp);
-  const onlyDecision = decisionProp ?? lastDecision;
+  const decision = decisionProp ?? lastDecision;
 
-  // Cancel and Escape: both are off while a decision is being sent (the button is disabled, the dialog ignores close).
+  // Cancel and Escape: both are off while the decision is being sent (FormDialog disables them).
   const close = () => {
     setNote('');
     setNoteError('');
@@ -66,12 +64,12 @@ export default function DecideGraduationPlanDialog({
     onClose();
   };
 
-  const decide = async (decision) => {
+  const submit = async () => {
     if (!note.trim()) {
       setNoteError('Write a response note before you continue');
       return;
     }
-    setSaving(decision);
+    setSaving(true);
     setNoteError('');
     setFormError('');
     try {
@@ -80,9 +78,11 @@ export default function DecideGraduationPlanDialog({
       setNote('');
       onDecided?.(plan);
     } catch (error) {
-      setFormError(friendlyError(error));
+      const message = friendlyError(error);
+      setFormError(message);
+      notify.error(message);
     } finally {
-      setSaving(null);
+      setSaving(false);
     }
   };
 
@@ -90,68 +90,48 @@ export default function DecideGraduationPlanDialog({
   const creditHours = terms.reduce((sum, term) => sum + (term.creditHours ?? 0), 0);
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : close} maxWidth="md" fullWidth>
-      <DialogTitle>{TITLES[onlyDecision] ?? 'Decide graduation plan'}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ pt: 1 }}>
-          {formError && <InlineAlert severity="error">{formError}</InlineAlert>}
-          <StatusChip status="submitted" />
-          <DetailsList
-            columns={2}
-            items={[
-              { label: 'Student', value: `${studentName ?? '-'} (${studentId ?? '-'})` },
-              { label: 'Advisor', value: advisorName ?? '-' },
-              { label: 'Terms', value: terms.length },
-              { label: 'Courses', value: courseCount },
-              { label: 'Credit hours', value: creditHours },
-            ]}
-          />
-          <DataTable
-            columns={termColumns}
-            rows={terms}
-            getRowId={(row) => row.order}
-            dense
-            emptyTitle="No terms in this plan"
-            emptyDescription="This plan has no courses placed."
-          />
-          <TextField
-            label="Response note"
-            required
-            multiline
-            minRows={3}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            error={Boolean(noteError)}
-            helperText={noteError || 'The advisor sees this note with your decision.'}
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={close} disabled={Boolean(saving)}>
-          Cancel
-        </Button>
-        {(!onlyDecision || onlyDecision === 'rejected') && (
-          <Button
-            variant={onlyDecision ? 'contained' : 'outlined'}
-            color="error"
-            loading={saving === 'rejected'}
-            disabled={Boolean(saving)}
-            onClick={() => decide('rejected')}
-          >
-            Reject
-          </Button>
-        )}
-        {(!onlyDecision || onlyDecision === 'accepted') && (
-          <Button
-            variant="contained"
-            loading={saving === 'accepted'}
-            disabled={Boolean(saving)}
-            onClick={() => decide('accepted')}
-          >
-            Accept
-          </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+    <FormDialog
+      open={open}
+      title={TITLES[decision] ?? 'Decide graduation plan'}
+      submitLabel={LABELS[decision] ?? 'Send'}
+      loading={saving}
+      error={formError}
+      onClose={close}
+      onSubmit={submit}
+      maxWidth="md"
+    >
+      <Typography variant="body2" color="text.secondary">
+        {consequence(decision, advisorName)}
+      </Typography>
+      <StatusChip status="submitted" />
+      <DetailsList
+        columns={2}
+        items={[
+          { label: 'Student', value: `${studentName ?? '-'} (${studentId ?? '-'})` },
+          { label: 'Advisor', value: advisorName ?? '-' },
+          { label: 'Terms', value: terms.length },
+          { label: 'Courses', value: courseCount },
+          { label: 'Credit hours', value: creditHours },
+        ]}
+      />
+      <DataTable
+        columns={termColumns}
+        rows={terms}
+        getRowId={(row) => row.order}
+        dense
+        emptyTitle="No terms in this plan"
+        emptyDescription="This plan has no courses placed."
+      />
+      <TextField
+        label="Response note"
+        required
+        multiline
+        minRows={3}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        error={Boolean(noteError)}
+        helperText={noteError || 'The advisor sees this note with your decision.'}
+      />
+    </FormDialog>
   );
 }

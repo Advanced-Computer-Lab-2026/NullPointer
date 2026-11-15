@@ -22,6 +22,7 @@ import {
   catalogue,
   chain,
   id,
+  record,
   records,
   savedTerms,
   student,
@@ -134,6 +135,10 @@ beforeEach(() => {
   Course.find.mockReturnValue(chain(catalogue));
   Term.findOne.mockReturnValue(chain(SPRING_TERM));
   ExitExamRequest.findOne.mockReturnValue(chain(null));
+  // The exit exam a plan links to: approved, for the failed CSEN 803 of the fixtures (the accept check reads it).
+  ExitExamRequest.findById.mockReturnValue(
+    chain({ _id: EXIT_EXAM_ID, status: 'approved', courseCode: 'CSEN 803' }),
+  );
   ExtraHoursRequest.find.mockReturnValue(chain([]));
 
   GraduationPlan.findById.mockImplementation((planId) =>
@@ -199,13 +204,15 @@ describe('PATCH /api/graduation-plan-decisions/:id (REQ-113)', () => {
       expect(other.history).toHaveLength(2);
     });
 
-    it('does not read or change any exit exam request', async () => {
+    it('reads only the linked exit exam (to check the plan again) and never changes an exit exam request', async () => {
       const submitted = makePlan({ exitExamRequest: EXIT_EXAM_ID });
       await decide(submitted._id, 'accepted');
       await decide(makePlan({ advisor: OTHER_ADVISOR_ID })._id, 'rejected');
 
-      for (const method of Object.values(ExitExamRequest)) {
-        expect(method).not.toHaveBeenCalled();
+      expect(ExitExamRequest.findById).toHaveBeenCalledTimes(1);
+      expect(ExitExamRequest.findById).toHaveBeenCalledWith(EXIT_EXAM_ID);
+      for (const method of ['create', 'findOneAndUpdate']) {
+        expect(ExitExamRequest[method]).not.toHaveBeenCalled();
       }
     });
 
@@ -312,6 +319,9 @@ describe('PATCH /api/graduation-plan-decisions/:id (REQ-113)', () => {
       expect(again.status).toBe(200);
       expect(again.body.data.status).toBe('submitted');
       expect(String(again.body.data._id)).toBe(String(submitted._id));
+      // The rejection is no longer the plan's decision: the new submission waits for a new one (it stays in history).
+      expect(again.body.data).toMatchObject({ decidedBy: null, decidedAt: null, responseNote: '' });
+      expect(again.body.data.history.some((entry) => entry.note === 'Change the terms.')).toBe(true);
 
       const accepted = await decide(submitted._id, 'accepted', 'Now it is fine.');
       expect(accepted.status).toBe(200);
@@ -329,6 +339,71 @@ describe('PATCH /api/graduation-plan-decisions/:id (REQ-113)', () => {
         'The advisor already has another draft graduation plan for this student',
       );
       expect(submitted.status).toBe('submitted');
+    });
+  });
+
+  // Acceptance is final, so the plan is checked again on the student's record of today (REQ-107 rules).
+  describe('accepting checks the plan again', () => {
+    const NO_LONGER_VALID =
+      "This plan no longer fits the student's record, so it cannot be accepted. Reject it so the advisor can correct it";
+    const without = (code) =>
+      savedTerms
+        .map((t) => ({ ...t, courseCodes: t.courseCodes.filter((c) => c !== code) }))
+        .filter((t) => t.courseCodes.length > 0);
+
+    const refused = async (res, plan, ...mentions) => {
+      expect(res.status).toBe(409);
+      expect(res.body.message.startsWith(`${NO_LONGER_VALID}: `)).toBe(true);
+      for (const text of mentions) expect(res.body.message).toContain(text);
+      expect(plan.status).toBe('submitted');
+      expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+    };
+
+    it('409 when a remaining course is not in any term any more, and the plan stays submitted', async () => {
+      const plan = makePlan({ terms: without('CSEN 802') });
+      await refused(await decide(plan._id, 'accepted'), plan, 'CSEN 802');
+    });
+
+    it("409 when the student's record changed: a planned course was passed since the plan was submitted", async () => {
+      AcademicRecord.find.mockReturnValue(chain([...records, record('CSEN 804', 'passed', 5)]));
+      const plan = makePlan();
+      await refused(
+        await decide(plan._id, 'accepted'),
+        plan,
+        'CSEN 804 is not a remaining course of this student',
+      );
+    });
+
+    it('accepts a plan that leaves out the failed course of its linked, approved exit exam', async () => {
+      const plan = makePlan({ terms: without('CSEN 803'), exitExamRequest: EXIT_EXAM_ID });
+      const res = await decide(plan._id, 'accepted');
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('accepted');
+    });
+
+    it('409 when the left-out course has no approved exit exam', async () => {
+      ExitExamRequest.findById.mockReturnValue(
+        chain({ _id: EXIT_EXAM_ID, status: 'rejected', courseCode: 'CSEN 803' }),
+      );
+      const plan = makePlan({ terms: without('CSEN 803'), exitExamRequest: EXIT_EXAM_ID });
+      await refused(await decide(plan._id, 'accepted'), plan, 'CSEN 803');
+    });
+
+    it('does not check a rejection: a plan that no longer fits can still be sent back', async () => {
+      const plan = makePlan({ terms: without('CSEN 802') });
+      const res = await decide(plan._id, 'rejected');
+      expect(res.status).toBe(200);
+      expect(res.body.data.status).toBe('draft');
+    });
+
+    it('409 when the unique index on accepted plans refuses the acceptance (accepted a moment ago)', async () => {
+      const plan = makePlan();
+      GraduationPlan.findOneAndUpdate.mockRejectedValue(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+      const res = await decide(plan._id, 'accepted');
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('A graduation plan for this student was already accepted');
     });
   });
 

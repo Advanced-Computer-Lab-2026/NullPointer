@@ -1,8 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GraduationPlan from '../src/models/GraduationPlan.js';
+import ExitExamRequest from '../src/models/ExitExamRequest.js';
+import { ApiError } from '../src/utils/ApiError.js';
+import {
+  findViewableStudent,
+  getAcademicHistory,
+} from '../src/services/academicHistory.service.js';
+import { checkPlanTerms } from '../src/services/graduationPlanRules.js';
+import { plannedTermsFor } from '../src/services/graduationPlan.service.js';
 import { ROLES } from '../src/config/constants.js';
 import {
   NOT_SUBMITTED,
+  NO_LONGER_VALID,
   REJECTED_DECISION,
   decideGraduationPlan,
 } from '../src/services/graduationPlanDecision.service.js';
@@ -14,6 +23,20 @@ import { ADVISOR_ID, PLAN_ID, STUDENT_ID, chain, id } from './helpers/graduation
 
 vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findById: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn() },
+}));
+vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findById: vi.fn() } }));
+// What the accept check reads; the rules themselves run for real in graduation-plan-decisions.test.js.
+vi.mock('../src/services/academicHistory.service.js', () => ({
+  findViewableStudent: vi.fn(),
+  getAcademicHistory: vi.fn(),
+}));
+vi.mock('../src/services/graduationPlanRules.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  checkPlanTerms: vi.fn(),
+}));
+vi.mock('../src/services/graduationPlan.service.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  plannedTermsFor: vi.fn(),
 }));
 
 const COORDINATOR_ID = id(0x911);
@@ -29,6 +52,11 @@ beforeEach(() => {
     ...change.$set,
     history: [change.$push.history],
   }));
+  findViewableStudent.mockResolvedValue({ _id: STUDENT_ID, currentSemester: 8 });
+  getAcademicHistory.mockResolvedValue({ remainingCourses: [], remainingNote: null });
+  plannedTermsFor.mockResolvedValue([]);
+  checkPlanTerms.mockReturnValue({ terms: [], exitExamCourseCode: null });
+  ExitExamRequest.findById.mockReturnValue(chain(null));
 });
 
 describe('decideGraduationPlan', () => {
@@ -159,6 +187,91 @@ describe('decideGraduationPlan', () => {
     await expect(
       decideGraduationPlan(coordinator, PLAN_ID, { decision: 'accepted', responseNote: 'Ok.' }),
     ).rejects.toThrow('the database is down');
+  });
+});
+
+describe('the accept check', () => {
+  const accept = () =>
+    decideGraduationPlan(coordinator, PLAN_ID, { decision: 'accepted', responseNote: 'Ok.' });
+
+  it("runs the REQ-107 rules on the saved terms and the student's record of today, every course required", async () => {
+    const remainingCourses = [{ code: 'CSEN 804', status: 'remaining' }];
+    const plannedTerms = [{ season: 'Winter', semester: 9, limit: 21 }];
+    getAcademicHistory.mockResolvedValue({ remainingCourses, remainingNote: null });
+    plannedTermsFor.mockResolvedValue(plannedTerms);
+    GraduationPlan.findById.mockReturnValue(
+      chain({
+        ...submitted,
+        terms: [{ order: 1, season: 'Winter', semester: 9, courseCodes: ['CSEN 804'], creditHours: 5 }],
+      }),
+    );
+
+    await accept();
+
+    expect(getAcademicHistory).toHaveBeenCalledWith(coordinator, String(STUDENT_ID));
+    expect(checkPlanTerms).toHaveBeenCalledWith({
+      requestedTerms: [{ season: 'Winter', semester: 9, courseCodes: ['CSEN 804'] }],
+      remainingCourses,
+      plannedTerms,
+      requireComplete: true,
+      exitExamCourseCode: null,
+    });
+  });
+
+  it('lets the course of the linked exit exam stay out only while that exam is approved', async () => {
+    const EXAM_ID = id(0x801);
+    GraduationPlan.findById.mockReturnValue(chain({ ...submitted, exitExamRequest: EXAM_ID }));
+    ExitExamRequest.findById.mockReturnValue(chain({ status: 'approved', courseCode: 'CSEN 803' }));
+    await accept();
+    expect(ExitExamRequest.findById).toHaveBeenCalledWith(EXAM_ID);
+    expect(checkPlanTerms.mock.calls[0][0].exitExamCourseCode).toBe('CSEN 803');
+
+    ExitExamRequest.findById.mockReturnValue(chain({ status: 'rejected', courseCode: 'CSEN 803' }));
+    await accept();
+    expect(checkPlanTerms.mock.calls[1][0].exitExamCourseCode).toBeNull();
+  });
+
+  it('turns the problems of the rules into one 409, and nothing is saved', async () => {
+    checkPlanTerms.mockImplementation(() => {
+      throw ApiError.badRequest('Cannot save the plan: CSEN 802 is not offered in Summer');
+    });
+    await expect(accept()).rejects.toMatchObject({
+      statusCode: 409,
+      message: `${NO_LONGER_VALID}: CSEN 802 is not offered in Summer`,
+    });
+    expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("409 with the history's note when the remaining courses cannot be worked out", async () => {
+    getAcademicHistory.mockResolvedValue({ remainingCourses: [], remainingNote: 'No catalogue' });
+    await expect(accept()).rejects.toMatchObject({
+      statusCode: 409,
+      message: `${NO_LONGER_VALID}: No catalogue`,
+    });
+    expect(checkPlanTerms).not.toHaveBeenCalled();
+  });
+
+  it('does not hide an unexpected error of the rules', async () => {
+    checkPlanTerms.mockImplementation(() => {
+      throw new Error('bug');
+    });
+    await expect(accept()).rejects.toThrow('bug');
+  });
+
+  it('is skipped for a rejection', async () => {
+    await decideGraduationPlan(coordinator, PLAN_ID, { decision: 'rejected', responseNote: 'No.' });
+    expect(getAcademicHistory).not.toHaveBeenCalled();
+    expect(checkPlanTerms).not.toHaveBeenCalled();
+  });
+
+  it('turns a duplicate-key error of an acceptance (one accepted plan per student) into a 409', async () => {
+    GraduationPlan.findOneAndUpdate.mockRejectedValue(
+      Object.assign(new Error('E11000'), { code: 11000 }),
+    );
+    await expect(accept()).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'A graduation plan for this student was already accepted',
+    });
   });
 });
 
