@@ -471,7 +471,7 @@ Rules (`graduationPlanRules.js`; every problem is listed in one 400 message "Can
 
 After a submit the page shows the submitted plan, read-only: no Create, Save, Update, Delete or Submit button. For an accepted plan it shows the same, and another advisor sees only a message that the student already has an accepted plan.
 
-How to test: run `npm run seed` (it skips the graduation plan demo), then `node server/seeds/14-graduation-plan-demo.seed.js`. Log in as `advisor1@guc.edu.eg`, open Advising Students, pick a student and press Go to graduation plan (or open `/graduation-plans/new?studentId=67-10001`); the table at the top of the seed lists every scenario. Seed 14 adds core CSEN scenario courses and a Winter 2027/2028 term, so remove it after the demo with `node server/seeds/14-graduation-plan-demo.seed.js --cleanup`. Students past semester 10: `node server/seeds/17-graduation-plan-late-semesters.seed.js --season=Spring` (or `Summer`, `Winter`), removed with `--cleanup`. Per-term extra hours: `node server/seeds/18-graduation-plan-extra-hours.seed.js` (students 67-30001 to 67-30004), removed with `--cleanup`.
+How to test: run `npm run seed` (it skips the graduation plan demo), then, from the `server` folder (the seeds read `server/.env`), `node seeds/14-graduation-plan-demo.seed.js`. Log in as `advisor1@guc.edu.eg`, open Advising Students, pick a student and press Go to graduation plan (or open `/graduation-plans/new?studentId=67-10001`); the table at the top of the seed lists every scenario. Seed 14 adds core CSEN scenario courses and a Winter 2027/2028 term, so remove it after the demo with `node seeds/14-graduation-plan-demo.seed.js --cleanup`. Students past semester 10: `node seeds/17-graduation-plan-late-semesters.seed.js --season=Spring` (or `Summer`, `Winter`), removed with `--cleanup`. Per-term extra hours: `node seeds/18-graduation-plan-extra-hours.seed.js` (students 67-30001 to 67-30004), removed with `--cleanup`.
 
 | Path | What it is |
 | --- | --- |
@@ -500,25 +500,28 @@ How to test: run `npm run seed` (it skips the graduation plan demo), then `node 
 | `client/src/areas/graduationPlans.jsx` | Registers the route for advisors. It has no sidebar item. |
 | `client/tests/graduationPlanCreate.test.jsx`, `graduationPlanUpdate.test.jsx`, `graduationPlanDelete.test.jsx`, `graduationPlanSubmit.test.jsx`, `graduationPlanFromStudent.test.jsx`, `graduationPlanView.test.jsx`, `helpers/graduationPlanPage.jsx` | The page. |
 
-## Graduation plans list (REQ-110)
+## Graduation plans list (REQ-110, REQ-111, REQ-112)
 
 Advisors and the Coordinator see submitted and accepted graduation plans with their status. An Advisor sees only the plans they created; the Coordinator sees every one. A draft never shows here (it stays on its advisor's plan page, REQ-106), so a plan the Coordinator rejects (REQ-113, back to draft) leaves the list. 401 without login, 403 for any other role. Sidebar: **Graduation plans** (group Students). Advisors get a **Create graduation plan** button there that opens `/graduation-plans/new` (REQ-103) at its Student ID step; Back returns to the list.
 
+The Coordinator can also search by student ID, advisor name or GUC email (REQ-112) and filter by status, Advisor and a submission date range (REQ-111). An Advisor gets only the Status filter; the server ignores their `advisor`, `q`, `submittedFrom` and `submittedTo`.
+
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`. Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews` | `?page=`, `?limit=`, `?status=submitted\|accepted`; Coordinator only: `?advisor=<user id>`, `?submittedFrom=` and `?submittedTo=` (ISO dates, inclusive; 400 when the end is before the start) and `?q=` (at most 100 characters, matched literally, case-insensitive). Answers `{ success, data: { items, meta } }`, newest change first; `status=draft` answers an empty list. |
+| `GET /api/graduation-reviews/advisors` | `{ success, data: { items: [{ _id, fullName, email }] } }`: the advisors with a submitted or accepted plan, by name, for the Advisor filter. Coordinator only (403 otherwise). |
 | `GET /api/graduation-reviews/:id` | `{ success, data: { plan } }` with the student, the advisor, the terms and the history (who and when). 404 for a draft, for another advisor's plan, or for an unknown id. |
 
-How to test: `npm run seed`, then `node server/seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). Remove it with `--cleanup`.
+How to test: `npm run seed`, then, from the `server` folder (the seed reads `server/.env`), `node seeds/20-graduationReview-demo.seed.js` (opt-in; students 67-50001 to 67-50004: submitted, accepted and draft for advisor1, submitted for advisor2). Log in as `coordinator@guc.edu.eg` (sees three plans), `advisor1@guc.edu.eg` (two plans; the draft is hidden) and `advisor2@guc.edu.eg` (one plan). The plans were submitted 3, 20 and 60 days ago (67-50001, 67-50002, 67-50004), so as the Coordinator a submission range from 10 days ago shows one plan and from 30 days ago two; the Advisor filter splits advisor1 (two) from advisor2 (one); searching `67-50004`, `Omar` or `advisor2@guc` finds Tarek Badr's plan. Remove it with `node seeds/20-graduationReview-demo.seed.js --cleanup`.
 
 | Path | What it is |
 | --- | --- |
-| `server/src/routes/graduation-reviews.routes.js` | The two reads, Joi for the query and the id. |
-| `server/src/controllers/graduationReview.controller.js`, `server/src/services/graduationReview.service.js` | `listGraduationReviews`, `getGraduationReview`: drafts excluded, advisor limited to their own plans. |
-| `server/seeds/20-graduationReview-demo.seed.js` | Opt-in demo above, with `--cleanup`; its plans pass `checkPlanTerms`. |
-| `server/tests/graduationReview.routes.test.js`, `graduationReview.service.test.js`, `graduationReview.seed.test.js` | Access, drafts hidden, filter, validation, 404s, the seed. |
-| `client/src/api/graduationReviews.js`, `client/src/areas/graduationReviews.jsx`, `client/src/pages/graduationReviews/` | The list (status filter) and the details page (terms, history). |
-| `client/tests/graduationReviews.test.jsx` | Both pages: list, no Draft filter, details, error with retry. |
+| `server/src/routes/graduation-reviews.routes.js` | The list, the advisors and the details reads; Joi for the query and the id. |
+| `server/src/controllers/graduationReview.controller.js`, `server/src/services/graduationReview.service.js` | `listGraduationReviews` (filters and search), `listReviewAdvisors`, `getGraduationReview`: drafts excluded, advisor limited to their own plans. |
+| `server/seeds/20-graduationReview-demo.seed.js` | Opt-in demo above, with `--cleanup`; its plans pass `checkPlanTerms` and have different submission dates. |
+| `server/tests/graduationReview.routes.test.js`, `graduationReview.service.test.js`, `graduationReview.seed.test.js`, `graduationReview.filters.test.js`, `graduationReview.filters.routes.test.js` | Access, drafts hidden, filters and search, validation, 404s, the seed. |
+| `client/src/api/graduationReviews.js`, `client/src/areas/graduationReviews.jsx`, `client/src/pages/graduationReviews/` | The list (search, status, Advisor and submission date range) and the details page (terms, history). |
+| `client/tests/graduationReviews.test.jsx` | Both pages: list, no Draft filter, search, filters, date range warning, details, error with retry. |
 
 ## Wallet: current implementation (REQ-089)
 An advising student views their own wallet balance and transaction history (refund credits and payment debits).
@@ -803,7 +806,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
-| Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Graduation lists, student views | 110, 111, 112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |
