@@ -319,7 +319,8 @@ describe('REQ-081 process the schedule', () => {
 });
 
 describe('REQ-082 reopen a processed schedule', () => {
-  const processed = () => draft(picked, { status: 'processed', isEditable: false });
+  const processed = () =>
+    draft(picked, { status: 'processed', isEditable: false, canReopen: true });
 
   it('requires a reason, then reopens with the loaded version', async () => {
     getDraft.mockResolvedValue(processed());
@@ -372,10 +373,80 @@ describe('REQ-082 reopen a processed schedule', () => {
     ).toBeTruthy();
   });
 
+  it('after the deadline an advisor sees that only the Coordinator can reopen (no button)', async () => {
+    getDraft.mockResolvedValue(
+      draft(picked, { status: 'processed', isEditable: false, canReopen: false }),
+    );
+    renderPage();
+    expect(await screen.findByText(/only the Coordinator can reopen this schedule/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reopen schedule' })).toBeNull();
+  });
+
+  it('tells an advisor that only the Coordinator can edit a reopened draft after the deadline', async () => {
+    getDraft.mockResolvedValue(
+      draft(picked, {
+        isEditable: false,
+        reopened: { at: '2026-11-08T10:00:00.000Z', reason: 'Passed the makeup exam' },
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/only the Coordinator can edit a reopened schedule/),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save draft' }).disabled).toBe(true);
+  });
+
   it('is not offered before the schedule is processed', async () => {
     getDraft.mockResolvedValue(draft(picked));
     renderPage();
     await screen.findByText('Edit draft schedule');
     expect(screen.queryByRole('button', { name: 'Reopen schedule' })).toBeNull();
+  });
+});
+
+describe('auto-save', () => {
+  it('saves a change by itself a moment later, without a pop-up message', async () => {
+    getDraft.mockResolvedValue(draft());
+    saveDraft.mockResolvedValue(draft(picked));
+    renderPage();
+    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    await waitFor(
+      () =>
+        expect(saveDraft).toHaveBeenCalledWith('64-10001', {
+          termId: TERM_ID,
+          entries: picked,
+          version: VERSION,
+        }),
+      { timeout: 3500 },
+    );
+    await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+    expect(screen.queryByText(/Draft saved/)).toBeNull();
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not save by itself when nothing changed or the draft is read-only', async () => {
+    getDraft.mockResolvedValue(draft(picked, { isEditable: false }));
+    renderPage();
+    await screen.findByText(/can no longer be edited/);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(saveDraft).not.toHaveBeenCalled();
+  });
+
+  it('shows why an auto-save failed and does not retry the same change', async () => {
+    getDraft.mockResolvedValue(draft());
+    saveDraft.mockRejectedValue({
+      response: { data: { message: 'CSEN 301 lecture 1 (Saturday 08:15) has no seats left' } },
+    });
+    renderPage();
+    fireEvent.click(await screen.findByText(LECTURE_1_LABEL));
+    expect(
+      await screen.findByText(/Could not save automatically\. CSEN 301 lecture 1/, undefined, {
+        timeout: 3500,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('Not saved: check the message and try again')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(saveDraft).toHaveBeenCalledTimes(1);
   });
 });

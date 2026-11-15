@@ -1249,7 +1249,9 @@ describe('REQ-082 reopen a processed schedule', () => {
   });
   const complete = () => [entry(LECTURE, 'lecture'), entry(LAB, 'lab')];
   const processed = () => ({ ...draft(complete(), 'processed'), processedAt: new Date() });
-  const reopen = (body) => request(app).post(REOPEN_URL).set('Authorization', advisor()).send(body);
+  // after the deadline only the Coordinator can reopen (team decision), so the default caller is the Coordinator
+  const reopen = (body, token = coordinator()) =>
+    request(app).post(REOPEN_URL).set('Authorization', token).send(body);
 
   beforeEach(() => {
     findOpenAdvisingTerm.mockResolvedValue(null);
@@ -1264,21 +1266,21 @@ describe('REQ-082 reopen a processed schedule', () => {
     );
   });
 
-  it('returns the schedule to Draft with the reason, even after the advising deadline', async () => {
+  it('the Coordinator returns the schedule to Draft with the reason, even after the advising deadline', async () => {
     const res = await reopen({ version: VERSION, reason: `  ${REASON}  ` });
     expect(res.status).toBe(200);
     const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'processed', updatedAt: UPDATED_AT });
     expect(update.$set).toMatchObject({
       status: 'draft',
-      reopenedBy: ADVISOR_ID,
+      reopenedBy: COORDINATOR_ID,
       reopenReason: REASON,
-      updatedBy: ADVISOR_ID,
+      updatedBy: COORDINATOR_ID,
     });
     expect(update.$set.reopenedAt).toBeInstanceOf(Date);
     expect(update.$set.version).toBe(2); // a schedule without a version counts as version 1
     expect(update.$unset).toEqual({ processedAt: '', processedBy: '' });
-    expect(update.$push.reopenings).toMatchObject({ reason: REASON, by: ADVISOR_ID });
+    expect(update.$push.reopenings).toMatchObject({ reason: REASON, by: COORDINATOR_ID });
     expect(res.body.data.schedule).toMatchObject({
       status: 'draft',
       isEditable: true,
@@ -1292,7 +1294,7 @@ describe('REQ-082 reopen a processed schedule', () => {
     expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_PROFILE_ID);
     expect(notifyEvent).toHaveBeenCalledWith('schedule.reopened', {
       users: [ahmed.user._id],
-      actor: ADVISOR_ID,
+      actor: COORDINATOR_ID,
       requestId: SCHEDULE_ID,
       note: REASON,
     });
@@ -1329,28 +1331,77 @@ describe('REQ-082 reopen a processed schedule', () => {
     expect(notifyEvent).not.toHaveBeenCalled();
   });
 
-  it('a reopened schedule can be edited and marked ready again after the deadline', async () => {
-    const reopened = { ...draft(complete()), reopenedAt: new Date(), reopenReason: REASON };
-    AdvisingSchedule.findOne.mockReturnValue(lean(reopened));
-    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
-      lean({ ...reopened, ...update.$set }),
+  it('after the deadline an advisor cannot reopen (403) and is told so', async () => {
+    const res = await reopen({ version: VERSION, reason: REASON }, advisor());
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe(
+      'After the advising deadline, only the Coordinator can reopen a schedule',
     );
-    const saved = await request(app)
-      .put(DRAFT_URL)
-      .set('Authorization', advisor())
-      .send({ entries: [pick(LECTURE), pick(LAB)], version: VERSION });
-    expect(saved.status).toBe(200);
-    const ready = await request(app)
-      .post(`${DRAFT_URL}/ready`)
-      .set('Authorization', advisor())
-      .send({ version: VERSION });
-    expect(ready.status).toBe(200);
-    expect(ready.body.data.schedule.status).toBe('ready_for_review');
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('before the deadline the assigned advisor can reopen', async () => {
+    findOpenAdvisingTerm.mockResolvedValue(openTerm);
+    findTermById.mockResolvedValue(openTerm);
+    const res = await reopen({ version: VERSION, reason: REASON }, advisor());
+    expect(res.status).toBe(200);
+    expect(AdvisingSchedule.findOneAndUpdate.mock.calls[0][1].$set.reopenedBy).toBe(ADVISOR_ID);
+  });
+
+  it('tells the editor who can reopen: canReopen is false for an advisor after the deadline', async () => {
+    const asAdvisor = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(asAdvisor.body.data.schedule.canReopen).toBe(false);
+    const asCoordinator = await request(app).get(DRAFT_URL).set('Authorization', coordinator());
+    expect(asCoordinator.body.data.schedule.canReopen).toBe(true);
+  });
+
+  describe('a reopened schedule after the deadline', () => {
+    const reopened = () => ({ ...draft(complete()), reopenedAt: new Date(), reopenReason: REASON });
+    beforeEach(() => {
+      AdvisingSchedule.findOne.mockReturnValue(lean(reopened()));
+      AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+        lean({ ...reopened(), ...update.$set }),
+      );
+    });
+
+    it('the Coordinator can edit it and mark it ready again', async () => {
+      const saved = await request(app)
+        .put(DRAFT_URL)
+        .set('Authorization', coordinator())
+        .send({ entries: [pick(LECTURE), pick(LAB)], version: VERSION });
+      expect(saved.status).toBe(200);
+      expect(saved.body.data.schedule.isEditable).toBe(true);
+      const ready = await request(app)
+        .post(`${DRAFT_URL}/ready`)
+        .set('Authorization', coordinator())
+        .send({ version: VERSION });
+      expect(ready.status).toBe(200);
+      expect(ready.body.data.schedule.status).toBe('ready_for_review');
+    });
+
+    it('an advisor can only view it: saving and marking ready are refused (403)', async () => {
+      const view = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+      expect(view.body.data.schedule.isEditable).toBe(false);
+      const saved = await request(app)
+        .put(DRAFT_URL)
+        .set('Authorization', advisor())
+        .send({ entries: [pick(LECTURE), pick(LAB)], version: VERSION });
+      expect(saved.status).toBe(403);
+      expect(saved.body.message).toBe(
+        'After the advising deadline, only the Coordinator can edit a reopened schedule',
+      );
+      const ready = await request(app)
+        .post(`${DRAFT_URL}/ready`)
+        .set('Authorization', advisor())
+        .send({ version: VERSION });
+      expect(ready.status).toBe(403);
+      expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it('only the assigned advisor or a coordinator may reopen (403)', async () => {
     Student.findOne.mockReturnValue(populated({ ...ahmed, advisor: { _id: OTHER_ADVISOR_ID } }));
-    expect((await reopen({ version: VERSION, reason: REASON })).status).toBe(403);
+    expect((await reopen({ version: VERSION, reason: REASON }, advisor())).status).toBe(403);
     const admin = await request(app)
       .post(REOPEN_URL)
       .set('Authorization', tokenFor(staff(ADVISOR_ID, 'administrator')))

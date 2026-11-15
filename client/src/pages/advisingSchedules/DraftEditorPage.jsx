@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import {
@@ -56,6 +56,7 @@ import {
 import SlotPickerDialog from './SlotPickerDialog';
 
 const DATE_TIME = 'D MMM YYYY, HH:mm';
+const AUTO_SAVE_MS = 2000; // wait this long after the last change, then save by itself
 const STATUS_LABELS = {
   draft: 'Draft',
   ready_for_review: 'Ready for Student Review',
@@ -218,7 +219,8 @@ function ValidationCard({ status, readiness, dirty, editable, busy, checking, on
 
 // REQ-074: an Advisor or Coordinator opens a saved draft, keeps editing it and saves it again, even incomplete.
 // REQ-075/076/077/078: view a course's slots with the seats left, then assign, change and remove slots.
-// "Save draft" saves them and takes or gives back the seats; overlapping slots cannot be saved.
+// Every change is saved by itself a moment later (auto-save); "Save draft" saves at once. A save takes or gives back
+// the seats; overlapping slots are never saved.
 // REQ-079: every validation issue. REQ-080: mark ready for review. REQ-081: process. REQ-082: reopen with a reason.
 export default function DraftEditorPage() {
   const { studentId } = useParams();
@@ -232,6 +234,9 @@ export default function DraftEditorPage() {
   const [checking, setChecking] = useState(false);
   const [picker, setPicker] = useState(null); // { offeringId, replacing: { slotId, type } | null }
   const [reopen, setReopen] = useState({ open: false, reason: '', error: '', busy: false });
+
+  const [failedPicks, setFailedPicks] = useState(null); // the picks an auto-save could not save
+  const savingRef = useRef(false);
 
   const show = useCallback((data) => {
     setLoad({ loading: false, data, error: '' });
@@ -262,6 +267,47 @@ export default function DraftEditorPage() {
   const sessions = useMemo(() => sessionsFromPicks(offerings, picks), [offerings, picks]);
   const days = useMemo(() => buildDays(sessions), [sessions]);
   const dirty = data ? hasChanges(data.schedule.entries, picks) : false;
+  const hasClash = useMemo(() => days.some((d) => d.sessions.some((s) => s.hasClash)), [days]);
+  const editable = Boolean(data?.schedule.isEditable);
+  const termId = data?.term.id;
+  const version = data?.schedule.version;
+
+  // Saves the picks as they are now. Changes made while the save runs are kept and saved next.
+  const persist = useCallback(
+    async (sent, { quiet }) => {
+      savingRef.current = true;
+      setSaving(true);
+      try {
+        const saved = await saveDraft(studentId, { termId, entries: sent, version });
+        setLoad({ loading: false, data: saved, error: '' });
+        setPicks((now) => (now === sent ? saved.schedule.entries : now));
+        setFailedPicks(null);
+        if (!quiet) {
+          notify.success(
+            'Draft saved. The seats of the assigned slots are now held for the student.',
+          );
+        }
+      } catch (err) {
+        setFailedPicks(sent);
+        notify.error(
+          quiet ? `Could not save automatically. ${getErrorMessage(err)}` : getErrorMessage(err),
+        );
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    },
+    [studentId, termId, version, notify],
+  );
+
+  // Auto-save: a moment after the last change, unless slots overlap or this exact change already failed.
+  useEffect(() => {
+    if (!editable || !dirty || hasClash || saving || picks === failedPicks) return undefined;
+    const timer = setTimeout(() => {
+      if (!savingRef.current) persist(picks, { quiet: true });
+    }, AUTO_SAVE_MS);
+    return () => clearTimeout(timer);
+  }, [editable, dirty, hasClash, saving, picks, failedPicks, persist]);
 
   // Warn before leaving the page with unsaved changes.
   useEffect(() => {
@@ -287,7 +333,6 @@ export default function DraftEditorPage() {
   }
 
   const { student, term, schedule } = data;
-  const editable = schedule.isEditable;
   // The saved draft already holds a seat in these slots, so they can be picked again even when full.
   const heldSeats = new Set(data.schedule.entries.map((e) => e.slotId));
   const credits = new Map(sessions.map((s) => [s.offeringId, s.creditHours]));
@@ -298,19 +343,7 @@ export default function DraftEditorPage() {
     (o) => !query || `${o.code} ${o.name}`.toLowerCase().includes(query),
   );
 
-  async function handleSave() {
-    setSaving(true);
-    try {
-      show(
-        await saveDraft(studentId, { termId: term.id, entries: picks, version: schedule.version }),
-      );
-      notify.success('Draft saved. The seats of the assigned slots are now held for the student.');
-    } catch (err) {
-      notify.error(getErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const handleSave = () => persist(picks, { quiet: false });
 
   async function handleCheck() {
     setChecking(true);
@@ -418,8 +451,22 @@ export default function DraftEditorPage() {
       />
 
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        {dirty ? (
-          <Chip label="Unsaved changes" color="warning" variant="outlined" />
+        {saving ? (
+          <Typography variant="body2" color="textSecondary" role="status">
+            Saving…
+          </Typography>
+        ) : dirty ? (
+          <Chip
+            label={
+              clashes.length
+                ? 'Not saved: fix the overlapping slots'
+                : picks === failedPicks
+                  ? 'Not saved: check the message and try again'
+                  : 'Unsaved changes'
+            }
+            color="warning"
+            variant="outlined"
+          />
         ) : (
           <Typography variant="body2" color="textSecondary">
             Saved {dayjs(schedule.updatedAt).format(DATE_TIME)}
@@ -441,7 +488,9 @@ export default function DraftEditorPage() {
       {!editable && (
         <InlineAlert severity="info">
           {schedule.status === 'draft'
-            ? 'The advising deadline has passed, so this draft can no longer be edited.'
+            ? schedule.reopened
+              ? 'After the advising deadline, only the Coordinator can edit a reopened schedule.'
+              : 'The advising deadline has passed, so this draft can no longer be edited.'
             : schedule.status === 'ready_for_review'
               ? "This schedule is ready for the student's review, so it can no longer be edited here."
               : schedule.status === 'processed'
@@ -477,18 +526,22 @@ export default function DraftEditorPage() {
           title="Reopen schedule"
           description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
           actions={
-            <Button
-              variant="outlined"
-              color="warning"
-              startIcon={<LockOpenOutlinedIcon />}
-              onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
-            >
-              Reopen schedule
-            </Button>
+            schedule.canReopen && (
+              <Button
+                variant="outlined"
+                color="warning"
+                startIcon={<LockOpenOutlinedIcon />}
+                onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
+              >
+                Reopen schedule
+              </Button>
+            )
           }
         >
           <Typography color="textSecondary">
-            A reason is required. The student is told that the schedule was reopened.
+            {schedule.canReopen
+              ? 'A reason is required. The student is told that the schedule was reopened.'
+              : 'The advising deadline has passed, so only the Coordinator can reopen this schedule.'}
           </Typography>
         </SectionCard>
       )}

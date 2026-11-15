@@ -220,11 +220,20 @@ async function draftFor(viewer, studentId, termId) {
   return { student, term: latest.term, schedule: latest.schedule };
 }
 
-// A draft can be edited before the advising deadline. A reopened schedule (REQ-082) can be edited at any time,
-// because it must be completed and marked ready again. (To be confirmed with the team.)
-const canEdit = (term, schedule) =>
+// A draft can be edited before the advising deadline. After it, only the Coordinator can reopen a processed
+// schedule (REQ-082) and edit the reopened draft until it is marked ready again (team decision).
+const isCoordinator = (viewer) => viewer?.role === ROLES.COORDINATOR;
+const canEdit = (term, schedule, viewer) =>
   schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
-  (isAdvisingOpen(term) || Boolean(schedule.reopenedAt));
+  (isAdvisingOpen(term) || (Boolean(schedule.reopenedAt) && isCoordinator(viewer)));
+const canReopen = (term, schedule, viewer) =>
+  schedule.status === ADVISING_SCHEDULE_STATUS.PROCESSED &&
+  (isAdvisingOpen(term) || isCoordinator(viewer));
+const LATE_EDIT = 'After the advising deadline, only the Coordinator can edit a reopened schedule';
+const deadlinePassed = (term, schedule) =>
+  schedule.reopenedAt
+    ? ApiError.forbidden(LATE_EDIT)
+    : ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
 
 // The term's published offerings (what can be picked) plus any offering the draft already uses.
 async function offeringsFor(term, entries = []) {
@@ -248,7 +257,7 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-async function presentDraft(student, term, schedule, catalogue) {
+async function presentDraft(viewer, student, term, schedule, catalogue) {
   const { offeringsById, coursesById } = catalogue;
   const sessions = toSessions(schedule, offeringsById, coursesById);
   const offerings = [...offeringsById.values()]
@@ -273,7 +282,8 @@ async function presentDraft(student, term, schedule, catalogue) {
     schedule: {
       id: idOf(schedule),
       status: schedule.status,
-      isEditable: canEdit(term, schedule),
+      isEditable: canEdit(term, schedule, viewer),
+      canReopen: canReopen(term, schedule, viewer), // REQ-082
       entries: (schedule.entries ?? []).map((e) => ({
         offeringId: idOf(e.offering),
         slotId: idOf(e.slotId),
@@ -294,14 +304,14 @@ async function presentDraft(student, term, schedule, catalogue) {
     registered: summarizeCourses(sessions),
     offerings,
     // REQ-079/080/081: every validation issue, and what the schedule can do next
-    readiness: await readinessOf(student, schedule, term, catalogue),
+    readiness: await readinessOf(viewer, student, schedule, term, catalogue),
   };
 }
 
 // GET: the draft as saved so far, with the term's offerings to pick from.
 export async function getDraft(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
-  return presentDraft(student, term, schedule, await offeringsFor(term, schedule.entries));
+  return presentDraft(viewer, student, term, schedule, await offeringsFor(term, schedule.entries));
 }
 
 // Checks the picked slots against the term's published offerings and builds the entries to store.
@@ -372,9 +382,7 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
     throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
   }
-  if (!canEdit(term, schedule)) {
-    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
-  }
+  if (!canEdit(term, schedule, viewer)) throw deadlinePassed(term, schedule);
 
   const catalogue = await offeringsFor(term, schedule.entries);
   const missing = picks.filter((p) => !catalogue.offeringsById.has(String(p.offeringId)));
@@ -409,7 +417,7 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   });
   await recomputeWorkflowState(student._id);
   // The offerings are read again, so the seats left that the editor shows include this save.
-  return presentDraft(student, term, saved, await offeringsFor(term, entries));
+  return presentDraft(viewer, student, term, saved, await offeringsFor(term, entries));
 }
 
 // ---------------------------------------------------------------------------
@@ -587,9 +595,9 @@ async function collectIssues(student, schedule, term, catalogue) {
   ];
 }
 
-async function readinessOf(student, schedule, term, catalogue) {
+async function readinessOf(viewer, student, schedule, term, catalogue) {
   const issues = await collectIssues(student, schedule, term, catalogue);
-  const canMark = canEdit(term, schedule) && !issues.length;
+  const canMark = canEdit(term, schedule, viewer) && !issues.length;
   const canProcess =
     schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && !issues.length;
   return { canMarkReady: canMark, canProcess, issues, checkedAt: new Date() };
@@ -598,7 +606,7 @@ async function readinessOf(student, schedule, term, catalogue) {
 // GET: the validation issues of the saved schedule, checked now.
 export async function getValidation(viewer, studentId, { termId } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
-  return readinessOf(student, schedule, term, await offeringsFor(term, schedule.entries));
+  return readinessOf(viewer, student, schedule, term, await offeringsFor(term, schedule.entries));
 }
 
 const notReady = (message, issues) =>
@@ -613,9 +621,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
     throw ApiError.conflict('Only a draft can be marked ready for review');
   }
-  if (!canEdit(term, schedule)) {
-    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
-  }
+  if (!canEdit(term, schedule, viewer)) throw deadlinePassed(term, schedule);
   const catalogue = await offeringsFor(term, schedule.entries);
   const issues = await collectIssues(student, schedule, term, catalogue);
   if (issues.length) throw notReady('The schedule is not complete yet', issues);
@@ -638,7 +644,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
     actor: viewer._id,
     requestId: saved._id,
   });
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(viewer, student, term, saved, catalogue);
 }
 
 // ---------------------------------------------------------------------------
@@ -693,12 +699,13 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     actor: viewer._id,
     requestId: saved._id,
   });
-  return presentDraft(student, term, saved, catalogue);
+  return presentDraft(viewer, student, term, saved, catalogue);
 }
 
 // ---------------------------------------------------------------------------
 // REQ-082: reopen a processed schedule and give a reason
 // ---------------------------------------------------------------------------
+// Before the advising deadline an Advisor or the Coordinator can reopen; after it, only the Coordinator.
 // The schedule goes back to Draft, so the student no longer sees it (REQ-031 hides drafts) until it is completed,
 // validated and marked Ready for Student Review again. Its seats are kept. The reason is stored with every reopening.
 // The shared activity log (ScheduleActivity, REQ-123 to 126) is added here once its owner has built it.
@@ -707,6 +714,11 @@ export async function reopenSchedule(viewer, studentId, { termId, version, reaso
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.PROCESSED) {
     throw ApiError.conflict('Only a processed schedule can be reopened');
+  }
+  if (!canReopen(term, schedule, viewer)) {
+    throw ApiError.forbidden(
+      'After the advising deadline, only the Coordinator can reopen a schedule',
+    );
   }
   if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
     throw ApiError.conflict(
@@ -749,5 +761,5 @@ export async function reopenSchedule(viewer, studentId, { termId, version, reaso
     requestId: saved._id,
     note: text,
   });
-  return presentDraft(student, term, saved, await offeringsFor(term, saved.entries));
+  return presentDraft(viewer, student, term, saved, await offeringsFor(term, saved.entries));
 }
