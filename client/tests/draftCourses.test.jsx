@@ -9,6 +9,7 @@ import {
   getAdvisingCourses,
   getDraftCourses,
   removeDraftCourse,
+  saveMandatoryCourses,
 } from '../src/api/advisingCourses';
 import useAuth from '../src/hooks/useAuth';
 
@@ -281,5 +282,39 @@ describe('the courses panel in the editor (REQ-073 with REQ-071)', () => {
     expect(await screen.findByText('CSEN 401')).toBeTruthy();
     await waitFor(() => expect(cardValue('Selected hours').getByText('6')).toBeTruthy());
     expect(cardValue('Remaining hours').getByText('24')).toBeTruthy();
+  });
+
+  it('lifts the "choose the mandatory courses first" warning as soon as the mandatory courses are saved', async () => {
+    const candidate = (selected) => ({
+      courseCode: 'CSEN 955',
+      courseName: 'Compiler Construction',
+      creditHours: 6,
+      reason: 'unattended',
+      selected,
+      removalRequest: null,
+    });
+    const reason = 'Choose the mandatory courses first: CSEN 955. Include them or request their removal';
+    const user = userEvent.setup();
+    getAdvisingCourses.mockResolvedValue({ ...mandatory(), mandatoryHours: 6, candidates: [candidate(false)] });
+    saveMandatoryCourses.mockResolvedValue({ ...mandatory(), mandatoryHours: 6, candidates: [candidate(true)] });
+    getDraftCourses
+      .mockResolvedValueOnce(courses({ addBlockedReason: reason }))
+      .mockResolvedValue(courses({ addBlockedReason: null }));
+    render(
+      <NotifyProvider>
+        <DraftCoursesPanel studentId={STUDENT_ID} termId={TERM_ID} editable dirty={false} entries={[]} offerings={[]} onDraftChanged={onDraftChanged} />
+      </NotifyProvider>,
+    );
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Add an eligible course' }).disabled).toBe(true);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Include CSEN 955 in the schedule' }));
+    await user.click(screen.getByRole('button', { name: 'Save mandatory courses' }));
+
+    await waitFor(() => expect(screen.queryByText(reason)).toBeNull());
+    expect(getDraftCourses).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('combobox', { name: 'Add an eligible course' }).disabled).toBe(false);
+    await user.click(screen.getByRole('combobox', { name: 'Add an eligible course' }));
+    expect(await screen.findByRole('option', { name: /CSEN 402/ })).toBeTruthy();
   });
 });

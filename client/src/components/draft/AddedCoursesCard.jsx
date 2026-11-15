@@ -20,7 +20,8 @@ const optionLabel = (course) => `${course.courseCode} - ${course.courseName} (${
 // also removes its slots, so the editor shows the draft the server answers with. The confirmation is a step in the row (no
 // pop-up). The server decides what may be added: eligible, not mandatory, mandatory courses chosen first, the allowed
 // hours (REQ-063) and the bachelor term (REQ-060); its message is shown when it refuses.
-//   <AddedCoursesCard studentId termId editable dirty entries={picks} offerings onLoaded onDraftChanged />
+//   <AddedCoursesCard studentId termId editable dirty entries={picks} offerings refreshKey onLoaded onDraftChanged />
+// `refreshKey`: change it to load again (the mandatory courses were saved, so "choose the mandatory courses first" may be gone).
 export default function AddedCoursesCard({
   studentId,
   termId,
@@ -28,6 +29,7 @@ export default function AddedCoursesCard({
   dirty = false,
   entries = [],
   offerings = [],
+  refreshKey = 0,
   onLoaded,
   onDraftChanged,
 }) {
@@ -52,7 +54,7 @@ export default function AddedCoursesCard({
     return () => {
       active = false;
     };
-  }, [studentId, termId, reloadKey]);
+  }, [studentId, termId, reloadKey, refreshKey]);
 
   const { data } = load;
   // tells the hours summary which courses are in the draft, so it counts them before their slots are picked (REQ-073)

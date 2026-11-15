@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Stack } from '@mui/material';
 import AddedCoursesCard from './AddedCoursesCard';
 import MandatoryCoursesPanel from './MandatoryCoursesPanel';
@@ -18,6 +18,9 @@ export default function DraftCoursesPanel({
   onDraftChanged,
 }) {
   const [addedCourses, setAddedCourses] = useState([]);
+  // saving the mandatory courses changes what the other courses card may offer (REQ-063): it loads again
+  const [refreshKey, setRefreshKey] = useState(0);
+  const handleMandatorySaved = useCallback(() => setRefreshKey((key) => key + 1), []);
   return (
     <Stack spacing={3}>
       <MandatoryCoursesPanel
@@ -27,6 +30,7 @@ export default function DraftCoursesPanel({
         entries={entries}
         offerings={offerings}
         extraCourses={addedCourses}
+        onSaved={handleMandatorySaved}
       />
       <AddedCoursesCard
         studentId={studentId}
@@ -35,6 +39,7 @@ export default function DraftCoursesPanel({
         dirty={dirty}
         entries={entries}
         offerings={offerings}
+        refreshKey={refreshKey}
         onLoaded={setAddedCourses}
         onDraftChanged={onDraftChanged}
       />
