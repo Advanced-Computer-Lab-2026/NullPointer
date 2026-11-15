@@ -155,7 +155,7 @@ export default function ScheduleActivityPage() {
           )
         }
       />
-      <SectionCard>
+      <SectionCard title="History" description="Newest first. Filter by action or date range.">
         <Stack spacing={2}>
           {values.student && (
             <InlineAlert

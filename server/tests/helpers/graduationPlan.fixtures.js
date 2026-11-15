@@ -77,6 +77,56 @@ export const term = (season, semester, ...courseCodes) => ({ season, semester, c
 export const SPRING_TERM = { season: 'Spring', academicYear: '2026/2027' };
 export const WINTER_TERM = { season: 'Winter', academicYear: '2026/2027' };
 
+// The Term documents of the three plan terms of the student above (latest term: Spring 2026/2027). The plan names them
+// by walking forward from the latest term: Summer 8 is Summer 2026/2027, Winter 9 is Winter 2027/2028 and Spring 10 is
+// Spring 2027/2028.
+export const TERM_DOCS = {
+  summer8: { _id: id(0xa01), season: 'Summer', academicYear: '2026/2027' },
+  winter9: { _id: id(0xa02), season: 'Winter', academicYear: '2027/2028' },
+  spring10: { _id: id(0xa03), season: 'Spring', academicYear: '2027/2028' },
+};
+
+// A stand-in for Term.findOne: without a filter it answers the latest term (findLatestTerm), with a filter the Term
+// document of that academic year and season, or null when there is none.
+export const termLookup =
+  ({ latest = SPRING_TERM, docs = Object.values(TERM_DOCS) } = {}) =>
+  (filter) =>
+    chain(
+      filter
+        ? (docs.find((doc) => doc.academicYear === filter.academicYear && doc.season === filter.season) ??
+            null)
+        : latest,
+    );
+
+// An extra-hours request of STUDENT_ID for a Term document. `settlementStatus` null means no settlement yet.
+export const extraHoursRequest = ({
+  term,
+  hoursAboveAllowance,
+  status = 'approved',
+  settlementStatus = 'paid',
+}) => ({
+  student: STUDENT_ID,
+  term: term._id,
+  status,
+  ...(settlementStatus ? { settlement: { status: settlementStatus } } : {}),
+  eligibility: { hoursAboveAllowance },
+});
+
+// A stand-in for ExtraHoursRequest.find: it applies the filter the service sends (the student, the term, the status and
+// the list of settlement statuses), like MongoDB, so a test shows WHICH requests count.
+export const extraHoursStore = (requests) => (filter) =>
+  chain(
+    requests
+      .filter(
+        (request) =>
+          String(request.student) === String(filter.student) &&
+          String(request.term) === String(filter.term) &&
+          request.status === filter.status &&
+          filter['settlement.status'].$in.includes(request.settlement?.status),
+      )
+      .map((request) => ({ eligibility: request.eligibility })),
+  );
+
 // A complete, valid choice for the fixtures above.
 export const validTerms = [
   term('Summer', 8, 'CSEN 804'),

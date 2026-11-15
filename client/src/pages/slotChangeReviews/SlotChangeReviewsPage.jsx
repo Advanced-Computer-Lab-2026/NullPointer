@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Stack } from '@mui/material';
+import { Stack, TextField } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
-import { listSlotChangeReviews } from '../../api/slotChangeReviews';
+import { getAdvisorDropdownData } from '../../api/advisor';
+import { listSlotChangeReviewCourses, listSlotChangeReviews } from '../../api/slotChangeReviews';
+import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
 import { SLOT_TYPE_LABELS } from '../../utils/constants';
 import {
   DataTable,
   FilterBar,
+  InlineAlert,
   PageContainer,
   PageHeader,
   SectionCard,
@@ -31,31 +36,92 @@ const slotText = (slot) =>
       }`
     : '-';
 
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'withdrawn', label: 'Withdrawn' },
+];
+
+const EMPTY_FILTERS = { q: '', status: '', advisorId: '', courseCode: '', submittedFrom: '', submittedTo: '' };
+
+// Uses the field-level validation detail when the server provides one.
+const listErrorMessage = (error) => error.response?.data?.details?.[0]?.message ?? getErrorMessage(error);
+
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
-  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ q: '' });
+  const navigate = useNavigate();
+  const { user } = useAuth() ?? {};
+  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({ key: '', items: [], meta: null, error: '' });
+  const [advisorOptions, setAdvisorOptions] = useState([]);
+  const [courseOptions, setCourseOptions] = useState([]);
+  const coordinator = user?.role === ROLES.COORDINATOR;
+  const invalidRange = Boolean(
+    values.submittedFrom && values.submittedTo && values.submittedTo < values.submittedFrom,
+  );
 
-  // Loads the current server-authorized page; cleanup prevents stale results replacing the newer page.
+  // Loads Coordinator-visible Advisors for the optional Advisor filter.
   useEffect(() => {
+    if (!coordinator) return undefined;
     let active = true;
-    const key = `${values.q}|${page}|${version}`;
-    listSlotChangeReviews({ q: values.q, page })
-      .then(({ items, meta }) => {
-        if (active) setState({ key, items: items ?? [], meta, error: '' });
+    getAdvisorDropdownData()
+      .then((data) => {
+        if (!active) return;
+        setAdvisorOptions(
+          (data?.advisors ?? [])
+            .map((advisor) => ({ value: String(advisor._id), label: advisor.fullName }))
+            .sort((left, right) => left.label.localeCompare(right.label)),
+        );
       })
-      .catch((error) => {
-        if (active) setState({ key, items: [], meta: null, error: getErrorMessage(error) });
+      .catch(() => {
+        if (active) setAdvisorOptions([]);
       });
     return () => {
       active = false;
     };
-  }, [page, values.q, version]);
+  }, [coordinator]);
 
-  const loading = state.key !== `${values.q}|${page}|${version}`;
+  // Loads course codes that the current staff member may use to filter this list.
+  useEffect(() => {
+    let active = true;
+    listSlotChangeReviewCourses()
+      .then((courses) => {
+        if (active) setCourseOptions(courses.map((course) => ({ value: course, label: course })));
+      })
+      .catch(() => {
+        if (active) setCourseOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Loads the current server-authorized page; cleanup prevents stale results replacing the newer page.
+  useEffect(() => {
+    if (invalidRange) return undefined;
+    let active = true;
+    const key = `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
+    listSlotChangeReviews({ ...values, page })
+      .then(({ items, meta }) => {
+        if (active) setState({ key, items: items ?? [], meta, error: '' });
+      })
+      .catch((error) => {
+        if (active) setState({ key, items: [], meta: null, error: listErrorMessage(error) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [invalidRange, page, values, version]);
+
+  const loading =
+    !invalidRange &&
+    state.key !==
+    `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
   const columns = [
     { key: 'student', header: 'Student', render: (row) => studentText(row.student) },
+    { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.fullName || 'Unassigned' },
     { key: 'courseCode', header: 'Course' },
     {
       key: 'slotType',
@@ -86,19 +152,74 @@ export default function SlotChangeReviewsPage() {
               onChange: (value) => setValue('q', value),
               placeholder: 'Search by student ID, student name or course code',
             }}
+            filters={[
+              {
+                name: 'status',
+                label: 'Request status',
+                value: values.status,
+                onChange: (value) => setValue('status', value),
+                options: STATUS_OPTIONS,
+              },
+              {
+                name: 'courseCode',
+                label: 'Course',
+                value: values.courseCode,
+                onChange: (value) => setValue('courseCode', value),
+                options: courseOptions,
+              },
+              ...(coordinator
+                ? [
+                    {
+                      name: 'advisorId',
+                      label: 'Advisor',
+                      value: values.advisorId,
+                      onChange: (value) => setValue('advisorId', value),
+                      options: advisorOptions,
+                    },
+                  ]
+                : []),
+            ]}
             showReset={hasFilters}
             onReset={reset}
           />
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
+            <TextField
+              label="Submitted from"
+              type="date"
+              value={values.submittedFrom}
+              onChange={(event) => setValue('submittedFrom', event.target.value)}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: values.submittedTo || undefined } }}
+              sx={{ minWidth: 170 }}
+            />
+            <TextField
+              label="Submitted to"
+              type="date"
+              value={values.submittedTo}
+              onChange={(event) => setValue('submittedTo', event.target.value)}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: values.submittedFrom || undefined } }}
+              sx={{ minWidth: 170 }}
+            />
+          </Stack>
+          {invalidRange && (
+            <InlineAlert severity="warning">
+              The end date is before the start date. Change one of them to see the requests.
+            </InlineAlert>
+          )}
           <DataTable
             columns={columns}
-            rows={loading ? [] : state.items}
+            rows={loading || invalidRange ? [] : state.items}
             loading={loading}
-            error={loading ? '' : state.error}
+            error={loading || invalidRange ? '' : state.error}
             onRetry={() => setVersion((current) => current + 1)}
-            meta={loading ? null : state.meta}
+            meta={loading || invalidRange ? null : state.meta}
             onPageChange={setPage}
-            emptyTitle="No slot-change requests"
-            emptyDescription="Try another search, or wait for an advising student to submit a request."
+            onRowClick={(row) => navigate(`/slot-change-reviews/${row._id}`)}
+            emptyTitle={hasFilters ? 'No requests match these filters' : 'No slot-change requests'}
+            emptyDescription={
+              hasFilters
+                ? 'Change the filters or clear them to see every request.'
+                : 'Try another search, or wait for an advising student to submit a request.'
+            }
           />
         </Stack>
       </SectionCard>

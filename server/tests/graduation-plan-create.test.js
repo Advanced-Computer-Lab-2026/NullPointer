@@ -21,15 +21,19 @@ import {
   SPRING_TERM,
   STUDENT_ID,
   STUDENT_NUMBER,
+  TERM_DOCS,
   WINTER_TERM,
   catalogue,
   catalogueCourse,
   chain,
+  extraHoursRequest,
+  extraHoursStore,
   record,
   records,
   savedTerms,
   student,
   term,
+  termLookup,
   validTerms,
 } from './helpers/graduationPlan.fixtures.js';
 
@@ -47,7 +51,7 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
-vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 
 const BASE = '/api/graduation-plan-drafts';
 
@@ -72,7 +76,7 @@ beforeEach(() => {
   GraduationPlan.findOne.mockReturnValue(chain(null));
   GraduationPlan.create.mockImplementation(async (doc) => ({ _id: PLAN_ID, ...doc }));
   ExitExamRequest.findOne.mockReturnValue(chain(null));
-  ExtraHoursRequest.findOne.mockReturnValue(chain(null));
+  ExtraHoursRequest.find.mockReturnValue(chain([]));
 });
 
 describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
@@ -295,26 +299,26 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       Course.find.mockReturnValue(
         chain([
           ...catalogue,
-          catalogueCourse('CSEN 811', 6, ALL_SEASONS),
+          catalogueCourse('CSEN 811', 8, ALL_SEASONS),
           catalogueCourse('CSEN 812', 12, ALL_SEASONS),
           catalogueCourse('CSEN 813', 4, ALL_SEASONS),
         ]),
       );
     });
 
-    it('a Summer holds at most 10 credit hours', async () => {
+    it('a Summer holds at most 12 credit hours', async () => {
       const res = await create([term('Summer', 8, 'CSEN 804', 'CSEN 811')]);
       expect(res.status).toBe(400);
       expect(res.body.message).toContain(
-        'Summer 8 has 11 credit hours, which is above its limit of 10 credit hours',
+        'Summer 8 has 13 credit hours, which is above its limit of 12 credit hours',
       );
       expect(GraduationPlan.create).not.toHaveBeenCalled();
     });
 
-    it('a Summer of exactly 10 credit hours is accepted', async () => {
+    it('a Summer of exactly 12 credit hours is accepted', async () => {
       const res = await create([term('Summer', 8, 'CSEN 811', 'CSEN 813')]);
       expect(res.status).toBe(201);
-      expect(res.body.data.terms[0].creditHours).toBe(10);
+      expect(res.body.data.terms[0].creditHours).toBe(12);
     });
 
     it('the Summer of the graduation year holds up to 12 credit hours', async () => {
@@ -337,7 +341,7 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
       ]);
       expect(res.status).toBe(400);
       expect(res.body.message).toContain(
-        'Winter 9 has 33 credit hours, which is above its limit of 24 credit hours',
+        'Winter 9 has 35 credit hours, which is above its limit of 24 credit hours',
       );
     });
 
@@ -351,51 +355,108 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
     });
   });
 
-  describe('approved extra hours', () => {
+  describe('approved extra hours (each term has its own)', () => {
+    // Summer 8 (12 hours) holds 13 hours only with extra hours; Winter 9 (24) holds 27 only with extra hours.
+    const summer = [term('Summer', 8, 'CSEN 804', 'CSEN 811')]; // 5 + 8 = 13
+    const winter = [term('Winter', 9, 'CSEN 801', 'CSEN 803', 'CSEN 804', 'CSEN 812')]; // 6 + 4 + 5 + 12 = 27
+    const withRequests = (requests) =>
+      ExtraHoursRequest.find.mockImplementation(extraHoursStore(requests));
+
     beforeEach(() => {
       Course.find.mockReturnValue(
         chain([
           ...catalogue,
-          catalogueCourse('CSEN 811', 6, ALL_SEASONS),
+          catalogueCourse('CSEN 811', 8, ALL_SEASONS),
           catalogueCourse('CSEN 812', 12, ALL_SEASONS),
         ]),
       );
+      Term.findOne.mockImplementation(termLookup());
     });
 
-    it('add to the first remaining term only', async () => {
-      ExtraHoursRequest.findOne.mockReturnValue(chain({ totalHours: 3 }));
+    it('add to the term they were requested for, and to no other term', async () => {
+      withRequests([extraHoursRequest({ term: TERM_DOCS.winter9, hoursAboveAllowance: 3 })]);
 
-      // Summer 8 is the first term: 11 hours fit in its limit of 10 + 3.
-      const first = await create([term('Summer', 8, 'CSEN 804', 'CSEN 811')]);
-      expect(first.status).toBe(201);
+      // Winter 9 is the 2nd term: 27 hours fit in 24 + 3.
+      expect((await create(winter)).status).toBe(201);
 
-      // Winter 9 is not the first term: 27 hours are above its limit of 24 (they would fit in 24 + 3).
-      const later = await create([
-        term('Winter', 9, 'CSEN 801', 'CSEN 803', 'CSEN 804', 'CSEN 812'),
-      ]);
-      expect(later.status).toBe(400);
-      expect(later.body.message).toContain(
-        'Winter 9 has 27 credit hours, which is above its limit of 24 credit hours',
+      // Summer 8, the first term, has no extra hours: 13 hours are above its limit of 12.
+      const first = await create(summer);
+      expect(first.status).toBe(400);
+      expect(first.body.message).toContain(
+        'Summer 8 has 13 credit hours, which is above its limit of 12 credit hours',
       );
     });
 
-    it('without an approved request the first term keeps its own limit', async () => {
-      const res = await create([term('Summer', 8, 'CSEN 804', 'CSEN 811')]);
+    it('without a request every term keeps its own limit', async () => {
+      withRequests([]);
+      const res = await create(winter);
       expect(res.status).toBe(400);
-      expect(res.body.message).toContain('above its limit of 10 credit hours');
+      expect(res.body.message).toContain('above its limit of 24 credit hours');
     });
 
-    it('asks only for an approved last-year request that is not cancelled, refunded or failed', async () => {
+    it('one request: its hours above the allowance are added', async () => {
+      withRequests([extraHoursRequest({ term: TERM_DOCS.summer8, hoursAboveAllowance: 2 })]);
+      expect((await create(summer)).status).toBe(201); // 13 hours fit in 12 + 2
+    });
+
+    it('two requests for the same term: the largest wins', async () => {
+      withRequests([
+        extraHoursRequest({ term: TERM_DOCS.summer8, hoursAboveAllowance: 2 }),
+        extraHoursRequest({
+          term: TERM_DOCS.summer8,
+          hoursAboveAllowance: 5,
+          settlementStatus: 'deferred_to_next_installment',
+        }),
+      ]);
+      expect((await create(summer)).status).toBe(201); // 13 hours fit in 12 + 5
+
+      const tooMany = await create([term('Summer', 8, 'CSEN 811', 'CSEN 812')]); // 20 hours
+      expect(tooMany.status).toBe(400);
+      expect(tooMany.body.message).toContain(
+        'Summer 8 has 20 credit hours, which is above its limit of 17 credit hours',
+      );
+    });
+
+    it.each([
+      ['pending', null],
+      ['approved', 'awaiting_payment_choice'],
+      ['approved', 'cancelled'],
+      ['rejected', null],
+    ])('a %s request with settlement %s adds nothing', async (status, settlementStatus) => {
+      withRequests([
+        extraHoursRequest({
+          term: TERM_DOCS.summer8,
+          hoursAboveAllowance: 9,
+          status,
+          settlementStatus,
+        }),
+      ]);
+      const res = await create(summer);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('above its limit of 12 credit hours');
+    });
+
+    it('a plan term with no Term document has 0 extra hours', async () => {
+      Term.findOne.mockImplementation(termLookup({ docs: [] }));
+      withRequests([extraHoursRequest({ term: TERM_DOCS.summer8, hoursAboveAllowance: 5 })]);
+      const res = await create(summer);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('above its limit of 12 credit hours');
+    });
+
+    it('asks for each plan term only the approved requests that are paid or deferred', async () => {
+      withRequests([]);
       await create(validTerms);
-      const [filter] = ExtraHoursRequest.findOne.mock.calls[0];
+
+      expect(ExtraHoursRequest.find).toHaveBeenCalledTimes(3);
+      const [filter] = ExtraHoursRequest.find.mock.calls[0];
       expect(filter).toMatchObject({
         student: STUDENT_ID,
+        term: TERM_DOCS.summer8._id,
         status: 'approved',
-        'eligibility.graduatingWithinYear': true,
+        'settlement.status': { $in: ['paid', 'deferred_to_next_installment'] },
       });
-      expect(filter['settlement.status'].$nin).toEqual(
-        expect.arrayContaining(['cancelled', 'refunded', 'failed']),
-      );
+      expect(filter).not.toHaveProperty('eligibility.graduatingWithinYear');
     });
   });
 
@@ -492,6 +553,36 @@ describe('POST /api/graduation-plan-drafts (REQ-103)', () => {
         advisor: ADVISOR_ID,
         status: 'draft',
       });
+    });
+
+    // The first lookup is the advisor's own draft; the second (with $or) is an accepted plan of anyone, or this
+    // advisor's own submitted plan.
+    const blockedBy = (plan) =>
+      GraduationPlan.findOne.mockImplementation((filter) => chain(filter.$or ? plan : null));
+
+    it('409 when this advisor already submitted a plan for the student', async () => {
+      blockedBy({ _id: PLAN_ID, status: 'submitted' });
+      const res = await create(validTerms);
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('You already submitted a graduation plan for this student');
+      expect(GraduationPlan.create).not.toHaveBeenCalled();
+    });
+
+    it('409 when any advisor already has an accepted plan for the student', async () => {
+      blockedBy({ _id: PLAN_ID, status: 'accepted' });
+      const res = await create(validTerms);
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('A graduation plan for this student was already accepted');
+      expect(GraduationPlan.create).not.toHaveBeenCalled();
+    });
+
+    it('does not let a draft or a submitted plan of another advisor block: only accepted, or own submitted, do', async () => {
+      await create(validTerms);
+      expect(GraduationPlan.findOne).toHaveBeenCalledWith({
+        student: STUDENT_ID,
+        $or: [{ status: 'accepted' }, { advisor: ADVISOR_ID, status: 'submitted' }],
+      });
+      expect(GraduationPlan.create).toHaveBeenCalledTimes(1);
     });
 
     it('409 when two requests at the same moment reach the unique draft index', async () => {

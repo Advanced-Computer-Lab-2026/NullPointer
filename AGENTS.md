@@ -22,6 +22,7 @@ Database: `docs/schema.md`. UI: `docs/UI_GUIDE.md`.
 - A change a user must hear about calls `notifyEvent('<event.key>', { users, actor, requestId, ... })` AFTER it is saved and outside any transaction. Events live in `config/notificationEvents.js`; ask the Scrum Master for a new one.
 - Never write `workflowStatus` or `blockingStep` by hand. Add one rule file in `services/workflowRules/` for your area and call `recomputeWorkflowState(studentId)` after your action.
 - Lists use `parsePage()` and `paginate()` from `utils/pagination.js` and reply `{ items, meta: { page, limit, total, pages } }`.
+- Bachelor term (REQ-060): anything that adds a course to a student's term or counts its hours calls `bachelorTermOf()` (`services/bachelorTerm.js`). In that term the schedule holds only the bachelor project and its approved courses. Rule: `docs/schema.md`, decision 22.
 - Constants and statuses come from `server/src/config/constants.js`; never repeat the strings. Do not edit the Sprint 2 block there; ask.
 - Usage and test snippets for all of these helpers: `docs/SERVER_HELPERS.md`.
 - Every endpoint gets a Vitest test in `server/tests/`.

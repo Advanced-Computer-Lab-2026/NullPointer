@@ -10,6 +10,7 @@ import {
   ADVISING_WORKFLOW_STATUSES,
   BLOCKING_STEPS,
   SLOT_TYPE_VALUES,
+  SCHEDULE_ACTIVITY_ACTIONS,
 } from '../config/constants.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { pendingSlotChangeBlockers } from './slotChangeRequest.service.js';
@@ -17,11 +18,19 @@ import { isAdvisingOpen, PREFERENCES_DISCLAIMER } from './preference.service.js'
 import { toSessions, buildWeeklyCalendar, summarizeCourses } from './schedule.service.js';
 import { getCourseHours, sessionPlan } from './scheduleTemplateRules.js';
 import { extraHoursProcessingBlockers } from './extraHours.service.js';
+import { recordScheduleActivity } from './scheduleActivity.service.js';
+import {
+  bachelorAddProblem,
+  bachelorTermIssues,
+  bachelorTermOf,
+  isOutsideProject,
+} from './bachelorTerm.js';
 import {
   creditHourBlockers,
   mandatoryCandidatesFor,
   mandatoryCourseIssues,
   mandatoryFirstProblem,
+  missingMandatoryCourses,
 } from './advisingCourses.service.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
@@ -263,7 +272,9 @@ async function offeringsFor(term, entries = [], student = null) {
   }).lean();
   const courses = await Course.find({ _id: { $in: offerings.map((o) => o.course) } }).lean();
   const mandatory = student ? (await mandatoryCandidatesFor(student, term)).candidates : [];
-  return { offeringsById: byId(offerings), coursesById: byId(courses), mandatory };
+  // REQ-060: the student's bachelor term (null for a normal term), docs/schema.md "Bachelor term"
+  const bachelor = student ? await bachelorTermOf(student._id, term) : null;
+  return { offeringsById: byId(offerings), coursesById: byId(courses), mandatory, bachelor };
 }
 
 const slotView = (slot) => ({
@@ -278,7 +289,7 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
-function presentDraft(student, term, schedule, { offeringsById, coursesById, mandatory, blockers }) {
+function presentDraft(student, term, schedule, { offeringsById, coursesById, mandatory, bachelor, blockers }) {
   const sessions = toSessions(schedule, offeringsById, coursesById);
   const catalogue = [...offeringsById.values()]
     .filter((o) => o.isPublished && idOf(o.term) === idOf(term))
@@ -317,7 +328,7 @@ function presentDraft(student, term, schedule, { offeringsById, coursesById, man
     registered: summarizeCourses(sessions),
     offerings: catalogue,
     // REQ-080/081: what still blocks marking the draft ready, or processing the reviewed schedule
-    readiness: readinessOf(schedule, term, { offeringsById, coursesById, mandatory, blockers }),
+    readiness: readinessOf(schedule, term, { offeringsById, coursesById, mandatory, bachelor, blockers }),
   };
 }
 
@@ -384,6 +395,9 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
     extra.forEach((o) => catalogue.offeringsById.set(idOf(o), o));
   }
   const entries = toEntries(picks, term, catalogue);
+  // REQ-060: in the bachelor term only the bachelor project's approved courses can be added
+  const outsideProject = bachelorAddProblem(catalogue.bachelor, schedule.entries, entries);
+  if (outsideProject) throw ApiError.badRequest(outsideProject, [{ path: 'entries', message: outsideProject }]);
   // REQ-063: mandatory courses are chosen before the other courses
   const notFirst = mandatoryFirstProblem(schedule, term, entries, catalogue);
   if (notFirst) throw ApiError.badRequest(notFirst, [{ path: 'entries', message: notFirst }]);
@@ -483,7 +497,8 @@ export function slotCountIssues(code, course, offering, picks) {
 
 /** The blocking issues of a draft: [{ code, message }]. An empty list means it can be marked ready. */
 // `mandatory` (the student's mandatory courses, REQ-061/063) is optional: without it they are not checked.
-export function validateDraft(schedule, term, { offeringsById, coursesById, mandatory = [] }) {
+// `bachelor` (REQ-060, bachelorTermOf()) is optional too: in the bachelor term only the project's courses may be in it.
+export function validateDraft(schedule, term, { offeringsById, coursesById, mandatory = [], bachelor = null }) {
   const issues = [];
   const entries = schedule.entries ?? [];
   if (!entries.length) {
@@ -519,7 +534,22 @@ export function validateDraft(schedule, term, { offeringsById, coursesById, mand
       issues.push({ code: 'CLASH', message: `Clash on ${day.day}: ${names}` });
     }
   }
-  issues.push(...mandatoryCourseIssues(schedule, term, { offeringsById, coursesById, mandatory }));
+  issues.push(...bachelorTermIssues(bachelor, entries));
+  const catalogue = { offeringsById, coursesById, mandatory };
+  // mandatoryCourseIssues lists the left-out courses first, in the order of missingMandatoryCourses
+  const leftOut = missingMandatoryCourses(schedule, term, catalogue);
+  mandatoryCourseIssues(schedule, term, catalogue).forEach((issue, i) => {
+    // In the bachelor term a mandatory course can only be taken as one of the project's courses (REQ-060)
+    const code = issue.code === 'MANDATORY_LEFT_OUT' ? leftOut[i]?.courseCode : null;
+    if (code && isOutsideProject(bachelor, code)) {
+      issues.push({
+        ...issue,
+        message: `${code} is mandatory: in the bachelor term it can only be taken as one of the bachelor project's courses, so add it there or request its removal`,
+      });
+    } else {
+      issues.push(issue);
+    }
+  });
   return issues;
 }
 
@@ -633,6 +663,8 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   await recordWorkflow(student, ADVISING_SCHEDULE_STATUS.PROCESSED);
+  // REQ-123: the history entry is written after the save; it never throws, so it cannot undo the processing
+  await recordScheduleActivity({ schedule: saved, action: SCHEDULE_ACTIVITY_ACTIONS.PROCESSED, performedBy: viewer });
   return presentDraft(student, term, saved, {
     ...catalogue,
     blockers: await processingBlockers(saved, student, catalogue),

@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import GraduationPlan from '../src/models/GraduationPlan.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
+import Term from '../src/models/Term.js';
 import { ROLES, TERM_SEASONS } from '../src/config/constants.js';
 import {
   buildAcademicHistory,
@@ -15,6 +16,7 @@ import { createGraduationPlan } from '../src/services/graduationPlanSave.service
 import { remainingTerms, termLabel } from '../src/services/graduationPlanRules.js';
 import { allowedCreditHours } from '../src/services/creditRules.service.js';
 import { validateSeedCourses, courses as seed03Courses } from '../seeds/03-courses.seed.js';
+import { EXTRA_HOURS_STUDENTS } from '../seeds/18-graduation-plan-extra-hours.seed.js';
 import { evalCourses } from '../seeds/eval/curriculum.js';
 import {
   GRADUATION_PLAN_STUDENTS,
@@ -33,7 +35,8 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
-vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { findOne: vi.fn() } }));
+vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Term.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/services/termLookup.js', () => ({ findLatestTerm: vi.fn() }));
 vi.mock('../src/services/academicHistory.service.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -48,9 +51,16 @@ const advisor = { _id: ADVISOR_ID, role: ROLES.ADVISOR };
 
 const [LAILA, REEM, HOSSAM] = GRADUATION_PLAN_STUDENTS;
 
+// The seed updates a catalogue course that has a scenario code (ensureCourse by code), so a scenario course replaces it.
+// REQ-060: both catalogues have CSEN 6801 Bachelor Project, which the demo replaces with its all-season version.
+const scenarioCodes = new Set(SCENARIO_COURSES.map((c) => c.code.toLowerCase()));
+const withScenarios = (catalogue) => [
+  ...catalogue.filter((c) => !scenarioCodes.has(c.code.toLowerCase())),
+  ...SCENARIO_COURSES,
+];
 const CATALOGUES = [
-  ['evaluation curriculum', [...evalCourses, ...SCENARIO_COURSES]],
-  ['seed 03 catalogue', [...seed03Courses, ...SCENARIO_COURSES]],
+  ['evaluation curriculum', withScenarios(evalCourses)],
+  ['seed 03 catalogue', withScenarios(seed03Courses)],
 ];
 const [, EVAL_COURSES] = CATALOGUES[0];
 
@@ -101,7 +111,8 @@ beforeEach(() => {
   findLatestTerm.mockResolvedValue({ season: 'Winter', academicYear: '2027/2028' });
   GraduationPlan.findOne.mockReturnValue(chain(null));
   ExitExamRequest.findOne.mockReturnValue(chain(null));
-  ExtraHoursRequest.findOne.mockReturnValue(chain(null));
+  ExtraHoursRequest.find.mockReturnValue(chain([]));
+  Term.findOne.mockReturnValue(chain(null)); // no Term document for a plan term: no extra hours
   GraduationPlan.create.mockImplementation(async (doc) => ({ _id: id(0x701), ...doc }));
 });
 
@@ -536,9 +547,64 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
   });
 });
 
+describe('the extra hours demo (seed 18)', () => {
+  const [KARIM, DALIA, YARA] = EXTRA_HOURS_STUDENTS;
+  const counts = (request) =>
+    (request.status ?? 'approved') === 'approved' &&
+    ['paid', 'deferred_to_next_installment'].includes(request.settlement);
+
+  it('has four students: three in semester 7 and one in semester 5', () => {
+    expect(EXTRA_HOURS_STUDENTS.map((s) => [s.studentId, s.currentSemester])).toEqual([
+      ['67-30001', 7],
+      ['67-30002', 7],
+      ['67-30003', 5],
+      ['67-30004', 7],
+    ]);
+  });
+
+  it('67-30004 has a request that counts in each of the three plan terms', () => {
+    const omar = EXTRA_HOURS_STUDENTS.find((s) => s.studentId === '67-30004');
+    expect(omar.requests.map((r) => r.termIndex)).toEqual([0, 1, 2]);
+    expect(omar.requests.every(counts)).toBe(true);
+  });
+
+  it('67-30001 has two requests for the same term, one paid and one deferred, both approved', () => {
+    expect(KARIM.requests).toHaveLength(2);
+    expect(new Set(KARIM.requests.map((r) => r.termIndex)).size).toBe(1);
+    expect(KARIM.requests.map((r) => r.settlement)).toEqual(['paid', 'deferred_to_next_installment']);
+    expect(KARIM.requests.every(counts)).toBe(true);
+  });
+
+  it('67-30002 has one request that counts and two that do not (awaiting the payment choice, pending)', () => {
+    expect(DALIA.requests.filter(counts)).toHaveLength(1);
+    expect(DALIA.requests.filter((r) => !counts(r))).toHaveLength(2);
+    expect(DALIA.requests.some((r) => r.settlement === 'awaiting_payment_choice')).toBe(true);
+    expect(DALIA.requests.some((r) => r.status === 'pending')).toBe(true);
+  });
+
+  it('67-30003 has two requests that count, for two different terms', () => {
+    expect(YARA.requests.every(counts)).toBe(true);
+    expect(new Set(YARA.requests.map((r) => r.termIndex)).size).toBe(2);
+  });
+
+  it('every request is for one of the 3 plan terms', () => {
+    for (const student of EXTRA_HOURS_STUDENTS) {
+      for (const request of student.requests) {
+        expect(request.termIndex).toBeGreaterThanOrEqual(0);
+        expect(request.termIndex).toBeLessThan(3);
+      }
+    }
+  });
+});
+
 describe('the scenario courses', () => {
   it('are valid catalogue courses with codes that do not clash with either catalogue', () => {
     expect(() => validateSeedCourses(SCENARIO_COURSES)).not.toThrow();
+    // only the bachelor project (REQ-060) is in both: the scenario version replaces the catalogue one
+    for (const catalogue of [evalCourses, seed03Courses]) {
+      const shared = SCENARIO_COURSES.filter((c) => catalogue.some((k) => k.code.toLowerCase() === c.code.toLowerCase()));
+      expect(shared.map((c) => c.code)).toEqual(['CSEN 6801']);
+    }
     for (const [, courses] of CATALOGUES) {
       const codes = courses.map((c) => c.code.toLowerCase());
       expect(new Set(codes).size).toBe(codes.length);

@@ -32,6 +32,16 @@ export const getDraftGraduationPlan = (studentId) =>
     .get(`/graduation-plans/draft/${encodeURIComponent(studentId)}`)
     .then((res) => res.data.data.plan);
 
+// POST /api/graduation-plan-submits { studentId, terms, coveredByExitExam } -> the submitted plan (REQ-107)
+// Submits the plan on the screen, with or without a saved draft: the draft (if any) becomes the submitted plan with
+// these terms, otherwise the submitted plan is created. Send the full list of terms. The server checks the whole plan
+// (every remaining course in a term, seasons, prerequisites, credit-hour limits) and answers 400 with every problem,
+// or 409 when an accepted plan exists or this advisor already submitted one.
+export const submitGraduationPlan = (studentId, terms, coveredByExitExam = false) =>
+  http
+    .post('/graduation-plan-submits', { studentId, terms, coveredByExitExam })
+    .then((res) => res.data.data);
+
 // PATCH /api/graduation-plan-updates/:id { terms } -> { plan, changed } (REQ-104)
 // Replaces all the terms of a draft when something is new. `changed` is false when the same courses are in the same
 // terms: nothing was saved. Like creating, courses may stay unassigned; the other checks (seasons, prerequisites,

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
@@ -9,12 +9,18 @@ import Offering from '../src/models/Offering.js';
 import Term from '../src/models/Term.js';
 import RevokedToken from '../src/models/RevokedToken.js';
 import { signToken } from '../src/utils/jwt.js';
+import { bachelorTermOf } from '../src/services/bachelorTerm.js';
 import {
   computeEligibleCourses,
   getEligibleCourses as getEligibleCoursesService,
 } from '../src/services/eligibleCourses.service.js';
 
 // The models are mocked so these tests need no database.
+// REQ-060: no student here has a bachelor term (bachelorTerm.js reads BachelorProject, which is not mocked)
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
@@ -480,5 +486,45 @@ describe('getEligibleCourses service called directly (its own role check, behind
     const result = await getEligibleCoursesService({ _id: id(3), role: 'coordinator' }, '64-10001');
     expect(Term.findOne).toHaveBeenCalled();
     expect(result.meta).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
+  });
+});
+
+// REQ-060: in the student's bachelor term only the bachelor project's approved courses are listed
+// (docs/schema.md, "Bachelor term"). CSEN 602 is eligible here (CSEN 601 is passed).
+describe('REQ-070 in the bachelor term (REQ-060)', () => {
+  const bachelorTerm = (approved) => ({
+    projectId: 'p1',
+    projectHours: 20,
+    courseCodes: ['CSEN 602'],
+    requestStatus: approved ? 'approved' : 'pending',
+    approved,
+    allowedCodes: approved ? ['CSEN 602'] : [],
+  });
+  beforeEach(() => {
+    Offering.find.mockReturnValue(
+      chain([offering('CSEN 601'), offering('CSEN 602', { n: 2 }), offering('CSEN 603', { n: 3 })]),
+    );
+  });
+  afterEach(() => bachelorTermOf.mockResolvedValue(null));
+
+  it('lists every eligible course and no bachelor note in a normal term', async () => {
+    const res = await get(advisor, URL);
+    expect(codesOf(res.body.data.items)).toEqual(['CSEN 602', 'CSEN 603']);
+    expect(res.body.data.bachelorTerm).toBeNull();
+  });
+
+  it('lists only the approved project courses, with a note saying why', async () => {
+    bachelorTermOf.mockResolvedValue(bachelorTerm(true));
+    const res = await get(advisor, URL);
+    expect(codesOf(res.body.data.items)).toEqual(['CSEN 602']);
+    expect(res.body.data.meta.total).toBe(1);
+    expect(res.body.data.bachelorTerm.message).toMatch(/bachelor term\. Only the bachelor project's courses/);
+  });
+
+  it('lists nothing while the project request waits for the Coordinator', async () => {
+    bachelorTermOf.mockResolvedValue(bachelorTerm(false));
+    const res = await get(advisor, URL);
+    expect(res.body.data.items).toEqual([]);
+    expect(res.body.data.bachelorTerm.message).toMatch(/once the Coordinator approves/);
   });
 });
