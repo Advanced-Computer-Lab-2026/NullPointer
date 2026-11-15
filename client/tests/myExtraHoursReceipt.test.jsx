@@ -177,6 +177,33 @@ describe('Receipt page (REQ-094)', () => {
     fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
     expect(await screen.findByRole('heading', { name: 'Payment receipt' })).toBeTruthy();
   });
+
+  it.each([404, 400])(
+    'says there is no document (%s) and offers payment history instead of a retry',
+    async (status) => {
+      getMyRecordDocument.mockRejectedValue({ response: { status, data: { message: 'x' } } });
+      listMyPaymentHistory.mockResolvedValue({
+        items: [],
+        meta: { page: 1, limit: 10, total: 0, pages: 0 },
+      });
+      renderAt(`/extra-hours-payments/${PAID_ID}`);
+
+      expect(await screen.findByRole('heading', { name: 'Document not found' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Go to payment history' }));
+      await waitFor(() => expect(listMyPaymentHistory).toHaveBeenCalled());
+    },
+  );
+});
+
+describe('PDF file name (REQ-094)', () => {
+  it('uses the name the server sends and falls back when there is none', async () => {
+    const { fileNameFromDisposition } = await vi.importActual('../src/api/myExtraHours');
+    expect(
+      fileNameFromDisposition('attachment; filename="receipt-WAL-3F9A1C2B7D4E.pdf"', 'receipt.pdf'),
+    ).toBe('receipt-WAL-3F9A1C2B7D4E.pdf');
+    expect(fileNameFromDisposition(undefined, 'receipt.pdf')).toBe('receipt.pdf');
+  });
 });
 
 describe('Opening a receipt or confirmation (REQ-094)', () => {

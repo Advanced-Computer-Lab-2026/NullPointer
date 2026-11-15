@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import PDFDocument from 'pdfkit';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
 import RevokedToken from '../src/models/RevokedToken.js';
@@ -302,5 +303,53 @@ describe('REQ-094 receipt PDF', () => {
       },
     });
     expect(second.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  // The PDF text is compressed, so the test records every string written to the page instead.
+  const writtenText = async (document) => {
+    const spy = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      await buildReceiptPdf(document);
+      return spy.mock.calls.map(([text]) => String(text)).join('\n');
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it('prints the payment method and transaction reference on a receipt', async () => {
+    const text = await writtenText(receipt);
+    expect(text).toContain('Payment receipt');
+    expect(text).toContain('Payment method');
+    expect(text).toContain('Card (online)');
+    expect(text).toContain('Transaction reference');
+    expect(text).toContain('pi_3Abc/123');
+    expect(text).toContain('EGP 2,400.00');
+    expect(text).not.toMatch(/not a payment receipt/i);
+  });
+
+  it('prints the installment, amount due and confirmation date on a confirmation, never as a receipt', async () => {
+    const text = await writtenText({
+      ...receipt,
+      kind: 'deferred_payment_confirmation',
+      title: 'Deferred-payment confirmation',
+      payment: null,
+      deferral: {
+        deferredChargeRef: 'DEF-0A1B2C3D4E5F',
+        installment: { label: 'Spring 2027 installment', dueDate: new Date('2027-02-01T00:00:00Z') },
+        amountDue: 2400,
+        confirmedAt: new Date('2026-11-10T09:30:00Z'),
+      },
+    });
+    expect(text).toContain('Deferred-payment confirmation');
+    expect(text).toContain('not a payment receipt');
+    expect(text).toContain('Spring 2027 installment');
+    expect(text).toContain('1 Feb 2027');
+    expect(text).toContain('Amount due');
+    expect(text).toContain('EGP 2,400.00');
+    expect(text).toContain('Confirmed on');
+    expect(text).toContain('10 Nov 2026');
+    expect(text).toContain('DEF-0A1B2C3D4E5F');
+    expect(text).not.toContain('Payment receipt');
+    expect(text).not.toMatch(/Amount paid|Transaction reference|Payment method/);
   });
 });
