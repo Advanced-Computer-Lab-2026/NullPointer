@@ -9,8 +9,13 @@ import { ApiError } from '../utils/ApiError.js';
 // A seat is one slot of one offering; an entry picked for week A or B still holds a single seat.
 const seatKey = (entry) => `${entry.offering}:${entry.slotId}`;
 
-/** The seats to take and to give back when the saved entries `before` are replaced by `after`. */
-export function seatChanges(before = [], after = []) {
+/**
+ * The seats to take and to give back when the saved entries `before` are replaced by `after`.
+ * `held` = whether `before` hold their seats (AdvisingSchedule.seatsHeld). A schedule saved before REQ-076 holds none:
+ * then every slot of `after` takes a seat and nothing is given back.
+ */
+export function seatChanges(before = [], after = [], held = true) {
+  if (!held) return seatChanges([], after);
   const unique = (entries) => new Map(entries.map((e) => [seatKey(e), e]));
   const old = unique(before);
   const next = unique(after);
@@ -58,6 +63,10 @@ function releaseSeat({ offering, slotId }, session) {
     { session },
   );
 }
+
+/** The entries whose seats can be given back: none when the schedule never took them (saved before REQ-076). */
+export const heldEntries = (schedule, entries = schedule?.entries ?? []) =>
+  schedule?.seatsHeld ? entries : [];
 
 /**
  * Gives back the removed seats, then takes the added ones. The first seat that cannot be taken

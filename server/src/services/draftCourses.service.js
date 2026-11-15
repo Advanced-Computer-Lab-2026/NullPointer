@@ -4,9 +4,11 @@ import Course from '../models/Course.js';
 import Offering from '../models/Offering.js';
 import { ApiError } from '../utils/ApiError.js';
 import { CODE_COLLATION, codeKey } from '../utils/courseCode.js';
+import { runInTransaction } from '../utils/transaction.js';
 import { ADVISING_SCHEDULE_STATUS } from '../config/constants.js';
 import { allowedCreditHours } from './creditRules.service.js';
-import { isAdvisingOpen } from './preference.service.js';
+import { applySeatChanges, heldEntries } from './advisingSeats.js';
+import { assertDraftEditable, canEditDraft } from './draftAccess.js';
 import { bachelorAddProblem, bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
 import { computeEligibleCourses } from './eligibleCourses.service.js';
 import {
@@ -29,15 +31,9 @@ const idOf = (value) => String(value?._id ?? value ?? '');
 const termLabel = (term) => `${term.season} ${term.academicYear}`;
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
-// A course is added or removed only in an open draft.
-function assertEditable(schedule, term) {
-  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
-    throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
-  }
-  if (!isAdvisingOpen(term)) {
-    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
-  }
-}
+// A course is added or removed only in a draft the viewer may edit: before the advising deadline, or a reopened
+// draft for the Coordinator after it (REQ-082, draftAccess.js).
+const assertEditable = (schedule, term, viewer) => assertDraftEditable(term, schedule, viewer);
 
 // What every check needs: the student's records and the term's published offerings (with their courses).
 async function termData(student, term) {
@@ -79,7 +75,7 @@ async function courseDetails(codes, offerings) {
 }
 
 // The answer of all three endpoints: the draft's non-mandatory courses and the eligible courses that can still be added.
-async function present({ student, term, schedule }) {
+async function present({ viewer, student, term, schedule }) {
   const [{ records, offerings, offeringsById, coursesById }, mandatory, bachelor] = await Promise.all([
     termData(student, term),
     mandatoryCandidatesFor(student, term),
@@ -127,7 +123,7 @@ async function present({ student, term, schedule }) {
   const missing = missingMandatoryCourses(schedule, term, { offeringsById, coursesById, mandatory: mandatory.candidates });
   return {
     term: { id: idOf(term), academicYear: term.academicYear, season: term.season },
-    isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
+    isEditable: canEditDraft(term, schedule, viewer), // REQ-082: the Coordinator may edit a reopened draft late
     courses,
     eligible,
     addBlockedReason: missing.length
@@ -139,7 +135,7 @@ async function present({ student, term, schedule }) {
 
 // GET: the draft's non-mandatory courses and what can be added.
 export async function getDraftCourses(viewer, studentId, { termId } = {}) {
-  return present(await scheduleContext(viewer, studentId, termId));
+  return present({ viewer, ...(await scheduleContext(viewer, studentId, termId)) });
 }
 
 // The hours of every course the draft holds, each counted once: slots picked, mandatory courses chosen, courses added.
@@ -162,7 +158,7 @@ async function selectedHoursOf(schedule, { offerings, candidates }) {
 export async function addCourseToDraft(viewer, studentId, { termId, courseCode }) {
   const context = await scheduleContext(viewer, studentId, termId);
   const { student, term, schedule } = context;
-  assertEditable(schedule, term);
+  assertEditable(schedule, term, viewer);
 
   const [data, mandatory, bachelor] = await Promise.all([
     termData(student, term),
@@ -233,14 +229,14 @@ export async function addCourseToDraft(viewer, studentId, { termId, courseCode }
     { returnDocument: 'after', timestamps: false },
   ).lean();
   if (!saved) throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
-  return present({ student, term, schedule: saved });
+  return present({ viewer, student, term, schedule: saved });
 }
 
 // DELETE (REQ-072): a non-mandatory course leaves the draft, with the slots picked for it. A mandatory course cannot be
 // removed here: it leaves only through an approved removal request (REQ-064 to 069).
 export async function removeCourseFromDraft(viewer, studentId, courseCode, { termId } = {}) {
   const { student, term, schedule } = await scheduleContext(viewer, studentId, termId);
-  assertEditable(schedule, term);
+  assertEditable(schedule, term, viewer);
 
   const mandatory = await mandatoryCandidatesFor(student, term);
   const key = codeKey(courseCode);
@@ -253,37 +249,43 @@ export async function removeCourseFromDraft(viewer, studentId, courseCode, { ter
   const codes = draftCourseCodes(schedule, mandatoryKeys);
   if (!codes.has(key)) throw ApiError.notFound(`${courseCode} is not in this draft`);
 
-  // One atomic update: the course leaves the added list and its slots leave the entries. The version changes, because the
-  // entries do: an editor that still has the old draft is told to reload when it saves.
-  // TODO(REQ-076): draft entries hold no seat yet. Once slot assignment takes a seat per entry (Offering.slots.assignedCount,
-  // schema decision 14), removing the course must give those seats back in the same runInTransaction(), never below 0,
-  // the way REQ-078 does.
-  const saved = await AdvisingSchedule.findOneAndUpdate(
-    { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT },
-    [
-      {
-        $set: {
-          addedCourses: {
-            $filter: {
-              input: { $ifNull: ['$addedCourses', []] },
-              as: 'added',
-              cond: { $ne: [{ $toLower: '$$added' }, { $literal: key }] },
+  // One transaction: the course leaves the added list, its slots leave the entries and every seat they held is given
+  // back (REQ-076/078, advisingSeats.js, never below 0). The filter repeats the draft's version, so the seats given back
+  // are exactly those of the entries read above; a draft saved meanwhile is refused and nothing changes. The version
+  // changes, because the entries do: an editor that still has the old draft is told to reload when it saves.
+  // a draft saved before REQ-076 holds no seats, so none is given back (heldEntries)
+  const released = heldEntries(schedule).filter((entry) => codeKey(entry.courseCode) === key);
+  const saved = await runInTransaction(async (session) => {
+    await applySeatChanges({ added: [], removed: released }, () => courseCode, session);
+    const updated = await AdvisingSchedule.findOneAndUpdate(
+      { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT, updatedAt: schedule.updatedAt },
+      [
+        {
+          $set: {
+            addedCourses: {
+              $filter: {
+                input: { $ifNull: ['$addedCourses', []] },
+                as: 'added',
+                cond: { $ne: [{ $toLower: '$$added' }, { $literal: key }] },
+              },
             },
-          },
-          entries: {
-            $filter: {
-              input: { $ifNull: ['$entries', []] },
-              as: 'entry',
-              cond: { $ne: [{ $toLower: '$$entry.courseCode' }, { $literal: key }] },
+            entries: {
+              $filter: {
+                input: { $ifNull: ['$entries', []] },
+                as: 'entry',
+                cond: { $ne: [{ $toLower: '$$entry.courseCode' }, { $literal: key }] },
+              },
             },
+            updatedBy: viewer._id,
+            updatedAt: '$$NOW',
           },
-          updatedBy: viewer._id,
-          updatedAt: '$$NOW',
         },
-      },
-    ],
-    { returnDocument: 'after', timestamps: false, updatePipeline: true },
-  ).lean();
-  if (!saved) throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
-  return present({ student, term, schedule: saved });
+      ],
+      { returnDocument: 'after', timestamps: false, updatePipeline: true, session },
+    ).lean();
+    // throwing here rolls the seats back too
+    if (!updated) throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
+    return updated;
+  });
+  return present({ viewer, student, term, schedule: saved });
 }

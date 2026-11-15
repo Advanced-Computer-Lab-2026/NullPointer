@@ -15,7 +15,9 @@ import { buildAcademicHistory, findViewableStudent } from './academicHistory.ser
 // A course is eligible when its offering is published in the term and:
 //   1. the student has not completed it (and is not taking it now),
 //   2. the student has passed all of its prerequisites,
-//   3. it is offered in the term's season.
+//   3. it is offered in the term's season,
+//   4. it belongs to the student's major (Course.majors uses the catalogue codes CSEN and DMET; humanities list both).
+// Courses of any semester are listed (a later semester's course too): the semester is shown, not used as a filter.
 // A course that passes these rules is listed even if it is a mandatory candidate (a failed or unattended course, REQ-061):
 // PM decision.
 
@@ -30,6 +32,16 @@ const slotView = (slot) => ({
   endTime: slot.endTime,
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
+
+/**
+ * True when the course is meant for the student's major. A course without majors, or a student whose major has no
+ * catalogue code, is not filtered out. REQ-079 repeats this check for the courses already in a draft.
+ */
+export function isForMajor(course, student) {
+  const catalogueMajor = MAJOR_TO_CATALOGUE[student?.major];
+  const majors = course?.majors ?? [];
+  return !catalogueMajor || !majors.length || majors.includes(catalogueMajor);
+}
 
 // Pure (no database): the eligible courses among the term's published offerings.
 export function computeEligibleCourses({ student, term, offerings, records }) {
@@ -48,6 +60,7 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
     .filter((o) => o.isPublished && o.course)
     .filter(({ course }) => {
       if (blocked.has(codeKey(course.code))) return false;
+      if (!isForMajor(course, student)) return false;
       if (!course.offeringSeasons?.includes(term.season)) return false;
       return (course.prerequisites ?? []).every((code) => passed.has(codeKey(code)));
     })

@@ -123,13 +123,14 @@ describe('REQ-071 the other courses of the draft and adding one', () => {
 
   it('adds the chosen eligible course, shows it at once and says to pick its slots', async () => {
     const user = userEvent.setup();
+    const onAdded = vi.fn();
     addDraftCourse.mockResolvedValue(
       courses({
         courses: [added(), added({ courseCode: 'CSEN 402', courseName: 'Networks' })],
         eligible: [eligible[1]],
       }),
     );
-    renderCard();
+    renderCard({ onAdded });
     await screen.findByText('CSEN 401');
     await chooseCourse(user, /CSEN 402/);
     await user.click(screen.getByRole('button', { name: 'Add course' }));
@@ -143,6 +144,7 @@ describe('REQ-071 the other courses of the draft and adding one', () => {
       added({ courseCode: 'CSEN 402', courseName: 'Networks' }),
     ]);
     expect(screen.getByRole('button', { name: 'Add course' }).disabled).toBe(true); // nothing chosen any more
+    expect(onAdded).toHaveBeenCalledTimes(1); // the editor then offers the course's slots (REQ-075)
   });
 
   it('cannot add before a course is chosen', async () => {
@@ -320,6 +322,7 @@ describe('the courses panel in the editor (REQ-073 with REQ-071)', () => {
     });
     const reason = 'Choose the mandatory courses first: CSEN 955. Include them or request their removal';
     const user = userEvent.setup();
+    const onCoursesChanged = vi.fn();
     getAdvisingCourses.mockResolvedValue({ ...mandatory(), mandatoryHours: 6, candidates: [candidate(false)] });
     saveMandatoryCourses.mockResolvedValue({ ...mandatory(), mandatoryHours: 6, candidates: [candidate(true)] });
     getDraftCourses
@@ -327,7 +330,7 @@ describe('the courses panel in the editor (REQ-073 with REQ-071)', () => {
       .mockResolvedValue(courses({ addBlockedReason: null }));
     render(
       <NotifyProvider>
-        <DraftCoursesPanel studentId={STUDENT_ID} termId={TERM_ID} editable dirty={false} entries={[]} offerings={[]} onDraftChanged={onDraftChanged} />
+        <DraftCoursesPanel studentId={STUDENT_ID} termId={TERM_ID} editable dirty={false} entries={[]} offerings={[]} onDraftChanged={onDraftChanged} onCoursesChanged={onCoursesChanged} />
       </NotifyProvider>,
     );
     expect(await screen.findByText(reason)).toBeTruthy();
@@ -338,6 +341,7 @@ describe('the courses panel in the editor (REQ-073 with REQ-071)', () => {
 
     await waitFor(() => expect(screen.queryByText(reason)).toBeNull());
     expect(getDraftCourses).toHaveBeenCalledTimes(2);
+    expect(onCoursesChanged).toHaveBeenCalledTimes(1); // the editor lists the chosen courses again (REQ-075)
     expect(screen.getByRole('combobox', { name: 'Add an eligible course' }).disabled).toBe(false);
     await user.click(screen.getByRole('combobox', { name: 'Add an eligible course' }));
     expect(await screen.findByRole('option', { name: /CSEN 402/ })).toBeTruthy();

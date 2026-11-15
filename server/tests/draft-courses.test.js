@@ -27,7 +27,9 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({
 vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({ default: { find: vi.fn() } }));
-vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn(), updateOne: vi.fn() } }));
+// REQ-072 gives the seats back inside runInTransaction(): run the function without a database session
+vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -87,7 +89,7 @@ const course = (code, hours = 6, name = `${code} name`) => ({
   name,
   creditHours: hours,
   type: 'core',
-  majors: ['CS'],
+  majors: ['CSEN'], // the catalogue code of the student's major CS (MAJOR_TO_CATALOGUE)
   offeringSeasons: ['Winter'],
   prerequisites: [],
   recommendedSemesters: [],
@@ -121,6 +123,7 @@ const draft = (overrides = {}) => ({
   entries: [],
   mandatoryCourses: ['CSEN 301'], // the mandatory course is chosen
   addedCourses: [],
+  seatsHeld: true, // saved by REQ-076 code: every entry holds its seat
   updatedAt: new Date('2026-11-09T10:00:00Z'),
   ...overrides,
 });
@@ -132,6 +135,7 @@ beforeEach(() => {
   Student.findOne.mockReturnValue(chain(ahmed()));
   AcademicRecord.find.mockReturnValue(chain(records));
   Offering.find.mockReturnValue(chain(COURSES.map(offering)));
+  Offering.updateOne.mockResolvedValue({ modifiedCount: 1 });
   Course.find.mockReturnValue(chain([]));
   MandatoryRemovalRequest.find.mockReturnValue(chain([]));
   ExtraHoursRequest.find.mockReturnValue(chain([]));
@@ -419,16 +423,42 @@ describe('REQ-072 remove a non-mandatory course', () => {
     const res = await remove('CSEN 402');
     expect(res.status).toBe(200);
     const [filter, pipeline, options] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
-    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft' });
+    // the version the seats were read from: a draft saved meanwhile is refused (REQ-076/078)
+    expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: draft().updatedAt });
     const $set = pipeline[0].$set;
     expect($set.addedCourses.$filter.cond).toEqual({ $ne: [{ $toLower: '$$added' }, { $literal: 'csen 402' }] });
     expect($set.entries.$filter.cond).toEqual({ $ne: [{ $toLower: '$$entry.courseCode' }, { $literal: 'csen 402' }] });
     expect($set.updatedBy).toBe(ADVISOR_ID);
-    expect(options).toMatchObject({ timestamps: false, updatePipeline: true });
+    expect(options).toMatchObject({ timestamps: false, updatePipeline: true, session: null });
     // the draft the editor shows: its slots and its version changed
     expect(getDraft).toHaveBeenCalledWith(expect.objectContaining({ _id: ADVISOR_ID }), '64-10001', { termId: TERM_ID });
     expect(res.body.data.draft.schedule.version).toBe('2026-11-10T10:00:00.000Z');
     expect(codesOf(res)).toEqual(['MATH 301']);
+  });
+
+  it('gives back the seat of every slot of the course, never below 0, in the same transaction (REQ-076/078)', async () => {
+    expect((await remove('CSEN 402')).status).toBe(200);
+    expect(Offering.updateOne.mock.calls).toEqual([
+      [
+        { _id: 'o-CSEN 402', slots: { $elemMatch: { _id: 's-CSEN 402', assignedCount: { $gt: 0 } } } },
+        { $inc: { 'slots.$.assignedCount': -1 } },
+        { session: null },
+      ],
+    ]);
+  });
+
+  it('gives back no seat from a draft saved before REQ-076 (it holds none)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      chain(draft({ addedCourses: ['CSEN 402'], entries: [slot('CSEN 402')], seatsHeld: undefined })),
+    );
+    expect((await remove('CSEN 402')).status).toBe(200);
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('gives back no seat for a course without slots', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(chain(draft({ addedCourses: ['CSEN 402'] })));
+    expect((await remove('CSEN 402')).status).toBe(200);
+    expect(Offering.updateOne).not.toHaveBeenCalled();
   });
 
   it('also removes a course whose slots were picked in the editor without adding it', async () => {
@@ -472,6 +502,21 @@ describe('REQ-072 remove a non-mandatory course', () => {
   it('answers 409 when the draft changed status meanwhile', async () => {
     AdvisingSchedule.findOneAndUpdate.mockReturnValue(chain(null));
     expect((await remove('CSEN 402')).status).toBe(409);
+  });
+
+  it('after the deadline, the Coordinator can still remove a course from a reopened draft; the advisor cannot (REQ-082)', async () => {
+    const reopened = draft({
+      addedCourses: ['CSEN 402'],
+      entries: [slot('CSEN 402')],
+      reopenedAt: new Date('2026-11-12T10:00:00Z'),
+    });
+    AdvisingSchedule.findOne.mockReturnValue(chain(reopened));
+    findOpenAdvisingTerm.mockResolvedValue(closedTerm);
+    const late = await remove('CSEN 402');
+    expect(late.status).toBe(403);
+    expect(late.body.message).toBe('After the advising deadline, only the Coordinator can edit a reopened schedule');
+    expect((await remove('CSEN 402', coordinator())).status).toBe(200);
+    expect(Offering.updateOne).toHaveBeenCalledTimes(1); // the seat of its one slot
   });
 
   it('validates the params and the query (400)', async () => {

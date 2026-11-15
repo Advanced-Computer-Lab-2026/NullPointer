@@ -53,6 +53,10 @@ const advisingScheduleSchema = new mongoose.Schema(
     processedAt: { type: Date },
     // REQ-082: 1 for a new schedule, +1 every time a processed schedule is reopened (docs/schema.md)
     version: { type: Number, default: 1, min: 1 },
+    // REQ-076: true once every slot in `entries` holds its seat (Offering.slots.assignedCount). Missing on schedules
+    // saved before REQ-076: their entries hold no seat, so nothing is given back for them (advisingSeats.js).
+    // No default on purpose: a missing value must stay readable as "saved before REQ-076".
+    seatsHeld: { type: Boolean },
     // REQ-082: the latest reopening (shown in the editor) and every reopening with its reason, oldest first
     reopenedBy: { type: ObjectId, ref: 'User' },
     reopenedAt: { type: Date },

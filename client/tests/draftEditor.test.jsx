@@ -66,6 +66,7 @@ const draft = (entries = [], overrides = {}) => ({
   schedule: {
     status: 'draft',
     isEditable: true,
+    chosenCourses: ['CSEN 301'], // REQ-071/075: the courses that get slots
     entries,
     version: VERSION,
     updatedAt: VERSION,
@@ -97,6 +98,42 @@ const renderPage = () =>
   );
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('REQ-071/075 only the courses of the draft get slots', () => {
+  const withMath = (overrides) => {
+    const data = draft([], overrides);
+    data.offerings.push({
+      id: 'o2',
+      code: 'MATH 301',
+      name: 'Numerical Analysis',
+      creditHours: 4,
+      instructors: [],
+      slots: [slot('m1', 'lecture', 1, 'Tuesday', '08:15', '09:45')],
+    });
+    return data;
+  };
+
+  it('lists only the chosen courses, not every published course of the term', async () => {
+    getDraft.mockResolvedValue(withMath());
+    renderPage();
+    expect(await screen.findByText(LECTURE_1_LABEL)).toBeTruthy();
+    expect(screen.queryByText('Numerical Analysis')).toBeNull();
+  });
+
+  it('says how to get a course into the draft when none is chosen yet', async () => {
+    getDraft.mockResolvedValue(withMath({ chosenCourses: [] }));
+    renderPage();
+    expect(await screen.findByText('No courses in this draft yet')).toBeTruthy();
+    expect(screen.queryByText(LECTURE_1_LABEL)).toBeNull();
+  });
+
+  it('still lists a course whose slots the saved draft holds', async () => {
+    getDraft.mockResolvedValue(withMath({ chosenCourses: [], entries: picked }));
+    renderPage();
+    expect(await screen.findByText('Data Structures')).toBeTruthy();
+    expect(screen.queryByText('Numerical Analysis')).toBeNull();
+  });
+});
 
 describe('REQ-074 draft editor page', () => {
   it('picks a slot, shows unsaved changes and saves with the loaded version', async () => {
@@ -196,6 +233,32 @@ describe('REQ-075/076/077/078 slots and seats', () => {
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
   });
 
+  it('keeps week A or B when an every-other-week slot is changed (REQ-077)', async () => {
+    const weekA = [{ offeringId: 'o1', slotId: 's1', week: 'A' }];
+    getDraft.mockResolvedValue(draft(weekA));
+    getOfferingSlots.mockResolvedValue({
+      offering: { id: 'o1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 },
+      needs: null,
+      slots: [
+        { ...LECTURE_1, isFull: false, isAssigned: true, week: 'A' },
+        { ...LECTURE_2, isFull: false, isAssigned: false, week: null },
+      ],
+    });
+    saveDraft.mockResolvedValue(draft([{ offeringId: 'o1', slotId: 's2', week: 'A' }]));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Switch to this' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() =>
+      expect(saveDraft).toHaveBeenCalledWith('64-10001', {
+        termId: TERM_ID,
+        entries: [{ offeringId: 'o1', slotId: 's2', week: 'A' }],
+        version: VERSION,
+      }),
+    );
+  });
+
   it('changes an assigned slot to another one of the same type (REQ-077)', async () => {
     getDraft.mockResolvedValue(draft(picked));
     getOfferingSlots.mockResolvedValue({
@@ -224,12 +287,28 @@ describe('REQ-075/076/077/078 slots and seats', () => {
     );
   });
 
-  it('removes an assigned slot (REQ-078)', async () => {
+  it('removes an assigned slot after a confirmation that its seat is given back (REQ-078)', async () => {
     getDraft.mockResolvedValue(draft(picked));
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Remove CSEN 301 Lecture 1' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Remove CSEN 301 lecture 1?')).toBeTruthy();
+    expect(within(dialog).getByText(/its seat is given back/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(screen.getByText(/Nothing assigned yet/)).toBeTruthy();
+  });
+
+  it('keeps the slot when the removal is cancelled', async () => {
+    getDraft.mockResolvedValue(draft(picked));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove its slots' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Remove the slots of CSEN 301?')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.queryByText(/Nothing assigned yet/)).toBeNull();
   });
 });
 

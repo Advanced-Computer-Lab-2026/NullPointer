@@ -195,7 +195,7 @@ A standard (normal student) schedule takes its classes from the group's `Schedul
 lists them in `entries`. Classes held every other week are marked Week A or Week B. Terms, courses, offerings, schedule templates and schedules are all read through their models,
 only in `scheduleLookup.js`. Advising schedules built by staff live in `AdvisingSchedule` (see below).
 
-## Advising schedules (REQ-062/074/080/081)
+## Advising schedules (REQ-062/074/075-082)
 
 | Method and URL | Who | What it does |
 | --- | --- | --- |
@@ -205,23 +205,33 @@ only in `scheduleLookup.js`. Advising schedules built by staff live in `Advising
 | `PUT /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Save the picked slots, even if the draft is still incomplete; send back the `termId` and `version` you loaded (`version` is required) (REQ-074). |
 | `POST /api/advising-schedules/students/:studentId/draft/ready` | Advisor, coordinator | Mark the saved draft Ready for Student Review once it is complete and valid; the student can then see it, read-only; send the `termId` and `version` you loaded (REQ-080). |
 | `POST /api/advising-schedules/students/:studentId/draft/process` | Advisor, coordinator | Process a schedule that is Ready for Student Review; it becomes final and the student can download it as a PDF; send the `termId` and `version` you loaded (REQ-081). |
+| `GET /api/advising-schedules/students/:studentId/draft/offerings/:offeringId` | Advisor, coordinator | One course of the draft's term with every lecture, tutorial and lab slot, its seats left and whether the draft holds it (REQ-075). |
+| `GET /api/advising-schedules/students/:studentId/draft/validation` | Advisor, coordinator | Every validation issue of the saved schedule, checked now: `{ canMarkReady, canProcess, issues, checkedAt }` (REQ-079). |
+| `POST /api/advising-schedules/students/:studentId/draft/reopen` | Advisor, coordinator | Reopen a processed schedule with a reason (5 to 500 characters) and the `version` you loaded; before the deadline the assigned Advisor or the Coordinator, after it only the Coordinator (REQ-082). |
 
 Advisors work only on the advising students assigned to them; coordinators on any advising student; administrators and
 students are refused. There is one advising schedule per student per term (unique index), so two drafts can never be
 created. Saving checks that every slot belongs to a published offering of the term and is listed once, and takes the
 course code and slot type from the database. It is atomic and only succeeds if nobody saved the draft since it was
-opened (`409` otherwise). Saving does not take seats yet: capacity, clashes and completeness are checked when slots are
-assigned (REQ-076/077/078) and before processing (REQ-079). Only a `draft` can be edited.
-**Open seat dependency:** REQ-048 slot-change approval already moves one seat (takes the replacement's, gives back the
-current slot's), so REQ-076/077/078 must make every entry hold exactly 1 seat by Ready for Student Review. Until then,
-approval can return 409 or give back another student's seat. See `docs/schema.md`, decision 14.
+opened (`409` otherwise). Only a `draft` can be edited (after the deadline: a reopened one, by the Coordinator,
+`draftAccess.js`). Slots are saved only for a **chosen course** of the draft: a mandatory course chosen in REQ-063, a
+course added in REQ-071, or a course the saved draft already holds (`400` otherwise); the editor lists only these courses
+(`schedule.chosenCourses`). Overlapping slots are refused (`400`).
+**Seats (REQ-076/077/078):** every save takes a seat in each new slot and gives back the seat of each removed one, in one
+transaction with the new entries (`advisingSeats.js`; a full slot is a `409` and nothing is saved). Removing a course
+(REQ-072) and approving a mandatory-course removal (REQ-069) give back the seats of its slots the same way. A schedule
+holds its seats once `seatsHeld` is true; one saved before REQ-076 holds none, so its first save (or Ready for Student
+Review) takes them all and gives none back. `server/scripts/hold-advising-seats.js` takes the seats of old Ready and
+Processed schedules once (dry run first; read its header before using it). REQ-048 slot-change approval moves the held seat.
 
 REQ-080 marks a draft `ready_for_review` only when it has at least one course, exactly the lecture, tutorial and lab
 sessions each picked course needs, only published offerings of the term, and no timetable clash (week A and week B
 sessions never clash). The sessions a course needs come from its hours through `sessionPlan()` (REQ-028,
 `scheduleTemplateRules.js`): 2 hours = 1 weekly session, and a leftover odd hour = 1 session every other week
-(week A or B). Too many or too few sessions of a kind block it. Mandatory courses and credit-hour limits
-(REQ-063/073) and seats (REQ-076) are added by their REQs. The draft returned by `GET .../draft` includes `readiness: { canMarkReady, issues }`, so the
+(week A or B). Too many or too few sessions of a kind block it, and so does every other validation issue of REQ-079:
+missing mandatory courses, prerequisites not passed, a course already passed, not of the student's major or not offered in
+the term's season, capacity, and hours above the allowance plus the approved extra hours (`CREDIT_HOURS_OVER`). Open
+extra-hours requests and pending slot-change requests only block processing (REQ-081). The draft returned by `GET .../draft` includes `readiness: { canMarkReady, canProcess, issues }`, so the
 editor lists what still blocks it. The change is atomic and refused if the draft was saved since it was opened.
 From then on the student sees the schedule on **My schedule** (REQ-031/032/033), never while it is a draft;
 advisors and coordinators also see drafts on **Student schedules**. `scheduleLookup.js` reads both `Schedule`
@@ -260,8 +270,9 @@ schedule (`AdvisingSchedule.mandatoryCourses`, the source of truth); `entries[].
 Choosing them does not change the editor's `version`, so an unsaved slot selection is never made outdated. The hours summary
 (REQ-073) is calculated in the editor (`utils/creditHours.js`) from the server's allowance and what is picked right now.
 The allowance is `allowedCreditHours()` of REQ-059 (`creditRules.service.js`); it is `null` for semesters without one.
-Processing (REQ-081) is blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code `CREDIT_HOURS_OVER`) while the
-schedule's hours are above the allowance plus the student's approved extra hours (REQ-063). Demo data:
+Marking ready (REQ-080) and processing (REQ-081) are blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code
+`CREDIT_HOURS_OVER`) while the schedule's hours are above the allowance plus the student's approved extra hours (REQ-063);
+the draft's validation list (REQ-079) shows it from the draft stage. Demo data:
 `seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
 seed (`npm run seed:eval`, `mandatoryRemovals` in `seeds/eval/data.js`) has one in every state: pending for Nour Ibrahim (DMET 603,
 chosen as mandatory in her draft, the one to approve) and Farida Samir (MATH 203, the one to reject), rejected for Ahmed Hassan, approved
@@ -723,8 +734,9 @@ normal students only.
 An advisor or coordinator sees the courses an advising student can take in a term. A course is listed when its offering is
 published in the term and: the student has not completed it (a
 failed course passed in a makeup counts as completed) and is not taking it now; the student has passed every
-prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); and the term's season
-is in the course's `offeringSeasons`. A course that passes these rules is listed even if it is a mandatory candidate
+prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); the course belongs to
+the student's major (`Course.majors` holds the catalogue code, CS -> `CSEN`, `MAJOR_TO_CATALOGUE`; humanities list both);
+and the term's season is in the course's `offeringSeasons`. Courses of any semester are listed, later ones too. A course that passes these rules is listed even if it is a mandatory candidate
 (a failed or unattended course, REQ-061): PM decision. Any advisor or coordinator can read any advising student (the
 student lookup is the one REQ-061 uses). Read only: nothing is written, so there is no transaction, notification or workflow change.
 The semester progression is information only (`recommendedSemester` and `recommendedSemesters` are returned, not
@@ -840,7 +852,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Swap requests | 035-039 | Youssef Rafik | `swap-requests.routes.js` (`/api/swap-requests`) | `swapRequest.controller.js`, `swapRequest.service.js`, `SwapRequest.js`, `swapRequest.validation.js` (middleware), `workflowRules/swap.rule.js` | `api/swapRequests.js`, `pages/swapRequests/`, `areas/swapRequests.jsx`, `utils/swapSessions.js` |
 | Slot change, student | 040-042 | Youssef Rafik | `slot-change-requests.routes.js` (`/api/slot-change-requests`) | `slotChangeRequest.controller.js`, `slotChangeRequest.service.js`, `SlotChangeRequest.js` | `api/slotChangeRequests.js`, `pages/slotChangeRequests/` |
 | Slot change, staff | 043-048 | Aly | `slot-change-reviews.routes.js` (`/api/slot-change-reviews`) | `slotChangeReview.controller.js`, `slotChangeReview.service.js` (same model) | `api/slotChangeReviews.js`, `pages/slotChangeReviews/` |
-| Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-slots.routes.js` (`/api/advising-slots`); reopen is added to `advising-schedules.routes.js` | `advisingSlots.service.js`, `advisingValidation.service.js` (keeps the `BACHELOR_TERM` issues, schema decision 22), `advisingSchedule.service.js` (existing) | `components/draft/SlotPicker.jsx`, `ValidationIssuesPanel.jsx`; he owns `DraftEditorPage.jsx` |
+| Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-schedules.routes.js` (existing: `.../draft/offerings/:offeringId`, `.../draft/validation`, `.../draft/reopen`) | `advisingSchedule.service.js` (existing; keeps the `BACHELOR_TERM` issues, schema decision 22), `advisingSeats.js` (seats), `draftValidation.js` (REQ-079 checks), `draftAccess.js` (who may edit a draft), `workflowRules/reopened.rule.js`, `scripts/hold-advising-seats.js` | `pages/advisingSchedules/SlotPickerDialog.jsx`, the validation card in `DraftEditorPage.jsx`; he owns `DraftEditorPage.jsx` |
 | Draft courses, mandatory courses, hours | 063, 071-073 | Abdelrahman Ossama | `advising-courses.routes.js` (`/api/advising-courses`) | `advisingCourses.service.js`, `draftCourses.service.js`, `draftCourseIssues.js` (REQ-071 follows the bachelor term through `bachelorAddProblem`, schema decision 22) | `components/draft/MandatoryCoursesPanel.jsx`, `CreditHoursSummary.jsx`, `AddedCoursesCard.jsx`, `DraftCoursesPanel.jsx` |
 | Eligible courses | 070 | Zeiad | `eligible-courses.routes.js` (`/api/eligible-courses`) | `eligibleCourses.service.js` | `components/draft/EligibleCoursesPanel.jsx` |
 | Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `mandatoryRemovalList.service.js`, `mandatoryRemovalReview.service.js`, `mandatoryRemovalReview.controller.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |

@@ -10,6 +10,8 @@ import MandatoryCoursesPanel from './MandatoryCoursesPanel';
 // `draftVersion`: the saved draft's version. When it changes (the draft was saved) the other courses load again, so a course
 // whose slots were just picked and saved shows in the list and leaves the "add" choices.
 // `onDraftChanged(draft)` is called with the draft (as getDraft answers) when removing a course changed its slots and version.
+// `onCoursesChanged()` is called after the mandatory courses are saved or a course is added: the editor then lists the
+// draft's courses again, because only those get slots (REQ-071/075).
 export default function DraftCoursesPanel({
   studentId,
   termId,
@@ -19,11 +21,15 @@ export default function DraftCoursesPanel({
   offerings = [],
   draftVersion = null,
   onDraftChanged,
+  onCoursesChanged,
 }) {
   const [addedCourses, setAddedCourses] = useState([]);
   // saving the mandatory courses changes what the other courses card may offer (REQ-063): it loads again
   const [refreshKey, setRefreshKey] = useState(0);
-  const handleMandatorySaved = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const handleMandatorySaved = useCallback(() => {
+    setRefreshKey((key) => key + 1);
+    if (onCoursesChanged) onCoursesChanged();
+  }, [onCoursesChanged]);
   return (
     <Stack spacing={3}>
       <MandatoryCoursesPanel
@@ -45,6 +51,7 @@ export default function DraftCoursesPanel({
         refreshKey={`${refreshKey}:${draftVersion ?? ''}`}
         onLoaded={setAddedCourses}
         onDraftChanged={onDraftChanged}
+        onAdded={onCoursesChanged}
       />
     </Stack>
   );

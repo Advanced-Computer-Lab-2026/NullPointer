@@ -232,6 +232,7 @@ describe('REQ-062 create a draft (POST)', () => {
       term: TERM_ID,
       status: 'draft',
       entries: [],
+      seatsHeld: true,
       createdBy: ADVISOR_ID,
       updatedBy: ADVISOR_ID,
     });
@@ -377,13 +378,15 @@ const draft = (entries = [], status = 'draft') => ({
   term: TERM_ID,
   status,
   entries,
+  seatsHeld: true, // saved by REQ-076 code: every entry holds its seat
   updatedAt: UPDATED_AT,
 });
 const pick = (slotId, week = null) => ({ offeringId: OFFERING_ID, slotId, week });
 
 describe('REQ-074 continue editing a draft', () => {
   beforeEach(() => {
-    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    // CSEN 301 was added (REQ-071), so its slots can be picked (REQ-075)
+    AdvisingSchedule.findOne.mockReturnValue(lean({ ...draft(), addedCourses: ['CSEN 301'] }));
     Offering.find.mockReturnValue(lean([csen301]));
     Course.find.mockReturnValue(
       lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
@@ -598,7 +601,12 @@ describe('REQ-080 mark ready for review', () => {
     expect(res.status).toBe(200);
     const [filter, update] = AdvisingSchedule.findOneAndUpdate.mock.calls[0];
     expect(filter).toEqual({ _id: SCHEDULE_ID, status: 'draft', updatedAt: UPDATED_AT });
-    expect(update.$set).toEqual({ status: 'ready_for_review', updatedBy: ADVISOR_ID });
+    expect(update.$set).toEqual({
+      status: 'ready_for_review',
+      seatsHeld: true,
+      updatedBy: ADVISOR_ID,
+    });
+    expect(Offering.updateOne).not.toHaveBeenCalled(); // its seats were taken when it was saved
     expect(res.body.data.schedule).toMatchObject({ status: 'ready_for_review', isEditable: false });
   });
 
@@ -1032,7 +1040,7 @@ describe('REQ-076/077/078 assign, change and remove slots (seats)', () => {
   const seatCalls = () => Offering.updateOne.mock.calls;
 
   beforeEach(() => {
-    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    AdvisingSchedule.findOne.mockReturnValue(lean({ ...draft(), addedCourses: ['CSEN 301'] })); // added (REQ-071)
     Offering.find.mockReturnValue(lean([withSecondLecture]));
     Course.find.mockReturnValue(
       lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
@@ -1073,6 +1081,38 @@ describe('REQ-076/077/078 assign, change and remove slots (seats)', () => {
     expect(seatCalls()).toHaveLength(2);
     expect(seatCalls()[0][1]).toEqual({ $inc: { 'slots.$.assignedCount': -1 } });
     expect(seatCalls()[1][2].arrayFilters).toEqual([{ 'seat._id': LECTURE_2 }]);
+  });
+
+  it('a draft saved before REQ-076 takes a seat for every slot and gives none back', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean({ ...draft([saved(LECTURE, 'lecture'), saved(LAB, 'lab')]), seatsHeld: undefined }),
+    );
+    const res = await save([pick(LECTURE)]);
+    expect(res.status).toBe(200);
+    expect(seatCalls()).toHaveLength(1); // LECTURE taken now; LAB held nothing, so nothing is given back
+    expect(seatCalls()[0][1]).toEqual({ $inc: { 'slots.$[seat].assignedCount': 1 } });
+    expect(AdvisingSchedule.findOneAndUpdate.mock.calls[0][1].$set.seatsHeld).toBe(true);
+  });
+
+  it('marking ready a draft saved before REQ-076 takes its seats first, and refuses a full slot (409)', async () => {
+    const legacy = { ...draft([saved(LECTURE, 'lecture'), saved(LAB, 'lab')]), seatsHeld: undefined };
+    AdvisingSchedule.findOne.mockReturnValue(lean(legacy));
+    AdvisingSchedule.findOneAndUpdate.mockReturnValue(lean({ ...legacy, status: 'ready_for_review', seatsHeld: true }));
+    const ready = () =>
+      request(app).post(`${DRAFT_URL}/ready`).set('Authorization', advisor()).send({ version: VERSION });
+    const res = await ready();
+    expect(res.status).toBe(200);
+    expect(seatCalls()).toHaveLength(2);
+    expect(AdvisingSchedule.findOneAndUpdate.mock.calls[0][1].$set).toMatchObject({ seatsHeld: true });
+
+    vi.clearAllMocks();
+    AdvisingSchedule.findOne.mockReturnValue(lean(legacy));
+    Offering.find.mockReturnValue(lean([withSecondLecture]));
+    Offering.updateOne.mockResolvedValue({ modifiedCount: 0 });
+    const full = await ready();
+    expect(full.status).toBe(409);
+    expect(full.body.message).toMatch(/has no seats left/);
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('a slot that stays (even with another week) keeps its seat', async () => {
@@ -1128,6 +1168,69 @@ describe('REQ-076/077/078 assign, change and remove slots (seats)', () => {
     const res = await save([pick(LECTURE)]);
     expect(Offering.find).toHaveBeenCalledTimes(2);
     expect(res.body.data.offerings[0].slots[0]).toHaveProperty('remainingCapacity');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// REQ-071/075: slots are assigned only for a chosen course of the draft
+// ---------------------------------------------------------------------------
+describe('REQ-071/075 only the chosen courses of the draft get slots', () => {
+  const save = (entries) =>
+    request(app)
+      .put(DRAFT_URL)
+      .set('Authorization', advisor())
+      .send({ entries, version: VERSION });
+  const savedLecture = {
+    offering: OFFERING_ID,
+    courseCode: 'CSEN 301',
+    slotType: 'lecture',
+    slotId: LECTURE,
+    week: null,
+  };
+
+  beforeEach(() => {
+    Offering.find.mockReturnValue(lean([csen301]));
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', name: 'Data Structures', creditHours: 6 }]),
+    );
+    AdvisingSchedule.findOneAndUpdate.mockImplementation((filter, update) =>
+      lean({ ...draft(update.$set.entries), addedCourses: ['CSEN 301'] }),
+    );
+  });
+
+  it('refuses the slots of a course that was neither chosen as mandatory nor added (400), taking no seat', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft()));
+    const res = await save([pick(LECTURE)]);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(
+      'CSEN 301 is not a course of this draft. Choose it as a mandatory course or add it under Other courses first, then pick its slots',
+    );
+    expect(Offering.updateOne).not.toHaveBeenCalled();
+    expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('accepts a course added under Other courses (REQ-071)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean({ ...draft(), addedCourses: ['csen 301'] }));
+    expect((await save([pick(LECTURE)])).status).toBe(200);
+  });
+
+  it('accepts a mandatory course chosen for the draft (REQ-063)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean({ ...draft(), mandatoryCourses: ['CSEN 301'] }));
+    expect((await save([pick(LECTURE)])).status).toBe(200);
+  });
+
+  it('keeps accepting a course the saved draft already holds (saved before REQ-071)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(lean(draft([savedLecture])));
+    expect((await save([pick(LECTURE), pick(LAB)])).status).toBe(200);
+  });
+
+  it('tells the editor which courses are chosen', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean({ ...draft([savedLecture]), mandatoryCourses: ['MATH 301'], addedCourses: ['CSEN 401'] }),
+    );
+    const res = await request(app).get(DRAFT_URL).set('Authorization', advisor());
+    expect(res.status).toBe(200);
+    expect(res.body.data.schedule.chosenCourses).toEqual(['MATH 301', 'CSEN 401', 'CSEN 301']);
   });
 });
 
@@ -1286,6 +1389,89 @@ describe('REQ-079 validation issues', () => {
     AcademicRecord.find.mockReturnValue(records([record('CSEN 202', 'current')]));
     const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
     expect(res.body.data.issues).toEqual([]);
+  });
+
+  it('lists a course the student already passed (REQ-070 rule, checked again)', async () => {
+    AcademicRecord.find.mockReturnValue(records([record('CSEN 301', 'passed')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.canMarkReady).toBe(false);
+    expect(res.body.data.issues).toEqual([
+      { code: 'ALREADY_PASSED', message: 'CSEN 301 was already passed by the student: remove it' },
+    ]);
+  });
+
+  it("does not list a course of the term being advised that the records mark as current", async () => {
+    AcademicRecord.find.mockReturnValue(records([record('CSEN 301', 'current')]));
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([]);
+  });
+
+  it("lists a course that is not offered in the term's season", async () => {
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 6, offeringSeasons: ['Spring'] }]),
+    );
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([
+      {
+        code: 'NOT_IN_SEASON',
+        message: 'CSEN 301 is not offered in Winter (only Spring): remove it',
+      },
+    ]);
+  });
+
+  it("lists a course that is not of the student's major (REQ-070 rule, checked again)", async () => {
+    Course.find.mockReturnValue(
+      lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 6, majors: ['DMET'] }]),
+    );
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.issues).toEqual([
+      {
+        code: 'NOT_FOR_MAJOR',
+        message: "CSEN 301 is not a course of the student's major (CS): remove it",
+      },
+    ]);
+  });
+
+  describe('credit hours above the allowance (REQ-063/073)', () => {
+    // 40 hours: above any allowance, and no approved extra hours
+    const heavy = () =>
+      Course.find.mockReturnValue(lean([{ _id: 'c1', code: 'CSEN 301', creditHours: 40 }]));
+
+    it('are listed while the schedule is still a draft', async () => {
+      heavy();
+      const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+      expect(res.body.data.canMarkReady).toBe(false);
+      expect(res.body.data.issues).toEqual([
+        expect.objectContaining({ code: 'CREDIT_HOURS_OVER', message: expect.stringMatching(/^The schedule has 40 hours/) }),
+      ]);
+    });
+
+    it('block marking the draft ready for review (400)', async () => {
+      heavy();
+      const res = await request(app)
+        .post(`${DRAFT_URL}/ready`)
+        .set('Authorization', advisor())
+        .send({ version: VERSION });
+      expect(res.status).toBe(400);
+      expect(res.body.details.map((d) => d.path)).toEqual(['CREDIT_HOURS_OVER']);
+      expect(AdvisingSchedule.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  it('lists a pending slot-change request of a ready schedule, so it cannot be processed yet (REQ-040/081)', async () => {
+    AdvisingSchedule.findOne.mockReturnValue(
+      lean(draft([entry(LECTURE, 'lecture'), entry(LAB, 'lab')], 'ready_for_review')),
+    );
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data.canProcess).toBe(false);
+    expect(res.body.data.issues.map((i) => i.code)).toEqual(['pendingSlotChange']);
+  });
+
+  it('a pending slot-change request does not stop marking a draft ready (it only stops processing)', async () => {
+    SlotChangeRequest.exists.mockResolvedValueOnce({ _id: 'r1' });
+    const res = await request(app).get(VALIDATION_URL).set('Authorization', advisor());
+    expect(res.body.data).toMatchObject({ canMarkReady: true, issues: [] });
   });
 
   it('marking ready is refused while an issue remains (400)', async () => {

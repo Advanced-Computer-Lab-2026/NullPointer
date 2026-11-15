@@ -34,6 +34,7 @@ export default function AddedCoursesCard({
   refreshKey = 0,
   onLoaded,
   onDraftChanged,
+  onAdded, // called after a course is added, so the editor offers its slots (REQ-075)
 }) {
   const notify = useNotify();
   const [load, setLoad] = useState({ loading: true, data: null, error: '' });
@@ -95,6 +96,7 @@ export default function AddedCoursesCard({
       setLoad({ loading: false, data: result, error: '' });
       notify.success(`${selected.courseCode} added. Pick its slots in Courses this term.`);
       setSelected(null);
+      if (onAdded) onAdded();
     } catch (err) {
       notify.error(getErrorMessage(err));
     } finally {
