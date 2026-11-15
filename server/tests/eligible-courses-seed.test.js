@@ -66,10 +66,11 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
     ['64-14001', []],
     ['64-14002', []],
     ['64-14003', []],
-    ['64-14004', []],
+    // A failed or unattended course that passes the rules is listed too (PM decision).
+    ['64-14004', ['CSEN 937', 'CSEN 938']],
     ['64-14005', []],
     ['64-14006', []],
-    ['64-14007', ['CSEN 958', 'CSEN 959']],
+    ['64-14007', ['CSEN 954', 'CSEN 955', 'CSEN 958', 'CSEN 959']],
   ])('%s sees the expected courses', (studentId, expected) => {
     const student = DEMO_STUDENTS.find((s) => s.studentId === studentId);
     expect(eligible(recordRows(student), springOfferings(), student.currentSemester)).toEqual(
@@ -78,17 +79,18 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
     expect(student.expected).toEqual(expected);
   });
 
-  it('the six scenario students see none and 64-14007 sees exactly CSEN 958 and CSEN 959', () => {
+  it('five scenario students see none, 64-14004 sees its two mandatory courses and 64-14007 sees four', () => {
     const results = Object.fromEntries(
       DEMO_STUDENTS.map((s) => [
         s.studentId,
         eligible(recordRows(s), springOfferings(), s.currentSemester),
       ]),
     );
-    for (const id of ['64-14001', '64-14002', '64-14003', '64-14004', '64-14005', '64-14006']) {
+    for (const id of ['64-14001', '64-14002', '64-14003', '64-14005', '64-14006']) {
       expect(results[id]).toEqual([]);
     }
-    expect(results['64-14007']).toEqual(['CSEN 958', 'CSEN 959']);
+    expect(results['64-14004']).toEqual(['CSEN 937', 'CSEN 938']);
+    expect(results['64-14007']).toEqual(['CSEN 954', 'CSEN 955', 'CSEN 958', 'CSEN 959']);
   });
 
   it('no real Spring offering of seed 02 becomes eligible for a demo student', () => {
@@ -116,11 +118,12 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
     expect(
       eligible([...recordRows(DEMO_STUDENTS[1]), ...recordRows({ records: [[KEYS.B, 'passed']] })]),
     ).toEqual(['CSEN 933', 'CSEN 934']);
-    // 14004 and 14005: forget the failed, unattended or current attempts -> the courses appear.
+    // 14004: its failed and unattended courses are mandatory but still eligible, with or without those attempts.
     expect(eligible(records('64-14004', ['CSEN 937', 'CSEN 938']))).toEqual([
       'CSEN 937',
       'CSEN 938',
     ]);
+    // 14005: forget the current attempts -> the courses appear (a course being taken now is never listed).
     expect(eligible(records('64-14005', ['CSEN 939', 'CSEN 940']))).toEqual([
       'CSEN 939',
       'CSEN 940',
@@ -142,7 +145,7 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
     ).toEqual([['Winter'], ['Winter']]);
   });
 
-  it('64-14007 sees 8 group G offerings this term (no CSEN 957) and exactly CSEN 958 and 959 eligible', () => {
+  it('64-14007 sees 8 group G offerings this term (no CSEN 957) and CSEN 954, 955, 958 and 959 eligible', () => {
     const groupG = springOfferings()
       .map((o) => o.course.code)
       .filter((code) => /^CSEN 95/.test(code));
@@ -157,7 +160,7 @@ describe('REQ-070 demo seed: expected courses in Spring 2026/2027', () => {
       'CSEN 959',
     ]);
     const seven = DEMO_STUDENTS.find((s) => s.studentId === '64-14007');
-    expect(eligible(recordRows(seven))).toEqual(['CSEN 958', 'CSEN 959']);
+    expect(eligible(recordRows(seven))).toEqual(['CSEN 954', 'CSEN 955', 'CSEN 958', 'CSEN 959']);
   });
 });
 

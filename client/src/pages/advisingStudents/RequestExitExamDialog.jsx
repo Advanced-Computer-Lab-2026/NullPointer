@@ -33,8 +33,8 @@ export default function RequestExitExamDialog({ open, studentId, onClose, onRequ
     setFieldErrors({});
   };
 
+  // Cancel and Escape: both are off while the request is being sent (FormDialog disables them).
   const close = () => {
-    if (saving) return;
     reset();
     onClose();
   };
@@ -111,10 +111,7 @@ export default function RequestExitExamDialog({ open, studentId, onClose, onRequ
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             error={Boolean(fieldErrors.reason)}
-            helperText={
-              fieldErrors.reason ??
-              'For example: failed the course once; the exit exam is the last step.'
-            }
+            helperText={fieldErrors.reason}
           />
         </Stack>
       )}

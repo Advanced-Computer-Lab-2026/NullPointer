@@ -24,6 +24,13 @@ export const getApprovedExitExam = (studentId) =>
     .get(`/graduation-plans/exit-exam/${encodeURIComponent(studentId)}`)
     .then((res) => res.data.data.exitExam);
 
+// The same URL also answers `rejectedExitExam` (REQ-109): with no approved exit exam, this advisor's latest request for the
+// student when the Coordinator rejected it ({ courseCode, reason, decidedAt, responseNote }), otherwise null.
+export const getRejectedExitExam = (studentId) =>
+  http
+    .get(`/graduation-plans/exit-exam/${encodeURIComponent(studentId)}`)
+    .then((res) => res.data.data.rejectedExitExam ?? null);
+
 // GET /api/graduation-plans/draft/:studentId -> the draft this advisor already saved for the student
 //   { _id, status, terms: [{ order, season, courseCodes, creditHours }], exitExamRequest, history, updatedAt }, or null.
 // The page opens it for editing, so a plan saved earlier is found again (REQ-103, REQ-104).

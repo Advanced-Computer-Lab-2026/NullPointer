@@ -16,7 +16,7 @@ import { DetailsList, InlineAlert, StatusChip, useNotify } from '../../ui';
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
 
 const DONE = {
-  approved: 'Exit exam approved. The student can now leave that course out of the graduation plan.',
+  approved: 'Exit exam approved.',
   rejected: 'Exit exam rejected. The advisor must place the course in a term.',
 };
 
@@ -32,8 +32,8 @@ export default function ExitExamReviewDialog({ request, onClose, onDecided }) {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(null); // 'approved' | 'rejected' while a decision is being sent
 
+  // Cancel, Close and Escape: all off while a decision is being sent (the button is disabled, the dialog ignores close).
   const close = () => {
-    if (saving) return;
     setNote('');
     setNoteError('');
     setFormError('');

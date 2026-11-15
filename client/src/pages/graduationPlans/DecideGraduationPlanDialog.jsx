@@ -17,6 +17,8 @@ const DONE = {
   rejected: 'Graduation plan rejected. It is back to draft for the advisor.',
 };
 
+const TITLES = { accepted: 'Accept graduation plan', rejected: 'Reject graduation plan' };
+
 const termColumns = [
   { key: 'order', header: 'Term', width: 90, render: (row) => `Term ${row.order}` },
   { key: 'term', header: 'Season', render: (row) => `${row.season} ${row.semester}` },
@@ -31,8 +33,11 @@ const termColumns = [
 //     studentId={...} advisorName={...} terms={plan.terms} onClose={...} onDecided={refreshTheList} />
 // The server decides every case (an accepted plan of the student, a plan decided a moment ago) and its message is shown:
 // the dialog stays open and the plan stays submitted, so a plan that cannot be accepted can still be rejected.
+// `decision` ('accepted' or 'rejected') is optional: when a page has one button for each decision, it opens the dialog
+// for that one decision and only its button is shown. Without it, both Accept and Reject are shown.
 export default function DecideGraduationPlanDialog({
   open,
+  decision: decisionProp,
   planId,
   studentName,
   studentId,
@@ -47,8 +52,14 @@ export default function DecideGraduationPlanDialog({
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(null); // 'accepted' | 'rejected' while a decision is being sent
 
+  // A page that clears `decision` when it closes the dialog would make the dialog show BOTH buttons for a moment while it
+  // fades out. Remember the last decision so the closing dialog keeps looking the same.
+  const [lastDecision, setLastDecision] = useState(decisionProp);
+  if (decisionProp && decisionProp !== lastDecision) setLastDecision(decisionProp);
+  const onlyDecision = decisionProp ?? lastDecision;
+
+  // Cancel and Escape: both are off while a decision is being sent (the button is disabled, the dialog ignores close).
   const close = () => {
-    if (saving) return;
     setNote('');
     setNoteError('');
     setFormError('');
@@ -80,7 +91,7 @@ export default function DecideGraduationPlanDialog({
 
   return (
     <Dialog open={open} onClose={saving ? undefined : close} maxWidth="md" fullWidth>
-      <DialogTitle>Decide graduation plan</DialogTitle>
+      <DialogTitle>{TITLES[onlyDecision] ?? 'Decide graduation plan'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {formError && <InlineAlert severity="error">{formError}</InlineAlert>}
@@ -119,23 +130,27 @@ export default function DecideGraduationPlanDialog({
         <Button onClick={close} disabled={Boolean(saving)}>
           Cancel
         </Button>
-        <Button
-          variant="outlined"
-          color="error"
-          loading={saving === 'rejected'}
-          disabled={Boolean(saving)}
-          onClick={() => decide('rejected')}
-        >
-          Reject
-        </Button>
-        <Button
-          variant="contained"
-          loading={saving === 'accepted'}
-          disabled={Boolean(saving)}
-          onClick={() => decide('accepted')}
-        >
-          Accept
-        </Button>
+        {(!onlyDecision || onlyDecision === 'rejected') && (
+          <Button
+            variant={onlyDecision ? 'contained' : 'outlined'}
+            color="error"
+            loading={saving === 'rejected'}
+            disabled={Boolean(saving)}
+            onClick={() => decide('rejected')}
+          >
+            Reject
+          </Button>
+        )}
+        {(!onlyDecision || onlyDecision === 'accepted') && (
+          <Button
+            variant="contained"
+            loading={saving === 'accepted'}
+            disabled={Boolean(saving)}
+            onClick={() => decide('accepted')}
+          >
+            Accept
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );
