@@ -1,31 +1,17 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
-  Alert,
-  AlertTitle,
   Box,
   Button,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   FormControl,
   InputLabel,
-  LinearProgress,
   MenuItem,
-  Paper,
   Select,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import {
   assignStudent,
   autoAssign,
@@ -34,6 +20,22 @@ import {
 } from '../../api/scheduleAssignments';
 import { getErrorMessage } from '../../api/http';
 import { MAJORS } from '../../utils/constants';
+import {
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatCard,
+  StatusChip,
+  useNotify,
+  useUrlListState,
+} from '../../ui';
 
 // Semesters offered in the selectors, matching the rest of the app (1 to 10).
 const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
@@ -41,8 +43,11 @@ const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 // Hides text visually while keeping it available to screen readers.
 const visuallyHidden = {
   position: 'absolute',
-  width: 1,
-  height: 1,
+  width: '1px',
+  height: '1px',
+  margin: '-1px',
+  padding: 0,
+  border: 0,
   overflow: 'hidden',
   clip: 'rect(0 0 0 0)',
   whiteSpace: 'nowrap',
@@ -75,66 +80,29 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-// One compact summary card for a published group: its student count and remaining seats.
-function GroupCard({ group }) {
-  return (
-    <Paper variant="outlined" sx={{ px: 2, py: 1.5 }}>
-      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
-        Group {group.groupNumber}
-      </Typography>
-      <Typography variant="body2">{plural(group.studentCount, 'student')}</Typography>
-      {group.seatsLeft === 0 ? (
-        <Chip label="No seats left" color="warning" size="small" sx={{ mt: 0.5 }} />
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          Seats left: {group.seatsLeft ?? 'not available'}
-        </Typography>
-      )}
-    </Paper>
-  );
+// One sentence about an auto-assign result, for the message and the summary.
+function autoSummary(result) {
+  if (result.assigned.length === 0) return 'No students were assigned.';
+  const perGroup = countPerGroup(result.assigned)
+    .map(([groupNumber, count]) => `group ${groupNumber}: ${count}`)
+    .join(', ');
+  return `Assigned ${plural(result.assigned.length, 'student')} (${perGroup}).`;
 }
 
-// Result of an auto-assign run: how many students went to each group and who could not be assigned.
-function AutoResultAlert({ result, onClose }) {
-  const perGroup = countPerGroup(result.assigned);
-  const severity = result.failed.length > 0 ? 'warning' : 'success';
-  return (
-    <Alert severity={severity} onClose={onClose} sx={{ mb: 2 }}>
-      <AlertTitle>Auto-assign finished</AlertTitle>
-      <Typography variant="body2">
-        {result.assigned.length === 0
-          ? 'No students were assigned.'
-          : `Assigned ${plural(result.assigned.length, 'student')}: ${perGroup
-              .map(([groupNumber, count]) => `group ${groupNumber}: ${count}`)
-              .join(', ')}.`}
-      </Typography>
-      {result.failed.length > 0 && (
-        <>
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            Not assigned ({result.failed.length}):
-          </Typography>
-          <Box component="ul" sx={{ my: 0.5, pl: 3 }}>
-            {result.failed.map((entry) => (
-              <li key={entry.student._id}>
-                <Typography variant="body2">
-                  {entry.student.fullName} ({entry.student.studentId}): {entry.reason}
-                </Typography>
-              </li>
-            ))}
-          </Box>
-        </>
-      )}
-    </Alert>
-  );
-}
-
-// REQ-030: the Coordinator assigns or reassigns normal students of a major and semester to a
-// published standard schedule group, one by one or with a balanced auto-assign.
+// REQ-030: the Coordinator assigns or reassigns normal students of a major and semester to a published standard
+// schedule group, one by one or with a balanced auto-assign. The term, major and semester are kept in the URL.
 export default function ScheduleAssignmentsPage() {
-  const [termsResult, setTermsResult] = useState(null); // { terms, error } once loaded
-  const [termChoice, setTermChoice] = useState('');
-  const [major, setMajor] = useState('');
-  const [semester, setSemester] = useState('');
+  const notify = useNotify();
+  const [, setSearchParams] = useSearchParams();
+  const { values, setValue } = useUrlListState({
+    term: '',
+    major: '',
+    semester: '',
+    q: '',
+    group: '',
+  });
+  const [termsVersion, setTermsVersion] = useState(0);
+  const [termsResult, setTermsResult] = useState({ version: -1, terms: [], error: '' });
   const [version, setVersion] = useState(0); // bump to load the cohort again
   const [cohortResult, setCohortResult] = useState({
     key: '',
@@ -145,26 +113,31 @@ export default function ScheduleAssignmentsPage() {
   const [rowGroups, setRowGroups] = useState({}); // student _id -> group picked in that row
   const [rowErrors, setRowErrors] = useState({}); // student _id -> server message for that row
   const [savingId, setSavingId] = useState('');
-  const [notice, setNotice] = useState('');
   const [pendingMove, setPendingMove] = useState(null); // { student, groupNumber } awaiting confirm
   const [autoOpen, setAutoOpen] = useState(false);
   const [autoRunning, setAutoRunning] = useState(false);
-  const [autoResult, setAutoResult] = useState(null);
-  const [autoError, setAutoError] = useState('');
+  const [autoResult, setAutoResult] = useState(null); // { selection, result } of the last auto-assign
 
-  // Loads the terms once; the stale-response flag stops updates after the page unmounts.
+  // Loads the terms; a stale response is ignored after cleanup.
   useEffect(() => {
     let active = true;
     getAssignmentTerms()
-      .then((terms) => active && setTermsResult({ terms, error: '' }))
-      .catch((e) => active && setTermsResult({ terms: [], error: describeError(e) }));
+      .then((terms) => {
+        if (active) setTermsResult({ version: termsVersion, terms: terms ?? [], error: '' });
+      })
+      .catch((e) => {
+        if (active) setTermsResult({ version: termsVersion, terms: [], error: describeError(e) });
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [termsVersion]);
 
-  const terms = termsResult?.terms ?? [];
-  const term = terms.some((t) => t._id === termChoice) ? termChoice : (terms[0]?._id ?? '');
+  const termsLoading = termsResult.version !== termsVersion;
+  const terms = termsLoading ? [] : termsResult.terms;
+  const term = terms.find((t) => t._id === values.term)?._id ?? terms[0]?._id ?? '';
+  const major = MAJORS.includes(values.major) ? values.major : '';
+  const semester = SEMESTERS.includes(Number(values.semester)) ? Number(values.semester) : '';
   const selection = term && major && semester ? `${term}|${major}|${semester}` : '';
   const cohortKey = selection ? `${selection}|${version}` : '';
 
@@ -184,6 +157,7 @@ export default function ScheduleAssignmentsPage() {
     };
   }, [cohortKey, selection, term, major, semester]);
 
+  // Data and feedback belong to the selection they were made for, so nothing stale is shown after a change.
   const sameSelection = Boolean(selection) && cohortResult.selection === selection;
   const cohort = sameSelection ? cohortResult.data : null;
   const cohortError = sameSelection ? cohortResult.error : '';
@@ -193,33 +167,47 @@ export default function ScheduleAssignmentsPage() {
   const unassignedCount = students.filter((s) => !s.assigned).length;
   const mutating = autoRunning || Boolean(savingId);
   const busy = cohortLoading || mutating;
+  const lastAuto = autoResult?.selection === selection ? autoResult.result : null;
 
-  // Clears row picks and messages that belong to the previous cohort.
-  const resetFeedback = () => {
+  // The search (name, student ID or email) and the group filter narrow the table; the counts stay for the cohort.
+  const query = values.q.trim().toLowerCase();
+  // A group filter that is not a group of this cohort (for example after changing the semester) is ignored.
+  const groupFilter =
+    values.group === 'none' || groups.some((g) => String(g.groupNumber) === values.group)
+      ? values.group
+      : '';
+  const visibleStudents = students.filter((s) => {
+    if (groupFilter === 'none' && s.assigned) return false;
+    if (groupFilter && groupFilter !== 'none' && String(s.groupNumber) !== groupFilter)
+      return false;
+    if (!query) return true;
+    return [s.fullName, s.studentId, s.email].some((text) =>
+      String(text ?? '')
+        .toLowerCase()
+        .includes(query),
+    );
+  });
+  const filtering = Boolean(query || groupFilter);
+
+  // Changes one filter and forgets the row picks and messages of the previous cohort.
+  const changeFilter = (key) => (event) => {
     setRowGroups({});
     setRowErrors({});
-    setNotice('');
-    setAutoResult(null);
-    setAutoError('');
+    setValue(key, event.target.value);
   };
 
-  // Changes the term and forgets feedback from the previous cohort.
-  const handleTerm = (event) => {
-    resetFeedback();
-    setTermChoice(event.target.value);
-  };
-
-  // Changes the major and forgets feedback from the previous cohort.
-  const handleMajor = (event) => {
-    resetFeedback();
-    setMajor(event.target.value);
-  };
-
-  // Changes the semester and forgets feedback from the previous cohort.
-  const handleSemester = (event) => {
-    resetFeedback();
-    setSemester(event.target.value);
-  };
+  // Clears the search and the group filter of the students table.
+  // Both are removed in ONE URL update: two updates in a row would let the second restore the first from a stale URL.
+  const clearStudentFilters = () =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('q');
+        next.delete('group');
+        return next;
+      },
+      { replace: true },
+    );
 
   // Loads the current cohort again (for example after another coordinator changed it).
   const reload = () => setVersion((v) => v + 1);
@@ -236,16 +224,14 @@ export default function ScheduleAssignmentsPage() {
     setRowErrors((prev) => ({ ...prev, [student._id]: '' }));
   };
 
-  // Sends the assignment for one student; on failure the server message stays on that row.
+  // Sends the assignment for one student; the result is announced, and a failure also stays on that row.
   const runAssign = (student, groupNumber) => {
-    setPendingMove(null);
     setSavingId(student._id);
-    setNotice('');
     setRowErrors((prev) => ({ ...prev, [student._id]: '' }));
     assignStudent(student._id, { term, groupNumber })
       .then((result) => {
         const name = result.student?.fullName ?? student.fullName;
-        setNotice(
+        notify.success(
           result.previousGroupNumber
             ? `${name} moved from group ${result.previousGroupNumber} to group ${result.groupNumber}.`
             : `${name} assigned to group ${result.groupNumber}.`,
@@ -257,8 +243,15 @@ export default function ScheduleAssignmentsPage() {
         });
         reload();
       })
-      .catch((e) => setRowErrors((prev) => ({ ...prev, [student._id]: describeError(e) })))
-      .finally(() => setSavingId(''));
+      .catch((e) => {
+        const message = describeError(e);
+        setRowErrors((prev) => ({ ...prev, [student._id]: message }));
+        notify.error(`Could not assign ${student.fullName}. ${message}`);
+      })
+      .finally(() => {
+        setSavingId('');
+        setPendingMove(null);
+      });
   };
 
   // Assigns directly, or asks for confirmation first when the student already has a group.
@@ -269,297 +262,335 @@ export default function ScheduleAssignmentsPage() {
     else runAssign(student, groupNumber);
   };
 
-  // Runs the balanced auto-assign for the cohort, shows its result and reloads the cohort.
+  // Runs the balanced auto-assign for the cohort, announces the result and reloads the cohort.
   const runAutoAssign = () => {
-    setAutoOpen(false);
     setAutoRunning(true);
-    setAutoResult(null);
-    setAutoError('');
-    setNotice('');
     autoAssign({ term, major, semester })
       .then((result) => {
-        setAutoResult(result);
+        setAutoResult({ selection, result });
+        if (result.failed.length > 0) {
+          notify.warning(
+            `${autoSummary(result)} ${plural(result.failed.length, 'student')} could not be assigned. See the list below.`,
+          );
+        } else {
+          notify.success(autoSummary(result));
+        }
         reload();
       })
-      .catch((e) => setAutoError(describeError(e)))
-      .finally(() => setAutoRunning(false));
+      .catch((e) => notify.error(`Could not auto-assign. ${describeError(e)}`))
+      .finally(() => {
+        setAutoRunning(false);
+        setAutoOpen(false);
+      });
   };
 
-  return (
-    <>
-      <Typography variant="h5" component="h1" gutterBottom>
-        Assign Students to Schedule Groups
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Each student gets a schedule from the published template of the group they are assigned to.
-      </Typography>
+  const columns = [
+    {
+      key: 'studentId',
+      header: 'Student ID',
+      render: (s) => (
+        <Box component="span" sx={(t) => ({ fontFamily: t.typography.fontFamilyMono })}>
+          {s.studentId}
+        </Box>
+      ),
+    },
+    { key: 'name', header: 'Name', render: (s) => s.fullName },
+    { key: 'email', header: 'Email', render: (s) => s.email },
+    {
+      key: 'group',
+      header: 'Current group',
+      render: (s) =>
+        s.assigned && s.groupNumber != null ? (
+          `Group ${s.groupNumber}`
+        ) : (
+          <StatusChip status="not assigned" label="Not assigned" />
+        ),
+    },
+  ];
+  if (groups.length > 0) {
+    columns.push({
+      key: 'assign',
+      header: 'Assign to group',
+      render: (s) => {
+        const picked = pickedGroup(s);
+        const labelId = `assign-group-for-${s._id}`;
+        const rowError = rowErrors[s._id];
+        return (
+          <Box>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+              <FormControl size="small" sx={{ minWidth: 120 }} disabled={busy}>
+                <InputLabel id={`${labelId}-visible`}>Group</InputLabel>
+                <Box component="span" id={labelId} sx={visuallyHidden}>
+                  New group for {s.fullName}
+                </Box>
+                <Select labelId={labelId} label="Group" value={picked} onChange={handleRowGroup(s)}>
+                  {groups.map((g) => (
+                    <MenuItem
+                      key={g.templateId}
+                      value={g.groupNumber}
+                      disabled={s.assigned && g.groupNumber === s.groupNumber}
+                    >
+                      Group {g.groupNumber}
+                      {s.assigned && g.groupNumber === s.groupNumber ? ' (current)' : ''}
+                      {g.seatsLeft === 0 ? ' (no seats left)' : ''}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Button
+                variant="outlined"
+                onClick={() => handleAssignClick(s)}
+                disabled={busy || !picked}
+                loading={savingId === s._id && !pendingMove}
+                aria-label={`${s.assigned ? 'Reassign' : 'Assign'} ${s.fullName}`}
+              >
+                {s.assigned ? 'Reassign' : 'Assign'}
+              </Button>
+            </Stack>
+            {rowError && (
+              <Typography variant="caption" color="error.main" display="block" sx={{ mt: 0.5 }}>
+                {rowError}
+              </Typography>
+            )}
+          </Box>
+        );
+      },
+    });
+  }
 
-      {!termsResult && <CircularProgress aria-label="Loading terms" />}
-      {termsResult?.error && <Alert severity="error">{termsResult.error}</Alert>}
-      {termsResult && !termsResult.error && terms.length === 0 && (
-        <Alert severity="info">No terms found.</Alert>
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Assign students"
+        description="Put each normal student in a published schedule group. They get the schedule of that group's template."
+      />
+
+      {termsLoading && <LoadingState variant="page" />}
+
+      {!termsLoading && termsResult.error && (
+        <ErrorState
+          title="Could not load the terms"
+          message={termsResult.error}
+          onRetry={() => setTermsVersion((v) => v + 1)}
+        />
+      )}
+
+      {!termsLoading && !termsResult.error && terms.length === 0 && (
+        <EmptyState
+          title="No academic terms yet"
+          description="Students are assigned per term. The Administrator creates the terms first."
+        />
       )}
 
       {terms.length > 0 && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
-          <FormControl size="small" sx={{ minWidth: { sm: 200 } }} disabled={mutating}>
-            <InputLabel id="assign-term-label">Term</InputLabel>
-            <Select labelId="assign-term-label" label="Term" value={term} onChange={handleTerm}>
+        <SectionCard title="Cohort" description="Choose the term, major and semester to assign.">
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <TextField
+              select
+              label="Term"
+              value={term}
+              onChange={changeFilter('term')}
+              disabled={mutating}
+              sx={{ flex: 2 }}
+            >
               {terms.map((t) => (
                 <MenuItem key={t._id} value={t._id}>
                   {termLabel(t)}
                 </MenuItem>
               ))}
-            </Select>
-          </FormControl>
-          <FormControl size="small" sx={{ minWidth: { sm: 140 } }} disabled={mutating}>
-            <InputLabel id="assign-major-label">Major</InputLabel>
-            <Select labelId="assign-major-label" label="Major" value={major} onChange={handleMajor}>
+            </TextField>
+            <TextField
+              select
+              label="Major"
+              value={major}
+              onChange={changeFilter('major')}
+              disabled={mutating}
+              sx={{ flex: 1 }}
+            >
               {MAJORS.map((m) => (
                 <MenuItem key={m} value={m}>
                   {m}
                 </MenuItem>
               ))}
-            </Select>
-          </FormControl>
-          <FormControl size="small" sx={{ minWidth: { sm: 140 } }} disabled={mutating}>
-            <InputLabel id="assign-semester-label">Semester</InputLabel>
-            <Select
-              labelId="assign-semester-label"
+            </TextField>
+            <TextField
+              select
               label="Semester"
               value={semester}
-              onChange={handleSemester}
+              onChange={changeFilter('semester')}
+              disabled={mutating}
+              sx={{ flex: 1 }}
             >
               {SEMESTERS.map((n) => (
                 <MenuItem key={n} value={n}>
                   {n}
                 </MenuItem>
               ))}
-            </Select>
-          </FormControl>
-        </Stack>
+            </TextField>
+          </Stack>
+        </SectionCard>
       )}
 
       {terms.length > 0 && !selection && (
-        <Alert severity="info">Choose a major and a semester to see the students.</Alert>
+        <EmptyState
+          title="Choose a major and a semester"
+          description="The students of that major and semester, and the published groups they can join, appear here."
+        />
       )}
 
-      {selection && cohortLoading && !cohort && (
-        <CircularProgress aria-label="Loading students" sx={{ display: 'block', my: 2 }} />
+      {selection && cohortError && (
+        <ErrorState title="Could not load the students" message={cohortError} onRetry={reload} />
       )}
-      {cohortError && (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={reload} disabled={busy}>
-              Retry
-            </Button>
-          }
-        >
-          {cohortError}
-        </Alert>
-      )}
+
+      {selection && !cohortError && !cohort && cohortLoading && <LoadingState variant="cards" />}
 
       {cohort && (
         <>
-          {cohortLoading && <LinearProgress aria-label="Refreshing students" sx={{ mb: 2 }} />}
-          {notice && (
-            <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }}>
-              {notice}
-            </Alert>
-          )}
-          {autoError && (
-            <Alert severity="error" onClose={() => setAutoError('')} sx={{ mb: 2 }}>
-              {autoError}
-            </Alert>
-          )}
-          {autoResult && (
-            <AutoResultAlert result={autoResult} onClose={() => setAutoResult(null)} />
-          )}
-
-          <Typography variant="h6" component="h2" gutterBottom>
-            Published groups
-          </Typography>
-          {groups.length === 0 ? (
-            <Alert severity="info" sx={{ mb: 3 }}>
-              No published templates for this major and semester in this term. Publish a template
-              first.
-            </Alert>
-          ) : (
-            <Stack direction="row" flexWrap="wrap" useFlexGap spacing={2} sx={{ mb: 3 }}>
-              {groups.map((g) => (
-                <GroupCard key={g.templateId} group={g} />
-              ))}
-            </Stack>
-          )}
-
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={2}
-            alignItems={{ xs: 'stretch', sm: 'center' }}
-            justifyContent="space-between"
-            sx={{ mb: 2 }}
+          <SectionCard
+            title="Published groups"
+            description="Students can only join a group whose template is published."
           >
-            <Typography variant="h6" component="h2">
-              Students ({students.length}, {unassignedCount} not assigned)
-            </Typography>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-              <Button variant="outlined" onClick={reload} disabled={busy}>
-                Reload
-              </Button>
-              {groups.length > 0 && (
-                <Button
-                  variant="contained"
-                  onClick={() => setAutoOpen(true)}
-                  disabled={busy || unassignedCount === 0}
-                  startIcon={autoRunning ? <CircularProgress size={16} color="inherit" /> : null}
-                >
-                  Auto-assign unassigned students ({unassignedCount})
-                </Button>
-              )}
-            </Stack>
-          </Stack>
+            {groups.length === 0 ? (
+              <EmptyState
+                icon={GroupsOutlinedIcon}
+                title="No published groups"
+                description="There is no published template for this major and semester in this term. Publish a template first, on the Schedule templates page."
+              />
+            ) : (
+              <Box
+                sx={{
+                  display: 'grid',
+                  gap: 2,
+                  gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fill, minmax(200px, 1fr))' },
+                }}
+              >
+                {groups.map((g) => (
+                  <StatCard
+                    key={g.templateId}
+                    icon={GroupsOutlinedIcon}
+                    label={`Group ${g.groupNumber}`}
+                    value={plural(g.studentCount, 'student')}
+                    hint={
+                      g.seatsLeft === 0
+                        ? 'No seats left'
+                        : `Seats left: ${g.seatsLeft ?? 'not available'}`
+                    }
+                    tone={g.seatsLeft === 0 ? 'warning' : 'primary'}
+                  />
+                ))}
+              </Box>
+            )}
+          </SectionCard>
 
-          {students.length === 0 ? (
-            <Alert severity="info">No eligible normal students for this major and semester.</Alert>
-          ) : (
-            <TableContainer component={Paper}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Student ID</TableCell>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Email</TableCell>
-                    <TableCell>Current group</TableCell>
-                    {groups.length > 0 && <TableCell>Assign to group</TableCell>}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {students.map((s) => {
-                    const picked = pickedGroup(s);
-                    const labelId = `assign-group-for-${s._id}`;
-                    const rowError = rowErrors[s._id];
-                    const saving = savingId === s._id;
-                    return (
-                      <TableRow key={s._id}>
-                        <TableCell>{s.studentId}</TableCell>
-                        <TableCell>{s.fullName}</TableCell>
-                        <TableCell>{s.email}</TableCell>
-                        <TableCell>
-                          {s.assigned && s.groupNumber != null ? (
-                            `Group ${s.groupNumber}`
-                          ) : (
-                            <Typography variant="body2" color="text.secondary" component="span">
-                              Not assigned
-                            </Typography>
-                          )}
-                        </TableCell>
-                        {groups.length > 0 && (
-                          <TableCell>
-                            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
-                              <FormControl size="small" sx={{ minWidth: 140 }} disabled={busy}>
-                                <InputLabel id={`${labelId}-visible`}>Group</InputLabel>
-                                <Box component="span" id={labelId} sx={visuallyHidden}>
-                                  New group for {s.fullName}
-                                </Box>
-                                <Select
-                                  labelId={labelId}
-                                  label="Group"
-                                  value={picked}
-                                  onChange={handleRowGroup(s)}
-                                >
-                                  {groups.map((g) => (
-                                    <MenuItem
-                                      key={g.templateId}
-                                      value={g.groupNumber}
-                                      disabled={s.assigned && g.groupNumber === s.groupNumber}
-                                    >
-                                      Group {g.groupNumber}
-                                      {s.assigned && g.groupNumber === s.groupNumber
-                                        ? ' (current)'
-                                        : ''}
-                                      {g.seatsLeft === 0 ? ' (no seats left)' : ''}
-                                    </MenuItem>
-                                  ))}
-                                </Select>
-                              </FormControl>
-                              <Button
-                                variant="outlined"
-                                onClick={() => handleAssignClick(s)}
-                                disabled={busy || !picked}
-                                aria-label={`${s.assigned ? 'Reassign' : 'Assign'} ${s.fullName}`}
-                                startIcon={
-                                  saving ? <CircularProgress size={16} color="inherit" /> : null
-                                }
-                              >
-                                {s.assigned ? 'Reassign' : 'Assign'}
-                              </Button>
-                            </Stack>
-                            {rowError && (
-                              <Alert severity="error" sx={{ mt: 1 }}>
-                                {rowError}
-                              </Alert>
-                            )}
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
+          <SectionCard
+            title="Students"
+            description={`${plural(students.length, 'student')}, ${unassignedCount} not assigned. Pick a group in a row to assign or move that student.`}
+            actions={
+              <>
+                <Button
+                  variant="outlined"
+                  onClick={reload}
+                  disabled={busy}
+                  loading={cohortLoading && Boolean(cohort)}
+                >
+                  Reload
+                </Button>
+                {groups.length > 0 && (
+                  <Button
+                    variant="contained"
+                    onClick={() => setAutoOpen(true)}
+                    disabled={busy || unassignedCount === 0}
+                    loading={autoRunning}
+                  >
+                    Auto-assign unassigned ({unassignedCount})
+                  </Button>
+                )}
+              </>
+            }
+            flush
+          >
+            <Stack spacing={2}>
+              {lastAuto && lastAuto.failed.length > 0 && (
+                <InlineAlert
+                  severity="warning"
+                  title="Some students could not be assigned"
+                  onClose={() => setAutoResult(null)}
+                >
+                  {autoSummary(lastAuto)}
+                  <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+                    {lastAuto.failed.map((entry) => (
+                      <li key={entry.student._id}>
+                        {entry.student.fullName} ({entry.student.studentId}): {entry.reason}
+                      </li>
+                    ))}
+                  </Box>
+                </InlineAlert>
+              )}
+              {students.length > 0 && (
+                <FilterBar
+                  search={{
+                    value: values.q,
+                    onChange: (v) => setValue('q', v),
+                    placeholder: 'Search by name, student ID or email',
+                  }}
+                  filters={[
+                    {
+                      name: 'group',
+                      label: 'Current group',
+                      value: groupFilter,
+                      onChange: (v) => setValue('group', v),
+                      options: [
+                        { value: 'none', label: 'Not assigned' },
+                        ...groups.map((g) => ({
+                          value: String(g.groupNumber),
+                          label: `Group ${g.groupNumber}`,
+                        })),
+                      ],
+                    },
+                  ]}
+                  showReset={filtering}
+                  onReset={clearStudentFilters}
+                />
+              )}
+              <DataTable
+                columns={columns}
+                rows={visibleStudents}
+                loading={cohortLoading && students.length === 0}
+                emptyTitle={filtering ? 'No students match' : 'No eligible students'}
+                emptyDescription={
+                  filtering
+                    ? 'Try another name, student ID or email, or clear the filters.'
+                    : 'There are no normal students in this major and semester.'
+                }
+              />
+            </Stack>
+          </SectionCard>
         </>
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={autoOpen}
+        title={`Auto-assign ${plural(unassignedCount, 'student')}?`}
+        description={`Only students who are not assigned yet are assigned; students already in a group stay where they are. They are spread over the ${plural(groups.length, 'published group')} so the group sizes stay balanced, and each one gets that group's schedule. A student who cannot be placed, for example because a slot is full, is listed with the reason.`}
+        confirmLabel="Auto-assign"
+        loading={autoRunning}
         onClose={() => setAutoOpen(false)}
-        aria-labelledby="auto-assign-title"
-        aria-describedby="auto-assign-text"
-      >
-        <DialogTitle id="auto-assign-title">
-          Auto-assign {plural(unassignedCount, 'student')}?
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText id="auto-assign-text">
-            Only students who are not assigned yet are assigned; students already in a group stay
-            where they are. They are spread over the {plural(groups.length, 'published group')} so
-            the group sizes stay balanced. A student who cannot be placed, for example because a
-            slot is full, is listed with the reason.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAutoOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={runAutoAssign}>
-            Auto-assign
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onConfirm={runAutoAssign}
+      />
 
-      <Dialog
+      <ConfirmDialog
         open={Boolean(pendingMove)}
+        title="Move this student?"
+        description={
+          pendingMove
+            ? `${pendingMove.student.fullName} moves from group ${pendingMove.student.groupNumber} to group ${pendingMove.groupNumber}. Their schedule is replaced by the group ${pendingMove.groupNumber} schedule, and their seats in group ${pendingMove.student.groupNumber} are freed.`
+            : ''
+        }
+        confirmLabel="Move student"
+        loading={Boolean(pendingMove) && savingId === pendingMove?.student._id}
         onClose={() => setPendingMove(null)}
-        aria-labelledby="reassign-title"
-        aria-describedby="reassign-text"
-      >
-        <DialogTitle id="reassign-title">Reassign student?</DialogTitle>
-        <DialogContent>
-          <DialogContentText id="reassign-text">
-            {pendingMove &&
-              `Move ${pendingMove.student.fullName} from group ${pendingMove.student.groupNumber} to group ${pendingMove.groupNumber}?`}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingMove(null)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={() => runAssign(pendingMove.student, pendingMove.groupNumber)}
-          >
-            Move
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </>
+        onConfirm={() => runAssign(pendingMove.student, pendingMove.groupNumber)}
+      />
+    </PageContainer>
   );
 }
