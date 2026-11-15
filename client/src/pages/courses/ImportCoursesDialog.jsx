@@ -52,7 +52,7 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
     setLoading(true);
     try {
       const result = await importCourses(file);
-      notify.success('Courses imported successfully');
+      notify.success('Import request completed.');
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;

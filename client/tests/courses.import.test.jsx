@@ -180,7 +180,7 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       fireEvent.click(importButton());
       await waitFor(() => expect(screen.queryByText('Import courses from a CSV file')).toBeNull());
       await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('Courses imported successfully')).toBeTruthy();
+      expect(await screen.findByText('Import request completed.')).toBeTruthy();
     });
 
     it('13b. after an import the table stays on the page it was on', async () => {
