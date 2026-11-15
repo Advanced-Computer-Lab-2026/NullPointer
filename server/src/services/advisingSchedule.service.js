@@ -32,6 +32,7 @@ import {
   mandatoryFirstProblem,
   missingMandatoryCourses,
 } from './advisingCourses.service.js';
+import { addedCourseIssues } from './draftCourseIssues.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -504,6 +505,8 @@ export function validateDraft(schedule, term, { offeringsById, coursesById, mand
   if (!entries.length) {
     return [
       { code: 'EMPTY', message: 'Add at least one course before marking the schedule ready' },
+      // REQ-071/079: a course that was added but has no slots yet is reported even before any slot is picked
+      ...addedCourseIssues(schedule, term, { offeringsById, coursesById }),
     ];
   }
 
@@ -535,6 +538,7 @@ export function validateDraft(schedule, term, { offeringsById, coursesById, mand
     }
   }
   issues.push(...bachelorTermIssues(bachelor, entries));
+  issues.push(...addedCourseIssues(schedule, term, { offeringsById, coursesById })); // REQ-071/079
   const catalogue = { offeringsById, coursesById, mandatory };
   // mandatoryCourseIssues lists the left-out courses first, in the order of missingMandatoryCourses
   const leftOut = missingMandatoryCourses(schedule, term, catalogue);
