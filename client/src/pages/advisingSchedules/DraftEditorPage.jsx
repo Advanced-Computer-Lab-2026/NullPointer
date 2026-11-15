@@ -8,7 +8,6 @@ import {
   IconButton,
   InputAdornment,
   MenuItem,
-  Paper,
   Stack,
   TextField,
   Tooltip,
@@ -54,6 +53,7 @@ import {
   SectionCard,
   StatusChip,
   useNotify,
+  WorkflowStepper,
 } from '../../ui';
 import SlotPickerDialog from './SlotPickerDialog';
 
@@ -64,6 +64,11 @@ const STATUS_LABELS = {
   ready_for_review: 'Ready for Student Review',
   processed: 'Processed',
 };
+// Wovn: course codes, times and IDs in the mono face
+const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 });
+// Where the schedule is in its flow (processed = every step done)
+const FLOW = ['Draft', 'Ready for student review', 'Processed'];
+const FLOW_STEP = { draft: 0, ready_for_review: 1, processed: FLOW.length };
 const typeLabel = (type) => SLOT_TYPE_LABELS[type] ?? type;
 const slotText = (s) =>
   `${typeLabel(s.type)} ${s.groupNumber} · ${s.day.slice(0, 3)} ${s.startTime}–${s.endTime} · ${s.room}`;
@@ -94,9 +99,9 @@ function OfferingCard({ offering, picks, sessions, heldSeats, editable, onToggle
   const picked = new Set(picks.map((p) => p.slotId));
   const count = offering.slots.filter((s) => picked.has(s.id)).length;
   return (
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }}>
+    <Box sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
-        <Typography sx={{ fontWeight: 700 }}>{offering.code}</Typography>
+        <Typography sx={mono}>{offering.code}</Typography>
         <Typography color="textSecondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
           {offering.name}
         </Typography>
@@ -149,7 +154,7 @@ function OfferingCard({ offering, picks, sessions, heldSeats, editable, onToggle
           {count} {count === 1 ? 'slot' : 'slots'} picked
         </Typography>
       )}
-    </Paper>
+    </Box>
   );
 }
 
@@ -480,6 +485,8 @@ export default function DraftEditorPage() {
         </Typography>
       </Stack>
 
+      <WorkflowStepper steps={FLOW} activeStep={FLOW_STEP[schedule.status] ?? 0} />
+
       {schedule.reopened && (
         <InlineAlert severity="warning" title="Reopened schedule">
           Reopened {dayjs(schedule.reopened.at).format(DATE_TIME)}. Reason:{' '}
@@ -673,7 +680,7 @@ export default function DraftEditorPage() {
                 return (
                   <Box key={offeringId} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
                     <Stack direction="row" sx={{ alignItems: 'center' }}>
-                      <Typography sx={{ fontWeight: 700, flex: 1 }}>
+                      <Typography sx={(t) => ({ ...mono(t), flex: 1 })}>
                         {own[0].courseCode}{' '}
                         <Typography component="span" variant="body2" color="textSecondary">
                           {own[0].creditHours} cr
