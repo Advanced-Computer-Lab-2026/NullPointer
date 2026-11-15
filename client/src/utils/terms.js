@@ -44,10 +44,20 @@ export function toTermTime(value) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+export function toTermPickerDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function toIsoTermDate(dateValue, timeValue) {
-  const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dateValue);
+  const parts = /^(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))$/.exec(dateValue);
   if (!parts || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeValue)) return '';
-  const [, day, month, year] = parts;
+  const [, displayDay, displayMonth, displayYear, pickerYear, pickerMonth, pickerDay] = parts;
+  const [day, month, year] = displayDay
+    ? [displayDay, displayMonth, displayYear]
+    : [pickerDay, pickerMonth, pickerYear];
   const [hour, minute] = timeValue.split(':');
   const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
   if (

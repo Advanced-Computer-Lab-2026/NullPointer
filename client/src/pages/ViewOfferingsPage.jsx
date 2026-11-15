@@ -1,6 +1,7 @@
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
-import { Button, MenuItem, TextField } from '@mui/material';
-import { useCallback, useEffect, useState } from 'react';
+import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
+import { Button, MenuItem, Stack, TextField } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import OfferingDetails from '../components/OfferingDetails';
 import { getErrorMessage } from '../api/http';
@@ -30,6 +31,7 @@ import {
 export default function ViewOfferingsPage() {
   const navigate = useNavigate();
   const notify = useNotify();
+  const listScrollY = useRef(0);
   const [termsState, setTermsState] = useState({ loading: true, error: '', terms: [] });
   const [termId, setTermId] = useState('');
   const [listState, setListState] = useState({
@@ -39,6 +41,7 @@ export default function ViewOfferingsPage() {
     meta: null,
   });
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [detailState, setDetailState] = useState({ loading: false, error: '', offering: null });
 
@@ -50,7 +53,6 @@ export default function ViewOfferingsPage() {
         setTermsState({ loading: false, error: getErrorMessage(error), terms: [] }),
       );
   }, []);
-
   const loadOfferings = useCallback(() => {
     if (!termId) return;
     setListState((current) => ({ ...current, loading: true, error: '' }));
@@ -60,7 +62,6 @@ export default function ViewOfferingsPage() {
         setListState({ loading: false, error: getErrorMessage(error), offerings: [], meta: null }),
       );
   }, [page, termId]);
-
   useEffect(() => {
     loadTerms();
   }, [loadTerms]);
@@ -68,7 +69,14 @@ export default function ViewOfferingsPage() {
     loadOfferings();
   }, [loadOfferings]);
 
-  const selectOffering = useCallback((row) => {
+  function selectTerm(event) {
+    setTermId(event.target.value);
+    setPage(1);
+    setSearch('');
+    setListState({ loading: Boolean(event.target.value), error: '', offerings: [], meta: null });
+  }
+  function selectOffering(row) {
+    listScrollY.current = window.scrollY;
     setSelectedId(row._id);
     setDetailState({ loading: true, error: '', offering: null });
     getOffering(row._id)
@@ -76,16 +84,12 @@ export default function ViewOfferingsPage() {
       .catch((error) =>
         setDetailState({ loading: false, error: getErrorMessage(error), offering: null }),
       );
-  }, []);
-
-  function selectTerm(event) {
-    setTermId(event.target.value);
-    setPage(1);
+  }
+  function backToList() {
     setSelectedId('');
     setDetailState({ loading: false, error: '', offering: null });
-    setListState({ loading: Boolean(event.target.value), error: '', offerings: [], meta: null });
+    requestAnimationFrame(() => window.scrollTo({ top: listScrollY.current, behavior: 'auto' }));
   }
-
   function acceptUpdated(offering, message) {
     setDetailState({ loading: false, error: '', offering });
     setListState((current) => ({
@@ -94,20 +98,80 @@ export default function ViewOfferingsPage() {
     }));
     notify.success(message);
   }
-
   async function removeOffering() {
     await deleteOffering(selectedId);
-    setSelectedId('');
-    setDetailState({ loading: false, error: '', offering: null });
     notify.success('Course offering deleted');
+    backToList();
     loadOfferings();
   }
-
   async function removeSlot(slotId) {
-    const offering = await deleteSlot(selectedId, slotId);
-    acceptUpdated(offering, 'Teaching group deleted');
+    acceptUpdated(await deleteSlot(selectedId, slotId), 'Teaching group deleted');
   }
 
+  if (selectedId) {
+    const offering = detailState.offering;
+    return (
+      <PageContainer maxWidth="xl">
+        <PageHeader
+          title={
+            offering
+              ? `${offering.course?.code ?? ''} — ${offering.course?.name ?? 'Course offering'}`
+              : 'Course offering'
+          }
+          description="Review the course, eligibility and every lecture, tutorial and lab group."
+          actions={
+            <Button startIcon={<ArrowBackOutlinedIcon />} onClick={backToList}>
+              Back to offerings
+            </Button>
+          }
+        />
+        {detailState.loading && <LoadingState variant="page" />}
+        {detailState.error && (
+          <ErrorState
+            title="Could not load offering details"
+            message={detailState.error}
+            onRetry={() => selectOffering({ _id: selectedId })}
+          />
+        )}
+        {offering && (
+          <SectionCard
+            title="Offering details"
+            description="Assigned students and remaining capacity are calculated by the system."
+          >
+            <OfferingDetails
+              offering={offering}
+              onDeleteOffering={removeOffering}
+              onDeleteSlot={removeSlot}
+              onSetPublication={async (isPublished) =>
+                acceptUpdated(
+                  await setPublication(selectedId, isPublished),
+                  isPublished ? 'Offering published' : 'Offering unpublished',
+                )
+              }
+              onUpdateOffering={async (changes) =>
+                acceptUpdated(await updateOffering(selectedId, changes), 'Offering updated')
+              }
+              onUpdateSlot={async (slotId, changes) =>
+                acceptUpdated(
+                  await updateSlot(selectedId, slotId, changes),
+                  'Teaching group updated',
+                )
+              }
+              onAddSlot={async (slot) =>
+                acceptUpdated(await addSlot(selectedId, slot), 'Teaching group added')
+              }
+            />
+          </SectionCard>
+        )}
+      </PageContainer>
+    );
+  }
+
+  const visibleOfferings = listState.offerings.filter((offering) =>
+    `${offering.course?.code ?? ''} ${offering.course?.name ?? ''}`
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
   const columns = [
     {
       key: 'course',
@@ -136,12 +200,11 @@ export default function ViewOfferingsPage() {
       ),
     },
   ];
-
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
         title="Course offerings"
-        description="Choose an academic term to review its published and draft offerings, details and teaching groups."
+        description="Choose a term, then search and open an offering to inspect its teaching groups."
         actions={
           <Button
             variant="contained"
@@ -154,7 +217,7 @@ export default function ViewOfferingsPage() {
       />
       <SectionCard
         title="Choose a term"
-        description="The list updates when you choose an academic term."
+        description="The course-offering list updates when you choose an academic term."
       >
         {termsState.loading ? (
           <LoadingState />
@@ -182,56 +245,36 @@ export default function ViewOfferingsPage() {
       {termId && (
         <SectionCard
           title="Offerings in this term"
-          description="Select an offering to see every lecture, tutorial and lab group."
+          description="Search by course code or name, then select a row to open its full details."
           flush
         >
-          <DataTable
-            columns={columns}
-            rows={listState.offerings}
-            loading={listState.loading}
-            error={listState.error}
-            onRetry={loadOfferings}
-            meta={listState.meta}
-            onPageChange={setPage}
-            onRowClick={selectOffering}
-            emptyTitle="No course offerings in this term"
-            emptyDescription="Create an offering to add its teaching groups."
-          />
-        </SectionCard>
-      )}
-      {detailState.loading && <LoadingState variant="page" />}
-      {detailState.error && (
-        <ErrorState
-          title="Could not load offering details"
-          message={detailState.error}
-          onRetry={() => selectedId && selectOffering({ _id: selectedId })}
-        />
-      )}
-      {detailState.offering && (
-        <SectionCard
-          title="Offering details"
-          description="Review the course, eligible students and system-calculated capacity for every group."
-        >
-          <OfferingDetails
-            offering={detailState.offering}
-            onDeleteOffering={removeOffering}
-            onDeleteSlot={removeSlot}
-            onSetPublication={async (isPublished) =>
-              acceptUpdated(
-                await setPublication(selectedId, isPublished),
-                isPublished ? 'Offering published' : 'Offering unpublished',
-              )
-            }
-            onUpdateOffering={async (changes) =>
-              acceptUpdated(await updateOffering(selectedId, changes), 'Offering updated')
-            }
-            onUpdateSlot={async (slotId, changes) =>
-              acceptUpdated(await updateSlot(selectedId, slotId, changes), 'Teaching group updated')
-            }
-            onAddSlot={async (slot) =>
-              acceptUpdated(await addSlot(selectedId, slot), 'Teaching group added')
-            }
-          />
+          <Stack spacing={2}>
+            <TextField
+              label="Search courses"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="For example, CSEN 102 or Database Systems"
+              fullWidth
+            />
+            <DataTable
+              columns={columns}
+              rows={visibleOfferings}
+              loading={listState.loading}
+              error={listState.error}
+              onRetry={loadOfferings}
+              meta={search ? null : listState.meta}
+              onPageChange={setPage}
+              onRowClick={selectOffering}
+              emptyTitle={
+                search ? 'No matching course offerings' : 'No course offerings in this term'
+              }
+              emptyDescription={
+                search
+                  ? 'Try another course code or name.'
+                  : 'Create an offering to add its teaching groups.'
+              }
+            />
+          </Stack>
         </SectionCard>
       )}
     </PageContainer>
