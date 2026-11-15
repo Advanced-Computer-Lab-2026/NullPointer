@@ -1,30 +1,30 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import dayjs from 'dayjs';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  InputAdornment,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Box, Button, InputAdornment, Stack, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
 import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined';
 import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
-import PageHeader from '../../components/PageHeader';
 import { getDraftSetup, createDraft } from '../../api/advisingSchedules';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
+import {
+  DetailsList,
+  EmptyState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+} from '../../ui';
 
 const STUDENT_ID_PATTERN = /^\d{2}-\d{4,5}$/; // same rule as the server, for example 64-10001
 const DATE_TIME = 'D MMM YYYY, HH:mm';
+const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 });
 
 const STATUS_LABELS = {
   draft: 'Draft',
@@ -55,110 +55,86 @@ function describePreference(p) {
   }
 }
 
-function Detail({ label, value }) {
-  return (
-    <Box sx={{ minWidth: 140 }}>
-      <Typography variant="caption" color="textSecondary">
-        {label}
-      </Typography>
-      <Typography sx={{ fontWeight: 600 }}>{value || '—'}</Typography>
-    </Box>
-  );
-}
-
-function StudentCard({ setup }) {
+function StudentSection({ setup }) {
   const { student, term, isOpen } = setup;
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1}
-        sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 2 }}
-      >
-        <Box>
-          <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
-            {student.fullName}
-          </Typography>
-          <Typography variant="body2" color="textSecondary">
-            {student.studentId} · {student.email}
-          </Typography>
-        </Box>
-        {term && (
-          <Chip
+    <SectionCard
+      title={student.fullName}
+      description={`${student.studentId} · ${student.email}`}
+      actions={
+        term && (
+          <StatusChip
+            status={isOpen ? 'open' : 'closed'}
             label={isOpen ? 'Advising open' : 'Advising closed'}
-            color={isOpen ? 'success' : 'default'}
-            variant="outlined"
           />
-        )}
-      </Stack>
-      <Stack direction="row" useFlexGap spacing={3} sx={{ flexWrap: 'wrap', rowGap: 2 }}>
-        <Detail label="Major" value={student.major} />
-        <Detail label="Semester" value={student.currentSemester} />
-        <Detail label="Advisor" value={student.advisor?.fullName} />
-        <Detail label="Term" value={term ? `${term.season} ${term.academicYear}` : 'None open'} />
-        <Detail
-          label="Advising deadline"
-          value={term ? dayjs(term.advisingDeadline).format(DATE_TIME) : null}
-        />
-      </Stack>
-    </Paper>
+        )
+      }
+    >
+      <DetailsList
+        columns={3}
+        items={[
+          { label: 'Major', value: student.major },
+          { label: 'Semester', value: student.currentSemester },
+          { label: 'Advisor', value: student.advisor?.fullName },
+          { label: 'Term', value: term ? `${term.season} ${term.academicYear}` : 'None open' },
+          {
+            label: 'Advising deadline',
+            value: term ? dayjs(term.advisingDeadline).format(DATE_TIME) : null,
+          },
+        ]}
+      />
+    </SectionCard>
   );
 }
 
 // REQ-062: the student's submitted preferences are shown while the draft is created.
-function PreferencesCard({ preferences, disclaimer }) {
+function PreferencesSection({ preferences, disclaimer }) {
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}>
-      <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
-        Scheduling preferences
-      </Typography>
-      {!preferences ? (
-        <Typography color="textSecondary" sx={{ mt: 1 }}>
-          This student has not submitted preferences. You can still create the draft.
-        </Typography>
-      ) : (
-        <>
-          <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-            Highest priority first. Last updated{' '}
-            {dayjs(preferences.updatedAt ?? preferences.submittedAt).format(DATE_TIME)}.
-          </Typography>
-          {preferences.items.length > 0 && (
-            <Stack component="ol" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
-              {preferences.items.map((p) => (
-                <Stack
-                  component="li"
-                  key={p.priority}
-                  direction="row"
-                  spacing={1.5}
-                  sx={{ alignItems: 'center' }}
-                >
-                  <Chip label={`#${p.priority}`} size="small" color="primary" />
-                  <Typography>{describePreference(p)}</Typography>
-                </Stack>
-              ))}
+    <SectionCard
+      title="Scheduling preferences"
+      description={
+        preferences
+          ? `Highest priority first. Last updated ${dayjs(preferences.updatedAt ?? preferences.submittedAt).format(DATE_TIME)}.`
+          : 'This student has not submitted preferences. You can still create the draft.'
+      }
+    >
+      {preferences?.items.length > 0 && (
+        <Stack component="ol" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+          {preferences.items.map((p) => (
+            <Stack
+              component="li"
+              key={p.priority}
+              direction="row"
+              spacing={1.5}
+              sx={{ alignItems: 'baseline' }}
+            >
+              <Typography sx={(t) => ({ ...mono(t), color: 'text.secondary', minWidth: 28 })}>
+                {String(p.priority).padStart(2, '0')}
+              </Typography>
+              <Typography>{describePreference(p)}</Typography>
             </Stack>
-          )}
-          {preferences.note && (
-            <Alert severity="info" variant="outlined" icon={false} sx={{ mt: 2 }}>
-              <strong>Student note:</strong> {preferences.note}
-            </Alert>
-          )}
-        </>
+          ))}
+        </Stack>
+      )}
+      {preferences?.note && (
+        <InlineAlert severity="info" title="Student note" sx={{ mt: 2 }}>
+          {preferences.note}
+        </InlineAlert>
       )}
       <Typography variant="caption" color="textSecondary" component="p" sx={{ mt: 2 }}>
         {disclaimer}
       </Typography>
-    </Paper>
+    </SectionCard>
   );
 }
 
 // REQ-062: an Advisor or Coordinator creates an open draft schedule for an advising student.
 export default function CreateDraftPage() {
   const { user } = useAuth();
+  const notify = useNotify();
   const [studentId, setStudentId] = useState('');
   const [state, setState] = useState({ loading: false, setup: null, error: '' });
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState(false);
   const [createError, setCreateError] = useState('');
 
   const trimmed = studentId.trim();
@@ -169,7 +145,6 @@ export default function CreateDraftPage() {
     e.preventDefault();
     if (!trimmed || invalid) return;
     setState({ loading: true, setup: null, error: '' });
-    setCreated(false);
     setCreateError('');
     try {
       setState({ loading: false, setup: await getDraftSetup(trimmed), error: '' });
@@ -185,9 +160,10 @@ export default function CreateDraftPage() {
     try {
       const updated = await createDraft(setup.student.studentId);
       setState((s) => ({ ...s, setup: updated }));
-      setCreated(true);
+      notify.success('Draft created. Continue editing it to add courses and slots.');
     } catch (err) {
       setCreateError(getErrorMessage(err));
+      notify.error(getErrorMessage(err));
     } finally {
       setCreating(false);
     }
@@ -198,7 +174,7 @@ export default function CreateDraftPage() {
   const canCreate = setup && setup.term && setup.isOpen && !schedule;
 
   return (
-    <Stack spacing={4}>
+    <PageContainer>
       <PageHeader
         title="Advising schedules"
         description={
@@ -208,13 +184,10 @@ export default function CreateDraftPage() {
         }
       />
 
-      <Paper
-        component="form"
-        onSubmit={handleSearch}
-        variant="outlined"
-        sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}
-      >
+      <SectionCard title="Find a student">
         <Stack
+          component="form"
+          onSubmit={handleSearch}
           direction={{ xs: 'column', sm: 'row' }}
           spacing={1.5}
           sx={{ alignItems: 'flex-start' }}
@@ -240,69 +213,81 @@ export default function CreateDraftPage() {
           <Button
             type="submit"
             variant="contained"
-            size="large"
-            disabled={!trimmed || invalid || loading}
-            sx={{ height: 56, px: 3 }}
+            disabled={!trimmed || invalid}
+            loading={loading}
+            startIcon={<PersonSearchOutlinedIcon />}
+            sx={{ mt: { sm: 1 } }}
           >
             Find student
           </Button>
         </Stack>
-      </Paper>
+      </SectionCard>
 
-      {loading && (
-        <Box sx={{ py: 6, textAlign: 'center' }}>
-          <CircularProgress />
-        </Box>
+      {loading && <LoadingState variant="cards" rows={2} />}
+
+      {error && (
+        <InlineAlert severity="warning" title="Could not find the student">
+          {error}
+        </InlineAlert>
       )}
 
-      {error && <Alert severity="warning">{error}</Alert>}
-
       {!loading && !error && !setup && (
-        <Box sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
-          <PersonSearchOutlinedIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
-          <Typography sx={{ mt: 1 }}>Enter an advising student's ID to start.</Typography>
-        </Box>
+        <EmptyState
+          icon={PersonSearchOutlinedIcon}
+          title="No student selected"
+          description="Enter an advising student's ID to see their details and preferences."
+        />
       )}
 
       {setup && (
         <>
-          <StudentCard setup={setup} />
-          <PreferencesCard preferences={setup.preferences} disclaimer={setup.disclaimer} />
+          <StudentSection setup={setup} />
+          <PreferencesSection preferences={setup.preferences} disclaimer={setup.disclaimer} />
 
-          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}>
-            <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700, mb: 1.5 }}>
-              Draft schedule
-            </Typography>
-            {created && (
-              <Alert severity="success" sx={{ mb: 2 }}>
-                Draft created. Continue editing it to add courses and slots.
-              </Alert>
-            )}
-            {createError && (
-              <Alert severity="error" sx={{ mb: 2 }}>
-                {createError}
-              </Alert>
-            )}
-            {schedule ? (
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Chip label={STATUS_LABELS[schedule.status] ?? schedule.status} color="primary" />
-                <Typography color="textSecondary">
-                  {schedule.entryCount} assigned {schedule.entryCount === 1 ? 'slot' : 'slots'} ·
-                  created {dayjs(schedule.createdAt).format(DATE_TIME)}
-                </Typography>
-                {/* REQ-074: continue editing the saved draft */}
+          <SectionCard
+            title="Draft schedule"
+            actions={
+              schedule ? (
+                // REQ-074: continue editing the saved draft
                 <Button
                   component={RouterLink}
                   to={`/advising-schedules/${setup.student.studentId}/draft`}
                   variant="contained"
                   startIcon={<EditCalendarOutlinedIcon />}
-                  sx={{ ml: { sm: 'auto' } }}
                 >
                   {schedule.status === 'draft' ? 'Continue editing' : 'Open schedule'}
                 </Button>
+              ) : (
+                <Button
+                  variant="contained"
+                  startIcon={<NoteAddOutlinedIcon />}
+                  onClick={handleCreate}
+                  disabled={!canCreate}
+                  loading={creating}
+                >
+                  Create draft
+                </Button>
+              )
+            }
+          >
+            {createError && (
+              <InlineAlert severity="error" sx={{ mb: 2 }}>
+                {createError}
+              </InlineAlert>
+            )}
+            {schedule ? (
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <StatusChip
+                  status={schedule.status}
+                  label={STATUS_LABELS[schedule.status] ?? schedule.status}
+                />
+                <Typography color="textSecondary">
+                  {schedule.entryCount} assigned {schedule.entryCount === 1 ? 'slot' : 'slots'} ·
+                  created {dayjs(schedule.createdAt).format(DATE_TIME)}
+                </Typography>
               </Stack>
             ) : (
-              <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+              <Box>
                 <Typography color="textSecondary">
                   {!setup.term
                     ? 'No term is open for advising, so a draft cannot be created.'
@@ -310,25 +295,11 @@ export default function CreateDraftPage() {
                       ? `No schedule yet for ${setup.term.season} ${setup.term.academicYear}.`
                       : 'The advising deadline has passed, so a draft can no longer be created.'}
                 </Typography>
-                <Button
-                  variant="contained"
-                  startIcon={
-                    creating ? (
-                      <CircularProgress size={18} color="inherit" />
-                    ) : (
-                      <NoteAddOutlinedIcon />
-                    )
-                  }
-                  onClick={handleCreate}
-                  disabled={!canCreate || creating}
-                >
-                  Create draft
-                </Button>
-              </Stack>
+              </Box>
             )}
-          </Paper>
+          </SectionCard>
         </>
       )}
-    </Stack>
+    </PageContainer>
   );
 }
