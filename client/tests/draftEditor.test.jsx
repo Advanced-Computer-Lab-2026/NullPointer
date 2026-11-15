@@ -22,6 +22,9 @@ vi.mock('../src/api/http', () => ({
 vi.mock('../src/api/advisingCourses', () => ({
   getAdvisingCourses: vi.fn(() => new Promise(() => {})),
   saveMandatoryCourses: vi.fn(),
+  getDraftCourses: vi.fn(() => new Promise(() => {})),
+  addDraftCourse: vi.fn(),
+  removeDraftCourse: vi.fn(),
 }));
 
 const VERSION = '2026-10-06T22:00:00.000Z';

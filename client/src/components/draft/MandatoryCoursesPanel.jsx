@@ -24,13 +24,15 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((code) => b.has(code
 // REQ-063 (choose the mandatory courses), REQ-064 (request the removal of one) and REQ-073 (the hours summary)
 // for the draft editor. It loads its own data; the editor passes what is picked right now (`entries`, `offerings`),
 // so the hours follow the picks before they are saved.
-//   <MandatoryCoursesPanel studentId={studentId} termId={term.id} editable={editable} entries={picks} offerings={offerings} />
+//   <MandatoryCoursesPanel studentId={studentId} termId={term.id} editable={editable} entries={picks} offerings={offerings} onSaved={refresh} />
 export default function MandatoryCoursesPanel({
   studentId,
   termId,
   editable = true,
   entries = [],
   offerings = [],
+  extraCourses = [], // REQ-071: the other courses added to the draft, [{ courseCode, creditHours }]
+  onSaved, // called after the mandatory courses are saved, so the other courses card asks the server again (REQ-063)
 }) {
   const notify = useNotify();
   const auth = useAuth();
@@ -78,9 +80,10 @@ export default function MandatoryCoursesPanel({
         candidates,
         offerings,
         entries,
+        extraCourses,
         bachelorProject: data?.bachelorProject ?? null, // REQ-060: the bachelor term
       }),
-    [data, candidates, offerings, entries],
+    [data, candidates, offerings, entries, extraCourses],
   );
 
   if (load.loading && !data) return <LoadingState variant="list" rows={3} />;
@@ -116,6 +119,7 @@ export default function MandatoryCoursesPanel({
       setLoad({ loading: false, data: saved, error: '' });
       setChosen(selectedCodes(saved));
       notify.success('Mandatory courses saved');
+      if (onSaved) onSaved(saved);
     } catch (err) {
       notify.error(getErrorMessage(err));
     } finally {

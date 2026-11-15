@@ -42,6 +42,9 @@ const advisingScheduleSchema = new mongoose.Schema(
     entries: { type: [entrySchema], default: [] },
     // REQ-063: the codes of the mandatory courses chosen for this schedule (REQ-069 removes one when its removal is approved)
     mandatoryCourses: { type: [String], default: [] },
+    // REQ-071/072: the codes of the other (non-mandatory) courses an advisor added to this schedule, before or after their
+    // slots are picked. A course with slots in `entries` that is not listed here is still a course of the draft.
+    addedCourses: { type: [String], default: [] },
     // the Advisor or Coordinator who created the draft
     createdBy: { type: ObjectId, ref: 'User', required: true },
     updatedBy: { type: ObjectId, ref: 'User' }, // the last staff member who changed it

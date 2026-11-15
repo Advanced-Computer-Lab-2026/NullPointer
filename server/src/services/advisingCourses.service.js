@@ -123,6 +123,16 @@ export function mandatoryFirstProblem(schedule, term, entries, catalogue) {
   return `Choose the mandatory courses before adding ${other.courseCode}: ${codes}. Include them or request their removal`;
 }
 
+// The extra hours the Coordinator approved for the student in the term (REQ-083 to 087). One place for the rule, so the
+// processing check below and adding a course (REQ-071) agree.
+export async function approvedExtraHours(studentId, termId) {
+  const approved = await ExtraHoursRequest.find(
+    { student: studentId, term: termId, status: EXTRA_HOURS_DECISION.APPROVED },
+    'totalHours',
+  ).lean();
+  return approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);
+}
+
 // The blocking issue when the schedule has more hours than the allowance plus the approved extra hours: [{ code, message }].
 // The advising schedule service runs it before processing (REQ-081), next to the extra-hours blockers.
 export async function creditHourBlockers(student, schedule, catalogue) {
@@ -131,11 +141,7 @@ export async function creditHourBlockers(student, schedule, catalogue) {
   const selected = scheduleHours(schedule, catalogue);
   if (selected <= allowed) return [];
 
-  const approved = await ExtraHoursRequest.find(
-    { student: schedule.student, term: schedule.term, status: EXTRA_HOURS_DECISION.APPROVED },
-    'totalHours',
-  ).lean();
-  const approvedHours = approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);
+  const approvedHours = await approvedExtraHours(schedule.student, schedule.term);
   if (selected <= allowed + approvedHours) return [];
 
   const over = selected - allowed - approvedHours;
@@ -190,7 +196,7 @@ export async function mandatoryCandidatesFor(student, term) {
 
 // The student's schedule for the term. Same choice as the draft editor: the requested term, otherwise the term
 // being advised, otherwise (for example after the deadline) the student's latest schedule.
-async function scheduleContext(viewer, studentId, termId) {
+export async function scheduleContext(viewer, studentId, termId) {
   const student = await advisingStudentFor(viewer, studentId);
   let term = await termFor(termId);
   let schedule = term

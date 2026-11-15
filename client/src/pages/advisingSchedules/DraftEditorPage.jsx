@@ -41,7 +41,7 @@ import {
   setPickWeek,
   togglePick,
 } from '../../utils/draftSchedule';
-import MandatoryCoursesPanel from '../../components/draft/MandatoryCoursesPanel';
+import DraftCoursesPanel from '../../components/draft/DraftCoursesPanel';
 
 const DATE_TIME = 'D MMM YYYY, HH:mm';
 const STATUS_LABELS = {
@@ -268,6 +268,13 @@ export default function DraftEditorPage() {
     (o) => !query || `${o.code} ${o.name}`.toLowerCase().includes(query),
   );
 
+  // REQ-072: removing a course changed the saved draft (its slots and its version): the editor shows it as it is now.
+  // The remove button only works on a saved draft, so no unsaved pick is lost.
+  function handleCourseRemoved(draft) {
+    setLoad({ loading: false, data: draft, error: '' });
+    setPicks(draft.schedule.entries);
+  }
+
   async function handleSave() {
     setSaving(true);
     setMessage(null);
@@ -418,12 +425,15 @@ export default function DraftEditorPage() {
           this.
         </Alert>
       )}
-      <MandatoryCoursesPanel
+      <DraftCoursesPanel
         studentId={studentId}
         termId={term.id}
         editable={editable}
+        dirty={dirty}
         entries={picks}
         offerings={offerings}
+        draftVersion={schedule.version}
+        onDraftChanged={handleCourseRemoved}
       />
 
       <Box
