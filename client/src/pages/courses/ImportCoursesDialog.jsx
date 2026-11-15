@@ -52,9 +52,7 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
     setLoading(true);
     try {
       const result = await importCourses(file);
-      notify.success(
-        `Imported ${result.total} course(s): ${result.created} created, ${result.updated} updated.`,
-      );
+      notify.success('Courses imported successfully');
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;
@@ -81,22 +79,12 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
       onSubmit={handleImport}
       maxWidth="md"
     >
-      <Box>
-        <Typography variant="body2">
-          <strong>Required columns:</strong> code, name, creditHours, type, majors,
-          recommendedSemesters, offeringSeasons, prerequisites. <strong>Optional columns:</strong>{' '}
-          lectureHours, tutorialHours, labHours.
-        </Typography>
-        <Typography variant="body2" sx={{ mt: 1 }}>
-          Separate several values in one cell with &quot;|&quot;, for example majors{' '}
-          <em>CSEN|DMET</em>. Write recommended semesters as MAJOR:number, for example{' '}
-          <em>CSEN:1|DMET:2</em>. The prerequisites column must exist, but its cells may be empty.
-          Every row must be complete: if any row is invalid, nothing is imported.
-        </Typography>
-        <Link href={TEMPLATE_URL} download variant="body2" sx={{ display: 'inline-block', mt: 1 }}>
+      <Typography variant="body2">
+        Not sure how to write the file? Use the template:{' '}
+        <Link href={TEMPLATE_URL} download>
           Download template
         </Link>
-      </Box>
+      </Typography>
 
       <Box>
         <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>

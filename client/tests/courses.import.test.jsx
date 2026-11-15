@@ -82,26 +82,10 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       expect(importCourses).not.toHaveBeenCalled();
     });
 
-    it('3. lists the required and optional columns and how to write cells', () => {
+    it('3. tells the administrator to use the template instead of listing the columns', () => {
       renderDialog();
-      const columns = screen.getByText(/Required columns:/).closest('p').textContent;
-      for (const column of [
-        'code',
-        'name',
-        'creditHours',
-        'type',
-        'majors',
-        'recommendedSemesters',
-        'offeringSeasons',
-        'prerequisites',
-        'lectureHours',
-        'tutorialHours',
-        'labHours',
-      ]) {
-        expect(columns).toContain(column);
-      }
-      expect(screen.getByText(/CSEN:1\|DMET:2/)).toBeTruthy();
-      expect(screen.getByText(/prerequisites column must\s+exist/)).toBeTruthy();
+      expect(screen.getByText(/Not sure how to write the file\?/)).toBeTruthy();
+      expect(screen.queryByText(/Required columns:/)).toBeNull();
     });
 
     it('4. the template link points to the template file', () => {
@@ -196,7 +180,7 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       fireEvent.click(importButton());
       await waitFor(() => expect(screen.queryByText('Import courses from a CSV file')).toBeNull());
       await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('Imported 3 course(s): 2 created, 1 updated.')).toBeTruthy();
+      expect(await screen.findByText('Courses imported successfully')).toBeTruthy();
     });
 
     it('13b. after an import the table stays on the page it was on', async () => {
