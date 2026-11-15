@@ -4,7 +4,7 @@ import app from '../src/app.js';
 import User from '../src/models/User.js';
 import Student from '../src/models/Student.js';
 import ScheduleActivity from '../src/models/ScheduleActivity.js';
-import { recordScheduleActivity } from '../src/services/scheduleActivity.service.js';
+import { recordScheduleActivity, EXPORT_ROW_LIMIT, exportScheduleActivity } from '../src/services/scheduleActivity.service.js';
 import { signToken } from '../src/utils/jwt.js';
 
 // REQ-081/082 write the log through recordScheduleActivity; REQ-123/124 list it. No database: models are mocked.
@@ -27,6 +27,7 @@ const IDS = {
   row: 'eeeeeeeeeeeeeeeeeeeeeee1',
 };
 const LIST = '/api/schedule-activity';
+const EXPORT = '/api/schedule-activity/export';
 
 // A query chain: every method returns the chain; awaiting it (or lean()) resolves the value.
 const chain = (value) => {
@@ -265,5 +266,171 @@ describe('GET /api/schedule-activity (REQ-123/124)', () => {
     const res = await request(app).get(LIST).query(query).set('Authorization', tokenFor('coordinator'));
     expect(res.status).toBe(400);
     expect(ScheduleActivity.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/schedule-activity ?q= (REQ-125)', () => {
+  const search = (query) => request(app).get(LIST).query(query).set('Authorization', tokenFor('coordinator'));
+
+  it('matches the student ID, staff name or staff email, case-insensitive and literal', async () => {
+    const res = await search({ q: '  a.b  ' });
+    expect(res.status).toBe(200);
+    const { $or } = listFilter();
+    expect($or.map((clause) => Object.keys(clause)[0])).toEqual(['studentId', 'staffName', 'staffEmail']);
+    for (const clause of $or) {
+      const pattern = Object.values(clause)[0];
+      expect(pattern).toBeInstanceOf(RegExp);
+      expect(pattern.source).toBe('a\\.b');
+      expect(pattern.flags).toBe('i');
+      expect(pattern.test('xA.By')).toBe(true);
+      expect(pattern.test('axb')).toBe(false);
+    }
+  });
+
+  it.each(['', '   '])('ignores a blank search (%j)', async (q) => {
+    const res = await search({ q });
+    expect(res.status).toBe(200);
+    expect(listFilter()).toEqual({});
+  });
+
+  it('rejects a search longer than 100 characters (400)', async () => {
+    const res = await search({ q: 'x'.repeat(101) });
+    expect(res.status).toBe(400);
+    expect(res.body.details[0].path).toBe('q');
+    expect(ScheduleActivity.find).not.toHaveBeenCalled();
+  });
+
+  it('combines the search with the other filters', async () => {
+    await search({ q: 'karim@guc', action: 'processed' });
+    expect(listFilter()).toMatchObject({ action: 'processed', $or: expect.any(Array) });
+    expect(listFilter().$or[2].staffEmail.test('KARIM@guc.edu.eg')).toBe(true);
+  });
+});
+
+describe('GET /api/schedule-activity/export (REQ-126)', () => {
+  const download = (query = {}, role = 'coordinator') =>
+    request(app).get(EXPORT).query(query).set('Authorization', tokenFor(role));
+  const lines = (res) => res.text.replace(/^\uFEFF/, '').split('\r\n');
+
+  it('requires a login (401)', async () => {
+    expect((await request(app).get(EXPORT)).status).toBe(401);
+  });
+
+  it.each(['advisor', 'normal_student', 'advising_student'])('forbids the %s role (403)', async (role) => {
+    expect((await download({}, role)).status).toBe(403);
+    expect(ScheduleActivity.find).not.toHaveBeenCalled();
+  });
+
+  it.each(['coordinator', 'administrator'])('sends the %s a CSV download', async (role) => {
+    const res = await download({}, role);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="schedule-activity-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.text.startsWith('\uFEFF')).toBe(true);
+  });
+
+  it('writes the header row and formats each entry in Cairo time', async () => {
+    ScheduleActivity.find.mockImplementation(() =>
+      chain([
+        storedRow,
+        { ...storedRow, action: 'processed', version: 1, staffRole: 'advisor', reason: undefined, student: { _id: IDS.student, studentId: '64-10001' } },
+      ]),
+    );
+    const res = await download();
+    expect(lines(res)).toEqual([
+      'Date and time,Student ID,Student name,Action,Version,Staff name,Staff email,Staff role,Reason',
+      '2026-11-01 12:00,64-10001,Ahmed Hassan,Reopened,2,Karim Coordinator,karim@guc.edu.eg,Coordinator,Extra hours changed the load',
+      '2026-11-01 12:00,64-10001,,Processed,1,Karim Coordinator,karim@guc.edu.eg,Advisor,',
+      '',
+    ]);
+  });
+
+  it('exports every match newest first, capped at EXPORT_ROW_LIMIT, with no paging', async () => {
+    await download();
+    const query = ScheduleActivity.find.mock.results.at(-1).value;
+    expect(query.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+    expect(query.limit).toHaveBeenCalledWith(EXPORT_ROW_LIMIT);
+    expect(EXPORT_ROW_LIMIT).toBe(5000);
+    expect(query.skip).not.toHaveBeenCalled();
+  });
+
+  it('applies the same filters and search as the list', async () => {
+    const res = await download({ student: '64-10001', action: 'reopened', from: '2026-10-01T00:00:00Z', q: 'hana' });
+    expect(res.status).toBe(200);
+    expect(listFilter()).toMatchObject({
+      student: IDS.student,
+      action: 'reopened',
+      createdAt: { $gte: new Date('2026-10-01T00:00:00Z') },
+    });
+    expect(listFilter().$or[1].staffName.test('Hana Adel')).toBe(true);
+  });
+
+  it.each([{ page: 1 }, { limit: 20 }, { q: 'x'.repeat(101) }, { action: 'deleted' }])('rejects %o (400 JSON)', async (query) => {
+    const res = await download(query);
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(ScheduleActivity.find).not.toHaveBeenCalled();
+  });
+
+  it('rejects an end date before the start date (400)', async () => {
+    const res = await download({ from: '2026-10-31', to: '2026-10-01' });
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual([{ path: 'to', message: 'End date must be on or after the start date' }]);
+  });
+
+  it('replies 404 JSON for an unknown student', async () => {
+    const res = await download({ student: '99-99999' });
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Student not found');
+    expect(ScheduleActivity.find).not.toHaveBeenCalled();
+  });
+});
+describe('REQ-125/126 edge cases (tester)', () => {
+  const as = (url, query) => request(app).get(url).query(query).set('Authorization', tokenFor('coordinator'));
+  const lines = (res) => res.text.replace(/^\uFEFF/, '').split('\r\n');
+
+  it.each(['.*', '(', '\\', 'a+b?', '[x]'])('treats regex specials in %j literally', async (q) => {
+    expect((await as(LIST, { q })).status).toBe(200);
+    const pattern = listFilter().$or[1].staffName;
+    expect(pattern.test(`x${q}y`)).toBe(true);
+    if (q === '.*') expect(pattern.test('anything')).toBe(false);
+  });
+
+  it('matches Arabic names and trims surrounding spaces', async () => {
+    expect((await as(LIST, { q: '  كريم  ' })).status).toBe(200);
+    expect(listFilter().$or[1].staffName.source).toBe('كريم');
+    expect(listFilter().$or[1].staffName.test('كريم عادل')).toBe(true);
+  });
+
+  it('accepts exactly 100 characters', async () => {
+    expect((await as(LIST, { q: 'x'.repeat(100) })).status).toBe(200);
+    expect((await as(EXPORT, { q: 'x'.repeat(100) })).status).toBe(200);
+  });
+
+  it('ANDs the search with the student param', async () => {
+    await as(LIST, { student: '64-10001', q: 'karim' });
+    expect(listFilter()).toMatchObject({ student: IDS.student, $or: expect.any(Array) });
+  });
+
+  it('exports a header-only CSV (200) when nothing matches', async () => {
+    ScheduleActivity.find.mockImplementation(() => chain([]));
+    const res = await as(EXPORT, { q: 'nobody' });
+    expect(res.status).toBe(200);
+    expect(lines(res)).toEqual(['Date and time,Student ID,Student name,Action,Version,Staff name,Staff email,Staff role,Reason', '']);
+  });
+
+  it('quotes a multi-line reason and neutralises formula-like staff names, leaving the version a number', async () => {
+    ScheduleActivity.find.mockImplementation(() =>
+      chain([{ ...storedRow, staffName: '=HYPERLINK("x")', staffEmail: '-5', version: 3, reason: 'Load, "heavy"\nsecond line' }]),
+    );
+    const res = await as(EXPORT, {});
+    const body = res.text.replace(/^\uFEFF/, '');
+    expect(body).toContain(`,Reopened,3,"'=HYPERLINK(""x"")",'-5,Coordinator,"Load, ""heavy""\nsecond line"\r\n`);
+  });
+
+  it('dates the file name in Cairo time near midnight UTC', async () => {
+    const { fileName } = await exportScheduleActivity({}, new Date('2026-11-13T22:30:00Z'));
+    expect(fileName).toBe('schedule-activity-2026-11-14.csv');
   });
 });
