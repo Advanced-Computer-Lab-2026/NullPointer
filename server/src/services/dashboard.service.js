@@ -29,8 +29,8 @@ export const STUDENT_TYPE_LABELS = Object.freeze({
 export const UNASSIGNED_ADVISOR = 'none';
 
 // Each request type: which stored status means "waiting for someone" and which means "done".
-// `model` returns the registered model or null; GraduationPlan and ExitExamRequest are not built yet, so they are looked
-// up by name and appear automatically once their models are merged.
+// `model` returns the registered model or null; GraduationPlan and ExitExamRequest are looked up by name, so a model
+// that is not registered (e.g. in a test that does not import it) is skipped instead of failing.
 const registered = (name) => () => mongoose.models[name] || null;
 export const REQUEST_TYPES = Object.freeze([
   {

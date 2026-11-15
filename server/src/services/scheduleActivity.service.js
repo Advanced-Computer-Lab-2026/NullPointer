@@ -3,9 +3,11 @@ import Student from '../models/Student.js';
 import User from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { paginate } from '../utils/pagination.js';
-import { SCHEDULE_ACTIVITY_ACTIONS } from '../config/constants.js';
+import { escapeRegex } from '../utils/escapeRegex.js';
+import { toCsv } from '../utils/csvExport.js';
+import { SCHEDULE_ACTIVITY_ACTIONS, UNIVERSITY_TIMEZONE } from '../config/constants.js';
 
-// Schedule activity history (REQ-081/082 write it, REQ-123/124 read it). Owner: Omar Elhousseiny.
+// Schedule activity history (REQ-081/082 write it, REQ-123/124/125 read it, REQ-126 exports it). Owner: Omar Elhousseiny.
 // Append-only: this service has no update or delete.
 
 const idOf = (value) => (value && value._id ? value._id : value);
@@ -91,13 +93,16 @@ async function findStudent(value) {
   return student;
 }
 
+const STUDENT_POPULATE = { path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName' } };
+const NEWEST_FIRST = { createdAt: -1, _id: -1 };
+
 /**
- * REQ-123/124: one page of schedule activity, newest first.
- * @param {{ student?: string, action?: string, from?: Date, to?: Date }} query (already validated)
- * @param {{ page: number, limit: number }} paging from parsePage()
- * @returns {Promise<{ items: object[], meta: object, student?: object }>}
+ * The one filter shared by the list and the export (REQ-123/124/125).
+ * `q` (REQ-125) matches the student ID, staff name or staff email as a case-insensitive substring, ANDed with the rest.
+ * @param {{ student?: string, action?: string, from?: Date, to?: Date, q?: string }} query (already validated)
+ * @returns {Promise<{ filter: object, student: object|null }>} student is set when `student` was given (404 if unknown)
  */
-export async function listScheduleActivity(query = {}, { page, limit }) {
+async function buildActivityFilter(query = {}) {
   const filter = {};
   let student = null;
   if (query.student) {
@@ -110,12 +115,85 @@ export async function listScheduleActivity(query = {}, { page, limit }) {
     if (query.from) filter.createdAt.$gte = query.from;
     if (query.to) filter.createdAt.$lte = query.to;
   }
+  const text = typeof query.q === 'string' ? query.q.trim() : '';
+  if (text) {
+    const pattern = new RegExp(escapeRegex(text), 'i');
+    filter.$or = [{ studentId: pattern }, { staffName: pattern }, { staffEmail: pattern }];
+  }
+  return { filter, student };
+}
 
+/**
+ * REQ-123/124/125: one page of schedule activity, newest first.
+ * @param {{ student?: string, action?: string, from?: Date, to?: Date, q?: string }} query (already validated)
+ * @param {{ page: number, limit: number }} paging from parsePage()
+ * @returns {Promise<{ items: object[], meta: object, student?: object }>}
+ */
+export async function listScheduleActivity(query = {}, { page, limit }) {
+  const { filter, student } = await buildActivityFilter(query);
   const { items, meta } = await paginate(ScheduleActivity, filter, {
     page,
     limit,
-    sort: { createdAt: -1, _id: -1 },
-    populate: { path: 'student', select: 'studentId user', populate: { path: 'user', select: 'fullName' } },
+    sort: NEWEST_FIRST,
+    populate: STUDENT_POPULATE,
   });
   return { items: items.map(toItem), meta, ...(student ? { student: studentSummary(student) } : {}) };
+}
+
+// REQ-126: an export holds at most this many rows (newest first), so one request cannot load the whole collection.
+// Longer histories are cut silently (the oldest rows are left out); narrow the filters to export older entries.
+export const EXPORT_ROW_LIMIT = 5000;
+
+// "2026-11-13 14:05" in the university time zone (UNIVERSITY_TIMEZONE, the one REQ-116 calendar export uses).
+function universityDateTime(instant, withTime = true) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: UNIVERSITY_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instant));
+  const get = (type) => parts.find((part) => part.type === type).value;
+  const date = `${get('year')}-${get('month')}-${get('day')}`;
+  return withTime ? `${date} ${get('hour')}:${get('minute')}` : date;
+}
+
+// 'processed' -> 'Processed', 'advisor' -> 'Advisor', 'some_role' -> 'Some role'
+const humanise = (value) => {
+  const text = String(value ?? '').replace(/_/g, ' ').trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : '';
+};
+
+const EXPORT_COLUMNS = [
+  { header: 'Date and time', value: (row) => universityDateTime(row.createdAt) },
+  { header: 'Student ID', value: (row) => row.student?.studentId ?? row.studentId },
+  { header: 'Student name', value: (row) => row.student?.user?.fullName ?? '' },
+  { header: 'Action', value: (row) => humanise(row.action) },
+  { header: 'Version', value: (row) => row.version },
+  { header: 'Staff name', value: (row) => row.staffName },
+  { header: 'Staff email', value: (row) => row.staffEmail },
+  { header: 'Staff role', value: (row) => humanise(row.staffRole) },
+  { header: 'Reason', value: (row) => row.reason ?? '' },
+];
+
+/**
+ * REQ-126: every entry matching the list filters (same rules as listScheduleActivity), newest first, as CSV.
+ * Capped at EXPORT_ROW_LIMIT rows.
+ * @param {{ student?: string, action?: string, from?: Date, to?: Date, q?: string }} query (already validated)
+ * @param {Date} [now] used for the file name's date
+ * @returns {Promise<{ fileName: string, csv: string }>}
+ */
+export async function exportScheduleActivity(query = {}, now = new Date()) {
+  const { filter } = await buildActivityFilter(query);
+  const rows = await ScheduleActivity.find(filter)
+    .sort(NEWEST_FIRST)
+    .limit(EXPORT_ROW_LIMIT)
+    .populate(STUDENT_POPULATE)
+    .lean();
+  return {
+    fileName: `schedule-activity-${universityDateTime(now, false)}.csv`,
+    csv: toCsv(EXPORT_COLUMNS, rows),
+  };
 }
