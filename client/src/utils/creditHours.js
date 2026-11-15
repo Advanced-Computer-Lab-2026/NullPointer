@@ -20,6 +20,7 @@ export function summarizeHours({
   offerings = [],
   entries = [],
   bachelorProject = null,
+  extraCourses = [],
 }) {
   const hoursByCourse = new Map();
   const mandatory = new Map();
@@ -35,6 +36,12 @@ export function summarizeHours({
     if (!offering) continue;
     const key = keyOf(offering.code);
     if (!hoursByCourse.has(key)) hoursByCourse.set(key, offering.creditHours ?? 0);
+  }
+
+  // REQ-071: a course added to the draft counts from the moment it is added, before its slots are picked
+  for (const course of extraCourses) {
+    const key = keyOf(course.courseCode);
+    if (!hoursByCourse.has(key)) hoursByCourse.set(key, course.creditHours ?? 0);
   }
 
   const courseHours = sum(hoursByCourse.values());

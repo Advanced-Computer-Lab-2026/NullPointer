@@ -6,11 +6,7 @@ import { codeKey } from '../utils/courseCode.js';
 import { buildMeta, parsePage } from '../utils/pagination.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
-import {
-  buildAcademicHistory,
-  buildMandatoryCandidates,
-  findViewableStudent,
-} from './academicHistory.service.js';
+import { buildAcademicHistory, findViewableStudent } from './academicHistory.service.js';
 
 // REQ-070 (Advisor / Coordinator): the courses an advising student is eligible to take in a term,
 // besides the mandatory ones (REQ-061). Any advisor or coordinator
@@ -20,7 +16,8 @@ import {
 //   1. the student has not completed it (and is not taking it now),
 //   2. the student has passed all of its prerequisites,
 //   3. it is offered in the term's season.
-// Failed and unattended courses are the mandatory candidates (REQ-061) and are not repeated here.
+// A course that passes these rules is listed even if it is a mandatory candidate (a failed or unattended course, REQ-061):
+// PM decision.
 
 const idOf = (value) => String(value?._id ?? value ?? '');
 
@@ -43,7 +40,7 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
   const blocked = new Set([
     ...passed, // completed
     ...keysOf(history.currentCourses), // being taken now
-    ...keysOf(buildMandatoryCandidates(student, records).courses), // REQ-061 lists these instead
+    // Mandatory candidates (failed or unattended) are NOT blocked: they are listed when they pass the rules (PM decision).
   ]);
   const catalogueMajor = MAJOR_TO_CATALOGUE[student.major];
 

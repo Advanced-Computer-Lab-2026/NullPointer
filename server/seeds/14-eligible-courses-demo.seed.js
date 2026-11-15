@@ -19,17 +19,18 @@
 // | 64-14001  | Youssef Mahmoud | all offered courses already COMPLETED       | CSEN 921 | CSEN 931 Cloud Computing, 932 NLP   | passed 921, 931, 932                                             | none                         |
 // | 64-14002  | Habiba Samir    | all offered courses have UNMET PREREQUISITE | CSEN 922 | CSEN 933 Info. Security, 934 Distr. | none (has not passed 922)                                        | none                         |
 // | 64-14003  | Omar Khairy     | all offerings UNPUBLISHED                   | CSEN 923 | CSEN 935 Robotics, 936 Data Mining  | passed 923                                                       | none                         |
-// | 64-14004  | Salma Tarek     | all offered courses MANDATORY               | CSEN 924 | CSEN 937 Game Dev., 938 HCI         | passed 924; 937 failed (never repeated); 938 unattended          | none                         |
+// | 64-14004  | Salma Tarek     | all offered courses MANDATORY (listed too)  | CSEN 924 | CSEN 937 Game Dev., 938 HCI         | passed 924; 937 failed (never repeated); 938 unattended          | CSEN 937 and CSEN 938        |
 // | 64-14005  | Mostafa Nabil   | all offered courses CURRENT                 | CSEN 925 | CSEN 939 Mobile Apps, 940 Web Eng.  | passed 925; 939, 940 current (Winter 2026/2027)                  | none                         |
 // | 64-14006  | Nada Hesham     | group courses NOT OFFERED THIS TERM         | CSEN 926 | CSEN 941 Blockchain, 942 IoT        | passed 926 (941, 942 are Winter-only: no Spring offering)        | none                         |
-// | 64-14007  | Karim Fathy     | EVERY CASE at once, plus 2 eligible         | CSEN 927 | CSEN 951 to 959 (see below)         | passed 927, 951; 953 current; 954 failed; 955 unattended         | exactly CSEN 958 and CSEN 959 |
+// | 64-14007  | Karim Fathy     | EVERY CASE at once, plus 2 eligible         | CSEN 927 | CSEN 951 to 959 (see below)         | passed 927, 951; 953 current; 954 failed; 955 unattended         | CSEN 954, 955, 958 and 959   |
 //
 // Group G (all need CSEN 927): 951 Machine Learning Applications completed; 952 Big Data Analytics ALSO needs
-// CSEN 922 (unmet); 953 Applied Cryptography current; 954 Parallel Computing failed (mandatory); 955 Compiler
-// Construction unattended (mandatory); 956 Network Security offering unpublished; 957 Quantum Computing Fundamentals
-// is Winter-only, so it has NO Spring offering and shows nowhere this term; 958 Software Testing and Quality Assurance
-// and 959 Digital Image Processing ELIGIBLE. 64-14007 sees 8 group G offerings in "Courses this term" (951-956, 958,
-// 959) and exactly 958 and 959 in the eligible-courses panel.
+// CSEN 922 (unmet); 953 Applied Cryptography current; 954 Parallel Computing failed (mandatory, still eligible);
+// 955 Compiler Construction unattended (mandatory, still eligible); 956 Network Security offering unpublished;
+// 957 Quantum Computing Fundamentals is Winter-only, so it has NO Spring offering and shows nowhere this term; 958
+// Software Testing and Quality Assurance and 959 Digital Image Processing ELIGIBLE. 64-14007 sees 8 group G offerings in
+// "Courses this term" (951-956, 958, 959) and 954, 955, 958 and 959 in the eligible-courses panel (a course that passes
+// the rules is listed even if it is a mandatory candidate: PM decision).
 //
 // REAL Spring 2026/2027 offerings (seed 02): MATH 203, PHYS 202, ENGD 301 and ELCT 201 are created first by the
 // Winter cohort with offeringSeasons ['Winter'], so they are excluded by season for everybody. CSEN 202 is offered in
@@ -272,8 +273,8 @@ export const DEMO_STUDENTS = [
     fullName: 'Salma Tarek',
     email: 'salma.tarek@student.guc.edu.eg',
     currentSemester: 6,
-    scenario: 'all offered courses are MANDATORY (failed or unattended)',
-    expected: [],
+    scenario: 'all offered courses are MANDATORY (failed or unattended) and still eligible',
+    expected: ['CSEN 937', 'CSEN 938'],
     records: [key('D'), ...failed('CSEN 937'), ...unattended('CSEN 938')],
   },
   {
@@ -301,7 +302,7 @@ export const DEMO_STUDENTS = [
     email: 'karim.fathy@student.guc.edu.eg',
     currentSemester: 5,
     scenario: 'EVERY CASE at once, plus 2 eligible courses',
-    expected: ['CSEN 958', 'CSEN 959'],
+    expected: ['CSEN 954', 'CSEN 955', 'CSEN 958', 'CSEN 959'],
     note: 'CSEN 957 is Winter only and shows nowhere this term; 951-956, 958, 959 are in "Courses this term"',
     records: [
       key('G'),

@@ -36,6 +36,9 @@ import { recomputeWorkflowState } from './workflowState.service.js';
 import { notifyEvent } from './notification.service.js';
 import { seatChanges, applySeatChanges } from './advisingSeats.js';
 import { academicIssues } from './draftValidation.js';
+import { addedCourseIssues } from './draftCourseIssues.js';
+import { assertDraftEditable, canEditDraft, canReopenSchedule } from './draftAccess.js';
+import { codeKey } from '../utils/courseCode.js';
 
 // REQ-062: an Advisor or Coordinator creates an open (empty) draft schedule for an advising student,
 // while seeing the student's submitted scheduling preferences (REQ-057). Preferences are optional.
@@ -186,6 +189,7 @@ export async function createDraft(viewer, studentId, { termId } = {}) {
       term: term._id,
       status: ADVISING_SCHEDULE_STATUS.DRAFT,
       entries: [],
+      seatsHeld: true, // no slots yet, so every seat it lists (none) is held (REQ-076)
       createdBy: viewer._id,
       updatedBy: viewer._id,
     });
@@ -244,19 +248,49 @@ async function draftFor(viewer, studentId, termId) {
 }
 
 // A draft can be edited before the advising deadline. After it, only the Coordinator can reopen a processed
-// schedule (REQ-082) and edit the reopened draft until it is marked ready again (team decision).
-const isCoordinator = (viewer) => viewer?.role === ROLES.COORDINATOR;
-const canEdit = (term, schedule, viewer) =>
-  schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT &&
-  (isAdvisingOpen(term) || (Boolean(schedule.reopenedAt) && isCoordinator(viewer)));
-const canReopen = (term, schedule, viewer) =>
-  schedule.status === ADVISING_SCHEDULE_STATUS.PROCESSED &&
-  (isAdvisingOpen(term) || isCoordinator(viewer));
-const LATE_EDIT = 'After the advising deadline, only the Coordinator can edit a reopened schedule';
-const deadlinePassed = (term, schedule) =>
-  schedule.reopenedAt
-    ? ApiError.forbidden(LATE_EDIT)
-    : ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
+// schedule (REQ-082) and edit the reopened draft until it is marked ready again (team decision, draftAccess.js).
+const canEdit = canEditDraft;
+const canReopen = canReopenSchedule;
+
+// REQ-071/075: the courses whose slots may be assigned, as code keys. A course gets into the draft only by being chosen:
+// as a mandatory course (REQ-063, `mandatoryCourses`) or as an added eligible course (REQ-071, `addedCourses`); a course
+// the saved draft already holds stays assignable (drafts saved before REQ-071 kept their courses). In the bachelor term
+// the bachelor project's approved courses are chosen by the project itself (REQ-060, bachelorTermOf).
+function chosenCourseKeys(schedule, bachelor) {
+  return new Set(
+    [
+      ...(schedule.mandatoryCourses ?? []),
+      ...(schedule.addedCourses ?? []),
+      ...(bachelor?.allowedCodes ?? []),
+      ...(schedule.entries ?? []).map((e) => e.courseCode),
+    ].map(codeKey),
+  );
+}
+
+// The chosen courses as stored codes, for the editor (it lists only these courses, REQ-075).
+function chosenCourseCodes(schedule, bachelor) {
+  const codes = new Map();
+  for (const code of [
+    ...(schedule.mandatoryCourses ?? []),
+    ...(schedule.addedCourses ?? []),
+    ...(bachelor?.allowedCodes ?? []),
+    ...(schedule.entries ?? []).map((e) => e.courseCode),
+  ]) {
+    if (code && !codes.has(codeKey(code))) codes.set(codeKey(code), code);
+  }
+  return [...codes.values()];
+}
+
+// The reason the new entries may not be saved because a course was never chosen, or null.
+function notChosenProblem(schedule, bachelor, entries) {
+  const chosen = chosenCourseKeys(schedule, bachelor);
+  const outside = entries.find((e) => !chosen.has(codeKey(e.courseCode)));
+  if (!outside) return null;
+  return (
+    `${outside.courseCode} is not a course of this draft. Choose it as a mandatory course or add it under ` +
+    'Other courses first, then pick its slots'
+  );
+}
 
 // The term's published offerings (what can be picked) plus any offering the draft already uses.
 // With `student`, also the student's mandatory courses for the term (REQ-061/063), which the checks below need.
@@ -279,6 +313,7 @@ async function offeringsFor(term, entries = [], student = null) {
     mandatory,
     bachelor,
     records,
+    student, // REQ-079: the major check
   };
 }
 
@@ -321,6 +356,8 @@ function presentDraft(viewer, student, term, schedule, catalogue) {
       status: schedule.status,
       isEditable: canEdit(term, schedule, viewer),
       canReopen: canReopen(term, schedule, viewer), // REQ-082
+      // REQ-071/075: the courses whose slots can be assigned (the editor lists only these)
+      chosenCourses: chosenCourseCodes(schedule, catalogue.bachelor),
       entries: (schedule.entries ?? []).map((e) => ({
         offeringId: idOf(e.offering),
         slotId: idOf(e.slotId),
@@ -351,7 +388,7 @@ export async function getDraft(viewer, studentId, { termId } = {}) {
   const catalogue = await offeringsFor(term, schedule.entries, student);
   return presentDraft(viewer, student, term, schedule, {
     ...catalogue,
-    blockers: await processingBlockers(schedule, student, catalogue),
+    ...(await scheduleChecks(schedule, student, catalogue)),
   });
 }
 
@@ -420,10 +457,7 @@ function slotLabel(entry, { offeringsById }) {
 // REQ-076/077/078: the slots assigned, changed and removed since the last save take and give back their seats here.
 export async function saveDraft(viewer, studentId, { termId, entries: picks = [], version } = {}) {
   const { student, term, schedule } = await draftFor(viewer, studentId, termId);
-  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
-    throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
-  }
-  if (!canEdit(term, schedule, viewer)) throw deadlinePassed(term, schedule);
+  assertDraftEditable(term, schedule, viewer);
 
   const catalogue = await offeringsFor(term, schedule.entries, student);
   const missing = picks.filter((p) => !catalogue.offeringsById.has(String(p.offeringId)));
@@ -439,6 +473,9 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   // REQ-063: mandatory courses are chosen before the other courses
   const notFirst = mandatoryFirstProblem(schedule, term, entries, catalogue);
   if (notFirst) throw ApiError.badRequest(notFirst, [{ path: 'entries', message: notFirst }]);
+  // REQ-071/075: slots are assigned only for a chosen course (mandatory, added, or already in the draft)
+  const notChosen = notChosenProblem(schedule, catalogue.bachelor, entries);
+  if (notChosen) throw ApiError.badRequest(notChosen, [{ path: 'entries', message: notChosen }]);
 
   // REQ-076/077: two overlapping slots are never saved
   const clashes = clashProblems(entries, catalogue);
@@ -450,12 +487,13 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   // Only a draft that nobody else saved since this editor loaded it is overwritten.
   const filter = { _id: schedule._id, status: ADVISING_SCHEDULE_STATUS.DRAFT };
   if (version) filter.updatedAt = new Date(version);
-  const changes = seatChanges(schedule.entries, entries);
+  // a draft saved before REQ-076 held no seats: this save takes one for every slot (advisingSeats.js)
+  const changes = seatChanges(schedule.entries, entries, Boolean(schedule.seatsHeld));
   const saved = await runInTransaction(async (session) => {
     await applySeatChanges(changes, (entry) => slotLabel(entry, catalogue), session);
     const updated = await AdvisingSchedule.findOneAndUpdate(
       filter,
-      { $set: { entries, updatedBy: viewer._id } },
+      { $set: { entries, seatsHeld: true, updatedBy: viewer._id } },
       { returnDocument: 'after', runValidators: true, session },
     ).lean();
     if (!updated) {
@@ -472,7 +510,7 @@ export async function saveDraft(viewer, studentId, { termId, entries: picks = []
   ]);
   return presentDraft(viewer, student, term, saved, {
     ...fresh,
-    blockers: await processingBlockers(saved, student, fresh),
+    ...(await scheduleChecks(saved, student, fresh)),
   });
 }
 
@@ -524,15 +562,19 @@ export async function getOfferingSlots(viewer, studentId, offeringId, { termId }
   };
 }
 
-// REQ-081: things outside the schedule itself that must be settled before it can be processed.
-// Extra hours (REQ-083 to 092): a request waiting for the Coordinator or for the student's payment choice.
-// Pending slot-change requests (REQ-040) are checked by pendingSlotChangeBlockers() in processSchedule.
-// REQ-063: hours above the allowance that no approved extra-hours request covers.
-async function processingBlockers(schedule, student, catalogue) {
-  return [
-    ...(await extraHoursProcessingBlockers(schedule.student, schedule.term)),
-    ...(await creditHourBlockers(student, schedule, catalogue)),
-  ];
+// The checks that need the database, in two groups (REQ-079/080/081):
+//   hours     REQ-063/073: hours above the allowance that no approved extra-hours request covers. A problem of the
+//             schedule itself: shown in the draft and blocking Ready for Student Review, like the other issues.
+//   requests  REQ-081: requests that must be settled before processing, but not before the student's review: an
+//             extra-hours request waiting for the Coordinator or for the student's payment choice (REQ-083 to 092),
+//             and a pending slot-change request (REQ-040).
+async function scheduleChecks(schedule, student, catalogue) {
+  const [hours, extraHours, slotChanges] = await Promise.all([
+    creditHourBlockers(student, schedule, catalogue),
+    extraHoursProcessingBlockers(schedule.student, schedule.term),
+    pendingSlotChangeBlockers(schedule._id),
+  ]);
+  return { hours, requests: [...extraHours, ...slotChanges] };
 }
 
 // ---------------------------------------------------------------------------
@@ -603,13 +645,15 @@ export function slotCountIssues(code, course, offering, picks) {
 export function validateDraft(
   schedule,
   term,
-  { offeringsById, coursesById, mandatory = [], bachelor = null, records = null },
+  { offeringsById, coursesById, mandatory = [], bachelor = null, records = null, student = null },
 ) {
   const issues = [];
   const entries = schedule.entries ?? [];
   if (!entries.length) {
     return [
       { code: 'EMPTY', message: 'Add at least one course before marking the schedule ready' },
+      // REQ-071/079: a course that was added but has no slots yet is reported even before any slot is picked
+      ...addedCourseIssues(schedule, term, { offeringsById, coursesById }),
     ];
   }
 
@@ -641,8 +685,11 @@ export function validateDraft(
     }
   }
   issues.push(...bachelorTermIssues(bachelor, entries));
-  // REQ-079: prerequisites and capacity
-  issues.push(...academicIssues({ schedule, records, offeringsById, coursesById }));
+  // REQ-079: prerequisites, courses already passed, the student's major, the term's season, and capacity
+  issues.push(
+    ...academicIssues({ schedule, term, student, records, offeringsById, coursesById }),
+  );
+  issues.push(...addedCourseIssues(schedule, term, { offeringsById, coursesById })); // REQ-071/079
   const catalogue = { offeringsById, coursesById, mandatory };
   // mandatoryCourseIssues lists the left-out courses first, in the order of missingMandatoryCourses
   const leftOut = missingMandatoryCourses(schedule, term, catalogue);
@@ -661,17 +708,18 @@ export function validateDraft(
   return issues;
 }
 
-// `catalogue.blockers` (processingBlockers) only stop processing; they do not stop marking the draft ready.
+// `catalogue.hours` count like the schedule's own issues (they block marking ready); `catalogue.requests`
+// (scheduleChecks) only stop processing, so they are listed once the schedule is ready for review.
 function readinessOf(viewer, schedule, term, catalogue) {
-  const issues = validateDraft(schedule, term, catalogue);
-  const blockers = catalogue.blockers ?? [];
+  const issues = [...validateDraft(schedule, term, catalogue), ...(catalogue.hours ?? [])];
+  const requests = catalogue.requests ?? [];
   const ready = schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW;
   const canMark = canEdit(term, schedule, viewer) && !issues.length;
-  const canProcess = ready && !issues.length && !blockers.length;
+  const canProcess = ready && !issues.length && !requests.length;
   return {
     canMarkReady: canMark,
     canProcess,
-    issues: ready ? [...issues, ...blockers] : issues,
+    issues: ready ? [...issues, ...requests] : issues,
     checkedAt: new Date(),
   };
 }
@@ -680,8 +728,8 @@ function readinessOf(viewer, schedule, term, catalogue) {
 // REQ-079: every validation issue of a draft before it is processed
 // ---------------------------------------------------------------------------
 // Missing mandatory courses and missing required slots, prerequisites, unpublished offerings, timetable clashes,
-// capacity (validateDraft) and, once the schedule is ready for review, the credit hours above the allowance and
-// open extra-hours or slot-change requests (processingBlockers).
+// capacity (validateDraft), the credit hours above the allowance and, once the schedule is ready for review, the open
+// extra-hours or slot-change requests (scheduleChecks).
 
 // GET: the validation issues of the saved schedule, checked now.
 export async function getValidation(viewer, studentId, { termId } = {}) {
@@ -689,7 +737,7 @@ export async function getValidation(viewer, studentId, { termId } = {}) {
   const catalogue = await offeringsFor(term, schedule.entries, student);
   return readinessOf(viewer, schedule, term, {
     ...catalogue,
-    blockers: await processingBlockers(schedule, student, catalogue),
+    ...(await scheduleChecks(schedule, student, catalogue)),
   });
 }
 
@@ -699,9 +747,11 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
     throw ApiError.conflict('Only a draft can be marked ready for review');
   }
-  if (!canEdit(term, schedule, viewer)) throw deadlinePassed(term, schedule);
+  assertDraftEditable(term, schedule, viewer);
   const catalogue = await offeringsFor(term, schedule.entries, student);
-  const issues = validateDraft(schedule, term, catalogue);
+  // REQ-079/080: every issue of the schedule itself, the hours above the allowance included
+  const { hours } = await scheduleChecks(schedule, student, catalogue);
+  const issues = [...validateDraft(schedule, term, catalogue), ...hours];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule is not complete yet',
@@ -718,14 +768,27 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   if (version && new Date(version).getTime() !== new Date(schedule.updatedAt).getTime()) {
     throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
   }
-  const saved = await AdvisingSchedule.findOneAndUpdate(
-    filter,
-    { $set: { status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW, updatedBy: viewer._id } },
-    { returnDocument: 'after', runValidators: true },
-  ).lean();
-  if (!saved) {
-    throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
-  }
+  // REQ-076/048: from Ready for Student Review every slot holds its seat. A draft saved before REQ-076 (never saved
+  // since) takes them now, in the same transaction as the status change; a full slot refuses it with a 409.
+  const toTake = schedule.seatsHeld ? [] : seatChanges([], schedule.entries ?? []).added;
+  const saved = await runInTransaction(async (session) => {
+    await applySeatChanges({ added: toTake, removed: [] }, (e) => slotLabel(e, catalogue), session);
+    const updated = await AdvisingSchedule.findOneAndUpdate(
+      filter,
+      {
+        $set: {
+          status: ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW,
+          seatsHeld: true,
+          updatedBy: viewer._id,
+        },
+      },
+      { returnDocument: 'after', runValidators: true, session },
+    ).lean();
+    if (!updated) {
+      throw ApiError.conflict('This draft was changed since you opened it. Reload it and try again');
+    }
+    return updated;
+  });
   await recomputeWorkflowState(student._id);
   await notifyEvent('advising.readyForReview', {
     users: [student.user?._id],
@@ -734,7 +797,7 @@ export async function markReadyForReview(viewer, studentId, { termId, version } 
   });
   return presentDraft(viewer, student, term, saved, {
     ...catalogue,
-    blockers: await processingBlockers(saved, student, catalogue),
+    ...(await scheduleChecks(saved, student, catalogue)),
   });
 }
 
@@ -754,11 +817,9 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
     );
   }
   const catalogue = await offeringsFor(term, schedule.entries, student);
-  const issues = [
-    ...validateDraft(schedule, term, catalogue),
-    ...(await processingBlockers(schedule, student, catalogue)), // REQ-083 to 092 open extra-hours requests, REQ-063 hours
-    ...(await pendingSlotChangeBlockers(schedule._id)), // REQ-040
-  ];
+  // REQ-063 hours, REQ-083 to 092 open extra-hours requests, REQ-040 pending slot-change requests
+  const { hours, requests } = await scheduleChecks(schedule, student, catalogue);
+  const issues = [...validateDraft(schedule, term, catalogue), ...hours, ...requests];
   if (issues.length) {
     throw ApiError.badRequest(
       'The schedule cannot be processed yet',
@@ -808,7 +869,7 @@ export async function processSchedule(viewer, studentId, { termId, version } = {
   });
   return presentDraft(viewer, student, term, saved, {
     ...catalogue,
-    blockers: await processingBlockers(saved, student, catalogue),
+    ...(await scheduleChecks(saved, student, catalogue)),
   });
 }
 
@@ -881,6 +942,6 @@ export async function reopenSchedule(viewer, studentId, { termId, version, reaso
   const catalogue = await offeringsFor(term, saved.entries, student);
   return presentDraft(viewer, student, term, saved, {
     ...catalogue,
-    blockers: await processingBlockers(saved, student, catalogue),
+    ...(await scheduleChecks(saved, student, catalogue)),
   });
 }

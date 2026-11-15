@@ -22,7 +22,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import LockOpenOutlinedIcon from '@mui/icons-material/LockOpenOutlined';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
 import EligibleCoursesPanel from '../../components/draft/EligibleCoursesPanel';
-import MandatoryCoursesPanel from '../../components/draft/MandatoryCoursesPanel';
 import {
   getDraft,
   saveDraft,
@@ -37,13 +36,14 @@ import {
   buildDays,
   clashesWith,
   hasChanges,
-  removeCourse,
   sessionsFromPicks,
   setPickWeek,
   togglePick,
 } from '../../utils/draftSchedule';
+import DraftCoursesPanel from '../../components/draft/DraftCoursesPanel';
 import {
   ConfirmDialog,
+  EmptyState,
   ErrorState,
   FormDialog,
   InlineAlert,
@@ -75,14 +75,17 @@ const slotText = (s) =>
 
 // REQ-079: the validation issues grouped the way the requirement lists them.
 const ISSUE_GROUPS = [
-  ['Missing mandatory courses', ['MANDATORY_MISSING']],
-  ['Missing required slots', ['EMPTY', 'MISSING_SLOT', 'TOO_MANY_SLOTS']],
+  ['Missing mandatory courses', ['MANDATORY_LEFT_OUT', 'MANDATORY_NO_SLOTS']],
+  ['Missing required slots', ['EMPTY', 'MISSING_SLOT', 'TOO_MANY_SLOTS', 'ADDED_NO_SLOTS']],
   ['Prerequisites', ['PREREQUISITE']],
-  ['Unpublished offerings', ['UNPUBLISHED']],
+  // REQ-070 rules checked again for every course of the draft
+  ['Courses the student cannot take', ['ALREADY_PASSED', 'NOT_IN_SEASON', 'BACHELOR_TERM']],
+  ['Unpublished offerings', ['UNPUBLISHED', 'ADDED_NOT_OFFERED']],
   ['Timetable clashes', ['CLASH']],
   ['Capacity', ['CAPACITY']],
-  ['Credit hours', ['CREDIT_HOURS']],
+  ['Credit hours', ['CREDIT_HOURS_OVER', 'EXTRA_HOURS_PENDING', 'EXTRA_HOURS_PAYMENT']],
 ];
+const codeKey = (code) => String(code ?? '').trim().toLowerCase();
 function groupIssues(issues) {
   const known = new Set(ISSUE_GROUPS.flatMap(([, codes]) => codes));
   const groups = ISSUE_GROUPS.map(([title, codes]) => ({
@@ -237,6 +240,8 @@ export default function DraftEditorPage() {
   const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null); // 'ready' | 'process' | null
+  // REQ-078: slots waiting for a confirmed removal: { slotIds, title, text }. Saving gives their seats back.
+  const [removing, setRemoving] = useState(null);
   const [moving, setMoving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [picker, setPicker] = useState(null); // { offeringId, replacing: { slotId, type } | null }
@@ -345,12 +350,47 @@ export default function DraftEditorPage() {
   const credits = new Map(sessions.map((s) => [s.offeringId, s.creditHours]));
   const totalCredits = [...credits.values()].reduce((sum, c) => sum + c, 0);
   const clashes = days.flatMap((d) => d.sessions.filter((s) => s.hasClash));
+  // REQ-071/075: only the courses of the draft get slots: the mandatory courses chosen (REQ-063), the courses added
+  // under Other courses (REQ-071), and any course with a slot picked. The server refuses the others when saving.
+  const chosenKeys = new Set([
+    ...(schedule.chosenCourses ?? []).map(codeKey),
+    ...sessions.map((s) => codeKey(s.courseCode)),
+  ]);
+  const chosenOfferings = offerings.filter((o) => chosenKeys.has(codeKey(o.code)));
   const query = filter.trim().toLowerCase();
-  const shown = offerings.filter(
+  const shown = chosenOfferings.filter(
     (o) => !query || `${o.code} ${o.name}`.toLowerCase().includes(query),
   );
 
   const handleSave = () => persist(picks, { quiet: false });
+
+  // REQ-072: removing a course changed the saved draft (its slots and its version): the editor shows it as it is now.
+  // The remove button only works on a saved draft, so no unsaved pick is lost.
+  function handleCourseRemoved(draft) {
+    setLoad({ loading: false, data: draft, error: '' });
+    setPicks(draft.schedule.entries);
+  }
+
+  // REQ-063/071: choosing the mandatory courses or adding a course changes which courses get slots. Only that list is
+  // read again: the picks and the draft's version stay, because neither action changes the saved slots.
+  async function handleCoursesChanged() {
+    try {
+      const fresh = await getDraft(studentId);
+      setLoad((prev) =>
+        prev.data
+          ? {
+              ...prev,
+              data: {
+                ...prev.data,
+                schedule: { ...prev.data.schedule, chosenCourses: fresh.schedule.chosenCourses },
+              },
+            }
+          : prev,
+      );
+    } catch (err) {
+      notify.error(`Could not update the list of courses. Reload the page. ${getErrorMessage(err)}`);
+    }
+  }
 
   async function handleCheck() {
     setChecking(true);
@@ -421,12 +461,21 @@ export default function DraftEditorPage() {
     }
   }
 
+  // REQ-077: the new slot keeps the week of the slot it replaces, so an every-other-week session stays in week A or B
   const replaceSlot = (oldSlotId, offeringId, newSlotId) => {
-    setPicks((p) => [
-      ...p.filter((x) => x.slotId !== oldSlotId),
-      { offeringId, slotId: newSlotId, week: null },
-    ]);
+    setPicks((p) => {
+      const week = p.find((x) => x.slotId === oldSlotId)?.week ?? null;
+      return [...p.filter((x) => x.slotId !== oldSlotId), { offeringId, slotId: newSlotId, week }];
+    });
     setPicker(null);
+  };
+
+  // REQ-078: removing a slot gives its seat back at the next save (a moment later, with auto-save), and another student
+  // may then take it, so the advisor confirms first.
+  const confirmRemoval = () => {
+    const ids = new Set(removing.slotIds);
+    setPicks((p) => p.filter((x) => !ids.has(x.slotId)));
+    setRemoving(null);
   };
 
   return (
@@ -555,15 +604,28 @@ export default function DraftEditorPage() {
         </SectionCard>
       )}
 
-      {/* REQ-063/064: the mandatory courses and their removal requests */}
-      <MandatoryCoursesPanel
+      {/* REQ-063/064: the mandatory courses; REQ-071/072: the other courses added to the draft */}
+      <DraftCoursesPanel
         studentId={studentId}
         termId={term.id}
         editable={editable}
+        dirty={dirty}
         entries={picks}
         offerings={offerings}
+        draftVersion={schedule.version}
+        onDraftChanged={handleCourseRemoved}
+        onCoursesChanged={handleCoursesChanged}
       />
 
+      <ConfirmDialog
+        open={Boolean(removing)}
+        title={removing?.title}
+        description={removing?.text}
+        confirmLabel="Remove"
+        tone="error"
+        onConfirm={confirmRemoval}
+        onClose={() => setRemoving(null)}
+      />
       <ConfirmDialog
         open={Boolean(step)}
         title={step?.title}
@@ -626,7 +688,7 @@ export default function DraftEditorPage() {
       >
         <SectionCard
           title="Courses this term"
-          description="Pick a slot, or open a course to see all its slots and the seats left."
+          description="The courses of this draft. Pick a slot, or open a course to see all its slots and the seats left."
         >
           <Stack spacing={1.5}>
             <TextField
@@ -644,13 +706,15 @@ export default function DraftEditorPage() {
                 },
               }}
             />
-            {shown.length === 0 && (
-              <Typography color="textSecondary">
-                {offerings.length
-                  ? 'No course matches your search.'
-                  : 'No published courses in this term.'}
-              </Typography>
-            )}
+            {shown.length === 0 &&
+              (chosenOfferings.length ? (
+                <Typography color="textSecondary">No course matches your search.</Typography>
+              ) : (
+                <EmptyState
+                  title="No courses in this draft yet"
+                  description="Choose the mandatory courses or add a course under Other courses above, then pick its slots here."
+                />
+              ))}
             {shown.map((o) => (
               <OfferingCard
                 key={o.id}
@@ -689,9 +753,15 @@ export default function DraftEditorPage() {
                       {editable && (
                         <Button
                           size="small"
-                          onClick={() => setPicks((p) => removeCourse(p, offeringId))}
+                          onClick={() =>
+                            setRemoving({
+                              slotIds: own.map((s) => s.slotId),
+                              title: `Remove the slots of ${own[0].courseCode}?`,
+                              text: `All ${own.length} ${own.length === 1 ? 'slot' : 'slots'} of ${own[0].courseCode} leave the draft and their seats are given back when it is saved, so another student can take them. The course stays in the draft without slots.`,
+                            })
+                          }
                         >
-                          Remove course
+                          Remove its slots
                         </Button>
                       )}
                     </Stack>
@@ -736,7 +806,11 @@ export default function DraftEditorPage() {
                                 size="small"
                                 aria-label={`Remove ${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}`}
                                 onClick={() =>
-                                  setPicks((p) => togglePick(p, s.offeringId, s.slotId))
+                                  setRemoving({
+                                    slotIds: [s.slotId],
+                                    title: `Remove ${s.courseCode} ${typeLabel(s.type).toLowerCase()} ${s.groupNumber}?`,
+                                    text: `The slot leaves the draft and its seat is given back when it is saved, so another student can take it.`,
+                                  })
                                 }
                               >
                                 <CloseIcon fontSize="small" />

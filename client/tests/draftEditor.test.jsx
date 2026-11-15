@@ -31,6 +31,9 @@ vi.mock('../src/api/eligibleCourses', () => ({
 vi.mock('../src/api/advisingCourses', () => ({
   getAdvisingCourses: vi.fn(() => new Promise(() => {})),
   saveMandatoryCourses: vi.fn(),
+  getDraftCourses: vi.fn(() => new Promise(() => {})),
+  addDraftCourse: vi.fn(),
+  removeDraftCourse: vi.fn(),
 }));
 vi.mock('../src/api/http', () => ({
   default: {},

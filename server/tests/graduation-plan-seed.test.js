@@ -444,8 +444,9 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
       expect(termsOf(TAREK)).toEqual(termsOf(OMAR));
     });
 
-    it('67-10010 has two approved exit exams for two failed courses, the second decided later', () => {
+    it('67-10010 has a rejected and then an approved exit exam for her two failed courses', () => {
       expect(DINA.exitExams.map((e) => e.courseCode)).toEqual(['CSEN 6711', 'CSEN 6712']);
+      expect(DINA.exitExams.map((e) => e.status ?? 'approved')).toEqual(['rejected', 'approved']);
       expect(new Date(DINA.exitExams[1].decidedOn) > new Date(DINA.exitExams[0].decidedOn)).toBe(
         true,
       );
@@ -543,6 +544,35 @@ describe('the students of other semesters and seasons (67-10004 to 67-10008)', (
       status: 'current',
       academicYear: '2026/2027',
       season: 'Summer',
+    });
+  });
+
+  // REQ-108 and REQ-109: the requests the seed creates follow the same rules as the app.
+  describe('the exit exam requests', () => {
+    const ALL = [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS];
+    const examsOf = (s) => [...(s.exitExam ? [s.exitExam] : []), ...(s.exitExams ?? [])];
+    const statusOf = (exam) => exam.status ?? 'approved';
+
+    it.each(ALL.map((s) => [s.studentId, s]))(
+      '%s has at most one approved exit exam, each for a failed remaining course',
+      (_id, student) => {
+        const exams = examsOf(student);
+        expect(exams.filter((e) => statusOf(e) === 'approved').length).toBeLessThanOrEqual(1);
+        const failed = remainingOf(student, EVAL_COURSES)
+          .filter((c) => c.status === 'failed')
+          .map((c) => c.code);
+        for (const exam of exams) expect(failed).toContain(exam.courseCode);
+      },
+    );
+
+    it('shows every status: a pending request for the Coordinator and a rejected one with a note', () => {
+      const byStatus = (status) =>
+        ALL.filter((s) => examsOf(s).some((e) => statusOf(e) === status)).map((s) => s.studentId);
+      expect(byStatus('pending')).toEqual(['67-10006']);
+      expect(byStatus('rejected')).toEqual(['67-10008', '67-10010']);
+      for (const exam of ALL.flatMap(examsOf).filter((e) => statusOf(e) === 'rejected')) {
+        expect(exam.responseNote).toBeTruthy();
+      }
     });
   });
 });
