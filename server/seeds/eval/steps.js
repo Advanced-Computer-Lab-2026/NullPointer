@@ -3,7 +3,7 @@
 // assignment, preferences, advising drafts), so the data obeys exactly the rules the evaluators will test.
 import mongoose from 'mongoose';
 import { env } from '../../src/config/env.js';
-import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../../src/config/constants.js';
+import { ADVISING_WORKFLOW_STATUSES, APP_NAME, ROLES } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
 import Student from '../../src/models/Student.js';
 import Advisor from '../../src/models/Advisor.js';
@@ -445,7 +445,7 @@ async function notifications() {
       240,
       true,
       'general',
-      'Welcome to the University Scheduling System',
+      `Welcome to ${APP_NAME}`,
       'Your account is ready. Your details are on the My Profile page.',
     );
     add(
