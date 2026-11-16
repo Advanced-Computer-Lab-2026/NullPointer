@@ -1,25 +1,78 @@
-// Evaluation DB: every account, profile and workflow state the evaluation needs. Pure data, no database.
-// Counts follow the workbook's Evaluation DB sheet exactly: 1 administrator, 1 coordinator, 5 advisors,
-// 10 advising students (student ID, full name, GPA, faculty MET, major, standing, semester, active/inactive).
-// The only normal student is Khalid's real GUC email, so the password-reset OTP can be shown live.
-// Names, student IDs, grades and wallet amounts are invented evaluation data, not real students.
+// Evaluation DB: every account, profile and scenario the evaluation needs. Pure data, no database.
+//
+// Counts follow the workbook's Evaluation DB sheet exactly: 1 administrator, 1 coordinator, 5 advisors in the advising
+// system, 10 advising students (student ID, full name, GPA, faculty MET, major, standing, semester, active/inactive),
+// every CS and DMET course and 10 electives. Normal students are not limited by the sheet; they are here for the
+// standard schedules and the whole-schedule swaps.
+//
+// Two real inboxes, for the requirements that send EMAIL (REQ-002 password reset, REQ-013 advisor added or removed,
+// REQ-118 probation warning). Every other address is invented and receives nothing useful:
+//   khalid.khedr@student.guc.edu.eg   an advising student on probation for one semester already, so "Record standings"
+//                                     on the current term sends him the REQ-118 warning; also the REQ-002 reset demo.
+//   hadwa.hassan@guc.edu.eg           an Advisor ACCOUNT that is NOT in the advising system yet. Nothing is emailed to
+//                                     her by the seed or at start-up. Adding her on the Advisors page (REQ-011) sends
+//                                     the "added" email, removing her (REQ-012) the "removed" one (REQ-013).
+// Names, student IDs, grades and amounts are invented evaluation data, not real students.
 import { ROLES } from '../../src/config/constants.js';
 
 export const EVAL_DB_HINT = 'eval'; // the runner refuses a database whose name does not contain this
 
 // ---------------------------------------------------------------------------------------------
-// The academic term being advised during the evaluation. Both deadlines must still be ahead on the
-// evaluation day, otherwise drafts, preferences and swaps are (correctly) blocked.
+// Terms. The deadlines are counted from the moment the seed runs, so they are always still ahead:
+//   advising deadline  in 6 days  (inside the 7-day window of the REQ-121 reminder, so reminders exist at once)
+//   swap deadline      in 10 days
+// Seed again on the evaluation day (or the day before). If a deadline does pass, the Administrator moves it on the
+// Academic terms page (REQ-017).
 // ---------------------------------------------------------------------------------------------
-export const evalTerm = {
-  academicYear: '2026/2027',
+const DAY = 24 * 60 * 60 * 1000;
+export const ADVISING_DEADLINE_IN_DAYS = 6;
+export const SWAP_DEADLINE_IN_DAYS = 10;
+
+// 23:59 Cairo time (21:59 UTC in winter) on the day `days` days after `from`.
+const endOfDayIn = (from, days) => {
+  const date = new Date(from.getTime() + days * DAY);
+  date.setUTCHours(21, 59, 0, 0);
+  return date;
+};
+const later = (a, b) => (a.getTime() > b.getTime() ? a : b);
+
+export function buildEvalTerm(now = new Date()) {
+  const advisingDeadline = endOfDayIn(now, ADVISING_DEADLINE_IN_DAYS);
+  const swapDeadline = endOfDayIn(now, SWAP_DEADLINE_IN_DAYS);
+  // Teaching must still be running at both deadlines (REQ-016 date rules), whenever the seed is run.
+  const teachingEnd = later(
+    new Date('2027-01-07T17:15:00+02:00'),
+    new Date(swapDeadline.getTime() + 14 * DAY),
+  );
+  const termEnd = later(
+    new Date('2027-01-28T17:00:00+02:00'),
+    new Date(teachingEnd.getTime() + 14 * DAY),
+  );
+  return {
+    academicYear: '2026/2027',
+    season: 'Winter',
+    termStart: new Date('2026-09-19T09:00:00+03:00'),
+    teachingStart: new Date('2026-09-26T08:15:00+03:00'),
+    swapDeadline,
+    advisingDeadline,
+    teachingEnd,
+    termEnd,
+  };
+}
+// The term being advised during the evaluation.
+export const evalTerm = buildEvalTerm();
+
+// Last year's Winter term: finished, with a few offerings. It is the source for duplicating offerings (REQ-024) and
+// the last semester whose standings were recorded (REQ-118).
+export const pastTerm = {
+  academicYear: '2025/2026',
   season: 'Winter',
-  termStart: new Date('2026-09-19T09:00:00+03:00'),
-  teachingStart: new Date('2026-09-26T08:15:00+03:00'),
-  swapDeadline: new Date('2026-11-15T23:59:00+02:00'),
-  advisingDeadline: new Date('2026-11-30T23:59:00+02:00'),
-  teachingEnd: new Date('2027-01-07T17:15:00+02:00'),
-  termEnd: new Date('2027-01-28T17:00:00+02:00'),
+  termStart: new Date('2025-09-20T09:00:00+03:00'),
+  teachingStart: new Date('2025-09-27T08:15:00+03:00'),
+  swapDeadline: new Date('2025-10-11T23:59:00+03:00'),
+  advisingDeadline: new Date('2025-10-18T23:59:00+03:00'),
+  teachingEnd: new Date('2026-01-08T17:15:00+02:00'),
+  termEnd: new Date('2026-01-29T17:00:00+02:00'),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -35,113 +88,181 @@ export const coordinator = {
   fullName: 'Karim Lotfy',
   role: ROLES.COORDINATOR,
 };
+// The 5 advisors in the advising system. Mona Sherif has no active student, so assigning one to her (REQ-014) shows
+// the REQ-119 notification on a clean inbox.
 export const advisors = [
   'Hana Adel',
   'Omar Fathy',
   'Salma Nabil',
   'Youssef Ramy',
   'Mona Sherif',
-  'Hadwa Hassan',
-].map((fullName, i) => ({
-  email: fullName === 'Hadwa Hassan' ? 'hadwa.hassan@guc.edu.eg' : `advisor${i + 1}@guc.edu.eg`,
-  fullName,
+].map((fullName, i) => ({ email: `advisor${i + 1}@guc.edu.eg`, fullName, role: ROLES.ADVISOR }));
+const [HANA, OMAR, SALMA, YOUSSEF, MONA] = [0, 1, 2, 3, 4];
+// An advisor account that is not in the advising system yet (see the top of this file). A real inbox.
+export const pendingAdvisor = {
+  email: 'hadwa.hassan@guc.edu.eg',
+  fullName: 'Hadwa Hassan',
   role: ROLES.ADVISOR,
-}));
-export const staffAccounts = [administrator, coordinator, ...advisors];
+};
+export const staffAccounts = [administrator, coordinator, ...advisors, pendingAdvisor];
 
 // ---------------------------------------------------------------------------------------------
-// Normal students: Khalid (CS 7, group 1) and Nour (CS 7, group 2), assigned by the seed. They can swap with each other.
+// Normal students. CS 7 has two published groups with the same courses, so its students can swap (REQ-034 to 039).
+//   swap      what the seed does with the student's swap request (built through the real swap service):
+//             open        a request that is still open (group 2 asking for group 1)
+//             requester   submitted a request that `completer` then completed: both moved group
+//             completer   completed the requester's request
+//             withdrawn   submitted a request and withdrew it
+//             expired     a request that expired at an earlier swap deadline (the deadline was extended afterwards)
+//   group     null = not assigned yet: the Coordinator assigns the student live (REQ-030)
 // ---------------------------------------------------------------------------------------------
 export const normalStudents = [
   {
-    email: 'khalid.khedr@student.guc.edu.eg',
-    fullName: 'Khalid Khedr',
-    studentId: '58-10001',
-    major: 'CS',
-    currentSemester: 7,
-    groupNumber: 1,
-  },
-  // Second normal student for the swap demo (REQ-035 to 037): same major, semester and courses as Khalid, in group 2.
-  {
-    email: 'nour.hossam@student.guc.edu.eg',
     fullName: 'Nour Hossam',
     studentId: '58-10002',
     major: 'CS',
     currentSemester: 7,
     groupNumber: 2,
+    swap: 'open',
   },
-];
+  {
+    fullName: 'Omar Sherif',
+    studentId: '58-10003',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+  },
+  {
+    fullName: 'Salma Yasser',
+    studentId: '58-10004',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    swap: 'requester',
+  },
+  {
+    fullName: 'Hassan Mahmoud',
+    studentId: '58-10005',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
+    swap: 'completer',
+  },
+  {
+    fullName: 'Malak Adel',
+    studentId: '58-10006',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    swap: 'withdrawn',
+  },
+  {
+    fullName: 'Youssef Tarek',
+    studentId: '58-10007',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
+    swap: 'expired',
+  },
+  {
+    fullName: 'Mariam Fouad',
+    studentId: '58-10008',
+    major: 'DMET',
+    currentSemester: 7,
+    groupNumber: 1,
+  },
+  {
+    fullName: 'Ali Samy',
+    studentId: '58-10009',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: null,
+  },
+  {
+    fullName: 'Hana Ashraf',
+    studentId: '61-10010',
+    major: 'CS',
+    currentSemester: 5,
+    groupNumber: null,
+  },
+].map((s) => ({
+  ...s,
+  email: `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
+  role: ROLES.NORMAL_STUDENT,
+}));
 
 // ---------------------------------------------------------------------------------------------
-// The 10 advising students.
-//   profile      grade pattern of passed courses (GPA and standing are calculated from the records)
+// The 10 advising students. What each one is for is in `story`; the steps that build it are in workflow.js.
+//   profile      grade pattern of passed courses (GPA and standing are CALCULATED from the records)
 //   events       what happened to one course's regular attempt:
 //                failed | unattended | first_makeup | second_makeup | summer (failed in Spring, passed in Summer)
 //   transfer     the advising reason "Transfer" (cannot be derived from grades)
-//   workflow     not_started | draft | ready (Ready for Student Review) | processed, built through the real services
-//   draft        { group, courses? }: the cohort group whose slots are used; `courses` = only these (partial draft)
-//   previousAdvisor  index of an earlier advisor (closed assignment row = reassignment history, REQ-014)
+//   probationLastSemester  on probation last semester and in good standing now: recording the standings resets the counter
+//   previousAdvisor  index of an earlier advisor (a closed assignment row = reassignment history, REQ-014)
+//   daysAgo      how many days ago the student's requests and schedule actions are dated (for the date filters)
+//   group        the cohort group whose slots the draft uses
+//   mandatory    failed courses offered this term, chosen first as mandatory courses (REQ-063)
+//   courses      the courses taken from the student's own cohort ('cohort' = all of them)
+//   extraCourses courses of other cohorts added on top, still inside the allowance
+//   paidCourses  courses above the allowance: added only after their extra-hours request is paid or deferred
 // ---------------------------------------------------------------------------------------------
 export const advisingStudents = [
   {
+    key: 'jana',
+    fullName: 'Jana Osama',
+    studentId: '55-14408',
+    major: 'CS',
+    currentSemester: 8,
+    active: true,
+    advisor: MONA,
+    profile: 'strong',
+    transfer: true,
+    events: {},
+    story:
+      'Not Started. Eligible for the bachelor project (REQ-059/060) and a clean student for a new draft (REQ-062).',
+  },
+  {
+    key: 'khalid',
+    fullName: 'Khalid Khedr',
+    email: 'khalid.khedr@student.guc.edu.eg', // real inbox
+    studentId: '58-10001',
+    major: 'CS',
+    currentSemester: 7,
+    active: true,
+    advisor: HANA,
+    profile: 'weak',
+    probationStreak: 1, // on probation last semester too: the next recorded semester sends the REQ-118 email
+    events: { 'CSEN 501': 'failed' },
+    daysAgo: 2,
+    group: 1,
+    mandatory: ['CSEN 501'],
+    courses: ['CSEN 701'],
+    story:
+      'Pending Approval: an unfinished draft with the mandatory course CSEN 501 and a pending request to remove it (REQ-063 to 069). On probation, so 21 hours and no extra hours (REQ-059/083). Real inbox for REQ-118.',
+    preferences: {
+      items: [
+        { type: 'desiredDayOff', day: 'Thursday' },
+        { type: 'avoidedTimeRange', startTime: '15:45', endTime: '17:15' },
+        { type: 'preferredGroup', groupNumber: 1 },
+      ],
+      note: 'I work part time on Thursdays, so a free Thursday would help a lot.',
+    },
+  },
+  {
+    key: 'ahmed',
     fullName: 'Ahmed Hassan',
     studentId: '58-10231',
     major: 'CS',
     currentSemester: 7,
     active: true,
-    advisor: 0,
+    advisor: HANA,
     profile: 'average',
     events: { 'CSEN 602': 'failed', 'CSEN 604': 'summer', 'MNGT 601': 'first_makeup' },
-    workflow: 'ready',
-    draft: { group: 2 },
-    // REQ-040 to 042: one request in every status. `pick` = the nth slot of that type in his schedule;
-    // approved/rejected are decided by his advisor, and an approved one gets a replacement slot of another group.
-    slotChanges: [
-      { pick: ['lecture', 0], status: 'approved', hoursAgo: 30, note: 'Prefer group 1 on Sunday.', response: 'Approved. See the replacement slot.' },
-      { pick: ['lecture', 1], status: 'rejected', hoursAgo: 20, note: 'Any morning group.', response: 'No free seats in the other groups.' },
-      { pick: ['tutorial', 0], status: 'withdrawn', hoursAgo: 12, note: 'Found a better arrangement.' },
-      { pick: ['lab', 0], status: 'pending', hoursAgo: 3, note: 'Group 1 or a Tuesday, please.' },
-    ],
-    preferences: {
-      items: [
-        { type: 'desiredDayOff', day: 'Thursday' },
-        { type: 'avoidedTimeRange', startTime: '15:45', endTime: '17:15' },
-        { type: 'preferredGroup', groupNumber: 2 },
-      ],
-      note: 'I work part time on Thursdays, so a free Thursday would help a lot.',
-    },
-    wallet: [
-      [
-        '2026-09-03T10:00:00+03:00',
-        'credit',
-        2400,
-        'Refund for cancelled extra-hours request (3 new-course hours)',
-      ],
-      [
-        '2026-09-15T12:30:00+03:00',
-        'debit',
-        1600,
-        'Payment for extra-hours request (2 new-course hours)',
-      ],
-      [
-        '2026-10-01T09:00:00+03:00',
-        'credit',
-        1000,
-        'Refund for cancelled extra-hours request (1 repeated-course hour)',
-      ],
-    ],
-  },
-  {
-    fullName: 'Nour Ibrahim',
-    studentId: '58-10457',
-    major: 'DMET',
-    currentSemester: 7,
-    active: true,
-    advisor: 0,
-    profile: 'weak',
-    events: { 'DMET 603': 'failed', 'DMET 601': 'second_makeup' },
-    workflow: 'draft',
-    draft: { group: 1, courses: ['CSEN 701', 'DMET 704'] },
+    daysAgo: 9,
+    group: 2,
+    courses: 'cohort',
+    story:
+      'Ready for Student Review with slot-change requests in every status, one still pending (REQ-040 to 048). A rejected mandatory-removal request, a rejected extra-hours request and a pending exit-exam request (REQ-108/115).',
     preferences: {
       items: [
         { type: 'preferredDay', day: 'Sunday' },
@@ -150,40 +271,39 @@ export const advisingStudents = [
       ],
       note: '',
     },
-  },
-  {
-    fullName: 'Mariam Khaled',
-    studentId: '61-11872',
-    major: 'CS',
-    currentSemester: 5,
-    active: true,
-    advisor: 1,
-    profile: 'strong',
-    events: {},
-    transfer: true,
-    workflow: 'processed',
-    draft: { group: 1 },
     wallet: [
       [
-        '2026-09-25T08:45:00+03:00',
+        '2026-06-03T10:00:00+03:00',
         'credit',
-        800,
-        'Refund for cancelled extra-hours request (1 new-course hour)',
+        2400,
+        'Refund of extra hours payment, Spring 2025/2026',
+      ],
+      ['2026-06-15T12:30:00+03:00', 'debit', 1600, 'Extra hours payment, Summer 2025/2026'],
+      [
+        '2026-07-01T09:00:00+03:00',
+        'credit',
+        1000,
+        'Refund of extra hours payment, Summer 2025/2026',
       ],
     ],
   },
   {
+    key: 'mostafa',
     fullName: 'Mostafa Adel',
     studentId: '61-12094',
     major: 'DMET',
     currentSemester: 5,
     active: true,
-    advisor: 1,
-    previousAdvisor: 2,
+    advisor: OMAR,
+    previousAdvisor: SALMA,
     profile: 'average',
     transfer: true,
-    events: { 'ELCT 401': 'second_makeup' },
-    workflow: 'not_started',
+    events: { 'ELCT 401': 'second_makeup', 'COMM 401': 'unattended' },
+    daysAgo: 4,
+    group: 1,
+    courses: 'cohort',
+    story:
+      'Awaiting Payment Choice: an approved extra-hours request (REQ-088, 090 to 093) with one declined card attempt to retry, and enough in the wallet to pay.',
     preferences: {
       items: [
         { type: 'preferredTimeRange', startTime: '08:15', endTime: '13:15' },
@@ -193,163 +313,316 @@ export const advisingStudents = [
     },
     wallet: [
       [
-        '2026-09-05T11:00:00+03:00',
+        '2026-06-20T11:00:00+03:00',
         'credit',
-        2000,
-        'Refund for cancelled extra-hours request (2 repeated-course hours)',
-      ],
-      [
-        '2026-09-20T14:00:00+03:00',
-        'debit',
-        2000,
-        'Payment for extra-hours request (2 repeated-course hours)',
+        5000,
+        'Refund of extra hours payment, Spring 2025/2026',
       ],
     ],
   },
   {
+    key: 'farida',
     fullName: 'Farida Samir',
-    studentId: '64-13310',
+    studentId: '61-13310',
     major: 'CS',
-    currentSemester: 3,
+    currentSemester: 5,
     active: true,
-    advisor: 2,
-    profile: 'weak',
-    events: { 'MATH 203': 'failed', 'PHYS 202': 'summer' },
-    workflow: 'draft',
-    draft: { group: 2, courses: ['MATH 301', 'CSEN 301'] },
-  },
-  {
-    fullName: 'Tarek Wael',
-    studentId: '64-13562',
-    major: 'DMET',
-    currentSemester: 3,
-    active: true,
-    // REQ-118: on probation last semester, in good standing now, so recording the standings resets his counter.
-    probationLastSemester: true,
-    advisor: 2,
+    advisor: SALMA,
     profile: 'average',
-    events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
-    workflow: 'ready',
-    draft: { group: 1 },
-    // Three requests for the staff list (REQ-043): Tarek's advisor (the third) sees these, Ahmed's advisor (the first)
-    // sees his four, the other advisors see an empty list, and the coordinator sees all seven.
-    slotChanges: [
-      { pick: ['lecture', 0], status: 'pending', hoursAgo: 2, note: '' },
-      { pick: ['tutorial', 0], status: 'rejected', hoursAgo: 26, note: 'A Monday group, please.', response: 'The Monday groups are full.' },
-      { pick: ['lab', 0], status: 'pending', hoursAgo: 8, note: 'Any group after 12:00.' },
-    ],
+    transfer: true,
+    probationLastSemester: true,
+    events: { 'CSEN 403': 'failed' },
+    daysAgo: 6,
+    group: 2,
+    courses: 'cohort',
+    paidCourses: ['HUMA 1001'],
+    story:
+      'Deferred to Next Installment: a draft with extra hours deferred to the next installment (REQ-092, 094) and a withdrawn request (REQ-096). A rejected exit-exam request (REQ-115). Probation counter resets when standings are recorded.',
     preferences: {
       items: [{ type: 'avoidedTimeRange', day: 'Wednesday', startTime: '13:45', endTime: '17:15' }],
       note: 'Training on Wednesday afternoons.',
     },
   },
   {
+    key: 'mariam',
+    fullName: 'Mariam Khaled',
+    studentId: '61-11872',
+    major: 'CS',
+    currentSemester: 5,
+    active: true,
+    advisor: OMAR,
+    profile: 'strong',
+    transfer: true,
+    events: {},
+    daysAgo: 8,
+    group: 1,
+    courses: 'cohort',
+    paidCourses: ['CSEN 703'],
+    story:
+      'Reopened: extra hours paid by card (receipt, REQ-094; refundable, REQ-102), then processed and reopened with a reason (REQ-082). Decided slot-change requests of a second advisor.',
+    wallet: [
+      [
+        '2026-06-25T08:45:00+03:00',
+        'credit',
+        800,
+        'Refund of extra hours payment, Spring 2025/2026',
+      ],
+    ],
+  },
+  {
+    key: 'tarek',
+    fullName: 'Tarek Wael',
+    studentId: '58-13562',
+    major: 'DMET',
+    currentSemester: 7,
+    active: true,
+    advisor: SALMA,
+    profile: 'average',
+    events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
+    daysAgo: 1,
+    group: 1,
+    courses: 'cohort',
+    story:
+      'Pending Approval: a complete draft with an extra-hours request waiting for the Coordinator (REQ-083 to 087; the advisor can withdraw it, REQ-096). An approved mandatory-removal request.',
+  },
+  {
+    key: 'layla',
     fullName: 'Layla Magdy',
     studentId: '55-09841',
     major: 'CS',
     currentSemester: 9,
     active: true,
-    advisor: 3,
+    advisor: YOUSSEF,
     profile: 'strong',
     transfer: true,
     events: {},
-    workflow: 'not_started',
+    daysAgo: 11,
+    group: 1,
+    courses: 'cohort',
+    extraCourses: ['CSEN 911'],
+    story:
+      'Processed (version 2: processed, reopened, processed again). A refunded extra-hours payment (REQ-102). Graduation plans: one submitted, one private draft, one rejected back to its advisor (REQ-103 to 113).',
     wallet: [
       [
-        '2026-09-28T13:15:00+03:00',
+        '2026-06-28T13:15:00+03:00',
         'credit',
-        1600,
-        'Refund for cancelled extra-hours request (2 new-course hours)',
+        7000,
+        'Refund of extra hours payment, Spring 2025/2026',
       ],
     ],
   },
   {
+    key: 'kareem',
     fullName: 'Kareem Tamer',
     studentId: '55-09977',
     major: 'DMET',
     currentSemester: 9,
-    active: false,
-    advisor: 3,
-    profile: 'average',
-    events: { 'DMET 702': 'failed', 'DMET 703': 'failed', 'DMET 704': 'first_makeup' },
-    workflow: 'not_started',
-  },
-  {
-    fullName: 'Jana Osama',
-    studentId: '67-14408',
-    major: 'CS',
-    currentSemester: 2,
     active: true,
-    advisor: 4,
-    profile: 'strong',
-    transfer: true,
-    events: {},
-    workflow: 'not_started',
+    advisor: YOUSSEF,
+    profile: 'average',
+    events: { 'CSEN 602': 'failed', 'DMET 602': 'first_makeup', 'DMET 601': 'first_makeup' },
+    daysAgo: 13,
+    group: 1,
+    courses: 'cohort',
+    extraCourses: ['DMET 911'],
+    story:
+      'Processed by the Coordinator. An approved exit exam for CSEN 602 and an ACCEPTED graduation plan he can see (REQ-109, 113 to 115). A cancelled deferred charge (REQ-102).',
   },
   {
+    key: 'ziad',
     fullName: 'Ziad Emad',
     studentId: '64-13695',
     major: 'DMET',
     currentSemester: 4,
     active: false,
-    advisor: 4,
+    advisor: MONA,
     profile: 'weak',
+    probationStreak: 1,
     events: { 'MATH 301': 'failed', 'ELCT 301': 'failed' },
-    workflow: 'not_started',
+    story:
+      'INACTIVE account (REQ-010): cannot log in, history kept. On probation, but skipped by the warning email.',
   },
 ].map((s) => ({
   ...s,
-  email: `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
+  email: s.email ?? `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
   role: ROLES.ADVISING_STUDENT,
 }));
 
+export const studentByKey = (key) => {
+  const student = advisingStudents.find((s) => s.key === key);
+  if (!student) throw new Error(`No evaluation advising student "${key}"`);
+  return student;
+};
+
 // ---------------------------------------------------------------------------------------------
-// Mandatory-course removal requests (REQ-064 to 069), one in every state, from two advisors on different days.
-// Every course is a failed or unattended course of that student (a REQ-061 mandatory candidate). The odd semesters
-// are offered in this Winter term and every candidate here is from an even semester, so the course is never part of
-// a draft's picked slots; it is chosen as one of the draft's mandatory courses instead (REQ-063).
-//   pending   built through the real services on a draft: the course is chosen as mandatory (saveMandatoryCourses),
-//             then the advisor requests its removal (createRemovalRequest), so the student is Pending Approval.
-//             Approving Nour's shows the course leave her draft's mandatory courses; Farida's is the one to reject.
-//   approved / rejected  decided earlier, stored directly (the schedule is Ready for Student Review now, and a
-//             request can only be made on a draft).
+// Extra-hours requests (REQ-083 to 102), in the order the seed makes them. Every one goes through the real services
+// (request, decision, payment choice, payment or deferral, refund or cancellation); only the two card results are
+// stored directly, because the seed cannot type a card at the gateway.
+//   outcome   rejected | withdrawn | pending | awaiting (approved, one declined card attempt) |
+//             paid_card | deferred | refunded (paid from the wallet, then refunded) | cancelled (deferred, then cancelled)
 // ---------------------------------------------------------------------------------------------
-export const mandatoryRemovals = [
+export const extraHoursPlan = [
   {
-    student: 'Nour Ibrahim',
-    course: 'DMET 603',
-    reason: 'makeup_eligibility',
-    note: 'She failed the regular sitting only, so the first makeup is still open. The course should not be mandatory yet.',
-    daysAgo: 1,
+    student: 'ahmed',
+    courses: ['CSEN 911', 'CSEN 914'],
+    outcome: 'rejected',
+    note: 'Rejected: the student still has a failed course to repeat first.',
+  },
+  { student: 'tarek', courses: ['DMET 911', 'HUMA 1001'], outcome: 'pending' },
+  {
+    student: 'mostafa',
+    courses: ['CSEN 701'],
+    outcome: 'awaiting',
+    note: 'Approved: the student is on track.',
+  },
+  { student: 'farida', courses: ['CSEN 703'], outcome: 'withdrawn' },
+  {
+    student: 'farida',
+    courses: ['HUMA 1001'],
+    outcome: 'deferred',
+    note: 'Approved: one humanities course above the allowance.',
   },
   {
-    student: 'Farida Samir',
-    course: 'MATH 203',
-    reason: 'restricted_course_pair',
-    note: 'MATH 203 and MATH 301 would be in the same term. Please defer MATH 203 to Spring.',
-    daysAgo: 2,
+    student: 'mariam',
+    courses: ['CSEN 703'],
+    outcome: 'paid_card',
+    note: 'Approved: strong record, one course above the allowance.',
   },
   {
-    student: 'Ahmed Hassan',
+    student: 'layla',
+    courses: ['CSEN 912', 'DMET 911'],
+    outcome: 'refunded',
+    note: 'Approved: graduating this year.',
+    reason: 'The student dropped both electives before the first lecture.',
+  },
+  {
+    student: 'kareem',
+    courses: ['CSEN 911', 'CSEN 913', 'CSEN 914'],
+    outcome: 'cancelled',
+    note: 'Approved: graduating this year.',
+    reason: 'The student decided not to take the extra electives.',
+  },
+];
+
+// Mandatory-course removal requests (REQ-064 to 069), through the real services: requested by the student's advisor
+// while the schedule is a draft, then decided by the Coordinator (or left pending).
+export const removalPlan = [
+  {
+    student: 'ahmed',
     course: 'CSEN 602',
-    reason: 'makeup_eligibility',
-    note: 'He can still sit the first makeup of Operating Systems.',
-    daysAgo: 9,
-    decision: { status: 'rejected', note: 'The makeup period for CSEN 602 is over, so the course stays mandatory.', daysAgo: 8 },
+    reason: 'restricted_course_pair',
+    note: 'CSEN 602 would be taken together with CSEN 702 next Spring. Please defer it.',
+    decision: 'rejected',
+    decisionNote: 'Not a restricted pair: the course stays mandatory.',
   },
   {
-    student: 'Tarek Wael',
+    student: 'mostafa',
+    course: 'COMM 401',
+    reason: 'makeup_eligibility',
+    note: 'He missed the final with an accepted excuse, so the first makeup applies.',
+    decision: 'rejected',
+    decisionNote: 'The makeup period for COMM 401 is over, so the course stays mandatory.',
+  },
+  {
+    student: 'tarek',
     course: 'ENGD 301',
     reason: 'makeup_eligibility',
     note: 'He missed the final with an accepted excuse, so the first makeup applies.',
-    daysAgo: 6,
-    decision: { status: 'approved', note: 'Approved: the excuse was accepted, the first makeup applies.', daysAgo: 5 },
+    decision: 'approved',
+    decisionNote: 'Approved: the excuse was accepted, the first makeup applies.',
+  },
+  {
+    student: 'khalid',
+    course: 'CSEN 501',
+    reason: 'makeup_eligibility',
+    note: 'He failed the regular sitting only, so the first makeup is still open. The course should not be mandatory yet.',
+  },
+];
+
+// Exit-exam requests (REQ-108, 109, 115): one in every status.
+export const exitExamPlan = [
+  {
+    student: 'kareem',
+    advisor: YOUSSEF,
+    course: 'CSEN 602',
+    reason:
+      'CSEN 602 is offered in Spring only and clashes with every Spring 10 course he still needs, so it cannot be repeated before he graduates.',
+    decision: 'approved',
+    note: 'Approved. Register for the exit exam with the examinations office.',
+  },
+  {
+    student: 'farida',
+    advisor: SALMA,
+    course: 'CSEN 403',
+    reason: 'She would like to clear CSEN 403 without repeating it.',
+    decision: 'rejected',
+    note: 'Rejected: CSEN 403 is offered every Spring and fits her plan, so she must repeat it.',
+  },
+  {
+    student: 'ahmed',
+    advisor: HANA,
+    course: 'CSEN 602',
+    reason: 'CSEN 602 is his only failed course and Spring 8 is full with the bachelor project.',
+  },
+];
+
+// Graduation plans (REQ-103 to 114). `terms` uses the plan's own term names: a season and the semester number.
+//   accepted   submitted and accepted: the student sees it (REQ-114)
+//   submitted  waiting for the Coordinator (REQ-110 to 113)
+//   rejected   submitted and rejected: back with its advisor as a private draft, with the Coordinator's note
+//   draft      a private draft that only its advisor sees (REQ-106)
+export const graduationPlans = [
+  {
+    student: 'kareem',
+    advisor: YOUSSEF,
+    state: 'accepted',
+    coveredByExitExam: true,
+    terms: [
+      {
+        season: 'Spring',
+        semester: 10,
+        courseCodes: ['HUMA 1001', 'CSEN 1004', 'DMET 1001', 'DMET 1002', 'DMET 1003'],
+      },
+    ],
+    note: 'Accepted: he finishes in Spring 10, with the exit exam for CSEN 602.',
+  },
+  {
+    student: 'layla',
+    advisor: OMAR,
+    state: 'rejected',
+    terms: [
+      {
+        season: 'Spring',
+        semester: 10,
+        courseCodes: ['HUMA 1001', 'CSEN 1001', 'CSEN 1002', 'CSEN 1003'],
+      },
+      { season: 'Winter', semester: 11, courseCodes: ['CSEN 1004'] },
+    ],
+    note: 'Rejected: the Seminar fits in Spring 10, so she does not need an extra Winter term.',
+  },
+  {
+    student: 'layla',
+    advisor: HANA,
+    state: 'submitted',
+    terms: [
+      {
+        season: 'Spring',
+        semester: 10,
+        courseCodes: ['HUMA 1001', 'CSEN 1004', 'CSEN 1001', 'CSEN 1002', 'CSEN 1003'],
+      },
+    ],
+  },
+  {
+    student: 'layla',
+    advisor: YOUSSEF,
+    state: 'draft',
+    terms: [{ season: 'Spring', semester: 10, courseCodes: ['CSEN 1001', 'CSEN 1002'] }],
   },
 ];
 
 // ---------------------------------------------------------------------------------------------
 // Cohorts with offerings in the evaluation term (all odd semesters, both majors) and their study groups.
-// CS 7 has three groups: 1 and 2 published (Khalid is in 1, 2 is his swap destination), 3 a draft.
+// CS 7 has three groups: 1 and 2 have published templates (the swap groups), 3 a draft template.
 // ---------------------------------------------------------------------------------------------
 export const cohorts = [
   { major: 'CS', semester: 1, groups: 2 },
@@ -364,16 +637,50 @@ export const cohorts = [
   { major: 'DMET', semester: 9, groups: 1 },
 ];
 
-// Winter electives: offered and published, offered but unpublished (REQ-027), or left for the
-// Administrator to create live (REQ-022). Spring electives get no offering in a Winter term.
-export const electiveOfferings = {
-  published: ['CSEN 911', 'CSEN 912', 'CSEN 913', 'CSEN 914', 'DMET 911'],
-  unpublished: ['DMET 912'],
-  notOffered: ['CSEN 915'],
-};
+const SEMESTER_9 = [
+  { major: 'CS', semester: 9, groups: 1 },
+  { major: 'DMET', semester: 9, groups: 1 },
+];
+// Offerings on top of the cohort courses.
+//   electives: offered and published, or offered but unpublished (REQ-027). CSEN 915 is left for the Administrator to
+//   create live (REQ-022) or to copy from last Winter (REQ-024). Spring electives get no offering in a Winter term.
+//   Seminar and Project Management: the two humanities a bachelor student can take with the project in Winter
+//   (REQ-060). `avoid` keeps them clear of the semester 9 timetable, so they can be scheduled with semester 9 courses.
+export const extraOfferings = [
+  { code: 'CSEN 911', isPublished: true },
+  { code: 'CSEN 912', isPublished: true },
+  { code: 'CSEN 913', isPublished: true },
+  { code: 'CSEN 914', isPublished: true },
+  { code: 'DMET 911', isPublished: true },
+  { code: 'DMET 912', isPublished: false },
+  {
+    code: 'CSEN 1004',
+    isPublished: true,
+    avoid: SEMESTER_9,
+    eligibleGroups: [
+      { major: 'CS', semester: 10 },
+      { major: 'DMET', semester: 10 },
+    ],
+  },
+  {
+    code: 'HUMA 1001',
+    isPublished: true,
+    avoid: SEMESTER_9,
+    eligibleGroups: [
+      { major: 'CS', semester: 10 },
+      { major: 'DMET', semester: 10 },
+    ],
+  },
+];
+export const NOT_OFFERED_ELECTIVE = 'CSEN 915';
 
-// Standard schedule templates (REQ-028/029). Anything not listed has no template, so a Coordinator can
-// create one live (for example CS 5 group 1).
+// Last Winter's offerings, the source for REQ-024. Copying them into the current term must:
+//   skip   CSEN 701, CSEN 703 and CSEN 911 (the current term already offers them)
+//   copy   CSEN 915 as an unpublished draft, and flag its room and instructor conflict (see workflow.js)
+export const pastOfferingCodes = ['CSEN 701', 'CSEN 703', 'CSEN 911', NOT_OFFERED_ELECTIVE];
+
+// Standard schedule templates (REQ-028/029). Anything not listed has no template, so the Coordinator can create one
+// live (for example CS 5 group 1, then assign Hana Ashraf to it).
 export const templates = [
   { major: 'CS', semester: 7, groupNumber: 1, publish: true },
   { major: 'CS', semester: 7, groupNumber: 2, publish: true },
@@ -391,7 +698,7 @@ export const templates = [
 export const SHEET_COUNTS = {
   administrators: 1,
   coordinators: 1,
-  advisors: 6,
+  advisors: 5,
   advisingStudents: 10,
   electives: 10,
 };

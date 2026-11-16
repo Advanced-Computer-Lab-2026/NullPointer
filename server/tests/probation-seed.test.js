@@ -5,7 +5,10 @@ import User from '../src/models/User.js';
 import { advisingStudents } from '../seeds/eval/data.js';
 import { recordsFor, summarize } from '../seeds/eval/records.js';
 import { startingProbationCounter } from '../seeds/probationStart.js';
-import seed, { PROBATION_LAST_SEMESTER_EMAILS, probationStartsByEmail } from '../seeds/10-probation-streaks.seed.js';
+import seed, {
+  PROBATION_LAST_SEMESTER_EMAILS,
+  probationStartsByEmail,
+} from '../seeds/10-probation-streaks.seed.js';
 import { nextStanding, needsWarning } from '../src/services/probationStanding.service.js';
 
 // REQ-118: the seeds give the advising students a starting probation counter, so one press of "Record standings" on
@@ -27,20 +30,31 @@ const TERM = new mongoose.Types.ObjectId();
 describe('startingProbationCounter', () => {
   it('starts a student on probation at 1, so the next semester on probation sends the warning', () => {
     const start = startingProbationCounter({ academicStanding: 'Probation' });
-    expect(start).toEqual({ probationStreak: 1, lastStandingTerm: null, probationWarningSentAt: null });
+    expect(start).toEqual({
+      probationStreak: 1,
+      lastStandingTerm: null,
+      probationWarningSentAt: null,
+    });
     const next = nextStanding({ ...start, academicStanding: 'Probation' }, TERM);
     expect(next.probationStreak).toBe(2);
     expect(needsWarning(next)).toBe(true);
   });
 
   it('starts the reset demo at 1 in good standing, so the next semester takes it back to 0', () => {
-    const start = startingProbationCounter({ academicStanding: 'Good Academic Standing', probationLastSemester: true });
+    const start = startingProbationCounter({
+      academicStanding: 'Good Academic Standing',
+      probationLastSemester: true,
+    });
     expect(start.probationStreak).toBe(1);
-    expect(nextStanding({ ...start, academicStanding: 'Good Academic Standing' }, TERM).probationStreak).toBe(0);
+    expect(
+      nextStanding({ ...start, academicStanding: 'Good Academic Standing' }, TERM).probationStreak,
+    ).toBe(0);
   });
 
   it('starts everyone else at 0', () => {
-    expect(startingProbationCounter({ academicStanding: 'Good Academic Standing' }).probationStreak).toBe(0);
+    expect(
+      startingProbationCounter({ academicStanding: 'Good Academic Standing' }).probationStreak,
+    ).toBe(0);
   });
 
   it('gives values the Student schema accepts', async () => {
@@ -55,31 +69,46 @@ describe('startingProbationCounter', () => {
 });
 
 describe('evaluation seed (npm run seed:eval)', () => {
-  const starts = advisingStudents.map((s) => {
-    const summary = summarize(s, recordsFor(s));
-    return { ...s, ...summary, ...startingProbationCounter({ ...s, ...summary }) };
-  });
-  const byId = (studentId) => starts.find((s) => s.studentId === studentId);
+  // seeds/eval/steps.js stores `probationStreak ?? (probationLastSemester ? 1 : 0)` with last Winter as the last
+  // semester counted, so starting the server (whose job records the latest finished semester) changes nothing.
+  const LAST_WINTER = new mongoose.Types.ObjectId();
+  const starts = advisingStudents.map((s) => ({
+    ...s,
+    ...summarize(s, recordsFor(s)),
+    probationStreak: s.probationStreak ?? (s.probationLastSemester ? 1 : 0),
+    lastStandingTerm: LAST_WINTER,
+    probationWarningSentAt: null,
+  }));
+  const byKey = (key) => starts.find((s) => s.key === key);
 
-  it('starts every student on probation at 1 and the others at 0, except the reset demo', () => {
+  it('sends nothing when the job records last Winter again', () => {
     for (const s of starts) {
-      const expected = s.academicStanding === 'Probation' || s.probationLastSemester ? 1 : 0;
-      expect(s.probationStreak, s.studentId).toBe(expected);
-      expect(s.lastStandingTerm).toBeNull();
-      expect(s.probationWarningSentAt).toBeNull();
+      const again = nextStanding(s, LAST_WINTER);
+      expect(again.counted, s.key).toBe(true);
+      expect(needsWarning(again), s.key).toBe(false);
     }
   });
 
-  it('has at least one ACTIVE student on probation, so a warning email is demonstrable', () => {
-    const emailed = starts.filter((s) => s.active && s.academicStanding === 'Probation');
-    expect(emailed.map((s) => s.studentId)).toEqual(expect.arrayContaining(['58-10457', '64-13310']));
+  it('warns exactly one ACTIVE student when the current term is recorded: the real inbox', () => {
+    const warned = starts.filter((s) => s.active && needsWarning(nextStanding(s, TERM)));
+    expect(warned.map((s) => s.email)).toEqual(['khalid.khedr@student.guc.edu.eg']);
+    expect(nextStanding(byKey('khalid'), TERM).probationStreak).toBe(2);
   });
 
   it('has an inactive student on probation (never emailed) and one reset demo in good standing', () => {
-    expect(byId('64-13695')).toMatchObject({ active: false, academicStanding: 'Probation', probationStreak: 1 });
+    expect(byKey('ziad')).toMatchObject({
+      active: false,
+      academicStanding: 'Probation',
+      probationStreak: 1,
+    });
     const reset = starts.filter((s) => s.probationLastSemester);
-    expect(reset.map((s) => s.studentId)).toEqual(['64-13562']);
-    expect(reset[0]).toMatchObject({ active: true, academicStanding: 'Good Academic Standing', probationStreak: 1 });
+    expect(reset.map((s) => s.key)).toEqual(['farida']);
+    expect(reset[0]).toMatchObject({
+      active: true,
+      academicStanding: 'Good Academic Standing',
+      probationStreak: 1,
+    });
+    expect(nextStanding(reset[0], TERM).probationStreak).toBe(0);
   });
 });
 
@@ -94,7 +123,9 @@ describe('dev seed (10-probation-streaks.seed.js)', () => {
   });
 
   it('starts the probation students (GPA 3.7 or higher) and the reset demo at 1', () => {
-    const ones = probationStartsByEmail().filter((s) => s.probationStreak === 1).map((s) => s.email);
+    const ones = probationStartsByEmail()
+      .filter((s) => s.probationStreak === 1)
+      .map((s) => s.email);
     expect(ones.sort()).toEqual(
       [
         'farida.samir@student.guc.edu.eg',

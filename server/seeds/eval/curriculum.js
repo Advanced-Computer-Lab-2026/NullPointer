@@ -3,7 +3,8 @@
 // lab hours, prerequisites, semester and which major takes it). Credit hours = the sheet's Total Hours.
 //
 // Values the sheet does NOT give, so they are evaluation choices (documented here so they are easy to change):
-//   - offering season: odd semesters in Winter, even semesters in Spring (electives: listed per elective)
+//   - offering season: odd semesters in Winter, even semesters in Spring (electives: listed per elective);
+//     Project Management and Seminar are offered in both (see EVERY_SEMESTER)
 //   - the 10 electives: the sheet only has "CSEN/DMET xxxx Elective I/II" rows (2 lecture + 2 tutorial hours)
 //   - Seminar: the sheet gives no code ("CSEN/DMET xxxx"), so it is CSEN 1004 here
 //   - English and German courses: type huma, the sheet's hours as lecture hours, one semester each from 1-4
@@ -204,7 +205,13 @@ const electiveRows = [
   ['DMET 1011', 'Augmented and Virtual Reality', { DMET: 10, CSEN: 10 }, ['Spring'], ['DMET 702']],
 ];
 
-const seasonFor = (semesters) => {
+// Offered in both semesters, whatever their recommended semester: the two semester-10 humanities a bachelor student
+// may take with the project (REQ-060: "Seminar ... and Project Management"). A bachelor project is taken in Winter or
+// Spring, so both must be available in both; otherwise a Winter project could never have a humanities course.
+const EVERY_SEMESTER = ['HUMA 1001', 'CSEN 1004'];
+
+const seasonFor = (semesters, code) => {
+  if (EVERY_SEMESTER.includes(code)) return ['Winter', 'Spring'];
   const odd = Object.values(semesters).map((s) => s % 2 === 1);
   if (odd.every(Boolean)) return ['Winter'];
   if (odd.every((o) => !o)) return ['Spring'];
@@ -245,7 +252,7 @@ export const curriculumCourses = rows.map(
       lab,
       type,
       semesters,
-      seasons: seasonFor(semesters),
+      seasons: seasonFor(semesters, code),
       prerequisites,
     }),
 );

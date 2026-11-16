@@ -14,11 +14,14 @@ import {
   advisingStudents,
   advisors,
   coordinator,
+  evalTerm,
   normalStudents,
+  pendingAdvisor,
 } from './data.js';
 import User from '../../src/models/User.js';
 import Course from '../../src/models/Course.js';
 import Advisor from '../../src/models/Advisor.js';
+import Student from '../../src/models/Student.js';
 
 if (env.nodeEnv === 'production') {
   console.error('Refusing to seed in production.');
@@ -70,24 +73,50 @@ console.log(
     .join(', '),
 );
 
+const when = (date) =>
+  date.toLocaleString('en-GB', {
+    timeZone: 'Africa/Cairo',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+console.log(
+  `\n${evalTerm.season} ${evalTerm.academicYear}: advising deadline ${when(evalTerm.advisingDeadline)}, swap deadline ${when(evalTerm.swapDeadline)} (Cairo time).` +
+    '\nBoth are counted from now. Run this seed again on the evaluation day so they are still ahead.',
+);
+
+// The workflow status the app derived for each student, read back from the database.
+const statusOf = new Map();
+for (const student of await Student.find({}, 'studentId workflowStatus').lean()) {
+  statusOf.set(student.studentId, student.workflowStatus ?? 'no schedule yet');
+}
+
 console.log(`\nLogins (password for every account: SEED_PASSWORD from server/.env)`);
 const rows = [
-  ['Administrator', administrator.email, ''],
-  ['Coordinator', coordinator.email, ''],
+  ['Administrator', administrator.email, administrator.fullName],
+  ['Coordinator', coordinator.email, coordinator.fullName],
   ...advisors.map((a) => ['Advisor', a.email, a.fullName]),
+  [
+    'Advisor account',
+    pendingAdvisor.email,
+    `${pendingAdvisor.fullName}: NOT in the advising system yet (REQ-011/013, real inbox)`,
+  ],
   ...normalStudents.map((s) => [
     'Normal student',
     s.email,
-    `${s.major} ${s.currentSemester}, group ${s.groupNumber}${s.email.startsWith('khalid') ? ' (real inbox: OTP demo)' : ''}`,
+    `${s.major} ${s.currentSemester}, ${statusOf.get(s.studentId)}`,
   ]),
   ...advisingStudents.map((s) => [
     'Advising student',
     s.email,
-    `${s.major} ${s.currentSemester}, ${s.workflow.replace('_', ' ')}${s.active ? '' : ', INACTIVE'}`,
+    `${s.major} ${s.currentSemester}, ${s.active ? statusOf.get(s.studentId) : 'INACTIVE'}`,
   ]),
 ];
 for (const [role, email, note] of rows)
   console.log(`  ${role.padEnd(17)} ${email.padEnd(40)} ${note}`);
+
+console.log('\nWhat each advising student is for:');
+for (const s of advisingStudents)
+  console.log(`  ${s.fullName.padEnd(14)} ${s.studentId}  ${s.story}`);
 
 await disconnectDB();
 console.log('\nEvaluation seeding finished.');

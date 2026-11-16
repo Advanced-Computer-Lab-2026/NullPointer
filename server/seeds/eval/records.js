@@ -1,10 +1,15 @@
 // Academic history of the evaluation advising students (REQ-054/055/056/061). Pure: no database.
 // Each student passed every core and huma course of their major's earlier semesters (one semester per
-// term, going back from the evaluation term), unless `events` says otherwise, and is taking the courses of
-// the current semester now. GPA, standing, completed hours and advising reasons are CALCULATED from these
-// records, so the profile, the lists and the history always agree.
+// term, going back from the evaluation term), unless `events` says otherwise. A student past semester 8 also passed
+// the bachelor project (the curriculum's whole semester 8). GPA, standing, completed hours and advising reasons are
+// CALCULATED from these records, so the profile, the lists and the history always agree.
+//
+// The courses of the term being advised are NOT in the history: a student is "taking a course now" only once the
+// schedule of that term is final. currentRowsFor() builds those rows, and the seed adds them for the students whose
+// schedule is processed. (With `current` rows for everybody, no advisor could add a student's own semester courses to
+// a draft: the eligible list of REQ-070 leaves out the courses a student is taking now.)
 import { ADVISING_REASONS, SITTINGS, TERM_SEASONS } from '../../src/config/constants.js';
-import { cohortCourses } from './curriculum.js';
+import { cohortCourses, evalCourses, projectCourses } from './curriculum.js';
 import { evalTerm } from './data.js';
 
 const [PROBATION, FAILED_IN_SEASON, UNATTENDED, , TRANSFER] = ADVISING_REASONS;
@@ -61,22 +66,17 @@ export function recordsFor(student) {
 
   const rows = [];
   let n = 0;
-  for (let semester = 1; semester <= student.currentSemester; semester += 1) {
-    const term =
-      semester === student.currentSemester
-        ? termBack(0)
-        : termBack(student.currentSemester - semester);
-    for (const course of cohortCourses(student.major, semester)) {
+  for (let semester = 1; semester < student.currentSemester; semester += 1) {
+    const term = termBack(student.currentSemester - semester);
+    // The curriculum's semester 8 is the bachelor project.
+    const courses = semester === 8 ? projectCourses : cohortCourses(student.major, semester);
+    for (const course of courses) {
       const base = {
         courseCode: course.code,
         courseName: course.name,
         creditHours: course.creditHours,
         ...term,
       };
-      if (semester === student.currentSemester) {
-        rows.push({ ...base, sitting: 'regular', status: 'current' });
-        continue;
-      }
       const grade = grades[n % grades.length];
       n += 1;
       switch (student.events[course.code]) {
@@ -112,6 +112,22 @@ export function recordsFor(student) {
     }
   }
   return rows;
+}
+
+// The `current` rows of a student whose schedule for the evaluation term is final: one per course code.
+export function currentRowsFor(codes) {
+  return codes.map((code) => {
+    const course = evalCourses.find((c) => c.code === code);
+    if (!course) throw new Error(`${code} is not in the evaluation catalogue`);
+    return {
+      courseCode: course.code,
+      courseName: course.name,
+      creditHours: course.creditHours,
+      ...termBack(0),
+      sitting: 'regular',
+      status: 'current',
+    };
+  });
 }
 
 const order = (r) => [r.academicYear, TERM_SEASONS.indexOf(r.season), SITTINGS.indexOf(r.sitting)];
