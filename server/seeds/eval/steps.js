@@ -247,8 +247,16 @@ async function advisingWorkflow() {
   for (const s of advisingStudents.filter((x) => x.workflow !== 'not_started')) {
     const viewer = { _id: userOf(advisors[s.advisor].email)._id, role: ROLES.ADVISOR };
     await createDraft(viewer, s.studentId, { termId });
-    const entries = ctx.timetable
-      .picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses)
+    const picks = ctx.timetable.picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses);
+    // REQ-071/075: slots are saved only for courses chosen for the draft. These are the courses of the term being
+    // advised, which the records mark as `current`, so REQ-071's eligibility check would refuse them: the seed chooses
+    // them directly, as the advisor's choice.
+    await AdvisingSchedule.updateOne(
+      { student: studentOf(s.email)._id, term: ctx.term._id },
+      { $addToSet: { addedCourses: { $each: picks.map(({ code }) => code) } } },
+      { timestamps: false },
+    );
+    const entries = picks
       .flatMap(({ code, slots }) =>
         slots.map(({ slotId, week }) => ({
           offeringId: String(ctx.offerings.get(code)._id),

@@ -25,3 +25,18 @@ export const markReady = (studentId, body) =>
 // REQ-081: POST with { termId, version } -> processes (finalizes) a reviewed schedule; same shape as getDraft
 export const processSchedule = (studentId, body) =>
   http.post(`${studentPath(studentId)}/draft/process`, body).then((res) => res.data.data);
+
+// REQ-075: GET -> { offering, needs, slots: [{ id, type, groupNumber, day, startTime, endTime, room, maxCapacity,
+// remainingCapacity, isFull, isAssigned, week }] } for one course of the draft's term, read fresh
+export const getOfferingSlots = (studentId, offeringId) =>
+  http
+    .get(`${studentPath(studentId)}/draft/offerings/${encodeURIComponent(offeringId)}`)
+    .then((res) => res.data.data);
+
+// REQ-079: GET -> { canMarkReady, canProcess, issues: [{ code, message }], checkedAt } for the saved schedule
+export const getValidation = (studentId) =>
+  http.get(`${studentPath(studentId)}/draft/validation`).then((res) => res.data.data);
+
+// REQ-082: POST with { termId, version, reason } -> reopens a processed schedule (back to draft); same shape as getDraft
+export const reopenSchedule = (studentId, body) =>
+  http.post(`${studentPath(studentId)}/draft/reopen`, body).then((res) => res.data.data);

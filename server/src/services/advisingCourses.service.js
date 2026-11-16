@@ -15,7 +15,7 @@ import {
 } from '../config/constants.js';
 import { allowedCreditHours } from './creditRules.service.js';
 import { findOpenAdvisingTerm, findTermById } from './termLookup.js';
-import { isAdvisingOpen } from './preference.service.js';
+import { assertDraftEditable, canEditDraft } from './draftAccess.js';
 import { buildMandatoryCandidates } from './academicHistory.service.js';
 import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
 
@@ -93,6 +93,13 @@ export function missingMandatoryCourses(schedule, term, { offeringsById, courses
   return mandatory.filter((c) => offered.has(codeKey(c.courseCode)) && !chosen.has(codeKey(c.courseCode)));
 }
 
+// REQ-079: the mandatory courses with no published offering in the term. They cannot be taken now, so they do not block
+// the schedule, but the advisor is told about them (a note in the validation list, not an issue).
+export function notOfferedMandatoryCourses(term, { offeringsById, coursesById, mandatory = [] }) {
+  const offered = offeredKeys(term, { offeringsById, coursesById });
+  return mandatory.filter((c) => !offered.has(codeKey(c.courseCode)));
+}
+
 // The issues that stop marking the draft ready: a mandatory course left out, or chosen without slots.
 export function mandatoryCourseIssues(schedule, term, catalogue) {
   const issues = missingMandatoryCourses(schedule, term, catalogue).map((c) => ({
@@ -124,6 +131,22 @@ export function mandatoryFirstProblem(schedule, term, entries, catalogue) {
   return `Choose the mandatory courses before adding ${other.courseCode}: ${codes}. Include them or request their removal`;
 }
 
+// The extra hours the Coordinator approved for the student in the term (REQ-083 to 087). One place for the rule, so the
+// processing check below and adding a course (REQ-071) agree. REQ-102: a refunded or cancelled request no longer gives
+// its hours.
+export async function approvedExtraHours(studentId, termId) {
+  const approved = await ExtraHoursRequest.find(
+    {
+      student: studentId,
+      term: termId,
+      status: EXTRA_HOURS_DECISION.APPROVED,
+      'settlement.status': { $nin: [SETTLEMENT_STATUS.REFUNDED, SETTLEMENT_STATUS.CANCELLED] },
+    },
+    'totalHours',
+  ).lean();
+  return approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);
+}
+
 // The blocking issue when the schedule has more hours than the allowance plus the approved extra hours: [{ code, message }].
 // The advising schedule service runs it before processing (REQ-081), next to the extra-hours blockers.
 export async function creditHourBlockers(student, schedule, catalogue) {
@@ -132,17 +155,7 @@ export async function creditHourBlockers(student, schedule, catalogue) {
   const selected = scheduleHours(schedule, catalogue);
   if (selected <= allowed) return [];
 
-  // REQ-102: a refunded or cancelled request no longer gives its hours
-  const approved = await ExtraHoursRequest.find(
-    {
-      student: schedule.student,
-      term: schedule.term,
-      status: EXTRA_HOURS_DECISION.APPROVED,
-      'settlement.status': { $nin: [SETTLEMENT_STATUS.REFUNDED, SETTLEMENT_STATUS.CANCELLED] },
-    },
-    'totalHours',
-  ).lean();
-  const approvedHours = approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);
+  const approvedHours = await approvedExtraHours(schedule.student, schedule.term);
   if (selected <= allowed + approvedHours) return [];
 
   const over = selected - allowed - approvedHours;
@@ -197,7 +210,7 @@ export async function mandatoryCandidatesFor(student, term) {
 
 // The student's schedule for the term. Same choice as the draft editor: the requested term, otherwise the term
 // being advised, otherwise (for example after the deadline) the student's latest schedule.
-async function scheduleContext(viewer, studentId, termId) {
+export async function scheduleContext(viewer, studentId, termId) {
   const student = await advisingStudentFor(viewer, studentId);
   let term = await termFor(termId);
   let schedule = term
@@ -221,7 +234,7 @@ async function scheduleContext(viewer, studentId, termId) {
   return { student, term, schedule };
 }
 
-function present(student, term, schedule, { candidates, removed }, bachelor = null) {
+function present(student, term, schedule, { candidates, removed }, bachelor = null, viewer = null) {
   const selected = new Set((schedule.mandatoryCourses ?? []).map(codeKey));
   const rows = candidates.map((course) => ({
     courseCode: course.courseCode,
@@ -244,8 +257,8 @@ function present(student, term, schedule, { candidates, removed }, bachelor = nu
       advisingDeadline: term.advisingDeadline,
     },
     status: schedule.status,
-    // only an open draft can change which courses are mandatory
-    isEditable: schedule.status === ADVISING_SCHEDULE_STATUS.DRAFT && isAdvisingOpen(term),
+    // only an open draft can change which courses are mandatory (a reopened one too, for the Coordinator, REQ-082)
+    isEditable: canEditDraft(term, schedule, viewer),
     allowedHours: allowedCreditHours(student),
     maximumHours: CREDIT_HOUR_LIMITS.maximumHours,
     mandatoryHours: rows.filter((r) => r.selected).reduce((sum, r) => sum + (r.creditHours ?? 0), 0),
@@ -268,7 +281,7 @@ export async function getAdvisingCourses(viewer, studentId, { termId } = {}) {
     mandatoryCandidatesFor(student, term),
     bachelorTermOf(student._id, term),
   ]);
-  return present(student, term, schedule, found, bachelor);
+  return present(student, term, schedule, found, bachelor, viewer);
 }
 
 // PUT (REQ-063): choose which mandatory candidates the schedule includes. Replaces the earlier choice.
@@ -276,12 +289,8 @@ export async function getAdvisingCourses(viewer, studentId, { termId } = {}) {
 // is possible but needs approved extra hours (REQ-083), so it is only shown as a warning in the editor.
 export async function saveMandatoryCourses(viewer, studentId, { termId, courseCodes = [] } = {}) {
   const { student, term, schedule } = await scheduleContext(viewer, studentId, termId);
-  if (schedule.status !== ADVISING_SCHEDULE_STATUS.DRAFT) {
-    throw ApiError.conflict('Only a draft can be edited. Reopen the schedule first');
-  }
-  if (!isAdvisingOpen(term)) {
-    throw ApiError.forbidden(`The advising deadline for ${termLabel(term)} has passed`);
-  }
+  // before the advising deadline, or a reopened draft for the Coordinator after it (REQ-082, draftAccess.js)
+  assertDraftEditable(term, schedule, viewer);
 
   const found = await mandatoryCandidatesFor(student, term);
   const byKey = new Map(found.candidates.map((c) => [codeKey(c.courseCode), c]));
@@ -340,5 +349,5 @@ export async function saveMandatoryCourses(viewer, studentId, { termId, courseCo
   if (!saved) {
     throw ApiError.conflict('This draft was changed by someone else. Reload it and try again');
   }
-  return present(student, term, saved, found, await bachelorTermOf(student._id, term));
+  return present(student, term, saved, found, await bachelorTermOf(student._id, term), viewer);
 }
