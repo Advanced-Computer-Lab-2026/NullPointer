@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { APP_NAME } from '../config/constants.js';
 
 export const sendEmail = async ({ to, subject, text }) => {
   try {
@@ -13,7 +14,7 @@ export const sendEmail = async ({ to, subject, text }) => {
     });
 
     const info = await transporter.sendMail({
-      from: `"University Scheduling System" <${process.env.EMAIL_USER}>`,
+      from: `"${APP_NAME}" <${process.env.EMAIL_USER}>`,
       to,
       subject,
       text,

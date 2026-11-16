@@ -23,6 +23,11 @@ const studentSchema = new mongoose.Schema(
     groupNumber: { type: Number }, // normal students: standard schedule group
     workflowStatus: { type: String }, // current step of the student's scheduling workflow; set by services only
     blockingStep: { type: String, trim: true }, // what the workflow is waiting on (REQ-006); set by services only
+    // REQ-118: semesters in a row the student ended on probation; back to 0 after a semester in good standing.
+    // Set only by services/probationStanding.service.js, once per semester (lastStandingTerm).
+    probationStreak: { type: Number, default: 0, min: 0 },
+    lastStandingTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null },
+    probationWarningSentAt: { type: Date, default: null }, // the warning email of the current streak; null when none
   },
   { timestamps: true },
 );
