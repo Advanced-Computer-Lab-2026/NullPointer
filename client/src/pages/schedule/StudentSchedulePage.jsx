@@ -1,18 +1,7 @@
 import { useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  InputAdornment,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, InputAdornment, Stack, TextField } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
-import PageHeader from '../../components/PageHeader';
 import ScheduleHeader from '../../components/ScheduleHeader';
 import WeeklyCalendar from '../../components/WeeklyCalendar';
 import RegisteredCoursesTable from '../../components/RegisteredCoursesTable';
@@ -21,19 +10,16 @@ import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import { coursesFromDays } from '../../utils/scheduleConstants';
+import {
+  EmptyState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+} from '../../ui';
 
 const STUDENT_ID_PATTERN = /^\d{2}-\d{4,5}$/; // same rule as the server, for example 64-10001
-
-function Section({ title, children }) {
-  return (
-    <Box component="section">
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 700, mb: 1.5 }}>
-        {title}
-      </Typography>
-      {children}
-    </Box>
-  );
-}
 
 // REQ-031: advisors, coordinators and administrators view a student's weekly schedule.
 // Advisors see advising students' schedules, including drafts. Administrators can only view.
@@ -62,7 +48,7 @@ export default function StudentSchedulePage() {
   const registered = schedule ? coursesFromDays(schedule.days) : null;
 
   return (
-    <Stack spacing={4}>
+    <PageContainer maxWidth="xl">
       <PageHeader
         title="Student schedules"
         description={
@@ -72,13 +58,10 @@ export default function StudentSchedulePage() {
         }
       />
 
-      <Paper
-        component="form"
-        onSubmit={handleSearch}
-        variant="outlined"
-        sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}
-      >
+      <SectionCard title="Find a student">
         <Stack
+          component="form"
+          onSubmit={handleSearch}
           direction={{ xs: 'column', sm: 'row' }}
           spacing={1.5}
           sx={{ alignItems: 'flex-start' }}
@@ -104,28 +87,30 @@ export default function StudentSchedulePage() {
           <Button
             type="submit"
             variant="contained"
-            size="large"
-            disabled={!trimmed || invalid || loading}
-            sx={{ height: 56, px: 3 }}
+            disabled={!trimmed || invalid}
+            loading={loading}
+            startIcon={<PersonSearchOutlinedIcon />}
+            sx={{ mt: { sm: 1 } }}
           >
             View schedule
           </Button>
         </Stack>
-      </Paper>
+      </SectionCard>
 
-      {loading && (
-        <Box sx={{ py: 6, textAlign: 'center' }}>
-          <CircularProgress />
-        </Box>
+      {loading && <LoadingState variant="cards" rows={2} />}
+
+      {error && (
+        <InlineAlert severity="warning" title="Could not open the schedule">
+          {error}
+        </InlineAlert>
       )}
 
-      {error && <Alert severity="warning">{error}</Alert>}
-
       {!loading && !error && !schedule && (
-        <Box sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
-          <PersonSearchOutlinedIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
-          <Typography sx={{ mt: 1 }}>Enter a student ID to see their week.</Typography>
-        </Box>
+        <EmptyState
+          icon={PersonSearchOutlinedIcon}
+          title="No student selected"
+          description="Enter a student ID to see their week."
+        />
       )}
 
       {schedule && (
@@ -137,21 +122,19 @@ export default function StudentSchedulePage() {
             audience="staff"
           />
           {user.role === ROLES.ADMINISTRATOR && (
-            <Alert severity="info" variant="outlined">
-              You are viewing this schedule read-only.
-            </Alert>
+            <InlineAlert severity="info">You are viewing this schedule read-only.</InlineAlert>
           )}
-          <Section title="Week">
+          <SectionCard title="Week">
             <WeeklyCalendar days={schedule.days} />
-          </Section>
-          <Section title="Registered courses">
+          </SectionCard>
+          <SectionCard title="Registered courses" flush>
             <RegisteredCoursesTable
               courses={registered.courses}
               totalCreditHours={registered.totalCreditHours}
             />
-          </Section>
+          </SectionCard>
         </>
       )}
-    </Stack>
+    </PageContainer>
   );
 }

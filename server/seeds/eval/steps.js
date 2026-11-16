@@ -1,6 +1,7 @@
 // The evaluation seed steps, in order. They expect an EMPTY database (the runner drops it first) and build
 // every workflow state through the app's own services where one exists (templates, the standard-group
 // assignment, preferences, advising drafts), so the data obeys exactly the rules the evaluators will test.
+import mongoose from 'mongoose';
 import { env } from '../../src/config/env.js';
 import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
@@ -14,12 +15,15 @@ import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
 import AdvisingSchedule from '../../src/models/AdvisingSchedule.js';
 import SlotChangeRequest from '../../src/models/SlotChangeRequest.js';
+import MandatoryRemovalRequest from '../../src/models/MandatoryRemovalRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
 import { NOTIFICATION_EVENTS } from '../../src/config/notificationEvents.js';
 import { termDateIssues } from '../../src/utils/termDates.js';
 import { createTemplate } from '../../src/services/scheduleTemplate.service.js';
 import { assignStudent } from '../../src/services/scheduleAssignment.service.js';
+import { saveMandatoryCourses } from '../../src/services/advisingCourses.service.js';
+import { createRemovalRequest } from '../../src/services/mandatoryRemoval.service.js';
 import { saveMyPreferences } from '../../src/services/preference.service.js';
 import {
   createDraft,
@@ -36,6 +40,7 @@ import {
   advisors,
   coordinator,
   evalTerm,
+  mandatoryRemovals,
   normalStudents,
   staffAccounts,
   templates,
@@ -242,8 +247,16 @@ async function advisingWorkflow() {
   for (const s of advisingStudents.filter((x) => x.workflow !== 'not_started')) {
     const viewer = { _id: userOf(advisors[s.advisor].email)._id, role: ROLES.ADVISOR };
     await createDraft(viewer, s.studentId, { termId });
-    const entries = ctx.timetable
-      .picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses)
+    const picks = ctx.timetable.picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses);
+    // REQ-071/075: slots are saved only for courses chosen for the draft. These are the courses of the term being
+    // advised, which the records mark as `current`, so REQ-071's eligibility check would refuse them: the seed chooses
+    // them directly, as the advisor's choice.
+    await AdvisingSchedule.updateOne(
+      { student: studentOf(s.email)._id, term: ctx.term._id },
+      { $addToSet: { addedCourses: { $each: picks.map(({ code }) => code) } } },
+      { timestamps: false },
+    );
+    const entries = picks
       .flatMap(({ code, slots }) =>
         slots.map(({ slotId, week }) => ({
           offeringId: String(ctx.offerings.get(code)._id),
@@ -315,6 +328,57 @@ async function slotChangeRequests() {
     }
   }
   return `${count} slot-change requests`;
+}
+
+// 8c. Mandatory-course removal requests (REQ-064 to 069) in every state; see `mandatoryRemovals` in data.js.
+async function mandatoryRemovalRequests() {
+  const termId = String(ctx.term._id);
+  const coord = userOf(coordinator.email);
+  const daysAgo = (days) => new Date(Date.now() - days * 24 * HOUR);
+  const counts = { pending: 0, approved: 0, rejected: 0 };
+  for (const r of mandatoryRemovals) {
+    const s = advisingStudents.find((x) => x.fullName === r.student);
+    const advisorUser = userOf(advisors[s.advisor].email);
+    const requestedAt = daysAgo(r.daysAgo);
+    if (!r.decision) {
+      const viewer = { _id: advisorUser._id, role: ROLES.ADVISOR, fullName: advisorUser.fullName };
+      // REQ-063 then REQ-064, through the real services: every rule of the request is checked
+      await saveMandatoryCourses(viewer, s.studentId, { termId, courseCodes: [r.course] });
+      const created = await createRemovalRequest(viewer, {
+        studentId: s.studentId,
+        termId,
+        courseCode: r.course,
+        reason: r.reason,
+        note: r.note,
+      });
+      // createdAt is immutable in Mongoose, so the submission day is set on the collection itself
+      await MandatoryRemovalRequest.collection.updateOne(
+        { _id: new mongoose.Types.ObjectId(created.id) },
+        { $set: { createdAt: requestedAt, updatedAt: requestedAt, 'history.0.at': requestedAt } },
+      );
+    } else {
+      const decidedAt = daysAgo(r.decision.daysAgo);
+      await MandatoryRemovalRequest.create({
+        student: studentOf(s.email)._id,
+        term: ctx.term._id,
+        courseCode: r.course,
+        reason: r.reason,
+        note: r.note,
+        requestedBy: advisorUser._id,
+        status: r.decision.status,
+        decidedBy: coord._id,
+        decidedAt,
+        decisionNote: r.decision.note,
+        history: [
+          { action: 'requested', by: advisorUser._id, at: requestedAt, note: r.note },
+          { action: r.decision.status, by: coord._id, at: decidedAt, note: r.decision.note },
+        ],
+        createdAt: requestedAt,
+      });
+    }
+    counts[r.decision?.status ?? 'pending'] += 1;
+  }
+  return `${mandatoryRemovals.length} removal requests (${counts.pending} pending, ${counts.approved} approved, ${counts.rejected} rejected)`;
 }
 
 // 9. Wallets with their history (REQ-089); balances are calculated, never typed.
@@ -494,6 +558,7 @@ export const steps = [
   ['standard group assignment', standardGroups],
   ['preferences and advising schedules', advisingWorkflow],
   ['slot-change requests', slotChangeRequests],
+  ['mandatory-course removal requests', mandatoryRemovalRequests],
   ['wallets', wallets],
   ['notifications', notifications],
 ];

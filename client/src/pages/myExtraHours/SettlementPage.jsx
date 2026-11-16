@@ -80,6 +80,7 @@ function describeRecord(record) {
   if (record.status === 'deferred') {
     return {
       title: 'Deferred charge',
+      documentLabel: 'View confirmation', // REQ-094
       description: 'This is a confirmation of a deferred charge, not a payment receipt.',
       alert: {
         severity: 'success',
@@ -97,6 +98,7 @@ function describeRecord(record) {
   if (record.status === 'paid') {
     return {
       title: 'Payment',
+      documentLabel: 'View receipt', // REQ-094
       description: 'This request is paid in full.',
       alert: { severity: 'success', text: 'Your extra hours are active. Nothing more is due.' },
       items: [
@@ -109,6 +111,7 @@ function describeRecord(record) {
   }
   return {
     title: 'Settlement',
+    documentLabel: null,
     description: undefined,
     alert: null,
     items: [
@@ -471,9 +474,19 @@ export default function SettlementPage() {
           title={recordView.title}
           description={recordView.description}
           actions={
-            <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
-              View payment history
-            </Button>
+            <Stack direction="row" spacing={1}>
+              {recordView.documentLabel && (
+                <Button
+                  variant="contained"
+                  onClick={() => navigate(`/extra-hours-payments/${record.id}`)}
+                >
+                  {recordView.documentLabel}
+                </Button>
+              )}
+              <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
+                View payment history
+              </Button>
+            </Stack>
           }
         >
           <Stack spacing={2}>

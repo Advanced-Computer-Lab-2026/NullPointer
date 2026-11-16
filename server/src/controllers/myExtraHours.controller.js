@@ -3,6 +3,7 @@ import { parsePage } from '../utils/pagination.js';
 import * as myExtraHoursService from '../services/myExtraHours.service.js';
 import * as settlementService from '../services/settlement.service.js';
 import * as paymentService from '../services/payment.service.js';
+import { buildReceiptPdf, receiptFileName } from '../services/receiptPdf.service.js';
 
 // GET /api/my-extra-hours/history: the student's payment and deferred-charge records, one page at a time (REQ-097).
 export const listMyPaymentHistory = asyncHandler(async (req, res) => {
@@ -64,4 +65,22 @@ export const recordUnfinishedCardPayment = asyncHandler(async (req, res) => {
     req.body,
   );
   res.json({ success: true, data });
+});
+
+// GET /api/my-extra-hours/records/:id: a payment receipt or deferred-payment confirmation (REQ-094).
+export const getMyRecordDocument = asyncHandler(async (req, res) => {
+  const data = await myExtraHoursService.getMyRecordDocument(req.user._id, req.params.id);
+  res.json({ success: true, data });
+});
+
+// GET /api/my-extra-hours/records/:id/pdf: the same document as a PDF file (REQ-094).
+export const downloadMyRecordPdf = asyncHandler(async (req, res) => {
+  const document = await myExtraHoursService.getMyRecordDocument(req.user._id, req.params.id);
+  const pdf = await buildReceiptPdf(document);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="${receiptFileName(document)}"`,
+    'Content-Length': pdf.length,
+  });
+  res.send(pdf);
 });

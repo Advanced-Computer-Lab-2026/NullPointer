@@ -32,8 +32,8 @@
 //             Spring 10 and Summer 10 are not seasons they are offered in.
 //
 // The students 67-10004 to 67-10008 show the terms of other semesters and seasons (see PLAN_TERM_STUDENTS below).
-// 67-10009 to 67-10011 are in Winter now, one special case each: probation only (67-10009), two approved exit exams
-// (67-10010) and approved extra hours (67-10011). 67-10012 has a course with two prerequisites that are both still to
+// 67-10009 to 67-10011 are in Winter now, one special case each: probation only (67-10009), one rejected and one
+// approved exit exam (67-10010) and approved extra hours (67-10011). 67-10012 has a course with two prerequisites that are both still to
 // be taken (CSEN 6733 needs CSEN 6731 and 6732). 67-10013 has no remaining course at all. 67-10014 has approved extra hours and an
 // exit exam for a course (CSEN 6751) that another remaining course (CSEN 6752) needs.
 //
@@ -62,10 +62,16 @@
 //     outside the CSEN catalogue, such as DMET 301 in the small catalogue, gets a passed record of its own);
 //   - a record's season is always one the course is offered in; courses that are "current" are in Winter 2026/2027.
 //
-// Safe to run twice: courses, accounts, records and the exit exam request are updated to the values here (upsert by
-// code, e-mail, student ID, the record's unique key and student + course). Nothing is dropped. Only the fourteen 67-
-// students, the twelve scenario courses, their exit exam and extra-hours requests and the demo academic terms are
-// touched.
+// Exit exams (REQ-108, 109; one APPROVED request per student at most): approved for 67-10001 and 67-10014; 67-10006 has a PENDING request for the Coordinator's "Exit exam requests" page, 67-10008 a REJECTED one (the
+// plan page shows the note), 67-10010 one rejected and one approved. 67-10003 has failed courses and no request, so the
+// advisor can send one from the Advising Student page. Submitted plans for the Coordinator's decision (REQ-113) are in
+// seed 20; here the advisor submits one in the app.
+//
+// Safe to run twice, and every run RESETS the demo: courses, accounts and records are updated to the values here (upsert
+// by code, e-mail, student ID and the record's unique key), and the graduation plans and exit exam requests of the
+// fourteen 67-1 students are deleted and created again as in the table (also the ones made while trying the demo). Only
+// the fourteen 67-1 students, the twelve scenario courses, their plans, exit exam and extra-hours requests and the demo
+// academic terms are touched.
 //
 // Opt-in: `npm run seed` SKIPS this seed. Its scenario courses are core CSEN courses (every CS student would see them
 // as remaining) and its demo Winter 2027/2028 term becomes the latest term for every feature, so it only runs on its own:
@@ -295,8 +301,17 @@ export const PLAN_TERM_STUDENTS = [
       'CSEN 6721': 'remaining',
       'CSEN 6722': 'remaining',
     },
+    // REQ-109 demo: a PENDING exit exam request for her one failed course, for the Coordinator to approve or reject on
+    // the "Exit exam requests" page. Until it is approved, CSEN 702 needs a term like every other course.
+    exitExams: [
+      {
+        courseCode: 'CSEN 702',
+        status: EXIT_EXAM_STATUS.PENDING,
+        reason: 'CSEN 702 is offered only in Winter; she asks to cover it with an exit exam instead.',
+      },
+    ],
     scenario:
-      'Spring of semester 8: the plan starts with Summer 8 and has 4 terms; CSEN 702, 703, 6721 and 6722 are left (two 7-hour courses in Summer 8 break its 10-hour limit)',
+      'Spring of semester 8: the plan starts with Summer 8 and has 4 terms; CSEN 702, 703, 6721 and 6722 are left (two 7-hour courses in Summer 8 break its 10-hour limit). A PENDING exit exam request for CSEN 702 waits for the Coordinator',
   },
   // In Winter now (no currentSeason): an odd semester, so no Summer follows this semester and the plan starts with Spring 8.
   //   67-10007  semester 7   Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
@@ -328,12 +343,22 @@ export const PLAN_TERM_STUDENTS = [
       'CSEN 6721': 'remaining',
       'CSEN 6722': 'remaining',
     },
+    // REQ-109 demo: her exit exam request for CSEN 702 was REJECTED, so the plan page shows the Coordinator's note and
+    // asks to place the course in a term.
+    exitExams: [
+      {
+        courseCode: 'CSEN 702',
+        status: EXIT_EXAM_STATUS.REJECTED,
+        reason: 'She failed CSEN 702 and would rather not repeat it.',
+        responseNote: 'Rejected: CSEN 702 is offered in Winter 9, so place it in that term.',
+      },
+    ],
     scenario:
-      'Summer of semester 8: the plan starts with Winter 9 and has 3 terms; CSEN 702, 703, 6721 and 6722 are left',
+      'Summer of semester 8: the plan starts with Winter 9 and has 3 terms; CSEN 702, 703, 6721 and 6722 are left. Her exit exam request for CSEN 702 was REJECTED: the plan page shows the note and CSEN 702 needs a term',
   },
   // Three students in Winter now (odd semesters, like 67-10007), one special case each:
   //   67-10009  semester 7  on probation only      Spring 8 (18 h), Summer 8 (10 h), Winter 9 (18 h), Spring 10 (18 h), Summer 10 (12 h)
-  //   67-10010  semester 7  two approved exit exams Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
+  //   67-10010  semester 7  one rejected and one approved exit exam   Spring 8, Summer 8, Winter 9, Spring 10, Summer 10
   //   67-10011  semester 9  approved extra hours    Spring 10 (24 + 3 = 27 h), Summer 10 (12 h)
   {
     studentId: '67-10009',
@@ -350,23 +375,26 @@ export const PLAN_TERM_STUDENTS = [
     email: 'dina.samir@student.guc.edu.eg',
     currentSemester: 7,
     grades: 'good',
-    // Two failed courses (semester 5, so their prerequisites were passed long before), each with its own APPROVED exit
-    // exam. The plan uses only the newest approved one (CSEN 6712).
+    // Two failed courses (semester 5, so their prerequisites were passed long before). A student has at most ONE
+    // approved exit exam (REQ-109): the request for CSEN 6711 was rejected, the later one for CSEN 6712 approved. So
+    // CSEN 6711 needs a term and only CSEN 6712 may stay without one.
     overrides: { 'CSEN 6711': 'failed', 'CSEN 6712': 'failed' },
     exitExams: [
       {
         courseCode: 'CSEN 6711',
+        status: EXIT_EXAM_STATUS.REJECTED,
         reason: 'Failed the course once; the exit exam is a way to finish it.',
+        responseNote: 'Rejected: CSEN 6711 is offered in Winter 9, so place it in that term.',
         decidedOn: '2026-10-14T12:00:00+03:00',
       },
       {
         courseCode: 'CSEN 6712',
-        reason: 'Failed the course once; asked after the first exit exam was approved.',
+        reason: 'Failed the course once; asked after the request for CSEN 6711 was rejected.',
         decidedOn: '2026-10-20T12:00:00+03:00',
       },
     ],
     scenario:
-      'Winter of semester 7 with TWO approved exit exams (CSEN 6711 and CSEN 6712, both failed): only the newest one, CSEN 6712, is used by a plan',
+      'Winter of semester 7 with two failed courses: the exit exam for CSEN 6711 was REJECTED (place it in a term), the one for CSEN 6712 APPROVED (it may stay without a term)',
   },
   {
     studentId: '67-10011',
@@ -742,38 +770,50 @@ async function ensureRecords(studentId, rows, courseIds) {
   });
 }
 
-// The approved exit exam request of one student: asked by the advisor, approved by the Coordinator (like REQ-108/109).
+// One exit exam request of one student, as REQ-108 and REQ-109 make it: asked by the advisor two days before the
+// decision, then approved (the default) or rejected by the Coordinator with a note, or still pending. The dates are kept
+// (timestamps: false), so the Coordinator's list and the "latest request" read see them in this order.
+const DAY = 24 * 60 * 60 * 1000;
 async function ensureExitExam(
   studentId,
   advisorUser,
   coordinator,
-  { courseCode, reason, decidedOn },
+  { courseCode, reason, decidedOn, status = EXIT_EXAM_STATUS.APPROVED, responseNote },
 ) {
-  const asked = new Date('2026-10-12T10:00:00+03:00');
   const decided = new Date(decidedOn ?? '2026-10-14T12:00:00+03:00');
-  const responseNote = 'Approved: this is the only failed course left.';
-  await ExitExamRequest.updateOne(
-    { student: studentId, courseCode },
-    {
-      $set: {
+  const asked = new Date(decided.getTime() - 2 * DAY);
+  const pending = status === EXIT_EXAM_STATUS.PENDING;
+  const note = pending ? '' : (responseNote ?? 'Approved: this is the only failed course left.');
+  const history = [{ status: EXIT_EXAM_STATUS.PENDING, by: advisorUser._id, at: asked, note: reason }];
+  if (!pending) history.push({ status, by: coordinator._id, at: decided, note });
+  await ExitExamRequest.create(
+    [
+      {
+        student: studentId,
         advisor: advisorUser._id,
+        courseCode,
         reason,
-        status: EXIT_EXAM_STATUS.APPROVED,
-        decidedBy: coordinator._id,
-        decidedAt: decided,
-        responseNote,
-        history: [
-          { status: EXIT_EXAM_STATUS.PENDING, by: advisorUser._id, at: asked, note: reason },
-          {
-            status: EXIT_EXAM_STATUS.APPROVED,
-            by: coordinator._id,
-            at: decided,
-            note: responseNote,
-          },
-        ],
+        status,
+        decidedBy: pending ? null : coordinator._id,
+        decidedAt: pending ? null : decided,
+        responseNote: note,
+        history,
+        createdAt: asked,
+        updatedAt: pending ? asked : decided,
       },
-    },
-    { upsert: true },
+    ],
+    { timestamps: false },
+  );
+}
+
+// Every run starts the demo students from the table at the top: their graduation plans and exit exam requests (also
+// the ones made in the app while trying the demo, such as an accepted plan that closes the student) are removed first,
+// then the seed's own requests are created again. Only the students of this seed are touched.
+async function resetPlansAndExitExams(studentIds) {
+  const plans = await GraduationPlan.deleteMany({ student: { $in: studentIds } });
+  const exams = await ExitExamRequest.deleteMany({ student: { $in: studentIds } });
+  console.log(
+    `  reset: ${plans.deletedCount} graduation plans and ${exams.deletedCount} exit exam requests of the demo students removed`,
   );
 }
 
@@ -842,12 +882,22 @@ export async function seedDemo() {
     `  catalogue: ${courses.filter(inCatalogue).length} CSEN core and humanities courses (scenario courses included)`,
   );
 
-  // 3. The students, their advisor, their academic history and the exit exam request.
-  for (const spec of [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS]) {
+  // 3. The students, their advisor and their academic history.
+  const specs = [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS];
+  const studentIds = new Map();
+  for (const spec of specs) {
     const facts = studentFacts(spec, courses);
     const studentId = await ensureStudent(spec, facts, advisorUser);
+    studentIds.set(spec.studentId, studentId);
     await ensureAssignment(studentId, advisor, coordinator);
     await ensureRecords(studentId, recordRows(spec, courses), courseIds);
+  }
+
+  // 4. Their plans and exit exam requests start over, then each student gets the requests of the table.
+  await resetPlansAndExitExams([...studentIds.values()]);
+  for (const spec of specs) {
+    const studentId = studentIds.get(spec.studentId);
+    const facts = studentFacts(spec, courses);
     if (spec.exitExam) await ensureExitExam(studentId, advisorUser, coordinator, spec.exitExam);
     for (const exam of spec.exitExams ?? []) {
       await ensureExitExam(studentId, advisorUser, coordinator, exam);
@@ -865,12 +915,12 @@ export async function seedDemo() {
     }
   }
 
-  // 4. What to try, as in the table at the top of this file.
+  // 5. What to try, as in the table at the top of this file.
   console.log(
-    `  graduation plan demo: ${SCENARIO_COURSES.length} courses and ${GRADUATION_PLAN_STUDENTS.length + PLAN_TERM_STUDENTS.length} students ensured`,
+    `  graduation plan demo: ${SCENARIO_COURSES.length} courses and ${specs.length} students ensured`,
   );
   console.log(`  Log in as ${advisorEmail} (password: SEED_PASSWORD) and create a plan for:`);
-  for (const spec of [...GRADUATION_PLAN_STUDENTS, ...PLAN_TERM_STUDENTS]) {
+  for (const spec of specs) {
     const { gpa, academicStanding } = studentFacts(spec, courses);
     console.log(
       `    ${spec.studentId}  ${spec.fullName}  semester ${spec.currentSemester}, GPA ${gpa} (${academicStanding})`,

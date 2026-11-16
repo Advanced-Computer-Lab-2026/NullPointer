@@ -21,8 +21,13 @@ describe('breadcrumb rule (Wovn re-skin)', () => {
   });
 
   it('names the nearest sidebar ancestor as the parent and Back goes there', () => {
-    expect(labels('/advising-schedules/65f0a1b2c3d4/draft')).toEqual(['Advising schedules', 'Draft']);
-    expect(backTarget(buildTrail('/advising-schedules/65f0a1b2c3d4/draft', items)).to).toBe('/advising-schedules');
+    expect(labels('/advising-schedules/65f0a1b2c3d4/draft')).toEqual([
+      'Advising schedules',
+      'Draft',
+    ]);
+    expect(backTarget(buildTrail('/advising-schedules/65f0a1b2c3d4/draft', items)).to).toBe(
+      '/advising-schedules',
+    );
     expect(labels('/students/65f0a1b2c3d4')).toEqual(['Students', 'Details']);
     expect(labels('/schedule-templates/new')).toEqual(['Schedule Templates', 'New']);
     expect(labels('/schedule-templates/65f0a1/edit')).toEqual(['Schedule Templates', 'Edit']);
@@ -39,5 +44,55 @@ describe('breadcrumb rule (Wovn re-skin)', () => {
     expect(activeNavPath('/advising-schedules/1/draft', items)).toBe('/advising-schedules');
     expect(activeNavPath('/', items)).toBe('/');
     expect(activeNavPath('/nowhere', items)).toBeNull();
+  });
+});
+
+// A page opened from another page (and with no sidebar parent) brings the trail of that page in the navigation state:
+// the graduation plan page opened from an Advising Student's page (REQ-053, REQ-103).
+describe('breadcrumb with the trail of the page the user came from', () => {
+  const from = [
+    { label: 'Advising Students', to: '/advising-students' },
+    { label: 'Details', to: '/advising-students/s1' },
+  ];
+
+  it('shows that trail, then the current page, and Back goes to the last page of the trail', () => {
+    const trail = buildTrail('/graduation-plans/new', items, from, 'Graduation plan');
+    expect(trail).toEqual([...from, { label: 'Graduation plan', to: '/graduation-plans/new' }]);
+    expect(backTarget(trail)).toEqual({ label: 'Details', to: '/advising-students/s1' });
+  });
+
+  it('names the current page after the last segment of the URL when no label is given', () => {
+    expect(buildTrail('/graduation-plans/new', items, from).at(-1).label).toBe('New');
+  });
+
+  it('names the current page "Details" when the URL ends with an id and no label is given', () => {
+    expect(buildTrail('/graduation-plans/65f0a1b2', items, from).at(-1).label).toBe('Details');
+  });
+
+  it('prefers the label it is given, even for an id at the end of the URL', () => {
+    expect(buildTrail('/graduation-plans/65f0a1b2', items, from, 'Plan').at(-1).label).toBe('Plan');
+  });
+
+  it('is ignored when the page has a sidebar parent: the normal trail is shown', () => {
+    expect(
+      buildTrail('/students/65f0a1b2c3d4', items, from, 'Graduation plan').map((c) => c.label),
+    ).toEqual(['Students', 'Details']);
+  });
+
+  it('shows no breadcrumb on a page that is itself a sidebar link, whatever the trail', () => {
+    expect(buildTrail('/students', items, from, 'Graduation plan')).toEqual([]);
+    expect(buildTrail('/', items, from)).toEqual([]);
+  });
+
+  it.each([
+    ['an empty trail', []],
+    ['no trail', undefined],
+    ['a trail that is not a list', 'Advising Students'],
+  ])('falls back to Home for %s', (_name, brokenTrail) => {
+    expect(
+      buildTrail('/graduation-plans/new', items, brokenTrail, 'Graduation plan').map(
+        (c) => c.label,
+      ),
+    ).toEqual(['Home', 'New']);
   });
 });

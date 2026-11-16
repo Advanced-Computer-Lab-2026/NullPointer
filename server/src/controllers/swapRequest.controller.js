@@ -34,6 +34,16 @@ export const createSwapRequest = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: request });
 });
 
+// GET /api/swap-requests?page=&limit=: my submitted and completed swap requests with their statuses (REQ-038).
+export const listMySwapRequests = asyncHandler(async (req, res) => {
+  const { page, limit } = parsePage(req.query);
+  const { items, meta } = await swapRequestService.listMySwapRequests(req.user._id, {
+    page,
+    limit,
+  });
+  res.json({ success: true, data: { items, meta } });
+});
+
 // POST /api/swap-requests/:id/complete: completes an eligible open request; the two students swap groups (REQ-037).
 export const completeSwapRequest = asyncHandler(async (req, res) => {
   const result = await swapRequestService.completeSwapRequest(req.user, req.params.id);

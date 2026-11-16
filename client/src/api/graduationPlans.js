@@ -24,6 +24,13 @@ export const getApprovedExitExam = (studentId) =>
     .get(`/graduation-plans/exit-exam/${encodeURIComponent(studentId)}`)
     .then((res) => res.data.data.exitExam);
 
+// The same URL also answers `rejectedExitExam` (REQ-109): with no approved exit exam, this advisor's latest request for the
+// student when the Coordinator rejected it ({ courseCode, reason, decidedAt, responseNote }), otherwise null.
+export const getRejectedExitExam = (studentId) =>
+  http
+    .get(`/graduation-plans/exit-exam/${encodeURIComponent(studentId)}`)
+    .then((res) => res.data.data.rejectedExitExam ?? null);
+
 // GET /api/graduation-plans/draft/:studentId -> the draft this advisor already saved for the student
 //   { _id, status, terms: [{ order, season, courseCodes, creditHours }], exitExamRequest, history, updatedAt }, or null.
 // The page opens it for editing, so a plan saved earlier is found again (REQ-103, REQ-104).
@@ -41,6 +48,24 @@ export const submitGraduationPlan = (studentId, terms, coveredByExitExam = false
   http
     .post('/graduation-plan-submits', { studentId, terms, coveredByExitExam })
     .then((res) => res.data.data);
+
+// PATCH /api/graduation-plan-decisions/:id { decision, responseNote } -> the decided plan (REQ-113, Coordinator)
+// `decision` is 'accepted' or 'rejected' and `responseNote` is required for both. Accepting makes the plan final; a
+// rejection sends it back to draft for its advisor, with the note in its history. The server answers 404 for an unknown
+// plan, 409 when the plan is not submitted or (for an acceptance) the student already has an accepted plan, 400 for a
+// missing note and 403 for a user who is not a Coordinator.
+export const decideGraduationPlan = (id, { decision, responseNote }) =>
+  http
+    .patch(`/graduation-plan-decisions/${encodeURIComponent(id)}`, { decision, responseNote })
+    .then((res) => res.data.data);
+
+// POST /api/exit-exam-requests { studentId, courseCode, reason } -> the new request
+//   { _id, student, advisor, courseCode, reason, status: 'pending', history } (REQ-108)
+// `courseCode` is exactly ONE failed remaining course of the student. The server answers 400 when it is not one,
+// 404 for an unknown student, 403 for a user who is not an advising student, and 409 when the student already has an
+// approved exit exam or this advisor already has a pending request for the student. The Coordinator decides (REQ-109).
+export const requestExitExam = (studentId, courseCode, reason) =>
+  http.post('/exit-exam-requests', { studentId, courseCode, reason }).then((res) => res.data.data);
 
 // PATCH /api/graduation-plan-updates/:id { terms } -> { plan, changed } (REQ-104)
 // Replaces all the terms of a draft when something is new. `changed` is false when the same courses are in the same
