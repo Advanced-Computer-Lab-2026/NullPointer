@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import App from '../src/App';
 import StudentsPage from '../src/pages/students/StudentsPage';
 import StudentDetailsPage from '../src/pages/students/StudentDetailsPage';
+import { probationStreakText, probationWarningText } from '../src/utils/probation';
 import { AuthContext } from '../src/context/AuthContext';
 import { getStudent, getStudents } from '../src/api/students';
 import http from '../src/api/http';
@@ -511,24 +512,11 @@ describe('Opening a student from the list (REQ-009)', () => {
     expect(http.get).toHaveBeenCalledWith('/students/s2');
   });
 
-  it('Back after opening a student returns to the same filtered list URL', async () => {
-    mockApi({ meta: { page: 2, limit: 20, total: 33, pages: 2 } });
-    renderRoutes(filteredUrl);
-    fireEvent.click((await screen.findByText('Ziad Emad')).closest('tr'));
-    await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
-    fireEvent.click(screen.getByRole('button', { name: '← Back to students' }));
-    await screen.findByRole('heading', { level: 1, name: 'Students' });
-    expect(urlParams()).toEqual({ q: 'ahmed', major: 'CS', page: '2' });
-    await expectLastParams({ page: 2, limit: 20, q: 'ahmed', major: 'CS' });
-    expect(screen.getByLabelText('Search by student ID, name or email').value).toBe('ahmed');
-  });
-
-  it('Back on a page opened directly goes to /students', async () => {
+  // The layout's Back button (built from the URL) returns to the list; the page has no Back button of its own.
+  it('the details page has no Back button of its own: the layout provides it', async () => {
     renderRoutes('/students/s1');
     await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
-    fireEvent.click(screen.getByRole('button', { name: '← Back to students' }));
-    await screen.findByRole('heading', { level: 1, name: 'Students' });
-    expect(currentUrl()).toBe('/students');
+    expect(screen.queryByRole('button', { name: /back/i })).toBeNull();
   });
 });
 
@@ -552,29 +540,29 @@ describe('Student details page (REQ-009)', () => {
       'Group number': '7',
       'Workflow status': 'Not Started',
       'Blocking step': 'Approval pending',
-      Account: 'Active',
+      'Account status': 'Active',
       Created: '2025-09-01 08:00',
       'Last update': '2026-10-08 09:05',
     };
     for (const [label, value] of Object.entries(expected)) expect(fieldValue(label)).toBe(value);
   });
 
-  it('shows —, Unassigned, Inactive and the Student label when values are missing', async () => {
+  it('shows -, Unassigned, Inactive and the Student label when values are missing', async () => {
     renderRoutes('/students/s2');
     expect(await screen.findByRole('heading', { level: 1, name: 'Sara Ali' })).toBeTruthy();
     const expected = {
       'Student type': 'Student',
-      Faculty: '—',
-      Major: '—',
-      GPA: '—',
+      Faculty: '-',
+      Major: '-',
+      GPA: '-',
       'Completed hours': '0',
       'Academic standing': 'Good Academic Standing',
-      'Advising reasons': '—',
+      'Advising reasons': '-',
       'Assigned advisor': 'Unassigned',
-      'Group number': '—',
+      'Group number': '-',
       'Workflow status': 'Schedule Assigned',
-      'Blocking step': '—',
-      Account: 'Inactive',
+      'Blocking step': '-',
+      'Account status': 'Inactive',
       Created: '2026-01-02 10:30',
       'Last update': '2026-01-15 17:40',
     };
@@ -604,19 +592,58 @@ describe('Student details page (REQ-009)', () => {
       'Validation failed',
     ],
   ])(
-    'a %s shows the error alert and keeps the Back button',
+    'a %s shows the error with a retry, and no details',
     async (_status, id, error, message) => {
       const base = http.get.getMockImplementation();
       http.get.mockImplementation((url, config) =>
         url === `/students/${id}` ? Promise.reject(error) : base(url, config),
       );
       renderRoutes(`/students/${id}`);
-      const alert = await screen.findByText(message);
-      expect(alert.closest('[role="alert"]')).toBeTruthy();
-      expect(screen.getByRole('button', { name: '← Back to students' })).toBeTruthy();
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
       expect(screen.queryByText('Student ID')).toBeNull();
     },
   );
+
+  it('Try again loads the student again after an error', async () => {
+    http.get.mockImplementationOnce(() => Promise.reject(notFound));
+    renderRoutes('/students/s1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeTruthy();
+  });
+
+  // REQ-118: the probation counter and whether the warning email went out, for advising students only.
+  it('REQ-118: shows the probation counter and the date the warning email was sent', async () => {
+    details.s1 = { ...ziadDetail, probationStreak: 2, probationWarningSentAt: '2026-06-20T10:05:00' };
+    try {
+      renderRoutes('/students/s1');
+      await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
+      expect(fieldValue('Probation semesters in a row')).toBe('2 semesters in a row');
+      expect(fieldValue('Probation warning email')).toBe('Sent 2026-06-20 10:05');
+    } finally {
+      details.s1 = ziadDetail;
+    }
+  });
+
+  it('REQ-118: says when the warning is not due or not sent yet', async () => {
+    details.s1 = { ...ziadDetail, probationStreak: 1, probationWarningSentAt: null };
+    try {
+      renderRoutes('/students/s1');
+      await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' });
+      expect(fieldValue('Probation semesters in a row')).toBe('1 semester in a row');
+      expect(fieldValue('Probation warning email')).toBe('Not due');
+    } finally {
+      details.s1 = ziadDetail;
+    }
+    expect(probationStreakText(0)).toBe('None');
+    expect(probationWarningText({ probationStreak: 2, probationWarningSentAt: null })).toBe('Not sent yet');
+  });
+
+  it('REQ-118: a normal student has no probation section', async () => {
+    renderRoutes('/students/s2');
+    await screen.findByRole('heading', { level: 1, name: 'Sara Ali' });
+    expect(screen.queryByText('Probation semesters in a row')).toBeNull();
+  });
 });
 
 describe('Student details route guard (REQ-009)', () => {

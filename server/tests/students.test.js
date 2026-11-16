@@ -1062,6 +1062,8 @@ const DETAIL_KEYS = [
   'advisingReasons',
   'groupNumber',
   'createdAt',
+  'probationStreak', // REQ-118
+  'probationWarningSentAt', // REQ-118
 ].sort();
 
 // Student.findById(id).populate().populate().lean() resolves to `doc` (or null).
@@ -1122,12 +1124,12 @@ describe('REQ-009 student details: authorization', () => {
 });
 
 describe('REQ-009 student details: response shape', () => {
-  it('returns success true and exactly the 19 spec keys', async () => {
+  it('returns success true and exactly the 19 spec keys plus the 2 REQ-118 probation keys', async () => {
     findByIdReturns(advisingWithAdvisor());
     const res = await details();
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(DETAIL_KEYS).toHaveLength(19);
+    expect(DETAIL_KEYS).toHaveLength(21);
     expect(Object.keys(res.body.data).sort()).toEqual(DETAIL_KEYS);
   });
 
@@ -1154,7 +1156,17 @@ describe('REQ-009 student details: response shape', () => {
       advisingReasons: ['Probation'],
       groupNumber: null,
       createdAt: new Date('2026-01-01').toISOString(),
+      probationStreak: 0,
+      probationWarningSentAt: null,
     });
+  });
+
+  // REQ-118: the probation counter and the date of its warning email, so staff can see the email went out.
+  it('shows the probation counter and when the warning email was sent', async () => {
+    const sentAt = new Date('2026-06-20T10:00:00.000Z');
+    findByIdReturns({ ...advisingWithAdvisor(), probationStreak: 2, probationWarningSentAt: sentAt });
+    const res = await details();
+    expect(res.body.data).toMatchObject({ probationStreak: 2, probationWarningSentAt: sentAt.toISOString() });
   });
 
   it('lastUpdated is the doc updatedAt and createdAt is the doc createdAt', async () => {

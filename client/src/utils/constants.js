@@ -93,6 +93,8 @@ export const TEMPLATE_STATUS_LABELS = { draft: 'Draft', published: 'Published' }
 
 // Keep season choices aligned with server/src/config/constants.js.
 export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+// REQ-118: only Winter and Spring are semesters for the probation counter (same as PROBATION_WARNING on the server).
+export const PROBATION_SEMESTER_SEASONS = ['Winter', 'Spring'];
 
 // Course catalogue (REQ-18 to REQ-20). The server is the authority, these only drive the form controls.
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
