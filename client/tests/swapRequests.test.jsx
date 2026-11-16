@@ -5,9 +5,14 @@ import { AxiosError } from 'axios';
 import NewSwapRequestPage from '../src/pages/swapRequests/NewSwapRequestPage';
 import { NotifyProvider } from '../src/ui';
 import { getSwapDestinations, getSwapTerms } from '../src/api/swapDestinations';
-import { createSwapRequest, getCurrentSwapRequest } from '../src/api/swapRequests';
+import {
+  createSwapRequest,
+  getCurrentSwapRequest,
+  withdrawSwapRequest,
+} from '../src/api/swapRequests';
 
-// REQ-035: the New swap request page. The server rules are tested in server/tests/swap-requests.test.js.
+// REQ-035 and REQ-039: the New swap request page (submit, and withdraw the open request). The server rules are
+// tested in server/tests/swap-requests.test.js.
 
 vi.mock('../src/api/swapDestinations', () => ({
   getSwapTerms: vi.fn(),
@@ -16,6 +21,7 @@ vi.mock('../src/api/swapDestinations', () => ({
 vi.mock('../src/api/swapRequests', () => ({
   getCurrentSwapRequest: vi.fn(),
   createSwapRequest: vi.fn(),
+  withdrawSwapRequest: vi.fn(),
 }));
 
 const TERM = { _id: 't1', academicYear: '2026/2027', season: 'Winter', groupNumber: 1 };
@@ -191,5 +197,61 @@ describe('NewSwapRequestPage (REQ-035)', () => {
     ]);
     renderPage();
     expect(await screen.findByRole('combobox', { name: 'Term' })).toBeTruthy();
+  });
+});
+
+describe('NewSwapRequestPage: withdraw the open request (REQ-039)', () => {
+  const OPEN = {
+    _id: 'r1',
+    status: 'open',
+    fromGroup: 1,
+    desiredGroups: [2, 3],
+    createdAt: '2026-11-01T10:00:00.000Z',
+    swapDeadline: '2099-01-01T10:00:00.000Z',
+    term: { _id: 't1', academicYear: '2026/2027', season: 'Winter' },
+  };
+
+  // Shows the open request, presses Withdraw request and returns the confirmation dialog.
+  async function openConfirm() {
+    getCurrentSwapRequest.mockResolvedValue({ ...openWindow, request: OPEN });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw request' }));
+    return screen.findByRole('dialog', { name: 'Withdraw this swap request?' });
+  }
+
+  it('asks first, then withdraws and shows the form again', async () => {
+    withdrawSwapRequest.mockResolvedValue({ _id: 'r1', status: 'withdrawn' });
+    const dialog = await openConfirm();
+    expect(within(dialog).getByText(/from group 1 into group 2, 3 is closed/)).toBeTruthy();
+    expect(withdrawSwapRequest).not.toHaveBeenCalled();
+
+    // After withdrawing, the term has no open request any more.
+    getCurrentSwapRequest.mockResolvedValue(openWindow);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw request' }));
+    await waitFor(() => expect(withdrawSwapRequest).toHaveBeenCalledWith('r1'));
+    expect(await screen.findByText('Swap request withdrawn')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Submit request' })).toBeTruthy();
+  });
+
+  it('does nothing when the student cancels', async () => {
+    const dialog = await openConfirm();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(withdrawSwapRequest).not.toHaveBeenCalled();
+    expect(screen.getByText('You already have an open swap request')).toBeTruthy();
+  });
+
+  it('shows the server reason when the request was completed meanwhile', async () => {
+    withdrawSwapRequest.mockRejectedValue(
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 409,
+        data: { success: false, message: 'This swap request is completed and cannot be withdrawn' },
+      }),
+    );
+    const dialog = await openConfirm();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw request' }));
+    expect(
+      await screen.findByText('This swap request is completed and cannot be withdrawn'),
+    ).toBeTruthy();
   });
 });

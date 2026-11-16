@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Autocomplete,
   Box,
-  Button,
   Checkbox,
   Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormHelperText,
   ListItemText,
   MenuItem,
@@ -22,6 +15,7 @@ import { createCourse, getAllCourses, getCourse, updateCourse } from '../../api/
 import { getErrorMessage } from '../../api/http';
 import { COURSE_TYPES, MAJOR_CODES, SEASONS } from '../../utils/constants';
 import { getFieldErrors } from '../../utils/formErrors';
+import { FormDialog, InlineAlert, LoadingState } from '../../ui';
 
 const SEMESTERS = Array.from({ length: 10 }, (_, i) => i + 1);
 const FIELD_KEYS = [
@@ -62,7 +56,9 @@ const toForm = (course) => ({
   labHours: String(course.labHours),
   type: course.type,
   majors: course.majors,
-  semesters: Object.fromEntries(course.recommendedSemesters.map((s) => [s.major, String(s.semester)])),
+  semesters: Object.fromEntries(
+    course.recommendedSemesters.map((s) => [s.major, String(s.semester)]),
+  ),
   offeringSeasons: course.offeringSeasons,
   prerequisites: course.prerequisites,
 });
@@ -87,8 +83,10 @@ function getChanges(form, original) {
     if (Number(form[key] || 0) !== original[key]) changes[key] = Number(form[key] || 0);
   }
   if (form.type !== original.type) changes.type = form.type;
-  if (!sameSet(form.offeringSeasons, original.offeringSeasons)) changes.offeringSeasons = form.offeringSeasons;
-  if (!sameSet(form.prerequisites, original.prerequisites)) changes.prerequisites = form.prerequisites;
+  if (!sameSet(form.offeringSeasons, original.offeringSeasons))
+    changes.offeringSeasons = form.offeringSeasons;
+  if (!sameSet(form.prerequisites, original.prerequisites))
+    changes.prerequisites = form.prerequisites;
 
   const semesters = toSemesterList(form);
   const originalSemesters = original.recommendedSemesters.map((s) => `${s.major}:${s.semester}`);
@@ -134,7 +132,9 @@ function getMissingErrors(form) {
   if (
     !errors.creditHours &&
     HOUR_KEYS.every((key) => !errors[key]) &&
-    Math.abs(Number(form.creditHours) - HOUR_KEYS.reduce((total, key) => total + Number(form[key]), 0)) >= 1e-9
+    Math.abs(
+      Number(form.creditHours) - HOUR_KEYS.reduce((total, key) => total + Number(form[key]), 0),
+    ) >= 1e-9
   ) {
     errors.creditHours = 'Credit hours must equal lecture + tutorial + lab hours';
   }
@@ -142,7 +142,8 @@ function getMissingErrors(form) {
   if (!form.majors.length) errors.majors = 'Select at least one major';
   if (!form.offeringSeasons.length) errors.offeringSeasons = 'Select at least one season';
   const semesters = toSemesterList(form);
-  if (!semesters.length) errors.recommendedSemesters = 'At least one recommended semester is required';
+  if (!semesters.length)
+    errors.recommendedSemesters = 'At least one recommended semester is required';
   else if (form.majors.some((major) => !semesters.some((entry) => entry.major === major))) {
     errors.recommendedSemesters = 'Every selected major needs a recommended semester';
   }
@@ -227,21 +228,28 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
     if (/^\d*\.?\d*$/.test(value)) setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const setField = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const setField = (key) => (event) =>
+    setForm((current) => ({ ...current, [key]: event.target.value }));
 
   const setMajors = (event) => {
-    const value = typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
+    const value =
+      typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
     const majors = MAJOR_CODES.filter((m) => value.includes(m));
     // A semester row belongs to a selected major: deselecting the major removes its row.
     setForm((current) => ({
       ...current,
       majors,
-      semesters: Object.fromEntries(Object.entries(current.semesters).filter(([major]) => majors.includes(major))),
+      semesters: Object.fromEntries(
+        Object.entries(current.semesters).filter(([major]) => majors.includes(major)),
+      ),
     }));
   };
 
   const setSemester = (major) => (event) =>
-    setForm((current) => ({ ...current, semesters: { ...current.semesters, [major]: event.target.value } }));
+    setForm((current) => ({
+      ...current,
+      semesters: { ...current.semesters, [major]: event.target.value },
+    }));
 
   const showServerError = (error) => {
     const fieldErrors = getFieldErrors(error);
@@ -254,9 +262,33 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
     else if (!Object.keys(fieldErrors).length) setFormError(getErrorMessage(error));
   };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
+  // Without the prerequisite list nothing can be picked: creating is blocked, editing is allowed only while the
+  // prerequisites are untouched (so a course is never saved with a list built from a missing catalogue).
+  const prerequisitesBlocked = Boolean(optionsError) && (!isEdit || Boolean(changes.prerequisites));
+
+  const handleSubmit = async () => {
     setFormError('');
+    // Save is always pressable. When there is nothing it can save, it says why instead of sending anything.
+    if (isEdit && loading) {
+      setFormError('The course is still loading. Try again in a moment.');
+      return;
+    }
+    if (isEdit && !original) {
+      setFormError('The course could not be loaded, so there is nothing to save.');
+      return;
+    }
+    if (prerequisitesBlocked) {
+      setFormError(
+        isEdit
+          ? 'The prerequisites cannot be saved until the list can be loaded. Undo your change to them.'
+          : 'The course cannot be created until the prerequisites can be loaded. Try again later.',
+      );
+      return;
+    }
+    if (isEdit && !hasChanges) {
+      setFormError('There are no changes to save. Change a field first.');
+      return;
+    }
     const missing = getMissingErrors(form);
     setErrors(missing);
     if (Object.keys(missing).length) return;
@@ -273,200 +305,187 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
     }
   };
 
-  // Without the prerequisite list nothing can be picked: creating is blocked, editing is allowed only while the
-  // prerequisites are untouched (so a course is never saved with a list built from a missing catalogue).
-  const prerequisitesBlocked = Boolean(optionsError) && (!isEdit || Boolean(changes.prerequisites));
-  const canSave = !loading && !submitting && !prerequisitesBlocked && (!isEdit || (original && hasChanges));
-
   return (
-    <Dialog open onClose={submitting ? undefined : onClose} fullWidth maxWidth="md">
-      <DialogTitle>{isEdit ? 'Edit course' : 'Add course'}</DialogTitle>
-      <Box component="form" onSubmit={handleSubmit} noValidate>
-        <DialogContent dividers>
-          {formError && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              {formError}
-            </Alert>
-          )}
-          {optionsError && (
-            <Alert severity="error" sx={{ mb: 2 }}>
-              The prerequisite list could not be loaded: {optionsError}
-            </Alert>
-          )}
-          {loading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-              <CircularProgress />
-            </Box>
-          ) : (
-            <Stack spacing={2} sx={{ pt: 1 }}>
+    <FormDialog
+      open
+      title={isEdit ? 'Edit course' : 'Add course'}
+      submitLabel={isEdit ? 'Save changes' : 'Create course'}
+      loading={submitting}
+      error={formError}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      maxWidth="md"
+    >
+      {optionsError && (
+        <InlineAlert severity="error">
+          The prerequisite list could not be loaded: {optionsError}
+        </InlineAlert>
+      )}
+      {loading ? (
+        <LoadingState />
+      ) : (
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <TextField
+            label="Code"
+            required
+            value={form.code}
+            onChange={setField('code')}
+            error={Boolean(errors.code)}
+            helperText={
+              errors.code ||
+              (isEdit
+                ? 'Changing the code also updates every course that lists it as a prerequisite.'
+                : 'Format: CSEN 102 (letters, one space, 3-4 digits)')
+            }
+          />
+          <TextField
+            label="Name"
+            required
+            value={form.name}
+            onChange={setField('name')}
+            error={Boolean(errors.name)}
+            helperText={errors.name}
+          />
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            {[
+              ['creditHours', 'Credit hours', true],
+              ['lectureHours', 'Lecture hours', true],
+              ['tutorialHours', 'Tutorial hours', true],
+              ['labHours', 'Lab hours', true],
+            ].map(([key, label, required]) => (
               <TextField
-                label="Code"
-                required
-                value={form.code}
-                onChange={setField('code')}
-                error={Boolean(errors.code)}
-                helperText={
-                  errors.code ||
-                  (isEdit
-                    ? 'Changing the code also updates every course that lists it as a prerequisite.'
-                    : 'Format: CSEN 102 (letters, one space, 3-4 digits)')
-                }
+                key={key}
+                label={label}
+                required={required}
+                fullWidth
+                value={form[key]}
+                onChange={setNumber(key)}
+                slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+                error={Boolean(errors[key])}
+                helperText={errors[key]}
               />
-              <TextField
-                label="Name"
-                required
-                value={form.name}
-                onChange={setField('name')}
-                error={Boolean(errors.name)}
-                helperText={errors.name}
-              />
+            ))}
+          </Stack>
+          <TextField
+            select
+            label="Type"
+            required
+            value={form.type}
+            onChange={setField('type')}
+            error={Boolean(errors.type)}
+            helperText={errors.type}
+          >
+            {COURSE_TYPES.map((type) => (
+              <MenuItem key={type} value={type} sx={{ textTransform: 'capitalize' }}>
+                {type}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            label="Majors"
+            required
+            value={form.majors}
+            onChange={setMajors}
+            slotProps={{ select: { multiple: true, renderValue: renderChips } }}
+            error={Boolean(errors.majors)}
+            helperText={errors.majors}
+          >
+            {MAJOR_CODES.map((major) => (
+              <MenuItem key={major} value={major}>
+                <Checkbox checked={form.majors.includes(major)} />
+                <ListItemText primary={major} />
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Recommended semester per major
+            </Typography>
+            {form.majors.length > 0 && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                {[
-                  ['creditHours', 'Credit hours', true],
-                  ['lectureHours', 'Lecture hours', true],
-                  ['tutorialHours', 'Tutorial hours', true],
-                  ['labHours', 'Lab hours', true],
-                ].map(([key, label, required]) => (
+                {form.majors.map((major) => (
                   <TextField
-                    key={key}
-                    label={label}
-                    required={required}
+                    key={major}
+                    select
                     fullWidth
-                    value={form[key]}
-                    onChange={setNumber(key)}
-                    slotProps={{ htmlInput: { inputMode: 'decimal' } }}
-                    error={Boolean(errors[key])}
-                    helperText={errors[key]}
-                  />
+                    label={`${major} semester`}
+                    value={form.semesters[major] ?? ''}
+                    onChange={setSemester(major)}
+                    slotProps={{ inputLabel: { shrink: true } }} // the label would overlap the selected "None"
+                    error={Boolean(errors.recommendedSemesters)}
+                  >
+                    <MenuItem value="">
+                      <em>None</em>
+                    </MenuItem>
+                    {SEMESTERS.map((semester) => (
+                      <MenuItem key={semester} value={String(semester)}>
+                        {semester}
+                      </MenuItem>
+                    ))}
+                  </TextField>
                 ))}
               </Stack>
-              <TextField
-                select
-                label="Type"
-                required
-                value={form.type}
-                onChange={setField('type')}
-                error={Boolean(errors.type)}
-                helperText={errors.type}
-              >
-                {COURSE_TYPES.map((type) => (
-                  <MenuItem key={type} value={type} sx={{ textTransform: 'capitalize' }}>
-                    {type}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                select
-                label="Majors"
-                required
-                value={form.majors}
-                onChange={setMajors}
-                slotProps={{ select: { multiple: true, renderValue: renderChips } }}
-                error={Boolean(errors.majors)}
-                helperText={errors.majors}
-              >
-                {MAJOR_CODES.map((major) => (
-                  <MenuItem key={major} value={major}>
-                    <Checkbox checked={form.majors.includes(major)} />
-                    <ListItemText primary={major} />
-                  </MenuItem>
-                ))}
-              </TextField>
+            )}
+            <FormHelperText error={Boolean(errors.recommendedSemesters)}>
+              {errors.recommendedSemesters ||
+                'Every course needs at least one recommended semester.'}
+            </FormHelperText>
+          </Box>
 
-              <Box>
-                <Typography variant="subtitle2" gutterBottom>
-                  Recommended semester per major
-                </Typography>
-                {form.majors.length > 0 && (
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    {form.majors.map((major) => (
-                      <TextField
-                        key={major}
-                        select
-                        fullWidth
-                        label={`${major} semester`}
-                        value={form.semesters[major] ?? ''}
-                        onChange={setSemester(major)}
-                        slotProps={{ inputLabel: { shrink: true } }} // the label would overlap the selected "None"
-                        error={Boolean(errors.recommendedSemesters)}
-                      >
-                        <MenuItem value="">
-                          <em>None</em>
-                        </MenuItem>
-                        {SEMESTERS.map((semester) => (
-                          <MenuItem key={semester} value={String(semester)}>
-                            {semester}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                    ))}
-                  </Stack>
-                )}
-                <FormHelperText error={Boolean(errors.recommendedSemesters)}>
-                  {errors.recommendedSemesters || 'Every course needs at least one recommended semester.'}
-                </FormHelperText>
-              </Box>
-
-              <TextField
-                select
-                label="Offering seasons"
-                required
-                value={form.offeringSeasons}
-                onChange={(event) => {
-                  const value =
-                    typeof event.target.value === 'string' ? event.target.value.split(',') : event.target.value;
-                  setForm((current) => ({ ...current, offeringSeasons: SEASONS.filter((s) => value.includes(s)) }));
-                }}
-                slotProps={{ select: { multiple: true, renderValue: renderChips } }}
-                error={Boolean(errors.offeringSeasons)}
-                helperText={errors.offeringSeasons}
-              >
-                {SEASONS.map((season) => (
-                  <MenuItem key={season} value={season}>
-                    <Checkbox checked={form.offeringSeasons.includes(season)} />
-                    <ListItemText primary={season} />
-                  </MenuItem>
-                ))}
-              </TextField>
-              <Autocomplete
-                multiple
-                options={prerequisiteOptions}
-                loading={optionsLoading}
-                disabled={optionsLoading || Boolean(optionsError)}
-                value={form.prerequisites}
-                onChange={(_event, value) => setForm((current) => ({ ...current, prerequisites: value }))}
-                renderValue={(value, getItemProps) =>
-                  value.map((code, index) => {
-                    const { key, ...itemProps } = getItemProps({ index });
-                    return <Chip key={key} label={code} size="small" {...itemProps} />;
-                  })
-                }
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    label="Prerequisites (optional)"
-                    error={Boolean(errors.prerequisites)}
-                    helperText={errors.prerequisites}
-                  />
-                )}
-              />
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={!canSave}
-            startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : null}
+          <TextField
+            select
+            label="Offering seasons"
+            required
+            value={form.offeringSeasons}
+            onChange={(event) => {
+              const value =
+                typeof event.target.value === 'string'
+                  ? event.target.value.split(',')
+                  : event.target.value;
+              setForm((current) => ({
+                ...current,
+                offeringSeasons: SEASONS.filter((s) => value.includes(s)),
+              }));
+            }}
+            slotProps={{ select: { multiple: true, renderValue: renderChips } }}
+            error={Boolean(errors.offeringSeasons)}
+            helperText={errors.offeringSeasons}
           >
-            {isEdit ? 'Save changes' : 'Create course'}
-          </Button>
-        </DialogActions>
-      </Box>
-    </Dialog>
+            {SEASONS.map((season) => (
+              <MenuItem key={season} value={season}>
+                <Checkbox checked={form.offeringSeasons.includes(season)} />
+                <ListItemText primary={season} />
+              </MenuItem>
+            ))}
+          </TextField>
+          <Autocomplete
+            multiple
+            options={prerequisiteOptions}
+            loading={optionsLoading}
+            disabled={optionsLoading || Boolean(optionsError)}
+            value={form.prerequisites}
+            onChange={(_event, value) =>
+              setForm((current) => ({ ...current, prerequisites: value }))
+            }
+            renderValue={(value, getItemProps) =>
+              value.map((code, index) => {
+                const { key, ...itemProps } = getItemProps({ index });
+                return <Chip key={key} label={code} size="small" {...itemProps} />;
+              })
+            }
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Prerequisites (optional)"
+                error={Boolean(errors.prerequisites)}
+                helperText={errors.prerequisites}
+              />
+            )}
+          />
+        </Stack>
+      )}
+    </FormDialog>
   );
 }

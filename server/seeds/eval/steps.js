@@ -1,8 +1,17 @@
-// The evaluation seed steps, in order. They expect an EMPTY database (the runner drops it first) and build
-// every workflow state through the app's own services where one exists (templates, the standard-group
-// assignment, preferences, advising drafts), so the data obeys exactly the rules the evaluators will test.
+// The evaluation seed steps, in order. They expect an EMPTY database (the runner drops it first) and build every
+// state through the app's own services wherever one exists, so the data obeys exactly the rules the evaluators test.
+// This file builds the foundation (accounts, catalogue, terms, offerings, advisors, history, standard schedules and
+// swaps); workflow.js builds the advising scenarios; timeline.js dates them.
+//
+// NO EMAIL is sent by any step: the three places that send email (password reset, advisor added or removed, probation
+// warning) are never called, and the probation counters are stored so that starting the server sends nothing either.
 import { env } from '../../src/config/env.js';
-import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../../src/config/constants.js';
+import {
+  ADVISING_WORKFLOW_STATUSES,
+  APP_NAME,
+  ROLES,
+  SWAP_REQUEST_STATUS,
+} from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
 import Student from '../../src/models/Student.js';
 import Advisor from '../../src/models/Advisor.js';
@@ -12,6 +21,8 @@ import Term from '../../src/models/Term.js';
 import Offering from '../../src/models/Offering.js';
 import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
+import Schedule from '../../src/models/Schedule.js';
+import SwapRequest from '../../src/models/SwapRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
 import { termDateIssues } from '../../src/utils/termDates.js';
@@ -19,14 +30,18 @@ import { createTemplate } from '../../src/services/scheduleTemplate.service.js';
 import { assignStudent } from '../../src/services/scheduleAssignment.service.js';
 import { saveMyPreferences } from '../../src/services/preference.service.js';
 import {
-  createDraft,
-  saveDraft,
-  markReadyForReview,
-  processSchedule,
-} from '../../src/services/advisingSchedule.service.js';
+  completeSwapRequest,
+  createSwapRequest,
+  withdrawSwapRequest,
+} from '../../src/services/swapRequest.service.js';
+import { recomputeWorkflowState } from '../../src/services/workflowState.service.js';
+import { runAdvisingDeadlineReminders } from '../../src/jobs/reminders.job.js';
 import { evalCourses, validateEvalCourses } from './curriculum.js';
 import { buildTimetable } from './timetable.js';
 import { recordsFor, summarize } from './records.js';
+import { ctx, DAY, HOUR, studentOf, userOf } from './context.js';
+import { workflowSteps } from './workflow.js';
+import { datingSteps } from './timeline.js';
 import {
   administrator,
   advisingStudents,
@@ -34,25 +49,18 @@ import {
   coordinator,
   evalTerm,
   normalStudents,
+  pastOfferingCodes,
+  pastTerm,
+  NOT_OFFERED_ELECTIVE,
   staffAccounts,
   templates,
 } from './data.js';
 
 const SEEDED_AT = new Date('2026-09-01T09:00:00+03:00'); // when the advisors and assignments "happened"
-const HOUR = 60 * 60 * 1000;
-
-// Shared between steps (ids created by earlier steps).
-const ctx = { users: new Map(), students: new Map(), courses: new Map(), offerings: new Map() };
-const userOf = (email) => ctx.users.get(email);
-const studentOf = (email) => ctx.students.get(email);
 
 // 1. Accounts and student profiles. Every account gets SEED_PASSWORD (hashed by the User model).
 async function accounts() {
-  for (const account of [
-    ...staffAccounts,
-    ...normalStudents.map((s) => ({ ...s, role: ROLES.NORMAL_STUDENT })),
-    ...advisingStudents,
-  ]) {
+  for (const account of [...staffAccounts, ...normalStudents, ...advisingStudents]) {
     const user = await User.create({
       email: account.email,
       fullName: account.fullName,
@@ -90,7 +98,7 @@ async function accounts() {
       );
     }
   }
-  return `${staffAccounts.length} staff, ${normalStudents.length} normal student, ${advisingStudents.length} advising students`;
+  return `${staffAccounts.length} staff, ${normalStudents.length} normal students, ${advisingStudents.length} advising students`;
 }
 
 // 2. The course catalogue: every course of the curriculum sheet plus 10 electives.
@@ -103,16 +111,13 @@ async function catalogue() {
   return `${evalCourses.length} courses (${evalCourses.filter((c) => c.type === 'elective').length} electives)`;
 }
 
-// 3. The evaluation term and its offerings (all odd-semester courses of both majors + Winter electives).
+// 3. The evaluation term and its offerings (all odd-semester courses of both majors, the Winter electives, and the
+// Seminar and Project Management for bachelor students).
 async function termAndOfferings() {
   const issues = termDateIssues(evalTerm);
-  if (issues.length)
+  if (issues.length) {
     throw new Error(
       `Evaluation term dates are invalid: ${issues.map((i) => i.message).join('; ')}`,
-    );
-  if (evalTerm.advisingDeadline <= new Date()) {
-    console.warn(
-      '  WARNING: the advising deadline has passed: drafts and preferences will be read-only',
     );
   }
   ctx.term = await Term.create(evalTerm);
@@ -132,7 +137,60 @@ async function termAndOfferings() {
   return `${ctx.term.season} ${ctx.term.academicYear}, ${ctx.offerings.size} offerings (${unpublished} unpublished)`;
 }
 
-// 4. Advisors in the advising system and their students (one earlier assignment kept as history).
+// 4. Last Winter and its offerings: the source for duplicating offerings into the current term (REQ-024).
+// CSEN 701, CSEN 703 and CSEN 911 already exist in the current term, so a copy skips them. CSEN 915 does not, so it is
+// copied as an unpublished draft; its lecture sits in the room, at the time and with the instructor of the current
+// CSEN 701 lecture, so the copy also reports a room conflict and an instructor conflict.
+async function lastWinter() {
+  const issues = termDateIssues(pastTerm);
+  if (issues.length)
+    throw new Error(`Past term dates are invalid: ${issues.map((i) => i.message).join('; ')}`);
+  ctx.pastTerm = await Term.create(pastTerm);
+  const copyOf = (slot) => ({
+    type: slot.type,
+    groupNumber: slot.groupNumber,
+    day: slot.day,
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    room: slot.room,
+    maxCapacity: slot.maxCapacity,
+  });
+  const current = (code) => ctx.timetable.offerings.find((o) => o.code === code);
+  const clashWith = current('CSEN 701');
+  for (const code of pastOfferingCodes) {
+    const source = current(code);
+    const isNew = code === NOT_OFFERED_ELECTIVE;
+    await Offering.create({
+      course: ctx.courses.get(code)._id,
+      term: ctx.pastTerm._id,
+      instructors: isNew ? clashWith.instructors : source.instructors,
+      eligibleGroups: isNew ? [{ major: 'CS', semester: 9 }] : source.eligibleGroups,
+      isPublished: true,
+      slots: isNew
+        ? [
+            // the same room, day and time as the current CSEN 701 group 1 lecture: a room and an instructor conflict
+            copyOf({
+              ...clashWith.slots.find((s) => s.type === 'lecture' && s.groupNumber === 1),
+              groupNumber: 1,
+            }),
+            {
+              type: 'tutorial',
+              groupNumber: 1,
+              day: 'Thursday',
+              startTime: '15:45',
+              endTime: '17:15',
+              room: 'C7.305',
+              maxCapacity: 30,
+            },
+          ]
+        : source.slots.filter((s) => s.groupNumber === 1).map(copyOf),
+    });
+  }
+  return `${pastTerm.season} ${pastTerm.academicYear}, ${pastOfferingCodes.length} offerings`;
+}
+
+// 5. Advisors in the advising system and their students (one earlier assignment kept as history).
+// The sixth advisor account (pendingAdvisor) gets no Advisor record: the Coordinator adds her live (REQ-011/013).
 async function advising() {
   const coord = userOf(coordinator.email);
   const records = [];
@@ -150,7 +208,7 @@ async function advising() {
     const student = studentOf(s.email);
     let assignedAt = new Date(SEEDED_AT.getTime() + HOUR);
     if (s.previousAdvisor !== undefined) {
-      const reassignedAt = new Date(SEEDED_AT.getTime() + 19 * 24 * HOUR);
+      const reassignedAt = new Date(SEEDED_AT.getTime() + 19 * DAY);
       await AdvisorAssignment.create({
         student: student._id,
         advisor: records[s.previousAdvisor]._id,
@@ -171,10 +229,14 @@ async function advising() {
       { $set: { advisor: userOf(advisors[s.advisor].email)._id } },
     );
   }
-  return `${records.length} advisors, ${advisingStudents.length} assignments`;
+  return `${records.length} advisors in the advising system, ${advisingStudents.length} assignments`;
 }
 
-// 5. Academic history; GPA, completed hours, standing and advising reasons are calculated from it.
+// 6. Academic history; GPA, completed hours, standing and advising reasons are calculated from it.
+// REQ-118: last Winter's standings are stored as already recorded for every advising student, so starting the server
+// (whose hourly job records the latest finished semester) changes nothing and emails nobody. Pressing "Record
+// standings" on the current term then counts this semester: a student already at 1 and still on probation reaches 2
+// and gets the warning email; a student at 1 who is in good standing now goes back to 0.
 async function academicHistory() {
   let total = 0;
   for (const s of advisingStudents) {
@@ -186,7 +248,18 @@ async function academicHistory() {
         course: ctx.courses.get(r.courseCode)._id,
       })),
     );
-    await Student.updateOne({ _id: studentOf(s.email)._id }, { $set: summarize(s, rows) });
+    const summary = summarize(s, rows);
+    await Student.updateOne(
+      { _id: studentOf(s.email)._id },
+      {
+        $set: {
+          ...summary,
+          probationStreak: s.probationStreak ?? (s.probationLastSemester ? 1 : 0),
+          lastStandingTerm: ctx.pastTerm._id,
+          probationWarningSentAt: null,
+        },
+      },
+    );
     total += rows.length;
   }
   return `${total} academic records`;
@@ -200,7 +273,7 @@ function templateCourses(major, semester, groupNumber, codes) {
   }));
 }
 
-// 6. Standard schedule templates (REQ-028), through the real service so every rule is checked.
+// 7. Standard schedule templates (REQ-028), through the real service so every rule is checked.
 async function standardTemplates() {
   const coord = userOf(coordinator.email);
   for (const t of templates) {
@@ -219,47 +292,96 @@ async function standardTemplates() {
   return `${templates.length} templates (${templates.filter((t) => t.publish).length} published)`;
 }
 
-// 7. The normal student's standard group (REQ-030), through the real service (takes the seats too).
+// 8. The normal students' standard groups (REQ-030), through the real service (it takes the seats too).
 async function standardGroups() {
-  for (const s of normalStudents) {
+  const assigned = normalStudents.filter((s) => s.groupNumber);
+  for (const s of assigned) {
     await assignStudent(studentOf(s.email)._id, { term: ctx.term._id, groupNumber: s.groupNumber });
   }
-  return `${normalStudents.length} normal student assigned`;
+  return `${assigned.length} normal students assigned, ${normalStudents.length - assigned.length} left to assign live`;
 }
 
-// 8. Preferences (REQ-057) and advising schedules in every status (REQ-062/074/080/081).
-async function advisingWorkflow() {
-  const termId = String(ctx.term._id);
-  let prefs = 0;
-  for (const s of advisingStudents.filter((x) => x.preferences)) {
-    await saveMyPreferences(userOf(s.email), { termId, ...s.preferences });
-    prefs += 1;
-  }
-  const states = {};
-  for (const s of advisingStudents.filter((x) => x.workflow !== 'not_started')) {
-    const viewer = { _id: userOf(advisors[s.advisor].email)._id, role: ROLES.ADVISOR };
-    await createDraft(viewer, s.studentId, { termId });
-    const entries = ctx.timetable
-      .picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses)
-      .flatMap(({ code, slots }) =>
-        slots.map(({ slotId, week }) => ({
-          offeringId: String(ctx.offerings.get(code)._id),
-          slotId: String(slotId),
-          week,
-        })),
-      );
-    await saveDraft(viewer, s.studentId, { termId, entries });
-    if (['ready', 'processed'].includes(s.workflow))
-      await markReadyForReview(viewer, s.studentId, { termId });
-    if (s.workflow === 'processed') await processSchedule(viewer, s.studentId, { termId });
-    states[s.workflow] = (states[s.workflow] ?? 0) + 1;
-  }
-  return `${prefs} preference sets; schedules: ${Object.entries(states)
-    .map(([k, v]) => `${v} ${k}`)
-    .join(', ')}`;
+// 9. Whole-schedule swap requests in every status (REQ-035 to 039), through the real service.
+async function swaps() {
+  const term = String(ctx.term._id);
+  const by = (swap) => normalStudents.find((s) => s.swap === swap);
+  const other = (group) => (group === 1 ? 2 : 1);
+
+  // Completed: the requester asks for the other group, the completer (who is in it) completes the request.
+  const requester = by('requester');
+  const completed = await createSwapRequest(userOf(requester.email), {
+    term,
+    desiredGroups: [other(requester.groupNumber)],
+  });
+  await completeSwapRequest(userOf(by('completer').email), completed._id);
+
+  // Withdrawn: submitted, then withdrawn by the student.
+  const withdrawer = by('withdrawn');
+  const withdrawn = await createSwapRequest(userOf(withdrawer.email), {
+    term,
+    desiredGroups: [other(withdrawer.groupNumber)],
+  });
+  await withdrawSwapRequest(userOf(withdrawer.email), withdrawn._id);
+
+  // Open: waits for a student of the desired group (Omar Sherif, Malak Adel or Hassan Mahmoud can complete it).
+  const opener = by('open');
+  const open = await createSwapRequest(userOf(opener.email), {
+    term,
+    desiredGroups: [other(opener.groupNumber)],
+  });
+  const openDoc = await SwapRequest.findById(open._id).lean();
+
+  // Expired: the request was open when an earlier swap deadline passed, so the system closed it; the Administrator
+  // extended the deadline afterwards (REQ-017), which never reopens a request. Stored directly, because the real
+  // expiry needs a deadline in the past.
+  const expirer = by('expired');
+  const student = studentOf(expirer.email);
+  const schedule = await Schedule.findOne({ student: student._id, term: ctx.term._id }).lean();
+  const submittedAt = new Date(Date.now() - 20 * DAY);
+  const expiredAt = new Date(Date.now() - 15 * DAY);
+  const expired = await SwapRequest.create({
+    student: student._id,
+    term: ctx.term._id,
+    schedule: schedule._id,
+    fromGroup: schedule.groupNumber,
+    desiredGroups: [other(schedule.groupNumber)],
+    courseCodes: openDoc.courseCodes,
+    status: SWAP_REQUEST_STATUS.EXPIRED,
+    history: [
+      {
+        status: SWAP_REQUEST_STATUS.OPEN,
+        by: userOf(expirer.email)._id,
+        at: submittedAt,
+        note: '',
+      },
+      {
+        status: SWAP_REQUEST_STATUS.EXPIRED,
+        by: null,
+        at: expiredAt,
+        note: 'The swap deadline passed',
+      },
+    ],
+  });
+  // createdAt and updatedAt are set on the collection itself (Mongoose keeps createdAt fixed).
+  await SwapRequest.collection.updateOne(
+    { _id: expired._id },
+    { $set: { createdAt: submittedAt, updatedAt: expiredAt } },
+  );
+  await recomputeWorkflowState(student._id);
+  await Notification.create({
+    user: userOf(expirer.email)._id,
+    type: 'swap',
+    event: 'swap.expired',
+    title: 'Swap request expired',
+    message: 'Your swap request expired because the swap deadline passed.',
+    ref: { kind: 'SwapRequest', id: expired._id },
+    createdAt: expiredAt,
+  });
+  return '4 swap requests (open, completed, withdrawn, expired)';
 }
 
-// 9. Wallets with their history (REQ-089); balances are calculated, never typed.
+// 10. Wallets with their earlier history (REQ-089); balances are calculated, never typed. The payments and refunds of
+// this term are added by the real payment services in workflow.js.
 async function wallets() {
   let count = 0;
   for (const s of advisingStudents.filter((x) => x.wallet)) {
@@ -284,154 +406,61 @@ async function wallets() {
   return `${count} wallets`;
 }
 
-// 10. In-app notifications (REQ-005) that match each account's seeded state; the newest are unread.
-async function notifications() {
-  const now = Date.now();
-  const docs = [];
-  // [hoursAgo, isRead, type, title, message]
-  const add = (email, hoursAgo, isRead, type, title, message) => {
-    const createdAt = new Date(now - hoursAgo * HOUR);
-    docs.push({
-      user: userOf(email)._id,
-      type,
-      title,
-      message,
-      isRead,
-      readAt: isRead ? createdAt : undefined,
-      createdAt,
-    });
-  };
-  const termName = `${evalTerm.season} ${evalTerm.academicYear}`;
+// 11. Scheduling preferences (REQ-057), through the real service.
+async function preferences() {
+  const withPreferences = advisingStudents.filter((s) => s.preferences);
+  for (const s of withPreferences) {
+    await saveMyPreferences(userOf(s.email), { termId: String(ctx.term._id), ...s.preferences });
+  }
+  return `${withPreferences.length} preference sets`;
+}
+
+// Last: a welcome notification for everybody (read), under the notifications the real services created above (unread).
+async function welcomeNotifications() {
+  const createdAt = new Date(Date.now() - 30 * DAY);
   const everyone = [...staffAccounts, ...normalStudents, ...advisingStudents];
-  for (const a of everyone) {
-    add(
-      a.email,
-      240,
-      true,
-      'general',
-      'Welcome to the University Scheduling System',
-      'Your account is ready. Your details are on the My Profile page.',
-    );
-    add(
-      a.email,
-      200,
-      true,
-      'account',
-      'Password reminder',
-      'Use Forgot Password on the login page to reset your password with a one-time code.',
-    );
-  }
-  for (const s of normalStudents) {
-    add(
-      s.email,
-      30,
-      false,
-      'schedule',
-      'Standard schedule assigned',
-      `You were assigned to ${s.major} semester ${s.currentSemester} group ${s.groupNumber} for ${termName}. Your schedule is on the My Schedule page.`,
-    );
-    add(
-      s.email,
-      6,
-      false,
-      'schedule',
-      'Swap deadline',
-      `Whole-schedule swap requests for ${termName} close on ${evalTerm.swapDeadline.toDateString()}.`,
-    );
-  }
-  for (const s of advisingStudents) {
-    const advisor = advisors[s.advisor];
-    add(
-      s.email,
-      72,
-      false,
-      'advising',
-      'Advisor assigned',
-      `${advisor.fullName} (${advisor.email}) is your advisor.`,
-    );
-    if (s.workflow === 'ready')
-      add(
-        s.email,
-        4,
-        false,
-        'schedule',
-        'Schedule ready for review',
-        `Your ${termName} schedule is ready. Review it on the My Schedule page.`,
-      );
-    if (s.workflow === 'processed')
-      add(
-        s.email,
-        2,
-        false,
-        'schedule',
-        'Schedule processed',
-        `Your ${termName} schedule is final. You can download or print it.`,
-      );
-  }
-  advisors.forEach((a, i) => {
-    const mine = advisingStudents.filter((s) => s.advisor === i).map((s) => s.fullName);
-    add(
-      a.email,
-      70,
-      false,
-      'advising',
-      'Advising students assigned',
-      `You advise ${mine.join(' and ')} this term.`,
-    );
-    add(
-      a.email,
-      8,
-      false,
-      'general',
-      'Advising deadline',
-      `Advising for ${termName} closes on ${evalTerm.advisingDeadline.toDateString()}.`,
-    );
-  });
-  add(
-    coordinator.email,
-    20,
-    false,
-    'general',
-    'Draft template',
-    'The CS semester 7 group 3 template is still a draft. Complete and publish it before assigning students.',
+  await Notification.insertMany(
+    everyone.map((account) => ({
+      user: userOf(account.email)._id,
+      type: 'general',
+      title: `Welcome to ${APP_NAME}`,
+      message: 'Your account is ready. Your details are on the My profile page.',
+      isRead: true,
+      readAt: createdAt,
+      createdAt,
+    })),
   );
-  add(
-    coordinator.email,
-    5,
-    false,
-    'advising',
-    'Students not started',
-    'Some active advising students have no draft schedule yet.',
-  );
-  add(
-    administrator.email,
-    26,
-    false,
-    'account',
-    'Inactive accounts',
-    'Two advising student accounts are deactivated. Reactivate them from User Accounts if needed.',
-  );
-  add(
-    administrator.email,
-    3,
-    false,
-    'general',
-    'Offerings',
-    'One elective offering is still unpublished for the current term.',
-  );
-  await Notification.insertMany(docs);
-  return `${docs.length} notifications`;
+  return `${everyone.length} welcome notifications, ${await Notification.countDocuments({ isRead: false })} unread from the workflows`;
+}
+
+// REQ-121: the advising deadline is inside the reminder window, so the real job sends each advisor with an open
+// schedule, and the Coordinator, their reminder now (starting the server later sends no second one).
+async function deadlineReminders() {
+  const { sent } = await runAdvisingDeadlineReminders(new Date());
+  if (!sent)
+    throw new Error(
+      'The advising-deadline reminder job sent nothing: is the deadline within 7 days?',
+    );
+  return `${sent} advising-deadline reminders`;
 }
 
 export const steps = [
   ['accounts', accounts],
   ['catalogue', catalogue],
   ['term and offerings', termAndOfferings],
+  ['last Winter (REQ-024 source)', lastWinter],
   ['advisors and assignments', advising],
-  ['academic history', academicHistory],
+  ['academic history and probation counters', academicHistory],
   ['schedule templates', standardTemplates],
   ['standard group assignment', standardGroups],
-  ['preferences and advising schedules', advisingWorkflow],
+  ['swap requests', swaps],
   ['wallets', wallets],
-  ['notifications', notifications],
+  ['preferences', preferences],
+  ...workflowSteps,
+  ...datingSteps,
+  ['welcome notifications', welcomeNotifications],
+  ['advising-deadline reminders', deadlineReminders],
 ];
+
+// Used by the runner's summary.
+export { ROLES };

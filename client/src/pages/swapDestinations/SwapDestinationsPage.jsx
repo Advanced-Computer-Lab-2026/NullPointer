@@ -1,23 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { getSwapDestinations, getSwapTerms } from '../../api/swapDestinations';
 import { getErrorMessage } from '../../api/http';
 import WeeklySchedule from '../../components/WeeklySchedule';
-import { SLOT_TYPE_LABELS } from '../../utils/constants';
+import { toScheduleSessions } from '../../utils/swapSessions';
+import {
+  DetailsList,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  useUrlListState,
+} from '../../ui';
 
 // Builds the error text: the server message plus any field-level details it returned.
 function describeError(error) {
@@ -31,56 +28,35 @@ function termLabel(term) {
   return `${term.academicYear} ${term.season}`;
 }
 
-// Maps API sessions to the shape WeeklySchedule expects.
-function toScheduleSessions(sessions) {
-  return (sessions ?? []).map((s) => ({
-    key: `${s.slotId}${s.week ?? ''}`,
-    day: s.day,
-    startTime: s.startTime,
-    endTime: s.endTime,
-    title: s.courseCode,
-    subtitle: `${SLOT_TYPE_LABELS[s.slotType] ?? s.slotType} - ${s.room}`,
-    week: s.week ?? undefined,
-  }));
-}
-
-// Shows one group's heading, major, semester, optional course chips and its weekly schedule.
-function GroupSchedule({ group, showCourses = false }) {
-  const headingId = `group-${group.templateId}-heading`;
+// Course codes in the mono font the theme uses for codes, for example "CSEN 701, CSEN 702".
+function CourseCodes({ codes }) {
   return (
-    <Paper component="section" aria-labelledby={headingId} variant="outlined" sx={{ p: 2 }}>
-      <Typography id={headingId} variant="h6" component="h3">
-        Group {group.groupNumber}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" gutterBottom>
-        Major: {group.major} | Semester: {group.semester}
-      </Typography>
-      {showCourses && (
-        <Stack
-          component="ul"
-          direction="row"
-          spacing={1}
-          useFlexGap
-          sx={{ flexWrap: 'wrap', listStyle: 'none', p: 0, m: 0, mb: 2 }}
-          aria-label="Your courses"
-        >
-          {(group.courseCodes ?? []).map((code) => (
-            <Box component="li" key={code}>
-              <Chip label={code} size="small" />
-            </Box>
-          ))}
-        </Stack>
-      )}
-      <WeeklySchedule sessions={toScheduleSessions(group.sessions)} />
-    </Paper>
+    <Box component="span" sx={(t) => ({ fontFamily: t.typography.fontFamilyMono })}>
+      {(codes ?? []).join(', ') || '-'}
+    </Box>
   );
 }
 
-// REQ-034: a normal student views the groups of the same term with exactly the same courses.
+// One destination group: its number with its major and semester (a group of another major or semester can have the
+// same courses, and group numbers repeat across cohorts), then its complete weekly schedule (flat, no box).
+function DestinationGroup({ group }) {
+  const headingId = `group-${group.templateId}-heading`;
+  return (
+    <Box component="section" aria-labelledby={headingId}>
+      <Typography id={headingId} variant="h6" component="h3" gutterBottom>
+        Group {group.groupNumber} ({group.major}, semester {group.semester})
+      </Typography>
+      <WeeklySchedule sessions={toScheduleSessions(group.sessions)} />
+    </Box>
+  );
+}
+
+// REQ-034: a normal student views the groups of the same term whose course-code set exactly matches theirs, each with
+// its complete lecture, tutorial and lab schedule. The term is kept in the URL, so a refresh or a shared link keeps it.
 export default function SwapDestinationsPage() {
+  const { values, setValue } = useUrlListState({ term: '' });
   const [termsVersion, setTermsVersion] = useState(0);
   const [termsResult, setTermsResult] = useState({ version: -1, terms: [], error: '' });
-  const [termChoice, setTermChoice] = useState('');
   const [destVersion, setDestVersion] = useState(0);
   const [destResult, setDestResult] = useState({ key: '', data: null, error: '' });
 
@@ -102,7 +78,7 @@ export default function SwapDestinationsPage() {
   // Loading and the selected term are derived during render (no setState in effects).
   const termsLoading = termsResult.version !== termsVersion;
   const terms = termsLoading ? [] : termsResult.terms;
-  const selectedTerm = terms.find((t) => t._id === termChoice)?._id ?? terms[0]?._id ?? '';
+  const selectedTerm = terms.find((t) => t._id === values.term)?._id ?? terms[0]?._id ?? '';
   const destKey = selectedTerm ? `${selectedTerm}|${destVersion}` : '';
 
   // Loads the current group and destinations for the selected term; ignores stale responses.
@@ -126,112 +102,111 @@ export default function SwapDestinationsPage() {
   const data = destLoading ? null : destResult.data;
   const destError = destLoading ? '' : destResult.error;
   const destinations = data?.destinations ?? [];
-
-  // Retries loading the terms list after an error.
-  const retryTerms = () => setTermsVersion((v) => v + 1);
-
-  // Retries loading the groups of the selected term after an error.
-  const retryDestinations = () => setDestVersion((v) => v + 1);
+  const current = data?.currentGroup;
+  const term = terms.find((t) => t._id === selectedTerm);
 
   return (
-    <Stack spacing={3}>
-      <Box>
-        <Button component={RouterLink} to="/" size="small" sx={{ mb: 1 }}>
-          Back to home
-        </Button>
-        <Typography variant="h5" component="h1" gutterBottom>
-          Swap Destinations
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Groups in the same term whose courses exactly match yours, with their complete weekly
-          schedules.
-        </Typography>
-      </Box>
+    <PageContainer maxWidth="xl">
+      <PageHeader
+        title="Swap destinations"
+        description="Groups in the same term whose courses exactly match yours, with their complete weekly schedules."
+        actions={
+          <Button component={RouterLink} to="/swap-requests/new" variant="contained">
+            Request a swap
+          </Button>
+        }
+      />
 
-      {termsLoading && <CircularProgress aria-label="Loading terms" />}
+      {termsLoading && <LoadingState variant="page" />}
 
       {!termsLoading && termsResult.error && (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={retryTerms}>
-              Retry
-            </Button>
-          }
-        >
-          {termsResult.error}
-        </Alert>
+        <ErrorState
+          title="Could not load your terms"
+          message={termsResult.error}
+          onRetry={() => setTermsVersion((v) => v + 1)}
+        />
       )}
 
       {!termsLoading && !termsResult.error && terms.length === 0 && (
-        <Alert severity="info">You do not have a standard schedule yet.</Alert>
+        <EmptyState
+          title="No schedule yet"
+          description="Swap destinations appear here once your Coordinator assigns you to a group."
+        />
       )}
 
       {terms.length > 0 && (
-        <>
-          <FormControl
-            size="small"
-            sx={{ minWidth: 220, maxWidth: '100%', alignSelf: 'flex-start' }}
-          >
-            <InputLabel id="swap-term-label">Term</InputLabel>
-            <Select
-              labelId="swap-term-label"
-              label="Term"
-              value={selectedTerm}
-              onChange={(e) => setTermChoice(e.target.value)}
-            >
-              {terms.map((t) => (
-                <MenuItem key={t._id} value={t._id}>
-                  {termLabel(t)} (Group {t.groupNumber})
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+        <SectionCard
+          title="Your group"
+          description="Your current group and courses. Only groups with exactly these courses are listed below."
+        >
+          <Stack spacing={2}>
+            {/* A picker is only useful when the student has schedules in several terms (older ones). */}
+            {terms.length > 1 && (
+              <TextField
+                select
+                label="Term"
+                value={selectedTerm}
+                onChange={(e) => setValue('term', e.target.value)}
+                sx={{ minWidth: 240, maxWidth: '100%', alignSelf: 'flex-start' }}
+              >
+                {terms.map((t) => (
+                  <MenuItem key={t._id} value={t._id}>
+                    {termLabel(t)} (Group {t.groupNumber})
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
 
-          {destLoading && <CircularProgress aria-label="Loading groups" />}
+            {destLoading && <LoadingState variant="list" rows={2} />}
 
-          {destError && (
-            <Alert
-              severity="error"
-              action={
-                <Button color="inherit" size="small" onClick={retryDestinations}>
-                  Retry
-                </Button>
-              }
-            >
-              {destError}
-            </Alert>
-          )}
+            {destError && (
+              <ErrorState
+                title="Could not load the groups"
+                message={destError}
+                onRetry={() => setDestVersion((v) => v + 1)}
+              />
+            )}
 
-          {data && (
-            <>
-              <Box component="section" aria-labelledby="your-group-heading">
-                <Typography id="your-group-heading" variant="h6" component="h2" gutterBottom>
-                  Your group
-                </Typography>
-                {data.currentGroup && <GroupSchedule group={data.currentGroup} showCourses />}
-              </Box>
-
-              <Box component="section" aria-labelledby="destinations-heading">
-                <Typography id="destinations-heading" variant="h6" component="h2" gutterBottom>
-                  Groups you could swap with
-                </Typography>
-                {destinations.length === 0 ? (
-                  <Alert severity="info">
-                    No other group in this term has exactly your courses.
-                  </Alert>
-                ) : (
-                  <Stack spacing={2}>
-                    {destinations.map((group) => (
-                      <GroupSchedule key={group.templateId} group={group} />
-                    ))}
-                  </Stack>
-                )}
-              </Box>
-            </>
-          )}
-        </>
+            {current && (
+              <>
+                <DetailsList
+                  columns={4}
+                  items={[
+                    { label: 'Term', value: term ? termLabel(term) : '-' },
+                    { label: 'Group', value: current.groupNumber },
+                    {
+                      label: 'Major and semester',
+                      value: `${current.major}, semester ${current.semester}`,
+                    },
+                    { label: 'Courses', value: <CourseCodes codes={current.courseCodes} /> },
+                  ]}
+                />
+                <WeeklySchedule sessions={toScheduleSessions(current.sessions)} />
+              </>
+            )}
+          </Stack>
+        </SectionCard>
       )}
-    </Stack>
+
+      {data && (
+        <SectionCard
+          title="Groups you could swap with"
+          description="Each group has exactly your courses in this term. To move into one, request a swap."
+        >
+          {destinations.length === 0 ? (
+            <EmptyState
+              title="No matching groups"
+              description="No other group in this term has exactly your courses, so there is nowhere to swap to."
+            />
+          ) : (
+            <Stack spacing={4}>
+              {destinations.map((group) => (
+                <DestinationGroup key={group.templateId} group={group} />
+              ))}
+            </Stack>
+          )}
+        </SectionCard>
+      )}
+    </PageContainer>
   );
 }

@@ -1,6 +1,6 @@
 # Server helpers (Wave 0)
 
-Four helpers every Sprint 2 feature uses. They are built and tested; use them, do not copy their logic. Each shows a short example
+The helpers every Sprint 2 feature uses. They are built and tested; use them, do not copy their logic. Each shows a short example
 and how to test code that uses it.
 
 ## 1. `notifyEvent` (REQ-005, 117, 119, 120)
@@ -22,15 +22,20 @@ await notifyEvent('slotChange.decided', {
 ```
 
 - Events sent to a role (for example `graduationPlan.submitted` goes to every active Coordinator) need no `users`.
+- Every event has an `audience` (the roles it is for, REQ-117). A user in `users` whose role is not in it is skipped, so
+  passing the wrong person never leaks an event to another student type.
+- The request stores a Student id, not a user id? Use `notifyStudent('exitExam.decided', request.student, { actor,
+  requestId, decision, note })`: it looks up that student's user and notifies only them, and never throws.
 - A failure is logged and never undoes your change. An unknown event key throws in tests, so a typo is caught.
 - Need a new event or a different message? Ask the Scrum Master; one catalogue keeps the wording consistent.
 - Test it by mocking the service: `vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }))`, then
   `expect(notifyEvent).toHaveBeenCalledWith('slotChange.decided', expect.objectContaining({ decision: 'approved' }))`.
 
 Event keys: swap.requested, swap.completed, swap.expired, advising.readyForReview, slotChange.decided, schedule.processed,
-schedule.reopened, extraHours.decided, payment.paid, payment.deferred, payment.refunded, graduationPlan.decided, exitExam.decided,
+schedule.reopened, extraHours.decided, payment.paid, payment.deferred, payment.refunded, payment.deferralCancelled, graduationPlan.decided, exitExam.decided,
 advisor.studentAssigned, slotChange.submitted, slotChange.withdrawn, graduationPlan.submitted, exitExam.requested,
-mandatoryRemoval.requested, extraHours.requested, reversal.requested, advising.deadlineReminder.
+mandatoryRemoval.requested, mandatoryRemoval.decided, mandatoryRemoval.scheduleChanged, extraHours.requested, reversal.requested,
+advising.deadlineReminder.
 
 ## 2. `runInTransaction`
 
@@ -91,3 +96,34 @@ res.json({ success: true, data: { items, meta } });                  // meta = {
 
 `server/src/config/constants.js` has a Sprint 2 block with every status and rule number (`SWAP_REQUEST_STATUS`, `SLOT_CHANGE_STATUS`,
 `EXTRA_HOURS_RATES`, `CREDIT_HOUR_LIMITS`, ...). Import them; never type `'pending'` or `800` yourself. Do not edit the block: ask.
+
+## 6. `bachelorTermOf` (REQ-060, the bachelor term)
+
+File: `server/src/services/bachelorTerm.js`. Rule: `docs/schema.md`, decision 22. Call it in **every** feature that adds a course
+to a student's term or counts the term's hours (draft save, add course, slots, validation, hours, extra hours). It only reads the
+database and imports no other service, so any service can import it.
+
+```js
+import { bachelorAddProblem, bachelorTermIssues, bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
+
+const bachelor = await bachelorTermOf(student._id, term);    // null = a normal term
+// bachelor = { projectId, projectHours, courseCodes, requestStatus, approved, allowedCodes }
+// allowedCodes: the project's courses once its extra-hours request is approved, otherwise []
+
+const problem = bachelorAddProblem(bachelor, schedule.entries, newEntries);   // before saving: null, or why not
+if (problem) throw ApiError.badRequest(problem, [{ path: 'entries', message: problem }]);
+
+issues.push(...bachelorTermIssues(bachelor, schedule.entries));             // validation: { code: 'BACHELOR_TERM', message }
+return { ...data, bachelorProject: bachelorTermView(bachelor) };            // what a panel shows (null in a normal term)
+```
+
+Testing: mock it, so the test needs no `BachelorProject` model, and give a student a bachelor term only where a test needs one.
+
+```js
+vi.mock('../src/services/bachelorTerm.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  bachelorTermOf: vi.fn(async () => null),
+}));
+bachelorTermOf.mockResolvedValue({ projectId: 'p1', projectHours: 20, courseCodes: ['CSEN 701'], requestStatus: 'approved',
+  approved: true, allowedCodes: ['CSEN 701'] });
+```

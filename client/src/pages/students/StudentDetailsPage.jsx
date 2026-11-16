@@ -1,35 +1,32 @@
-import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useState } from 'react';
+import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Button } from '@mui/material';
+import HistoryIcon from '@mui/icons-material/History';
 import dayjs from 'dayjs';
 import { getStudent } from '../../api/students';
 import { getErrorMessage } from '../../api/http';
-import { ROLE_LABELS } from '../../utils/constants';
+import { ROLES, ROLE_LABELS } from '../../utils/constants';
+import { probationStreakText, probationWarningText } from '../../utils/probation';
+import {
+  DetailsList,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+} from '../../ui';
 
 const formatDate = (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : null);
 
-// One label/value line
-function Field({ label, value }) {
-  return (
-    <Stack direction="row" spacing={2}>
-      <Typography variant="body2" color="text.secondary" sx={{ width: 180, flexShrink: 0 }}>
-        {label}
-      </Typography>
-      <Typography variant="body2">{value ?? '—'}</Typography>
-    </Stack>
-  );
-}
-
 // REQ-009: a coordinator or administrator opens a student from the Students list to see their details.
+// REQ-118: an advising student's details also show the probation counter and the warning email.
 export default function StudentDetailsPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
-
   // The result remembers which student it belongs to, so a different student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
 
-  useEffect(() => {
+  const load = useCallback(() => {
     let ignore = false;
     getStudent(id)
       .then((student) => {
@@ -43,59 +40,115 @@ export default function StudentDetailsPage() {
     };
   }, [id]);
 
-  const loading = result.id !== id;
-  const student = loading ? null : result.student;
-  const error = loading ? '' : result.error;
+  useEffect(() => load(), [load]);
 
-  // One step back in the browser history = the same search/filter URL the user came from.
-  // If the page was opened directly (no history), go to the plain list instead.
-  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/students'));
+  const retry = () => {
+    setResult({ id: null, student: null, error: '' }); // show the loading state again
+    load();
+  };
+
+  if (result.id === id && result.error) return <ErrorState message={result.error} onRetry={retry} />;
+  if (result.id !== id || !result.student) return <LoadingState />;
+
+  const student = result.student;
+  const advising = student.studentType === ROLES.ADVISING_STUDENT;
 
   return (
-    <>
-      <Button onClick={goBack} sx={{ mb: 2 }}>
-        ← Back to students
-      </Button>
+    <PageContainer>
+      <PageHeader
+        title={student.fullName}
+        description={`${ROLE_LABELS[student.studentType] ?? 'Student'} ${student.studentId}. Academic profile and scheduling status.`}
+        meta={
+          <>
+            {student.workflowStatus && <StatusChip status={student.workflowStatus} />}
+            <StatusChip status={student.isActive ? 'active' : 'inactive'} />
+          </>
+        }
+        actions={
+          // REQ-123: from an advising student's details, open that student's processing and reopening history
+          advising && (
+            <Button
+              component={RouterLink}
+              to={`/schedule-activity?student=${encodeURIComponent(id)}`}
+              variant="outlined"
+              startIcon={<HistoryIcon />}
+            >
+              View schedule history
+            </Button>
+          )
+        }
+      />
 
-      {loading && <CircularProgress />}
-      {error && <Alert severity="error">{error}</Alert>}
+      <SectionCard title="Student">
+        <DetailsList
+          items={[
+            { label: 'Student ID', value: student.studentId },
+            { label: 'GUC email', value: student.email },
+            { label: 'Student type', value: ROLE_LABELS[student.studentType] },
+            { label: 'Faculty', value: student.faculty },
+            { label: 'Major', value: student.major },
+            { label: 'Current semester', value: student.currentSemester },
+          ]}
+        />
+      </SectionCard>
 
-      {student && (
-        <Paper sx={{ p: 3, maxWidth: 640 }}>
-          <Typography variant="h5" component="h1" gutterBottom>
-            {student.fullName}
-          </Typography>
-          <Stack spacing={1.5}>
-            <Field label="Student ID" value={student.studentId} />
-            <Field label="GUC email" value={student.email} />
-            <Field label="Student type" value={ROLE_LABELS[student.studentType]} />
-            <Field label="Faculty" value={student.faculty} />
-            <Field label="Major" value={student.major} />
-            <Field label="Current semester" value={student.currentSemester} />
-            <Field label="GPA" value={student.gpa} />
-            <Field label="Completed hours" value={student.completedHours} />
-            <Field label="Academic standing" value={student.academicStanding} />
-            <Field
-              label="Advising reasons"
-              value={student.advisingReasons?.length ? student.advisingReasons.join(', ') : null}
-            />
-            <Field
-              label="Assigned advisor"
-              value={
-                student.advisor
-                  ? `${student.advisor.fullName} (${student.advisor.email})`
-                  : 'Unassigned'
-              }
-            />
-            <Field label="Group number" value={student.groupNumber} />
-            <Field label="Workflow status" value={student.workflowStatus} />
-            <Field label="Blocking step" value={student.blockingStep} />
-            <Field label="Account" value={student.isActive ? 'Active' : 'Inactive'} />
-            <Field label="Created" value={formatDate(student.createdAt)} />
-            <Field label="Last update" value={formatDate(student.lastUpdated)} />
-          </Stack>
-        </Paper>
+      <SectionCard title="Academic record">
+        <DetailsList
+          items={[
+            { label: 'GPA', value: student.gpa },
+            { label: 'Completed hours', value: student.completedHours },
+            {
+              label: 'Academic standing',
+              value: student.academicStanding && <StatusChip status={student.academicStanding} />,
+            },
+            {
+              label: 'Advising reasons',
+              value: student.advisingReasons?.length ? student.advisingReasons.join(', ') : null,
+            },
+          ]}
+        />
+      </SectionCard>
+
+      {advising && (
+        <SectionCard
+          title="Probation"
+          description="Counted when an administrator records a semester's standings. A warning email goes to the student after a second semester on probation in a row."
+        >
+          <DetailsList
+            items={[
+              { label: 'Probation semesters in a row', value: probationStreakText(student.probationStreak) },
+              { label: 'Probation warning email', value: probationWarningText(student) },
+            ]}
+          />
+        </SectionCard>
       )}
-    </>
+
+      <SectionCard title="Scheduling">
+        <DetailsList
+          items={[
+            {
+              label: 'Assigned advisor',
+              value: student.advisor ? `${student.advisor.fullName} (${student.advisor.email})` : 'Unassigned',
+            },
+            { label: 'Group number', value: student.groupNumber },
+            {
+              label: 'Workflow status',
+              value: student.workflowStatus && <StatusChip status={student.workflowStatus} />,
+            },
+            { label: 'Blocking step', value: student.blockingStep },
+          ]}
+        />
+      </SectionCard>
+
+      <SectionCard title="Account">
+        <DetailsList
+          items={[
+            { label: 'Account status', value: <StatusChip status={student.isActive ? 'active' : 'inactive'} /> },
+            { label: 'Created', value: formatDate(student.createdAt) },
+            { label: 'Last update', value: formatDate(student.lastUpdated) },
+          ]}
+        />
+      </SectionCard>
+    </PageContainer>
   );
 }

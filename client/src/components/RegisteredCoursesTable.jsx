@@ -1,18 +1,10 @@
-import {
-  Box,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { SLOT_TYPE_LABELS, slotTone } from '../utils/scheduleConstants';
+import { DataTable } from '../ui';
+
+const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 });
 
 function Components({ types }) {
   return (
@@ -34,108 +26,105 @@ function Components({ types }) {
   );
 }
 
+// The course's share of the total credit hours, as a thin bar next to the number.
+function CreditHours({ value, total }) {
+  return (
+    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
+      <Box
+        sx={(theme) => ({
+          width: 96,
+          height: 6,
+          borderRadius: 3,
+          bgcolor: alpha(theme.palette.primary.main, 0.12),
+          overflow: 'hidden',
+        })}
+        aria-hidden
+      >
+        <Box
+          sx={{
+            height: '100%',
+            width: `${total ? (value / total) * 100 : 0}%`,
+            bgcolor: 'primary.main',
+            borderRadius: 3,
+          }}
+        />
+      </Box>
+      <Typography variant="body2" sx={(t) => ({ ...mono(t), minWidth: 20 })}>
+        {value}
+      </Typography>
+    </Stack>
+  );
+}
+
 /**
  * REQ-032: registered courses with the credit hours of each and the total.
  * Each course's bar shows its share of the total. If `onSelect` is given, rows open the course (REQ-033).
  */
 export default function RegisteredCoursesTable({ courses, totalCreditHours, onSelect }) {
   const clickable = Boolean(onSelect);
+  const columns = [
+    {
+      key: 'course',
+      header: 'Course',
+      render: (c) => (
+        <>
+          <Typography variant="body2" sx={mono}>
+            {c.code}
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            {c.name}
+          </Typography>
+        </>
+      ),
+    },
+    { key: 'components', header: 'Components', render: (c) => <Components types={c.components} /> },
+    {
+      key: 'creditHours',
+      header: 'Credit hours',
+      align: 'right',
+      width: 220,
+      render: (c) => <CreditHours value={c.creditHours} total={totalCreditHours} />,
+    },
+    ...(clickable
+      ? [
+          {
+            key: 'open',
+            header: '',
+            width: 48,
+            render: (c) => (
+              <ChevronRightIcon color="action" aria-label={`Open ${c.code} details`} />
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 3, overflowX: 'auto' }}>
-      <Table sx={{ minWidth: 640 }}>
-        <TableHead>
-          <TableRow>
-            <TableCell>Course</TableCell>
-            <TableCell>Components</TableCell>
-            <TableCell align="right" sx={{ width: 220 }}>
-              Credit hours
-            </TableCell>
-            {clickable && <TableCell padding="checkbox" />}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {courses.map((c) => (
-            <TableRow
-              key={c.offeringId}
-              hover={clickable}
-              tabIndex={clickable ? 0 : undefined}
-              aria-label={clickable ? `Open ${c.code} details` : undefined}
-              sx={clickable ? { cursor: 'pointer' } : undefined}
-              onClick={clickable ? () => onSelect(c.offeringId) : undefined}
-              onKeyDown={clickable ? (e) => e.key === 'Enter' && onSelect(c.offeringId) : undefined}
-            >
-              <TableCell>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {c.code}
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  {c.name}
-                </Typography>
-              </TableCell>
-              <TableCell>
-                <Components types={c.components} />
-              </TableCell>
-              <TableCell align="right">
-                <Stack
-                  direction="row"
-                  spacing={1.5}
-                  sx={{ alignItems: 'center', justifyContent: 'flex-end' }}
-                >
-                  <Box
-                    sx={(theme) => ({
-                      width: 96,
-                      height: 6,
-                      borderRadius: 3,
-                      bgcolor: alpha(theme.palette.primary.main, 0.12),
-                      overflow: 'hidden',
-                    })}
-                    aria-hidden
-                  >
-                    <Box
-                      sx={{
-                        height: '100%',
-                        width: `${totalCreditHours ? (c.creditHours / totalCreditHours) * 100 : 0}%`,
-                        bgcolor: 'primary.main',
-                        borderRadius: 3,
-                      }}
-                    />
-                  </Box>
-                  <Typography
-                    variant="body2"
-                    sx={{ fontWeight: 600, minWidth: 20, fontVariantNumeric: 'tabular-nums' }}
-                  >
-                    {c.creditHours}
-                  </Typography>
-                </Stack>
-              </TableCell>
-              {clickable && (
-                <TableCell padding="checkbox">
-                  <ChevronRightIcon color="action" />
-                </TableCell>
-              )}
-            </TableRow>
-          ))}
-        </TableBody>
-        <TableFooter>
-          <TableRow>
-            <TableCell colSpan={2} sx={{ borderBottom: 0 }}>
-              <Typography color="textPrimary" sx={{ fontWeight: 700 }}>
-                Total
-              </Typography>
-            </TableCell>
-            <TableCell align="right" sx={{ borderBottom: 0 }}>
-              <Typography
-                color="textPrimary"
-                sx={{ fontWeight: 800, fontSize: '1.125rem', fontVariantNumeric: 'tabular-nums' }}
-              >
-                {totalCreditHours} credit hours
-              </Typography>
-            </TableCell>
-            {clickable && <TableCell sx={{ borderBottom: 0 }} />}
-          </TableRow>
-        </TableFooter>
-      </Table>
-    </Paper>
+    <Box>
+      <DataTable
+        columns={columns}
+        rows={courses}
+        getRowId={(c) => c.offeringId}
+        onRowClick={clickable ? (c) => onSelect(c.offeringId) : undefined}
+        emptyTitle="No registered courses"
+        emptyDescription="Courses appear here once slots are assigned."
+      />
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+          px: 2,
+          py: 1.5,
+          borderTop: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography sx={{ fontWeight: 700 }}>Total</Typography>
+        <Typography variant="h6" component="p" sx={mono}>
+          {totalCreditHours} credit hours
+        </Typography>
+      </Stack>
+    </Box>
   );
 }

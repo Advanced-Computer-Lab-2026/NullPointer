@@ -2,9 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AxiosError } from 'axios';
 import OfferingDetails from '../src/components/OfferingDetails';
-import ViewOfferingsPage from '../src/pages/ViewOfferingsPage';
-import { getTerms } from '../src/api/terms';
-import { getOffering, listOfferings, updateOffering, updateSlot } from '../src/api/offerings';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import OfferingDetailsPage from '../src/pages/offerings/OfferingDetailsPage';
+import { NotifyProvider } from '../src/ui';
+import { getOffering, updateOffering, updateSlot } from '../src/api/offerings';
 
 // REQ-025: the Edit offering and Edit slot dialogs. The API calls are mocked; the server rules are
 // tested in server/tests/offering-update.test.js.
@@ -130,18 +131,21 @@ it('hides the Edit buttons when no update handlers are given', () => {
   expect(screen.queryByRole('button', { name: /^Edit lab/ })).toBeNull();
 });
 
-it('on the View offerings page, a saved slot edit updates the table and shows a notice', async () => {
-  getTerms.mockResolvedValue([term]);
-  listOfferings.mockResolvedValue({ offerings: [offering], meta: { page: 1, limit: 10, total: 1, pages: 1 } });
+it('on the offering page, a saved slot edit updates the table and shows a notice', async () => {
   getOffering.mockResolvedValue(offering);
   updateSlot.mockResolvedValue({ ...offering, slots: [{ ...slot, room: 'C7.01' }] });
   updateOffering.mockResolvedValue({ ...offering, instructors: ['Dr. Slim'] });
 
-  render(<ViewOfferingsPage />);
-  const termSelect = await screen.findByRole('combobox', { name: 'Academic term' });
-  await waitFor(() => expect(termSelect.disabled).toBe(false));
-  fireEvent.change(termSelect, { target: { value: 'spring' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'View details for CSEN 801' }));
+  render(
+    <NotifyProvider>
+      <MemoryRouter initialEntries={['/offerings/view/o1']}>
+        <Routes>
+          <Route path="/offerings/view/:id" element={<OfferingDetailsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </NotifyProvider>,
+  );
+  await waitFor(() => expect(getOffering).toHaveBeenCalledWith('o1'));
 
   fireEvent.click(await screen.findByRole('button', { name: /^Edit lab group 1/ }));
   fireEvent.change(screen.getByLabelText('Room'), { target: { value: 'C7.01' } });

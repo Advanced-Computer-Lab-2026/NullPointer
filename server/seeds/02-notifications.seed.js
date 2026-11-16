@@ -1,6 +1,6 @@
 // Sample in-app notifications (REQ-005) so every seeded account has something to read.
 // Safe to run twice: a user who already has notifications is skipped.
-import { ROLES } from '../src/config/constants.js';
+import { APP_NAME, ROLES } from '../src/config/constants.js';
 import User from '../src/models/User.js';
 import Notification from '../src/models/Notification.js';
 import { staffAccounts, studentAccounts } from './01-users.seed.js';
@@ -9,7 +9,7 @@ const HOUR = 60 * 60 * 1000;
 
 // [type, title, message, hoursAgo, isRead]
 const forEveryone = [
-  ['general', 'Welcome to the University Scheduling System', 'Your account is ready. You can review your details on the My Profile page.', 72, true],
+  ['general', `Welcome to ${APP_NAME}`, 'Your account is ready. You can review your details on the My Profile page.', 72, true],
   ['account', 'Password reminder', 'Use the Forgot Password link on the login page if you ever need to reset your password.', 48, true],
 ];
 

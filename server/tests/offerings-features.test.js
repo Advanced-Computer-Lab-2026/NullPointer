@@ -231,6 +231,21 @@ describe('REQ-023 offering list and detail', () => {
     expect(listQuery.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
   });
 
+  // Search covers the whole term by course code or name, with regex characters treated literally.
+  it('filters the whole term by course code or name when search is given', async () => {
+    const distinct = vi.fn().mockResolvedValue([courseId]);
+    vi.spyOn(Course, 'find').mockReturnValue({ distinct });
+    const response = await authenticated('get', `/api/offerings?term=${termId}&search=${encodeURIComponent(' CHEMp (102 ')}`);
+    expect(response.status).toBe(200);
+    const [courseFilter] = Course.find.mock.calls[0];
+    const pattern = courseFilter.$or[0].code;
+    expect(pattern.test('chemp (102')).toBe(true);
+    expect(pattern.test('CHEMp 102')).toBe(false);
+    expect(distinct).toHaveBeenCalledWith('_id');
+    expect(Offering.find).toHaveBeenCalledWith({ term: termId, course: { $in: [courseId] } });
+    expect(Offering.countDocuments).toHaveBeenCalledWith({ term: termId, course: { $in: [courseId] } });
+  });
+
   // An existing empty term is successful, distinct from a missing term.
   it('returns empty list and zero pages for an existing term', async () => {
     Offering.find.mockReturnValue(readQuery([]));

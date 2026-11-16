@@ -18,23 +18,26 @@ import {
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import NotificationBell from '../components/NotificationBell';
 import useAuth from '../hooks/useAuth';
 import ColorModeToggle from './ColorModeToggle';
 import CommandPalette from './CommandPalette';
 import UserMenu from './UserMenu';
 import navItems, { NAV_GROUPS } from './navItems';
+import BrandLockup from '../ui/BrandLockup';
 import { palette } from '../ui/themeVars';
-import { backTarget, buildTrail } from './trail';
+import { activeNavPath, backTarget, buildTrail, rememberSearch, withRememberedSearch } from './trail';
 
 const DRAWER_WIDTH = 256;
+const HOME = { label: 'Home', path: '/', icon: HomeOutlinedIcon };
 
-// The frame around every logged-in page: dark sidebar (grouped links, built from navItems.js and the area files),
-// top bar (search, notifications, light/dark, account menu), breadcrumbs with an on-screen Back button, then the page.
+// The frame around every logged-in page: the ink sidebar (Wovn lockup, grouped links built from navItems.js and the
+// area files), the top bar (page search, notifications, light/dark, account), and a breadcrumb with an on-screen Back
+// button for pages that are not themselves in the sidebar. Then the page.
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -49,15 +52,30 @@ export default function AppLayout() {
   );
   const sections = useMemo(
     () =>
-      NAV_GROUPS.map((group) => ({ group, items: visibleItems.filter((item) => item.group === group) })).filter(
-        (section) => section.items.length > 0,
-      ),
+      NAV_GROUPS.map((group) => ({
+        group,
+        items: visibleItems.filter((item) => item.group === group),
+      })).filter((section) => section.items.length > 0),
     [visibleItems],
   );
   const ungrouped = visibleItems.filter((item) => !NAV_GROUPS.includes(item.group));
 
-  const trail = useMemo(() => buildTrail(location.pathname, visibleItems), [location.pathname, visibleItems]);
+  // A page opened from another page may bring that page's trail in the navigation state (`trail`, `label`).
+  const trail = useMemo(
+    () => buildTrail(location.pathname, visibleItems, location.state?.trail, location.state?.label),
+    [location.pathname, location.state, visibleItems],
+  );
   const back = backTarget(trail);
+  // Remember each page's query string, so Back and the breadcrumb return to a list with its search and filters.
+  useEffect(() => {
+    rememberSearch(location.pathname, location.search);
+  }, [location.pathname, location.search]);
+  // Exactly one sidebar link is active: the page itself, or the sidebar page it was opened from.
+  const activePath = useMemo(
+    () =>
+      activeNavPath(location.pathname, visibleItems) ?? (location.pathname === '/' ? '/' : null),
+    [location.pathname, visibleItems],
+  );
 
   // Ctrl+K / Cmd+K opens the page search.
   useEffect(() => {
@@ -73,28 +91,46 @@ export default function AppLayout() {
 
   const closeNavigation = () => setMobileOpen(false);
 
-  const linkSx = {
-    mx: 1.5,
-    my: 0.25,
-    px: 1.5,
-    py: 0.9,
-    borderRadius: 2,
-    color: (t) => palette(t).sidebar?.muted,
-    '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 38 },
-    '&:hover': { bgcolor: (t) => palette(t).sidebar?.active, color: (t) => palette(t).sidebar?.contrastText },
-    '&.active': {
-      bgcolor: (t) => palette(t).sidebar?.active,
-      color: (t) => palette(t).sidebar?.contrastText,
-      boxShadow: (t) => `inset 3px 0 0 ${palette(t).primary.light}`,
-    },
+  const linkSx = (t) => {
+    const p = palette(t);
+    return {
+      mx: 1.5,
+      my: 0.25,
+      px: 1.5,
+      py: 0.8,
+      borderRadius: 1,
+      color: p.sidebar?.muted,
+      '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 36 },
+      '&:hover': { bgcolor: p.sidebar?.active, color: p.sidebar?.contrastText },
+      // The active link is a stitched patch: ink background, a dashed thread around it.
+      '&.active': {
+        bgcolor: p.sidebar?.active,
+        color: p.sidebar?.contrastText,
+        outline: `1.5px dashed ${p.sidebar?.thread}`,
+        outlineOffset: '-4px',
+      },
+      '&.Mui-focusVisible': { outline: `2px solid ${p.sidebar?.thread}`, outlineOffset: '-2px' },
+    };
   };
 
-  const renderLink = (item, props = {}) => {
+  const renderLink = (item) => {
     const Icon = item.icon;
+    const active = item.path === activePath;
     return (
-      <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={closeNavigation} sx={linkSx} {...props}>
+      <ListItemButton
+        key={item.path}
+        component={NavLink}
+        to={item.path}
+        end
+        className={() => (active ? 'active' : '')}
+        onClick={closeNavigation}
+        sx={linkSx}
+      >
         <ListItemIcon>{Icon ? <Icon fontSize="small" /> : null}</ListItemIcon>
-        <ListItemText primary={item.label} slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }} />
+        <ListItemText
+          primary={item.label}
+          slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }}
+        />
       </ListItemButton>
     );
   };
@@ -106,35 +142,46 @@ export default function AppLayout() {
       sx={{
         height: '100%',
         overflowY: 'auto',
+        pb: 3,
         bgcolor: (t) => palette(t).sidebar?.main,
         color: (t) => palette(t).sidebar?.contrastText,
+        // The sidebar is ink in both modes: its scrollbar thumb uses the sidebar's own shade instead of the seam.
+        scrollbarColor: (t) => `${palette(t).sidebar?.active} transparent`,
+        '&::-webkit-scrollbar-thumb': { backgroundColor: (t) => palette(t).sidebar?.active },
+        '&::-webkit-scrollbar-thumb:hover': { backgroundColor: (t) => palette(t).sidebar?.muted },
       }}
     >
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 3, py: 2.5 }}>
-        <Box sx={{ display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 2.5, bgcolor: 'primary.main' }}>
-          <EventAvailableIcon fontSize="small" sx={{ color: 'primary.contrastText' }} />
-        </Box>
-        <Box>
-          <Typography sx={{ fontWeight: 800, lineHeight: 1.1 }}>USS</Typography>
-          <Typography variant="caption" sx={{ color: (t) => palette(t).sidebar?.muted }}>
-            University Scheduling
-          </Typography>
-        </Box>
-      </Stack>
+      <Box
+        component={RouterLink}
+        to="/"
+        onClick={closeNavigation}
+        aria-label="Wovn home"
+        sx={{ display: 'block', px: 3, pt: 2.75, pb: 2.25, textDecoration: 'none' }}
+      >
+        <BrandLockup tone="dark" />
+      </Box>
       <List disablePadding>
-        {renderLink({ label: 'Home', path: '/', icon: HomeOutlinedIcon }, { end: true })}
+        {renderLink(HOME)}
         {sections.map(({ group, items }) => (
-          <Box key={group} sx={{ mt: 1.5 }}>
+          <Box key={group} sx={{ mt: 2 }}>
             <Typography
               variant="overline"
-              sx={{ px: 3.5, display: 'block', color: (t) => palette(t).sidebar?.muted, opacity: 0.8 }}
+              sx={{
+                px: 3.5,
+                display: 'block',
+                fontSize: 10.5,
+                color: (t) => palette(t).sidebar?.muted,
+                opacity: 0.85,
+              }}
             >
               {group}
             </Typography>
             {items.map((item) => renderLink(item))}
           </Box>
         ))}
-        {ungrouped.length > 0 && <Box sx={{ mt: 1.5 }}>{ungrouped.map((item) => renderLink(item))}</Box>}
+        {ungrouped.length > 0 && (
+          <Box sx={{ mt: 2 }}>{ungrouped.map((item) => renderLink(item))}</Box>
+        )}
       </List>
     </Box>
   );
@@ -142,10 +189,15 @@ export default function AppLayout() {
   const paperSx = { width: DRAWER_WIDTH, boxSizing: 'border-box', border: 0 };
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <Drawer
         variant="permanent"
-        sx={{ display: { xs: 'none', md: 'block' }, width: DRAWER_WIDTH, flexShrink: 0, '& .MuiDrawer-paper': paperSx }}
+        sx={{
+          display: { xs: 'none', md: 'block' },
+          width: DRAWER_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': paperSx,
+        }}
       >
         {navigation}
       </Drawer>
@@ -163,9 +215,14 @@ export default function AppLayout() {
           position="sticky"
           color="inherit"
           elevation={0}
-          sx={{ bgcolor: 'background.paper', color: 'text.primary', borderBottom: 1, borderColor: 'divider' }}
+          sx={{
+            bgcolor: 'background.default',
+            color: 'text.primary',
+            borderBottom: 1,
+            borderColor: 'divider',
+          }}
         >
-          <Toolbar sx={{ gap: 1 }}>
+          <Toolbar sx={{ gap: 1, minHeight: { xs: 60, sm: 64 }, px: { xs: 2, sm: 3, lg: 4 } }}>
             <IconButton
               aria-label="Open navigation"
               onClick={() => setMobileOpen(true)}
@@ -177,30 +234,36 @@ export default function AppLayout() {
               onClick={() => setPaletteOpen(true)}
               startIcon={<SearchIcon />}
               aria-label="Search pages"
+              variant="outlined"
+              color="inherit"
               sx={{
                 color: 'text.secondary',
-                bgcolor: 'action.hover',
-                px: 2,
-                minWidth: { sm: 280 },
+                bgcolor: 'background.paper',
+                borderColor: 'divider',
+                px: 1.5,
+                minWidth: { sm: 320 },
                 justifyContent: 'flex-start',
                 fontWeight: 500,
               }}
             >
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, flexGrow: 1, textAlign: 'left' }}>
+              <Box
+                component="span"
+                sx={{ display: { xs: 'none', sm: 'inline' }, flexGrow: 1, textAlign: 'left' }}
+              >
                 Search pages
               </Box>
               <Box
                 component="kbd"
-                sx={{
+                sx={(t) => ({
                   display: { xs: 'none', sm: 'inline' },
                   ml: 2,
                   px: 0.75,
-                  borderRadius: 1,
+                  borderRadius: 0.5,
                   border: 1,
                   borderColor: 'divider',
-                  fontSize: 12,
-                  fontFamily: 'inherit',
-                }}
+                  fontSize: 11,
+                  fontFamily: t.typography.fontFamilyMono,
+                })}
               >
                 Ctrl K
               </Box>
@@ -216,11 +279,11 @@ export default function AppLayout() {
           </Toolbar>
         </AppBar>
 
-        <Box component="main" sx={{ p: { xs: 2, sm: 3, lg: 4 } }}>
+        <Box component="main" sx={{ px: { xs: 2, sm: 3, lg: 4 }, pt: { xs: 2.5, md: 3.5 }, pb: 6 }}>
           {back && (
             <Stack
               direction="row"
-              spacing={2}
+              spacing={1.5}
               sx={{ alignItems: 'center', mb: 2.5, mx: 'auto', maxWidth: 1500 }}
             >
               <Button
@@ -228,19 +291,34 @@ export default function AppLayout() {
                 variant="outlined"
                 color="inherit"
                 startIcon={<ArrowBackIcon />}
-                onClick={() => navigate(back.to)}
-                sx={{ flexShrink: 0, borderColor: 'divider' }}
+                onClick={() => navigate(withRememberedSearch(back.to))}
+                sx={{ flexShrink: 0 }}
               >
                 Back
               </Button>
-              <Breadcrumbs aria-label="Breadcrumb" sx={{ minWidth: 0 }}>
+              <Breadcrumbs
+                aria-label="Breadcrumb"
+                separator={<NavigateNextIcon fontSize="small" />}
+                sx={{ minWidth: 0, fontSize: 14 }}
+              >
                 {trail.map((crumb, position) =>
                   position === trail.length - 1 ? (
-                    <Typography key={crumb.to} color="text.primary" aria-current="page" sx={{ fontWeight: 600 }}>
+                    <Typography
+                      key={crumb.to}
+                      color="text.primary"
+                      aria-current="page"
+                      sx={{ fontWeight: 600, fontSize: 14 }}
+                    >
                       {crumb.label}
                     </Typography>
                   ) : (
-                    <Link key={crumb.to} component={RouterLink} to={crumb.to} underline="hover" color="text.secondary">
+                    <Link
+                      key={crumb.to}
+                      component={RouterLink}
+                      to={withRememberedSearch(crumb.to)}
+                      underline="hover"
+                      color="text.secondary"
+                    >
                       {crumb.label}
                     </Link>
                   ),
@@ -252,7 +330,11 @@ export default function AppLayout() {
         </Box>
       </Box>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={visibleItems} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={visibleItems}
+      />
     </Box>
   );
 }

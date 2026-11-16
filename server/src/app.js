@@ -10,7 +10,8 @@ import { errorHandler } from './middleware/errorHandler.js';
 const app = express();
 
 app.use(helmet());
-app.use(cors({ origin: env.clientUrl, credentials: true }));
+// Content-Disposition is exposed so the client can read a download's file name (REQ-094 receipt PDFs).
+app.use(cors({ origin: env.clientUrl, credentials: true, exposedHeaders: ['Content-Disposition'] }));
 app.use(express.json());
 if (!env.isTest) app.use(morgan('dev'));
 

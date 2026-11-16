@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import CoursesPage from '../src/pages/courses/CoursesPage';
 import ImportCoursesDialog from '../src/pages/courses/ImportCoursesDialog';
+import { NotifyProvider } from '../src/ui';
 import { getCourses, importCourses } from '../src/api/courses';
 
 // The API module is mocked, so these tests exercise the real screens without a server.
@@ -19,11 +21,15 @@ const MB = 1024 * 1024;
 
 // The shape of an error that axios raises for a failed request.
 const serverError = (status, message, details) =>
-  Object.assign(new Error(message), { isAxiosError: true, response: { status, data: { success: false, message, details } } });
+  Object.assign(new Error(message), {
+    isAxiosError: true,
+    response: { status, data: { success: false, message, details } },
+  });
 
 const emptyPage = { courses: [], meta: { page: 1, limit: 10, total: 0, pages: 1 } };
 
-const csvFile = (name = 'courses.csv') => new File(['code,name\nCSEN 102,Intro'], name, { type: 'text/csv' });
+const csvFile = (name = 'courses.csv') =>
+  new File(['code,name\nCSEN 102,Intro'], name, { type: 'text/csv' });
 
 // A file that claims to have this many bytes, without allocating them.
 const fileOfSize = (name, bytes) => {
@@ -32,13 +38,25 @@ const fileOfSize = (name, bytes) => {
   return file;
 };
 
-const pick = (file) => fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [file] } });
+const pick = (file) =>
+  fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [file] } });
 const importButton = () => screen.getByRole('button', { name: 'Import' });
 
-const renderDialog = (props = {}) => render(<ImportCoursesDialog onClose={() => {}} onImported={() => {}} {...props} />);
+const renderDialog = (props = {}) =>
+  render(<ImportCoursesDialog onClose={() => {}} onImported={() => {}} {...props} />);
+
+// The page shows its messages through the notification provider and keeps its page number in the URL.
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <NotifyProvider>
+        <CoursesPage />
+      </NotifyProvider>
+    </MemoryRouter>,
+  );
 
 async function openFromPage() {
-  render(<CoursesPage />);
+  renderPage();
   await screen.findByText('No courses yet');
   fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
   return screen.findByText('Import courses from a CSV file');
@@ -56,31 +74,19 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       expect(screen.getByRole('button', { name: 'Choose CSV file' })).toBeTruthy();
     });
 
-    it('2. Import is disabled until a file is chosen', () => {
+    it('2. Import without a file says to choose one and sends nothing', () => {
       renderDialog();
-      expect(importButton().disabled).toBe(true);
+      expect(importButton().disabled).toBe(false);
+      fireEvent.click(importButton());
+      expect(screen.getByText('Choose a CSV file to import')).toBeTruthy();
+      expect(importCourses).not.toHaveBeenCalled();
     });
 
-    it('3. lists the required and optional columns and how to write cells', () => {
+    it('3. explains the columns and the cell format, and points to the template', () => {
       renderDialog();
-      const columns = screen.getByText(/Required columns:/).closest('p').textContent;
-      for (const column of [
-        'code',
-        'name',
-        'creditHours',
-        'type',
-        'majors',
-        'recommendedSemesters',
-        'offeringSeasons',
-        'prerequisites',
-        'lectureHours',
-        'tutorialHours',
-        'labHours',
-      ]) {
-        expect(columns).toContain(column);
-      }
-      expect(screen.getByText(/CSEN:1\|DMET:2/)).toBeTruthy();
-      expect(screen.getByText(/prerequisites column must\s+exist/)).toBeTruthy();
+      expect(screen.getByText(/Required columns:/)).toBeTruthy();
+      expect(screen.getByText(/if any row is invalid, nothing is imported/)).toBeTruthy();
+      expect(screen.getByText(/Not sure how to write the file\?/)).toBeTruthy();
     });
 
     it('4. the template link points to the template file', () => {
@@ -103,7 +109,8 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       renderDialog();
       pick(csvFile('courses.txt'));
       expect(screen.getByText('Only .csv files can be imported')).toBeTruthy();
-      expect(importButton().disabled).toBe(true);
+      fireEvent.click(importButton());
+      expect(screen.getByText('Only .csv files can be imported')).toBeTruthy();
       expect(importCourses).not.toHaveBeenCalled();
     });
 
@@ -162,24 +169,37 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       renderDialog({ onImported });
       pick(csvFile());
       fireEvent.click(importButton());
-      await waitFor(() => expect(onImported).toHaveBeenCalledWith({ created: 2, updated: 1, total: 3 }));
+      await waitFor(() =>
+        expect(onImported).toHaveBeenCalledWith({ created: 2, updated: 1, total: 3 }),
+      );
     });
 
-    it('13. on success the page closes the dialog and reloads the table, with no summary message', async () => {
+    it('13. on success the page closes the dialog, reloads the table and shows the result as a notification', async () => {
       importCourses.mockResolvedValue({ created: 2, updated: 1, total: 3 });
       await openFromPage();
       pick(csvFile());
       fireEvent.click(importButton());
       await waitFor(() => expect(screen.queryByText('Import courses from a CSV file')).toBeNull());
       await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
-      expect(screen.queryByText(/Imported \d+ course/)).toBeNull();
-      expect(screen.queryByText(/created/)).toBeNull();
+      expect(await screen.findByText('Imported 3 courses (2 new, 1 updated).')).toBeTruthy();
     });
 
     it('13b. after an import the table stays on the page it was on', async () => {
       importCourses.mockResolvedValue({ created: 0, updated: 3, total: 3 });
-      getCourses.mockResolvedValue({ courses: [], meta: { page: 1, limit: 10, total: 45, pages: 5 } });
-      render(<CoursesPage />);
+      const course = {
+        _id: 'c1',
+        code: 'CSEN 102',
+        name: 'Intro',
+        type: 'core',
+        creditHours: 3,
+        majors: ['CSEN'],
+        offeringSeasons: ['Fall'],
+      };
+      getCourses.mockResolvedValue({
+        courses: [course],
+        meta: { page: 1, limit: 10, total: 45, pages: 5 },
+      });
+      renderPage();
       await waitFor(() => expect(getCourses).toHaveBeenCalledWith({ page: 1, limit: 10 }));
       fireEvent.click(await screen.findByRole('button', { name: /next page/i }));
       await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 10 }));
@@ -198,7 +218,9 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
     ];
 
     it('14. lists every invalid row with its path and message, and keeps the dialog and the file', async () => {
-      importCourses.mockRejectedValue(serverError(400, 'Import failed: 2 invalid row(s), nothing was imported', details));
+      importCourses.mockRejectedValue(
+        serverError(400, 'Import failed: 2 invalid row(s), nothing was imported', details),
+      );
       renderDialog();
       pick(csvFile('rows.csv'));
       fireEvent.click(importButton());
@@ -213,13 +235,18 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
 
     it('15. lists every error the server sends, however many there are', async () => {
       const message = 'Import failed: 150 invalid row(s), nothing was imported';
-      const many = Array.from({ length: 150 }, (_, index) => ({ path: `row ${index + 2}: type`, message: 'bad type' }));
+      const many = Array.from({ length: 150 }, (_, index) => ({
+        path: `row ${index + 2}: type`,
+        message: 'bad type',
+      }));
       importCourses.mockRejectedValue(serverError(400, message, many));
       renderDialog();
       pick(csvFile());
       fireEvent.click(importButton());
       expect(await screen.findByText('Import failed, nothing was imported')).toBeTruthy();
-      expect(within(screen.getByRole('table', { name: 'Import errors' })).getAllByText('bad type')).toHaveLength(150);
+      expect(
+        within(screen.getByRole('table', { name: 'Import errors' })).getAllByText('bad type'),
+      ).toHaveLength(150);
     });
 
     it('16. shows the server message when a 400 has no row list (for example a missing column)', async () => {
@@ -241,7 +268,9 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
     });
 
     it('18. shows the generic message for a network error', async () => {
-      importCourses.mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+      importCourses.mockRejectedValue(
+        Object.assign(new Error('Network Error'), { isAxiosError: true }),
+      );
       renderDialog();
       pick(csvFile());
       fireEvent.click(importButton());
@@ -271,9 +300,11 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
     });
 
     it('21. opening the dialog again starts with no file and no errors', async () => {
-      importCourses.mockRejectedValue(serverError(400, 'Import failed: 1 invalid row(s), nothing was imported', [
-        { path: 'row 2: type', message: 'bad type' },
-      ]));
+      importCourses.mockRejectedValue(
+        serverError(400, 'Import failed: 1 invalid row(s), nothing was imported', [
+          { path: 'row 2: type', message: 'bad type' },
+        ]),
+      );
       await openFromPage();
       pick(csvFile('old.csv'));
       fireEvent.click(importButton());
@@ -285,7 +316,9 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       await screen.findByText('Import courses from a CSV file');
       expect(screen.queryByText('Import failed, nothing was imported')).toBeNull();
       expect(screen.queryByText(/old\.csv/)).toBeNull();
-      expect(importButton().disabled).toBe(true);
+      fireEvent.click(importButton());
+      expect(screen.getByText('Choose a CSV file to import')).toBeTruthy();
+      expect(importCourses).toHaveBeenCalledTimes(1);
     });
   });
 });

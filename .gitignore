@@ -16,3 +16,8 @@ coverage/
 .claude/
 docs/*.xlsx
 /codex-agent-notes/
+agents.md
+/docs/agents
+
+# Scratch output from AI tools
+Claude outputs/

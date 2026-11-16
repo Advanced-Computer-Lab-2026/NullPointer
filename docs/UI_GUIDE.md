@@ -8,7 +8,7 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 
 | Rubric line | Marks | What gets the marks | Who provides it |
 | --- | --- | --- | --- |
-| Information architecture | 20 | Sidebar grouped into sections (Scheduling, Students, Catalogue, Finance, Administration, Account); every page is header + cards, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page with quick links. | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
+| Information architecture | 20 | Sidebar grouped into sections (Scheduling, Students, Catalogue, Finance, Administration, Account); every page is header + flat sections, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page with quick links. | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
 | Feedback and responsiveness | 5 | Success and error messages for every action (`useNotify`), button spinners (`loading`), skeleton loaders, inline field errors. | `useNotify`, `LoadingState`, `DataTable` |
 | Navigation is reversible | 5 | Breadcrumbs and an on-screen Back button on every page; Cancel in every form and dialog; filters and page numbers kept in the URL. 1 mark per page without it, so this is automatic in the layout. | `AppLayout`, `FormActions`, `useUrlListState` |
 | Learnability | 5 | Same layout and recipes everywhere, a one-line description under every title, helper text on non-obvious fields, empty states that say what to do. | `PageHeader`, `EmptyState` |
@@ -17,16 +17,30 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 | Design for errors | 10 | Confirm before destructive actions with consequences stated; validation before sending; plain-language errors with a way forward; retry on failed loads; expired session returns to login with a message; 404 page. | `ConfirmDialog`, `ErrorState`, `InlineAlert` |
 | Satisfaction | 5 | Polished theme, consistent spacing, dark mode, smooth states, no dead ends. | `theme.js` |
 | UI elements | 10 | Menus, buttons, tables, dialogs look and behave the same on every page. | the kit, enforced by `npm run check:ui` |
-| UI looks professional | 10 | One palette, one font (Inter), rounded cards, aligned grids, no raw MUI defaults. | `theme.js` |
+| UI looks professional | 10 | One palette (Wovn ink and thread), one type system, flat sections, aligned grids, no raw MUI defaults. | `theme.js` |
 | Smooth app flow | 20 | Nothing from Sprint 1 breaks: the smoke checklist (section 7) is run before every merge to `main`. | everyone |
 
-## 2. Design language (already in `theme.js`)
+## 2. Design language: Wovn (already in `theme.js`)
 
-- Font: Inter. Page title 34px bold, card title 20px, body 16px, captions 12px. Only the theme sets these.
-- Palette: primary indigo-blue, secondary teal, semantic success, warning, error and info. A dark navy sidebar. Light and dark mode.
-- Shape: 12px radius on cards, 10px on buttons, 16px on dialogs. Spacing is the 8px grid: use `sx={{ p: 2 }}`, `gap: 2`, never pixel values.
+The app is called **Wovn**, tagline *Your semester, woven together.* The look is "Ink and Thread": an ink sidebar on warm
+paper, and one orange **thread** colour that marks what is happening now (the active link, today, the current step, the
+next deadline). Everything below comes from the theme and the kit; pages never restyle it.
+
+- Fonts: Bricolage Grotesque for headings (page titles, section titles, big numbers), Inter for text, JetBrains Mono for
+  times, IDs and codes (`sx={(t) => ({ fontFamily: t.typography.fontFamilyMono })}`). Only the theme loads fonts.
+- Palette: `primary` is ink (light) and thread orange (dark); `secondary` is the thread; `thread.main` / `thread.ink` /
+  `thread.soft`, `seam` (the dashed line colour), `sidebar.*`, and `slot.lecture|tutorial|lab` for timetables. Success,
+  warning, error and info chips are soft tints. Light and dark mode are both defined.
+- Flat sections: a page is a header and `SectionCard`s, and a `SectionCard` is a **numbered heading over a dashed seam**
+  with the content straight on the page background. No box around it. Boxes are only for things that need one: stat
+  tiles (`StatCard`, a stitched tile), dialogs, alerts and menus.
+- Shape: 10px radius (8px buttons, 14px dialogs). Spacing is the 8px grid: `sx={{ p: 2 }}`, `gap: 2`, never pixel values.
 - Buttons: one `variant="contained"` per area (the main action). Secondary actions are `outlined` or text. Destructive ones use `color="error"`.
 - Icons: `@mui/icons-material`, outlined style, with a text label (icon-only buttons need `aria-label` and a tooltip).
+- Breadcrumbs: only on pages that are not themselves a sidebar link. The layout shows `Back` and
+  `<sidebar page> › <this page>` automatically (for example `Advising schedules › Draft`). Do not build your own.
+- Schedules: every weekly schedule is drawn by `Timetable` (through `WeeklyCalendar` or `WeeklySchedule`): GUC days as
+  columns, the five GUC slots as rows, lecture / tutorial / lab colours from the theme. Never draw a timetable by hand.
 
 ## 3. The kit (`src/ui`, shown live at `/ui-kit`)
 
@@ -34,17 +48,19 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 | --- | --- |
 | `PageContainer` | Wraps every page. `maxWidth`: `md` forms, `lg` default, `xl` wide tables or calendars. |
 | `PageHeader` | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right). |
-| `SectionCard` | A titled block: `title`, `description`, `actions`, `flush` (no padding, for a table that touches the edges). |
+| `SectionCard` | A flat titled block (numbered heading over a dashed seam, no box): `title`, `description`, `actions`, `flush` (content tight under the seam, for a table). |
 | `DetailsList` | Read-only label and value pairs: `items=[{ label, value }]`, `columns`. |
-| `StatCard` | A number on a dashboard: `label`, `value`, `hint`, `icon`, `tone`, `to`. |
+| `StatCard` | A number on a dashboard (a stitched tile): `label`, `value`, `hint`, `icon`, `tone`, `to`. |
+| `Timetable` | The ONE weekly grid: `days=[{ day, isDayOff, sessions: [{ key, code, detail, type, week, startTime, endTime, hasClash, tooltip }] }]`, `highlightToday`. Usually through `WeeklyCalendar` (a student's week) or `WeeklySchedule` (previews). |
+| `BrandLockup`, `WovnLogo` | The Wovn logo and name (`tone="dark"` on ink, `"light"` on paper). Use `APP_NAME` / `APP_TAGLINE` for the name in text. |
 | `WorkflowStepper` | Where a request is: `steps`, `activeStep`, `failed`. |
 | `DataTable` | The only table: `columns`, `rows`, `loading`, `error`, `onRetry`, `meta`, `onPageChange`, `onRowClick`, `emptyTitle`, `emptyDescription`, `emptyAction`. |
 | `FilterBar` | Search (waits while you type) and select filters: `search`, `filters`, `showReset`, `onReset`, `actions`. |
 | `useUrlListState` | Search, filters and page in the URL: `{ values, page, setValue, setPage, reset, hasFilters }`. |
 | `StatusChip` | Every status. Unknown statuses get a neutral chip; add new ones to `src/ui/statusTone.js` (Scrum Master). |
 | `useNotify` | `notify.success('...')`, `notify.error('...')`, `notify.info`, `notify.warning`. |
-| `ConfirmDialog` | `open`, `title`, `description`, `confirmLabel`, `tone`, `loading`, `onConfirm`, `onClose`. |
-| `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `loading`, `error`. |
+| `ConfirmDialog` | `open`, `title`, `description`, `confirmLabel`, `cancelLabel`, `tone`, `loading`, `onConfirm`, `onClose`, `hideConfirm` (only the cancel button, when the action is impossible). |
+| `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `cancelLabel`, `startAction` (one extra button at the far left), `loading`, `error`. |
 | `FormActions` | Cancel and Save buttons, same place everywhere. |
 | `InlineAlert` | A message that stays on the page (`severity`, `title`). |
 | `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view. |

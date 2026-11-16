@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
-import { Box, Paper, Stack, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
-import CheckIcon from '@mui/icons-material/Check';
+import { Box, Stack, Typography } from '@mui/material';
+import { palette } from '../ui/themeVars';
+import { StatusChip } from '../ui';
 import PageHeader from './PageHeader';
 import { SCHEDULE_STATUSES, TIME_SLOTS, slotTone, weeklyHours } from '../utils/scheduleConstants';
 
@@ -9,38 +9,18 @@ const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const slotIndexOf = (s) =>
   TIME_SLOTS.findIndex((slot) => overlaps(slot, { start: s.startTime, end: s.endTime }));
 
-// The schedule's status as a badge, with what it means for this audience.
+// The schedule's status (the kit's StatusChip), with what it means for this audience.
 function StatusBadge({ status, audience }) {
   const info = SCHEDULE_STATUSES[status] ?? { label: status, student: '', staff: '' };
-  const final = status === 'processed';
   return (
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
       spacing={1.5}
       sx={{ alignItems: { sm: 'center' } }}
     >
-      <Stack
-        direction="row"
-        spacing={0.75}
-        sx={(theme) => ({
-          alignSelf: 'flex-start',
-          alignItems: 'center',
-          px: 1.25,
-          py: 0.5,
-          borderRadius: 5,
-          fontWeight: 700,
-          color: final ? 'success.main' : 'text.secondary',
-          bgcolor: alpha(
-            final ? theme.palette.success.main : theme.palette.text.primary,
-            theme.palette.mode === 'dark' ? 0.16 : 0.08,
-          ),
-        })}
-      >
-        {final && <CheckIcon sx={{ fontSize: 16 }} />}
-        <Typography variant="body2" sx={{ fontWeight: 700, color: 'inherit' }}>
-          {info.label}
-        </Typography>
-      </Stack>
+      <Box sx={{ alignSelf: 'flex-start' }}>
+        <StatusChip status={status} label={info.label} />
+      </Box>
       {info[audience] && (
         <Typography variant="body2" color="textSecondary">
           {info[audience]}
@@ -103,7 +83,16 @@ function Fact({ label, value }) {
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
         {label}
       </Typography>
-      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+      <Typography
+        sx={(t) => ({
+          fontFamily: t.typography.fontFamilyDisplay,
+          fontWeight: 700,
+          fontSize: '1.15rem',
+          fontVariantNumeric: 'tabular-nums',
+        })}
+      >
+        {value}
+      </Typography>
     </Box>
   );
 }
@@ -134,7 +123,15 @@ export default function ScheduleHeader({
         headingComponent={audience === 'staff' ? 'h2' : 'h1'}
       />
 
-      <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
+      <Box
+        sx={(t) => ({
+          borderRadius: 1,
+          overflow: 'hidden',
+          border: '1.5px dashed',
+          borderColor: palette(t).seam ?? palette(t).divider,
+          bgcolor: 'background.paper',
+        })}
+      >
         <Box sx={{ px: { xs: 2, sm: 3 }, py: 2.25, borderBottom: 1, borderColor: 'divider' }}>
           <StatusBadge status={schedule.status} audience={audience} />
         </Box>
@@ -183,7 +180,7 @@ export default function ScheduleHeader({
               py: 1,
               borderTop: 1,
               borderColor: 'divider',
-              bgcolor: 'action.hover',
+              bgcolor: 'background.default',
             }}
           >
             <Typography variant="caption" color="textSecondary">
@@ -191,7 +188,7 @@ export default function ScheduleHeader({
             </Typography>
           </Box>
         )}
-      </Paper>
+      </Box>
     </Stack>
   );
 }
