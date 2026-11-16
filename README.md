@@ -58,7 +58,7 @@ the UI-kit check, client tests and the production build.
 
 | Check | Result on `dev` |
 | --- | --- |
-| Backend tests (`npm test`) | 3,187 passing in 125 files (8 more are skipped: they need a live database) |
+| Backend tests (`npm test`) | 3,212 passing in 126 files (8 more are skipped: they need a live database) |
 | Client tests (`npm --prefix client test`) | 943 passing in 69 files |
 | Client lint (`npm --prefix client run lint`) | 0 errors, 7 warnings |
 | UI-kit check (`npm --prefix client run check:ui`) | passing |
@@ -68,70 +68,31 @@ the UI-kit check, client tests and the production build.
 
 The project is not perfect. These are the problems we know about, most important first.
 
-**Functional gaps**
-
-1. **Two workflow statuses are never shown.** `Change Request Pending` and `Ready to Process` exist in the status
-   list and in the filters (REQ-006, 008, 122), but no rule in `server/src/services/workflowRules/` produces them.
-   A student with a pending slot-change request is shown as `Ready for Student Review`.
-2. **The Coordinator is not notified about two kinds of request.** Submitting a graduation plan and requesting an
-   exit exam do not send the `graduationPlan.submitted` and `exitExam.requested` notifications (REQ-120). They are
-   defined in `server/src/config/notificationEvents.js` but never sent. Mandatory-removal and extra-hours requests do
-   notify the Coordinator.
-3. **A refund can leave seats taken.** When a refund or a cancelled deferred charge removes a course from a schedule
-   that is not processed yet (REQ-102), the seats of that course's slots are not given back
-   (`removeUnappliedCourses` in `settlementReversal.service.js`), so "seats left" is one too low until the draft is
-   saved again.
-4. **An exit exam can be requested for a student with several failed courses.** The workbook says "exactly one
-   remaining failed course" (REQ-108); the server only checks that the chosen course is a failed remaining course.
-
-**Rules we had to decide ourselves** (the workbook does not define them; each one is in a single place in the code)
-
-5. "Graduating within one year" (REQ-083) means the student is in semester 7 or later
-   (`isGraduatingWithinYear` in `extraHours.service.js`).
-6. Every course taken with the bachelor project is charged as extra hours (REQ-060), whatever the allowance.
-7. A swap destination (REQ-034) is any other published group with exactly the same courses, even of another
-   semester or major.
-8. A graduation plan covers the next three terms after the latest academic term in the database, so creating a
-   later term changes which terms a plan offers.
-9. Semesters 1 and 2 have no credit-hour allowance (the workbook starts at semester 3), so no limit is applied there.
-10. The advising-deadline reminder (REQ-121) counts only students who already have a draft or ready schedule; a
-    student whose schedule is not started is left out.
-11. An open swap request (REQ-117) notifies only the student who submitted it; the students who could complete it
-    are not told.
-
 **Limits of the integrations**
 
-12. **Email** needs an SMTP account in `server/.env`. Only three things send email: the password-reset code, the
+1. **Email** needs an SMTP account in `server/.env`. Only three things send email: the password-reset code, the
     advisor added or removed message, and the probation warning. Everything else is an in-app notification.
-13. **Card payment** uses Stripe Checkout in test mode and needs `STRIPE_SECRET_KEY`. There is no webhook: a payment
+2. **Card payment** uses Stripe Checkout in test mode and needs `STRIPE_SECRET_KEY`. There is no webhook: a payment
     is confirmed when Stripe sends the student back, so a student who pays and closes the tab before returning must
     open the request again.
-14. **Calendar sync** supports Google Calendar only and needs a Google OAuth client
+3. **Calendar sync** supports Google Calendar only and needs a Google OAuth client
     ([docs/CALENDAR_SETUP.md](docs/CALENDAR_SETUP.md)). While the Google app is in "Testing", only accounts added
     as test users can connect.
-15. **Transactions need a MongoDB replica set.** MongoDB Atlas is one; a standalone local `mongod` is not, and swaps,
+4. **Transactions need a MongoDB replica set.** MongoDB Atlas is one; a standalone local `mongod` is not, and swaps,
     slot changes, payments and refunds fail on it.
-16. **Scheduled work runs inside the API process** (advising-deadline reminders and probation warnings, once at
+5. **Scheduled work runs inside the API process** (advising-deadline reminders and probation warnings, once at
     start and then every hour). If the server is not running, nothing is sent until it starts again.
     `npm --prefix server run jobs:run` runs both once.
 
 **Security and quality**
 
-17. The password-reset code is 6 digits, stored unhashed and not rate limited (the login endpoint is).
-18. The login token is kept in `localStorage`, so it is readable by any script running on the page.
-19. `npm audit` reports 4 high-severity advisories in the server's dependencies (`body-parser`, `joi`); all are
+6. The password-reset code is 6 digits, stored unhashed and not rate limited (the login endpoint is).
+7. The login token is kept in `localStorage`, so it is readable by any script running on the page.
+8. `npm audit` reports 4 high-severity advisories in the server's dependencies (`body-parser`, `joi`); all are
     fixed by `npm audit fix`.
-20. The client is one JavaScript bundle of about 1.2 MB (358 kB gzipped); the pages are not code-split.
-21. The `/ui-kit` page and its sidebar link are shown to every user when the client runs with `npm run dev`
-    (they are left out of a production build).
-22. Sidebar labels mix Title Case ("Assign Students") and sentence case ("Advising schedules").
-23. The interface is in English only and laid out for a laptop screen; it has not been tested on phones.
-24. The login limit (20 logins per 15 minutes per address) counts successful logins too, so switching between
-    many accounts on one computer can be refused with "Too many login attempts" (`auth.routes.js`).
-25. The advising-deadline reminder shows its date as a raw timestamp (`2026-11-22T21:59:00.000Z`) instead of a
-    Cairo date and time.
-26. After a mandatory-course removal is approved, the mandatory-candidates view (REQ-061) still lists the course;
-    the draft editor shows it as removed.
+9. The client is one JavaScript bundle of about 1.2 MB (358 kB gzipped); the pages are not code-split.
+10. Sidebar labels mix Title Case ("Assign Students") and sentence case ("Advising schedules").
+11. The interface is in English only and laid out for a laptop screen; it has not been tested on phones.
 
 ## Code Style
 
@@ -494,6 +455,10 @@ npm run dev          # API on http://localhost:5000, client on http://localhost:
 `npm run seed:eval` refuses to run unless the database name contains `eval`, so it can never wipe a development
 database. For day-to-day development use `npm run seed` instead (it only adds data).
 
+The client needs no `.env` file. Team members who want the `/ui-kit` component gallery add
+`VITE_SHOW_UI_KIT=true` to `client/.env.local` and restart `npm run dev`; it is hidden otherwise and never part of a
+production build.
+
 ## API Reference
 
 Base URL `http://localhost:5000/api`. Every endpoint except login and the password reset needs the header
@@ -622,7 +587,7 @@ uses Supertest to call the real Express app and mocks the Mongoose models, so th
 uses React Testing Library on jsdom.
 
 ```bash
-npm test                               # backend: 3,187 tests in 125 files
+npm test                               # backend: 3,212 tests in 126 files
 npm --prefix client test               # client: 943 tests in 69 files
 npm --prefix server test -- terms      # one file
 npm --prefix client run test:coverage  # client coverage report
@@ -760,12 +725,11 @@ After `npm run seed:eval` and `npm run dev`, open <http://localhost:5173>. Every
 
 ## Contribute
 
-Contributions are welcome: the [Known issues](#known-issues) list is the best place to start, and the fixes for
-issues 1 to 4 are small and well defined. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md)
-first. In short:
+Contributions are welcome. The [Known issues](#known-issues) list is the best place to start: issues 8 (run `npm audit fix` and re-run the tests), 9 (split the client bundle by page) and 10 (make the sidebar labels consistent) are small and well defined. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) first. In short:
 
 1. Fork the repository (or, inside the team, branch from `dev`):
-   `git checkout dev && git pull && git checkout -b fix/REQ-120-coordinator-notifications`.
+   `git checkout dev && git pull && git checkout -b fix/code-splitting`.
+   Work on a requirement uses `feature/REQ-<number>-<short-name>` or `fix/REQ-<number>-<short-name>`.
 2. Make the change with tests. Follow [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) for where files go and
    update `docs/` when you add a model, an endpoint or a folder.
 3. Run everything CI runs:
@@ -779,13 +743,13 @@ first. In short:
    changed pages) and ask someone else to review it. We merge with a normal merge commit: no squash, no rebase,
    never a force push.
 
-Ideas beyond bug fixes: Microsoft Outlook calendar sync, a Stripe webhook, code-splitting the client, a phone
-layout, an Arabic interface, and emails for the notifications that are in-app only today.
+Ideas beyond the known issues: a rate limit on the password-reset code, keeping the login token in an HTTP-only
+cookie, Microsoft Outlook calendar sync, a Stripe webhook, a phone layout, an Arabic interface, and emails for the
+notifications that are in-app only today.
 
 ## Credits
 
-**Team NullPointer:** Khalid (Scrum Master), Aly, Youssef Rafik, Youssef Roshdy, Abdulrahman Mohamed,
-Abdelrahman Ossama, Zeiad, Eslam, Omar Ahmed and Omar Elhousseiny.
+**Team NullPointer:** Khalid (Scrum Master), Aly Tamer, Youssef Rafik, Youssef Roshdy, Abdulrahman Mohamed, Abdelrahman Ossama, Zeiad Wael, Eslam Zaher, Omar Ahmed and Omar Elhousseiny.
 
 **Course staff.** Assoc. Prof. Mervat Abuelkheir and the Advanced Computer Lab teaching assistants, for the
 requirements, the curriculum sheet and the feedback sessions.
@@ -809,11 +773,12 @@ requirements, the curriculum sheet and the feedback sessions.
 
 **Videos and tutorials**
 
-<!-- TEAM: add every YouTube video, tutorial or article each member used (title and link). The course requires it. -->
-- _to be completed by the team before submission_
+- freeCodeCamp.org, "MERN Stack Course" (<https://www.youtube.com/watch?v=mrHNSanmqQ4>)
+- Dave Gray, "MERN Stack Full Tutorial & Project" (<https://www.youtube.com/watch?v=CvCiNeLnZ00>)
+- TomDoesTech, "Testing Express REST API With Jest & Supertest" (<https://www.youtube.com/watch?v=r5L1XRZaCR0>)
 
 **AI tools.** Parts of the code, tests, seed data and documentation were written with AI assistants and reviewed by
-the team: Claude and Claude Code (Anthropic), ChatGPT and Codex (OpenAI), and Gemma running locally with Ollama.
+the team: Claude and Claude Code (Anthropic), ChatGPT and Codex (OpenAI), and Gemma with Ollama.
 The chat logs are submitted separately, as the course requires.
 
 **Fonts.** Bricolage Grotesque, Inter and JetBrains Mono, through [Fontsource](https://fontsource.org).
