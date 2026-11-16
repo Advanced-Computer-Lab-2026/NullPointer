@@ -163,7 +163,8 @@ export const NOTIFICATION_EVENTS = Object.freeze({
   'advising.deadlineReminder': {
     audience: STAFF_REMINDED, type: 'advising', recipients: USERS,
     title: () => 'Advising deadline is close',
-    message: (p) => `${text(p.count, 'Some')} advising schedule(s) are still open. The deadline is ${text(p.deadline, 'soon')}.`,
+    message: (p) =>
+      `${text(p.count, 'Some')} advising student(s) still have no processed schedule. The advising deadline is ${text(p.deadline, 'soon')}.`,
   },
 });
 
