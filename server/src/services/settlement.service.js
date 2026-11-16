@@ -118,6 +118,8 @@ const presentRecord = (record) =>
           ? { label: record.installment.label, dueDate: record.installment.dueDate }
           : null,
         createdAt: record.createdAt ?? null,
+        // REQ-102: a refund to the wallet or a cancelled deferred charge, with when and why
+        reversal: record.reversal ? { at: record.reversal.at, reason: record.reversal.reason } : null,
       }
     : null;
 

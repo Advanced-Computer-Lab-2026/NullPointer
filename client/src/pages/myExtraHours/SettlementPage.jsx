@@ -77,6 +77,35 @@ const cardWasCharged = (err) => Boolean(err?.response?.data?.details?.cardCharge
 // What the settled card says for each kind of record: a deferred charge (REQ-092, never called a receipt), a payment
 // (REQ-091) or anything else (failed, cancelled, refunded), which never claims the hours are active.
 function describeRecord(record) {
+  // REQ-102: the Coordinator or Administrator refunded the payment or cancelled the deferred charge
+  if (record.status === 'refunded' || (record.status === 'cancelled' && record.deferredChargeRef)) {
+    const refunded = record.status === 'refunded';
+    return {
+      title: refunded ? 'Refunded payment' : 'Cancelled deferred charge',
+      documentLabel: refunded ? 'View receipt' : 'View confirmation',
+      description: refunded
+        ? 'This payment was refunded to your wallet.'
+        : 'This deferred charge was removed from your installment.',
+      alert: {
+        severity: 'info',
+        text: refunded
+          ? `${formatMoney(record.amount)} was refunded to your wallet. These extra hours are no longer active.`
+          : 'Nothing is due for this request. These extra hours are no longer active.',
+      },
+      items: [
+        {
+          label: refunded ? 'Transaction reference' : 'Deferred-charge reference',
+          value: record.transactionRef ?? record.deferredChargeRef ?? '-',
+        },
+        { label: 'Amount', value: formatMoney(record.amount) },
+        {
+          label: refunded ? 'Refunded on' : 'Cancelled on',
+          value: formatDateTime(record.reversal?.at),
+        },
+        { label: 'Reason', value: record.reversal?.reason || '-' },
+      ],
+    };
+  }
   if (record.status === 'deferred') {
     return {
       title: 'Deferred charge',

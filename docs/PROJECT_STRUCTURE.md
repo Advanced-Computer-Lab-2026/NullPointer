@@ -570,7 +570,7 @@ Models: `Wallet` and `WalletTransaction` (see `docs/schema.md`, "Implemented Wal
 | `client/src/api/wallets.js` | The API call. |
 | `client/src/pages/wallet/WalletPage.jsx` | The My Wallet page (`/wallet`): balance card and transaction table, amounts in EGP. |
 
-## Extra hours: student settlement, current implementation (REQ-088, REQ-090 to REQ-094, REQ-097)
+## Extra hours: student settlement, current implementation (REQ-088, REQ-090 to REQ-094, REQ-097, REQ-102)
 **REQ-088 (view a Coordinator-approved extra-hours request).** Covered by Eslam's REQ-095 student view, with no separate
 code. An advising student opens **Finance → My extra-hours requests** and sets **Decision** to **Approved**
 (`/my-extra-hours-requests?status=approved`). Opening a row shows the request's courses, credit hours, rate per hour,
@@ -619,10 +619,27 @@ recorded"), and the student asks for a refund.
 (payment method, transaction reference, amount paid, paid on); a `deferred` one has a **deferred-payment
 confirmation** (installment and its due date, amount due, deferred-charge reference, confirmation date), which is
 never labelled a receipt: its page and PDF both say it is not a payment receipt. Both also show the student, the term
-and the courses. Failed and cancelled card attempts have no document; refunded records are decided with REQ-102. The
+and the courses. Failed and cancelled card attempts have no document; a refunded payment keeps its receipt and a cancelled deferred charge its confirmation (REQ-102). The
 student opens one from the settled card of the settlement page (**View receipt** / **View confirmation**) or from its
 row in Payment history, sees it at `/extra-hours-payments/:recordId` and downloads it as a PDF (`receiptPdf.service.js`,
 pdfkit, dates in Cairo time). Read-only: nothing is written.
+
+**REQ-102 (refund a paid charge or cancel a deferred one).** A request is cancelled outside the app (schema.md, decision
+25): the Coordinator or Administrator opens **Finance -> Extra-hours refunds** (`/extra-hours-refunds`), finds the paid or
+deferred request (search by student ID, filter by settlement status) and clicks **Refund to wallet** or **Cancel deferred
+charge**. A dialog says what will happen and asks for the reason. A refund runs in one transaction (schema.md decision 15,
+in reverse): the wallet is credited (created if missing), a credit `WalletTransaction` is added, the `paid`
+`FinancialRecord` becomes `refunded` with its `reversal` (`by`, `at`, `reason`, `walletTransaction`), and the request's
+settlement becomes `refunded` with a history entry holding the reason. Only a `paid` record with no reversal is refunded,
+so it can never be refunded twice. Cancelling a deferred charge does the same without the wallet: the record and the
+settlement become `cancelled`. In both cases the request no longer holds its hours (`ACTIVE` in `extraHours.service.js`,
+`isActiveRequest` in `bachelorTerm.js`, and `creditHourBlockers` in `advisingCourses.service.js`, which now skips
+refunded and cancelled requests), and its courses are removed from the term's advising schedule while it is a draft or
+ready for review (no seats are held by advising entries, decision 14); a processed schedule is applied and left as it is.
+Then `recomputeWorkflowState` runs and the student is notified with the reason as the note: `payment.refunded` for a
+refund, `payment.deferralCancelled` for a cancelled deferred charge (added to `notificationEvents.js` with Khalid's
+agreement). The student sees the reversal on the
+settled card, in Payment history (Details) and on the receipt or confirmation and its PDF.
 
 | Endpoint | What it does |
 |---|---|
@@ -636,6 +653,9 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `POST /api/my-extra-hours/requests/:id/pay/card/confirm` | REQ-091: body `{ sessionId }` (`cs_test_...`). Asks Stripe about the session; when it is paid and belongs to this student and request, records the payment and replies like `GET /requests/:id`. Confirming the same payment again records nothing. 400 for a bad `sessionId`, 404 for a session of another request or student, 409 when the card payment was not completed or was declined (with Stripe's reason; nothing is saved), or when the charged payment cannot settle the request: settled another way meanwhile, no longer approved, or an amount or currency other than the approved total (the card payment is still recorded, the reply has `details: { cardCharged: true, transactionRef }` and tells the student to ask for a refund). |
 | `GET /api/my-extra-hours/history?page=&limit=` | The logged-in student's `FinancialRecord`s, newest first: `{ items, meta }`. Each item: `createdAt`, `option`, `method`, `amount`, `status`, `transactionRef`, `deferredChargeRef`, `installment` (or `null`), `paidAt`, `failureReason` (REQ-093, or `null`), `reversal` (`at`, `reason`, or `null`) and `request` (`_id`, `courseCodes`, `term`, or `null`). 400 for a bad `page` or `limit`, 401 without login, 403 for any other role, 404 without a student profile. |
 | `GET /api/my-extra-hours/records/:id` | REQ-094: the payment receipt or deferred-payment confirmation of one of the student's records: `{ id, kind ('payment_receipt' or 'deferred_payment_confirmation'), title, status, option, amount, student { fullName, studentId }, request { id, term, courses [{ courseCode, hours, isRepeat, subtotal }], totalHours } (or `null`), payment { method, transactionRef, paidAt } (receipt only), deferral { deferredChargeRef, installment { label, dueDate }, amountDue, confirmedAt } (confirmation only) }`. 400 for a bad id; 404 for another student's record or one without a document (failed, cancelled, refunded). |
+| `GET /api/extra-hours-reversals?page=&limit=&status=&studentId=` | REQ-102, Coordinator and Administrator: approved requests whose settlement is `paid`, `deferred_to_next_installment`, `refunded` or `cancelled`, newest decision first: `{ items, meta }`. Each item: `id`, `student` (`fullName`, `studentId`), `term`, `courseCodes`, `totalHours`, `totalCost`, `decidedAt`, `settlement` (`status`, `option`, `method`), `action` (`refund`, `cancel_charge` or `null` once reversed). `status` narrows to one settlement status; `studentId` matches the start of a student ID. 400 for a bad filter, 401, 403 for other roles. |
+| `GET /api/extra-hours-reversals/:id` | REQ-102: one such request with `courses`, `record` (the record that settled it, with `reversal`: `at`, `reason`, `by` name, `walletTransaction`), `schedule` (`status`, `applied` (processed), `courses` of the request in it, or `null`), `action` and `canReverse`. 404 for any other request. |
+| `POST /api/extra-hours-reversals/:id/reverse` | REQ-102: body `{ reason }` (1 to 500 characters, required). Refunds a paid request to the wallet or cancels a deferred charge (see above) and replies like `GET /:id` plus `removedCourses`. 409 when it was already refunded or cancelled, when it is not paid or deferred, when its record is missing, or when it changed meanwhile; 404 when it is not an approved request. |
 | `GET /api/my-extra-hours/records/:id/pdf` | REQ-094: the same document as a PDF download (`receipt-<transactionRef>.pdf` or `deferred-payment-confirmation-<deferredChargeRef>.pdf`). Errors as above, in JSON. |
 
 | Path | What it is |
@@ -656,7 +676,11 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `server/tests/extra-hours-settlement-seed.test.js` | Seed 15's wallet refund for Mariam: added once with the right `balanceAfter`, a missing wallet created, an unknown student skipped; Tarek's declined card payment: the record and its history entry, added once, skipped without the approved request. |
 | `server/tests/settlement-activation.test.js` | REQ-092 "activates immediately": runs Eslam's real `extraHoursProcessingBlockers` and `creditHourBlockers` on in-memory requests; a request awaiting the choice blocks processing, a deferred one does not and its hours count in the limit. |
 | `server/src/services/myExtraHours.service.js` | Finds the student's records, newest first, with the request's term and course codes in the same query. A reversal shows only when and why. REQ-094: builds the receipt or confirmation of one own `paid` or `deferred` record. |
-| `server/src/services/receiptPdf.service.js` | REQ-094: renders the receipt or confirmation as an A4 PDF (pdfkit) and names the file; a confirmation carries a "not a payment receipt" notice. |
+| `server/src/services/receiptPdf.service.js` | REQ-094: renders the receipt or confirmation as an A4 PDF (pdfkit) and names the file; a confirmation carries a "not a payment receipt" notice. REQ-102: a refunded or cancelled one starts with a notice giving the date and reason. |
+| `server/src/services/settlementReversal.service.js` | REQ-102: lists and shows paid, deferred, refunded and cancelled requests for the Coordinator and Administrator, and refunds or cancels one in one transaction (wallet credit, record and request statuses, schedule removal), then the workflow and the notification. |
+| `server/src/routes/extra-hours-reversals.routes.js`, `server/src/controllers/extraHoursReversal.controller.js`, `server/src/middleware/extraHoursReversal.validation.js` | REQ-102: the three URLs above (Coordinator and Administrator only) and their Joi schemas (filters, id, reason). |
+| `server/tests/extra-hours-reversals.test.js` | REQ-102: login and roles (Administrator allowed), the list and its filters, the details (actions, schedule applied or not, a reversal), the refund transaction (the record claimed before the wallet credit, history, schedule removal, workflow, notification), cancelling a deferred charge without the wallet, a processed schedule left alone, refusing a second refund (wallet untouched) or a reversed or unsettled request, a 200 when the workflow or notification fails after the save, a request changed meanwhile, a missing record, the reason rules. |
+| `server/tests/refund-schedule-seed.test.js` | Seed 19: one schedule per demo student with the table's status and courses on the lecture slot, safe to run twice, an offering created when missing, a missing student or term skipped. |
 | `server/tests/my-extra-hours.test.js` | Login, roles, no student profile, own records newest first with paging meta, the reply fields, the populate, what a reversal shows, the empty page, bad `page` or `limit`. |
 | `server/tests/my-extra-hours-receipt.test.js` | REQ-094: login, roles, bad id, no student profile, a receipt with method and reference, a confirmation with installment, amount due and confirmation date (never titled a receipt), only own paid or deferred records, 404, a deleted request, both PDF downloads and their file names, a PDF error in JSON, rendering both kinds. |
 | `server/seeds/15-extra-hours-settlement-demo.seed.js` | Creates no requests. Adds the `FinancialRecord` for Eslam's two settled demos (seed 11): Ziad Emad paid EGP 3,000 from his wallet (with the wallet refund and payment rows) and Kareem Tamer's EGP 2,400 deferred to the Spring 2027 installment. Amounts are the request's `totalCost`. For trying REQ-091 it adds an EGP 2,000 refund to Mariam Khaled's wallet (EGP 800 -> 2,800), enough for her EGP 2,400 HUMA 201 request once a Coordinator approves it; Tarek Wael's approved request keeps an empty wallet and is paid by card. For REQ-093 it adds one declined card payment (`failed`, "Your card was declined.", `pi_SEED_DECLINED_0001`) to Tarek's request, with its history entry: it shows in Payment history at once and as the last attempt with **Retry card payment** once he saves "Pay now", without a Stripe key. Safe to run twice. |
@@ -669,6 +693,11 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `client/tests/myExtraHoursReceipt.test.jsx` | REQ-094: a receipt with method and reference, a confirmation never called a receipt, downloading and a failed download, an error with retry, the links in Payment history (none for a failed attempt) and on the settled card. |
 | `client/src/pages/myExtraHours/PaymentHistoryPage.jsx` | Payment history (recipe 4.1): date and time, term, courses, settlement option, status, method, amount, reference and installment or reversal details; REQ-094: **View receipt** on a paid row, **View confirmation** on a deferred one. |
 | `client/src/pages/myExtraHours/ReceiptPage.jsx` | REQ-094 (recipe 4.2, details): the payment receipt or deferred-payment confirmation, the courses, a link back to the request and **Download PDF**; a confirmation shows "This is not a payment receipt". |
+| `client/src/api/extraHoursReversals.js` | REQ-102: list, details and reverse. |
+| `client/src/pages/extraHoursReversals/ReversalsPage.jsx` | REQ-102 (recipe 4.1, list): **Extra-hours refunds**, with student ID search and a settlement status filter; a row opens the details. |
+| `client/src/pages/extraHoursReversals/ReversalDetailsPage.jsx` | REQ-102 (recipe 4.4): the request, courses, the payment or deferred charge and the advising schedule, with **Refund to wallet** or **Cancel deferred charge**; afterwards the reversal (when, by whom, why). |
+| `client/src/pages/extraHoursReversals/ReverseSettlementDialog.jsx` | REQ-102: the `FormDialog` that says what the reversal does (money, hours, schedule, cannot be undone) and requires the reason. |
+| `client/tests/extraHoursReversals.test.jsx` | REQ-102: the list and opening a row, error with retry, a refund with its required reason and the reloaded reversal, cancelling a deferred charge with a processed schedule, a server refusal, Cancel; the student's refunded receipt and Payment history links. |
 | `client/src/pages/myExtraHours/format.js` | Money (`EGP 2,800.00`), dates (`14 Oct 2026`), date and time, term, settlement option and payment method labels. |
 | `client/src/ui/statusTone.js` | `deferred` added to the warning tones for `FINANCIAL_RECORD_STATUS.DEFERRED` (agreed with Khalid). |
 

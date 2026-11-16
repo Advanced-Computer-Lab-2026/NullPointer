@@ -10,6 +10,7 @@ import {
   CREDIT_HOUR_LIMITS,
   EXTRA_HOURS_DECISION,
   MANDATORY_REMOVAL_STATUS,
+  SETTLEMENT_STATUS,
   ROLES,
 } from '../config/constants.js';
 import { allowedCreditHours } from './creditRules.service.js';
@@ -131,10 +132,16 @@ export function mandatoryFirstProblem(schedule, term, entries, catalogue) {
 }
 
 // The extra hours the Coordinator approved for the student in the term (REQ-083 to 087). One place for the rule, so the
-// processing check below and adding a course (REQ-071) agree.
+// processing check below and adding a course (REQ-071) agree. REQ-102: a refunded or cancelled request no longer gives
+// its hours.
 export async function approvedExtraHours(studentId, termId) {
   const approved = await ExtraHoursRequest.find(
-    { student: studentId, term: termId, status: EXTRA_HOURS_DECISION.APPROVED },
+    {
+      student: studentId,
+      term: termId,
+      status: EXTRA_HOURS_DECISION.APPROVED,
+      'settlement.status': { $nin: [SETTLEMENT_STATUS.REFUNDED, SETTLEMENT_STATUS.CANCELLED] },
+    },
     'totalHours',
   ).lean();
   return approved.reduce((sum, request) => sum + (request.totalHours ?? 0), 0);

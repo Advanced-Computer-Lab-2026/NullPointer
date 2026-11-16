@@ -304,10 +304,12 @@ describe('REQ-071 add an eligible non-mandatory course', () => {
       AdvisingSchedule.findOne.mockReturnValue(full());
       ExtraHoursRequest.find.mockReturnValue(chain([{ totalHours: 4 }]));
       expect((await add({ courseCode: 'MATH 301' })).status).toBe(201);
+      // REQ-102: a refunded or cancelled request no longer gives its hours
       expect(ExtraHoursRequest.find.mock.calls[0][0]).toEqual({
         student: STUDENT_PROFILE_ID,
         term: TERM_ID,
         status: 'approved',
+        'settlement.status': { $nin: ['refunded', 'cancelled'] },
       });
     });
 
