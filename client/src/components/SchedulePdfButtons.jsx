@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Button, Stack, Tooltip, Typography } from '@mui/material';
+import { Button, Stack, Tooltip, Typography } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import PrintIcon from '@mui/icons-material/Print';
 import { getMySchedulePdf } from '../api/schedules';
 import { getErrorMessage } from '../api/http';
+import { InlineAlert } from '../ui';
 
 function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob);
@@ -97,9 +98,9 @@ export default function SchedulePdfButtons({ isFinal }) {
         </Typography>
       )}
       {error && (
-        <Alert severity="error" onClose={() => setError('')}>
+        <InlineAlert severity="error" onClose={() => setError('')}>
           {error}
-        </Alert>
+        </InlineAlert>
       )}
     </Stack>
   );

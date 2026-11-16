@@ -29,19 +29,26 @@ export const findStudentByStudentId = (studentId) =>
 /**
  * The student's schedules with one of the given statuses (optionally for one term), with everything needed
  * to display them: { schedules, termsById, templatesById, offeringsById, coursesById }.
+ *
+ * In a term where the student has an AdvisingSchedule (in ANY status), that advising schedule is the only source:
+ * every Schedule record of that term is ignored, for students and staff alike. So an old Schedule can never show
+ * up while the advising schedule is a draft (for example, after it was reopened, REQ-082).
  */
 export async function findSchedules(studentProfileId, statuses, termId) {
-  const filter = {
-    student: new mongoose.Types.ObjectId(String(studentProfileId)),
-    status: { $in: statuses },
-  };
+  const student = new mongoose.Types.ObjectId(String(studentProfileId));
+  const filter = { student, status: { $in: statuses } };
   if (termId) filter.term = new mongoose.Types.ObjectId(String(termId));
-  const [standard, advising] = await Promise.all([
+  const { status: _anyStatus, ...anyStatus } = filter;
+  const [standard, advising, advisingTerms] = await Promise.all([
     Schedule.find(filter).lean(),
     AdvisingSchedule.find(filter).lean(),
+    AdvisingSchedule.distinct('term', anyStatus),
   ]);
+  const covered = new Set(advisingTerms.map(String));
   const schedules = [
-    ...standard.map((s) => ({ kind: s.entries?.length ? 'advising' : 'standard', ...s })),
+    ...standard
+      .filter((s) => !covered.has(String(s.term)))
+      .map((s) => ({ ...s, kind: 'standard' })),
     ...advising.map((s) => ({ ...s, kind: 'advising' })),
   ];
 

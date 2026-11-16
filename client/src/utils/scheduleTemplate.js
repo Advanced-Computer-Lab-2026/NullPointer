@@ -5,6 +5,14 @@ import { SLOT_TYPES } from './constants';
 
 export const KIND_LABELS = { weekly: 'weekly', alternating: 'every other week' };
 
+// The templates list for one term (the term is kept in the URL), so the create and edit pages return to it.
+export const templatesListPath = (term) =>
+  term ? `/schedule-templates?term=${encodeURIComponent(term)}` : '/schedule-templates';
+
+// The create page for one term; the term is read from the URL there.
+export const newTemplatePath = (term) =>
+  term ? `/schedule-templates/new?term=${encodeURIComponent(term)}` : '/schedule-templates/new';
+
 const weekOf = (mode) => (mode === 'weekly' ? undefined : mode);
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 

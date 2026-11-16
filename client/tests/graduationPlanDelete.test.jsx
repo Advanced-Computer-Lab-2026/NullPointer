@@ -30,6 +30,7 @@ vi.mock('../src/api/graduationPlans', () => ({
   createGraduationPlan: vi.fn(),
   updateGraduationPlan: vi.fn(),
   getApprovedExitExam: vi.fn(),
+  getRejectedExitExam: vi.fn(),
   getDraftGraduationPlan: vi.fn(),
   getPlanTerms: vi.fn(),
 }));

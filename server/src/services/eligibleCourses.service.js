@@ -6,11 +6,7 @@ import { codeKey } from '../utils/courseCode.js';
 import { buildMeta, parsePage } from '../utils/pagination.js';
 import { findTermById, findOpenAdvisingTerm } from './termLookup.js';
 import { bachelorTermOf, bachelorTermView } from './bachelorTerm.js';
-import {
-  buildAcademicHistory,
-  buildMandatoryCandidates,
-  findViewableStudent,
-} from './academicHistory.service.js';
+import { buildAcademicHistory, findViewableStudent } from './academicHistory.service.js';
 
 // REQ-070 (Advisor / Coordinator): the courses an advising student is eligible to take in a term,
 // besides the mandatory ones (REQ-061). Any advisor or coordinator
@@ -19,8 +15,11 @@ import {
 // A course is eligible when its offering is published in the term and:
 //   1. the student has not completed it (and is not taking it now),
 //   2. the student has passed all of its prerequisites,
-//   3. it is offered in the term's season.
-// Failed and unattended courses are the mandatory candidates (REQ-061) and are not repeated here.
+//   3. it is offered in the term's season,
+//   4. it belongs to the student's major (Course.majors uses the catalogue codes CSEN and DMET; humanities list both).
+// Courses of any semester are listed (a later semester's course too): the semester is shown, not used as a filter.
+// A course that passes these rules is listed even if it is a mandatory candidate (a failed or unattended course, REQ-061):
+// PM decision.
 
 const idOf = (value) => String(value?._id ?? value ?? '');
 
@@ -34,6 +33,16 @@ const slotView = (slot) => ({
   remainingCapacity: slot.maxCapacity - (slot.assignedCount ?? 0),
 });
 
+/**
+ * True when the course is meant for the student's major. A course without majors, or a student whose major has no
+ * catalogue code, is not filtered out. REQ-079 repeats this check for the courses already in a draft.
+ */
+export function isForMajor(course, student) {
+  const catalogueMajor = MAJOR_TO_CATALOGUE[student?.major];
+  const majors = course?.majors ?? [];
+  return !catalogueMajor || !majors.length || majors.includes(catalogueMajor);
+}
+
 // Pure (no database): the eligible courses among the term's published offerings.
 export function computeEligibleCourses({ student, term, offerings, records }) {
   const keysOf = (list) => new Set(list.map((c) => codeKey(c.courseCode)));
@@ -43,7 +52,7 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
   const blocked = new Set([
     ...passed, // completed
     ...keysOf(history.currentCourses), // being taken now
-    ...keysOf(buildMandatoryCandidates(student, records).courses), // REQ-061 lists these instead
+    // Mandatory candidates (failed or unattended) are NOT blocked: they are listed when they pass the rules (PM decision).
   ]);
   const catalogueMajor = MAJOR_TO_CATALOGUE[student.major];
 
@@ -51,6 +60,7 @@ export function computeEligibleCourses({ student, term, offerings, records }) {
     .filter((o) => o.isPublished && o.course)
     .filter(({ course }) => {
       if (blocked.has(codeKey(course.code))) return false;
+      if (!isForMajor(course, student)) return false;
       if (!course.offeringSeasons?.includes(term.season)) return false;
       return (course.prerequisites ?? []).every((code) => passed.has(codeKey(code)));
     })

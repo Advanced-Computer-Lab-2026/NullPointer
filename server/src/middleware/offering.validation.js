@@ -72,6 +72,8 @@ export const listOfferingsQuerySchema = Joi.object({
   // Bound page so the offset remains a safe integer even with the maximum supported limit.
   page: Joi.number().integer().min(1).max(Math.floor(Number.MAX_SAFE_INTEGER / 100)).default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
+  // Optional text matched against the course code or name.
+  search: Joi.string().trim().allow('').max(100),
 }).required();
 
 export const offeringIdParamsSchema = Joi.object({

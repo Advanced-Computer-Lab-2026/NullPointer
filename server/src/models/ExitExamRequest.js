@@ -35,4 +35,16 @@ const exitExamRequestSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// One APPROVED exit exam per student, whichever advisor asked (REQ-109): a plan may leave out only one failed course, so
+// two Coordinators approving two requests of the same student at the same moment cannot both succeed (the service
+// answers 409).
+exitExamRequestSchema.index(
+  { student: 1 },
+  {
+    name: 'one_approved_exit_exam_per_student',
+    unique: true,
+    partialFilterExpression: { status: EXIT_EXAM_STATUS.APPROVED },
+  },
+);
+
 export default mongoose.model('ExitExamRequest', exitExamRequestSchema);

@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -14,6 +12,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import { getMyCourse } from '../api/schedules';
 import { getErrorMessage } from '../api/http';
+import { InlineAlert, LoadingState } from '../ui';
 import { SLOT_TYPE_LABELS, slotTone, weekLabel } from '../utils/scheduleConstants';
 
 function SessionList({ title, type, sessions }) {
@@ -133,12 +132,12 @@ export default function CourseDetailsDialog({ offeringId, onClose }) {
         )}
       </Box>
       <DialogContent sx={{ px: 3, py: 2.5 }}>
-        {loading && (
-          <Box sx={{ py: 4, textAlign: 'center' }}>
-            <CircularProgress />
-          </Box>
+        {loading && <LoadingState variant="list" rows={3} />}
+        {error && (
+          <InlineAlert severity="error" title="Could not load this course">
+            {error}
+          </InlineAlert>
         )}
-        {error && <Alert severity="error">{error}</Alert>}
         {course && (
           <Stack spacing={2.5}>
             <SessionList title="Lectures" type="lecture" sessions={course.lectures} />
