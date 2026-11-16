@@ -30,7 +30,7 @@ import UserMenu from './UserMenu';
 import navItems, { NAV_GROUPS } from './navItems';
 import BrandLockup from '../ui/BrandLockup';
 import { palette } from '../ui/themeVars';
-import { activeNavPath, backTarget, buildTrail } from './trail';
+import { activeNavPath, backTarget, buildTrail, rememberSearch, withRememberedSearch } from './trail';
 
 const DRAWER_WIDTH = 256;
 const HOME = { label: 'Home', path: '/', icon: HomeOutlinedIcon };
@@ -66,6 +66,10 @@ export default function AppLayout() {
     [location.pathname, location.state, visibleItems],
   );
   const back = backTarget(trail);
+  // Remember each page's query string, so Back and the breadcrumb return to a list with its search and filters.
+  useEffect(() => {
+    rememberSearch(location.pathname, location.search);
+  }, [location.pathname, location.search]);
   // Exactly one sidebar link is active: the page itself, or the sidebar page it was opened from.
   const activePath = useMemo(
     () =>
@@ -287,7 +291,7 @@ export default function AppLayout() {
                 variant="outlined"
                 color="inherit"
                 startIcon={<ArrowBackIcon />}
-                onClick={() => navigate(back.to)}
+                onClick={() => navigate(withRememberedSearch(back.to))}
                 sx={{ flexShrink: 0 }}
               >
                 Back
@@ -311,7 +315,7 @@ export default function AppLayout() {
                     <Link
                       key={crumb.to}
                       component={RouterLink}
-                      to={crumb.to}
+                      to={withRememberedSearch(crumb.to)}
                       underline="hover"
                       color="text.secondary"
                     >

@@ -179,11 +179,19 @@ describe('FinancialRecordDetailsPage', () => {
     expect(screen.queryByText('Total cost')).toBeNull();
   });
 
-  it('shows the server message for an unknown record and retries', async () => {
+  it('shows "Record not found" without a retry for an unknown record', async () => {
     getFinancialRecord.mockRejectedValueOnce({ response: { status: 404, data: { message: 'Financial record not found' } } });
+    renderAt('missing');
+    expect(await screen.findByText('Record not found')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /try again|retry/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to financial records' })).toBeTruthy();
+  });
+
+  it('shows the server message for any other failure and retries', async () => {
+    getFinancialRecord.mockRejectedValueOnce({ response: { status: 500, data: { message: 'Could not load the record' } } });
     getFinancialRecord.mockResolvedValueOnce(base());
     renderAt('missing');
-    expect(await screen.findByText('Financial record not found')).toBeTruthy();
+    expect(await screen.findByText('Could not load the record')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByRole('heading', { name: 'Financial record TXN-9001' })).toBeTruthy();
     expect(getFinancialRecord).toHaveBeenCalledTimes(2);

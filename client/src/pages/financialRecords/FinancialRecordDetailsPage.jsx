@@ -1,10 +1,12 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { Box, Stack } from '@mui/material';
+import { Box, Button, Stack } from '@mui/material';
 import { getFinancialRecord } from '../../api/financialRecords';
+import { withRememberedSearch } from '../../layouts/trail';
 import { ROLE_LABELS } from '../../utils/constants';
 import {
   DataTable,
   DetailsList,
+  EmptyState,
   ErrorState,
   InlineAlert,
   LoadingState,
@@ -55,11 +57,32 @@ function referenceValue(record) {
 export default function FinancialRecordDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  // Reloads when another attempt is opened (the id changes) and on retry
-  const { data: record, loading, error, reload } = useLoad(() => getFinancialRecord(id), id);
+  // Reloads when another attempt is opened (the id changes) and on retry.
+  // A 404 is not an error to retry: the record does not exist, so it becomes null and shows "Record not found".
+  const { data: record, loading, error, reload } = useLoad(
+    () =>
+      getFinancialRecord(id).catch((err) => {
+        if (err?.response?.status === 404) return null;
+        throw err;
+      }),
+    id,
+  );
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (loading || !record) return <LoadingState />;
+  if (loading || record === undefined) return <LoadingState />;
+  if (record === null) {
+    return (
+      <EmptyState
+        title="Record not found"
+        description="This financial record does not exist. Go back to the list and pick another one."
+        action={
+          <Button variant="contained" onClick={() => navigate(withRememberedSearch('/financial-records'))}>
+            Back to financial records
+          </Button>
+        }
+      />
+    );
+  }
 
   const { student, request, reversal, installment } = record;
   const otherAttempts = record.otherAttempts ?? [];

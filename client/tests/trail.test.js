@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { activeNavPath, backTarget, buildTrail } from '../src/layouts/trail';
+import {
+  activeNavPath,
+  backTarget,
+  buildTrail,
+  forgetSearches,
+  rememberSearch,
+  withRememberedSearch,
+} from '../src/layouts/trail';
 
 const items = [
   { path: '/advising-schedules', label: 'Advising schedules' },
@@ -94,5 +101,30 @@ describe('breadcrumb with the trail of the page the user came from', () => {
         (c) => c.label,
       ),
     ).toEqual(['Home', 'New']);
+  });
+});
+
+describe('Back and the breadcrumb keep the search and filters of the page they return to', () => {
+  it('adds the last query string seen on that page', () => {
+    forgetSearches();
+    rememberSearch('/financial-records', '?q=64-1&status=paid&page=2');
+    rememberSearch('/financial-records/65f1c2d3e4f5a6b7c8d9e0f1', '');
+    expect(withRememberedSearch('/financial-records')).toBe('/financial-records?q=64-1&status=paid&page=2');
+    expect(withRememberedSearch('/financial-records/')).toBe('/financial-records/?q=64-1&status=paid&page=2');
+  });
+
+  it('forgets the filters once the page is shown without a query string', () => {
+    forgetSearches();
+    rememberSearch('/financial-records', '?status=paid');
+    rememberSearch('/financial-records', '');
+    expect(withRememberedSearch('/financial-records')).toBe('/financial-records');
+  });
+
+  it('leaves a page never visited, an empty target and a target with its own query string as they are', () => {
+    forgetSearches();
+    rememberSearch('/students', '?q=ali');
+    expect(withRememberedSearch('/advising-schedules')).toBe('/advising-schedules');
+    expect(withRememberedSearch('/students?q=omar')).toBe('/students?q=omar');
+    expect(withRememberedSearch(null)).toBe(null);
   });
 });

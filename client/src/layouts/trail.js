@@ -58,3 +58,26 @@ export function buildTrail(pathname, items, from, currentLabel) {
 export function backTarget(trail) {
   return trail.length > 1 ? trail[trail.length - 2] : null;
 }
+
+// The last query string seen on each page (?q=ali&status=paid&page=2), so Back and the breadcrumb links return to a list
+// with the search, filters and page the user left it with (useUrlListState keeps them in the URL). In memory only: a
+// reload or a new tab starts clean, and a crumb that already has a query string is left as it is.
+const lastSearchByPath = new Map();
+
+// Called by the layout on every navigation. An empty query string forgets the page's filters.
+export function rememberSearch(pathname, search) {
+  const path = clean(pathname);
+  if (search && search !== '?') lastSearchByPath.set(path, search.startsWith('?') ? search : `?${search}`);
+  else lastSearchByPath.delete(path);
+}
+
+// "/financial-records" -> "/financial-records?q=64-1&status=paid" when that was the last query string on that page.
+export function withRememberedSearch(to) {
+  if (!to || to.includes('?')) return to;
+  return `${to}${lastSearchByPath.get(clean(to)) ?? ''}`;
+}
+
+// For tests only.
+export function forgetSearches() {
+  lastSearchByPath.clear();
+}
