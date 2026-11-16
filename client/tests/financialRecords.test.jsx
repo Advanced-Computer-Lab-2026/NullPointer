@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
 import FinancialRecordsPage from '../src/pages/financialRecords/FinancialRecordsPage';
-import { listFinancialRecords } from '../src/api/financialRecords';
+import { exportFinancialRecords, listFinancialRecords } from '../src/api/financialRecords';
+import { NotifyProvider } from '../src/ui';
 import { navItems, routes } from '../src/areas/financialRecords';
 import { ROLES } from '../src/utils/constants';
 
-// REQ-098 list of extra-hours financial records, REQ-099 search, REQ-100 filters by date, option and status.
-vi.mock('../src/api/financialRecords', () => ({ listFinancialRecords: vi.fn() }));
+// REQ-098 list of extra-hours financial records, REQ-099 search, REQ-100 filters by date, option and status,
+// REQ-101 a row opens its details, REQ-127 CSV export.
+vi.mock('../src/api/financialRecords', () => ({ listFinancialRecords: vi.fn(), exportFinancialRecords: vi.fn() }));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -49,14 +51,22 @@ function Probe() {
   const location = useLocation();
   return <div data-testid="search">{location.search}</div>;
 }
+function DetailsProbe() {
+  const location = useLocation();
+  return <div data-testid="details">{location.pathname}</div>;
+}
 const renderAt = (url = '/financial-records') =>
   render(
-    <MemoryRouter initialEntries={[url]}>
-      <Routes>
-        <Route path="/financial-records" element={<><FinancialRecordsPage /><Probe /></>} />
-      </Routes>
-    </MemoryRouter>,
+    <NotifyProvider>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/financial-records" element={<><FinancialRecordsPage /><Probe /></>} />
+          <Route path="/financial-records/:id" element={<DetailsProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </NotifyProvider>,
   );
+const exportButton = () => screen.getByRole('button', { name: 'Export CSV' });
 const lastParams = () => listFinancialRecords.mock.calls.at(-1)[0];
 
 async function pick(name, label) {
@@ -67,6 +77,7 @@ async function pick(name, label) {
 describe('FinancialRecordsPage', () => {
   beforeEach(() => {
     listFinancialRecords.mockReset();
+    exportFinancialRecords.mockReset();
     listFinancialRecords.mockResolvedValue(page([record(), deferred]));
   });
 
@@ -210,12 +221,98 @@ describe('FinancialRecordsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByText('Ahmed Hassan')).toBeTruthy();
   });
+
+  it('opens the details of a clicked row (REQ-101)', async () => {
+    renderAt('/financial-records?status=paid');
+    fireEvent.click(await screen.findByText('Ahmed Hassan'));
+    expect((await screen.findByTestId('details')).textContent).toBe('/financial-records/r1');
+  });
+
+  describe('export (REQ-127)', () => {
+    let click;
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => 'blob:csv');
+      URL.revokeObjectURL = vi.fn();
+      click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    });
+
+    it('exports the current filters and search, without the page, and downloads the file', async () => {
+      const blob = new Blob(['a,b']);
+      exportFinancialRecords.mockResolvedValue({ blob, fileName: 'financial-records-2026-11-15.csv' });
+      renderAt('/financial-records?q=TXN&status=paid&option=pay_now&from=2026-11-01&to=2026-11-03&page=2');
+      await screen.findByText('Ahmed Hassan');
+      fireEvent.click(exportButton());
+      expect(await screen.findByText('Financial records exported')).toBeTruthy();
+      expect(exportFinancialRecords).toHaveBeenCalledWith({
+        q: 'TXN',
+        option: 'pay_now',
+        status: 'paid',
+        from: dayjs('2026-11-01').startOf('day').toISOString(),
+        to: dayjs('2026-11-03').endOf('day').toISOString(),
+      });
+      const { page: _page, ...listFilters } = lastParams();
+      expect(exportFinancialRecords.mock.calls[0][0]).toEqual(listFilters);
+      expect(exportFinancialRecords.mock.calls[0][0]).not.toHaveProperty('page');
+      expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+      expect(click).toHaveBeenCalled();
+    });
+
+    it('warns when more records match than the export holds (newest 5,000 only)', async () => {
+      listFinancialRecords.mockResolvedValue({ items: [record()], meta: { page: 1, limit: 20, total: 6200, pages: 310 } });
+      exportFinancialRecords.mockResolvedValue({ blob: new Blob(['x']), fileName: 'f.csv' });
+      renderAt();
+      await screen.findByText('Ahmed Hassan');
+      fireEvent.click(exportButton());
+      expect(
+        await screen.findByText('Exported the newest 5,000 of 6,200 records. Narrow the filters to export the rest.'),
+      ).toBeTruthy();
+      expect(screen.queryByText('Financial records exported')).toBeNull();
+    });
+
+    it('shows the server message when the export fails', async () => {
+      exportFinancialRecords.mockRejectedValue({ response: { data: { message: 'Invalid date range' } } });
+      renderAt();
+      await screen.findByText('Ahmed Hassan');
+      fireEvent.click(exportButton());
+      expect(await screen.findByText('Invalid date range')).toBeTruthy();
+      await waitFor(() => expect(exportButton().disabled).toBe(false));
+    });
+
+    it('is disabled for an invalid range', async () => {
+      renderAt('/financial-records?from=2026-11-05&to=2026-11-01');
+      expect(await screen.findByText('Pick a date on or after the From date.')).toBeTruthy();
+      expect(exportButton().disabled).toBe(true);
+    });
+
+    it('is disabled with a tooltip when there is nothing to export', async () => {
+      listFinancialRecords.mockResolvedValue(page([]));
+      renderAt();
+      await screen.findByText('No financial records yet');
+      expect(exportButton().disabled).toBe(true);
+      expect(screen.getByLabelText('Nothing to export')).toBeTruthy();
+    });
+
+    it('runs one export at a time and ignores a second click', async () => {
+      let finish;
+      exportFinancialRecords.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      renderAt();
+      await screen.findByText('Ahmed Hassan');
+      fireEvent.click(exportButton());
+      fireEvent.click(exportButton());
+      expect(exportFinancialRecords).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(exportButton().disabled).toBe(true));
+      finish({ blob: new Blob(['x']), fileName: 'f.csv' });
+      expect(await screen.findByText('Financial records exported')).toBeTruthy();
+      expect(exportFinancialRecords).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('financialRecords area', () => {
-  it('registers the page and nav item for coordinator and administrator only', () => {
+  it('registers the list, the details page and the nav item for coordinator and administrator only', () => {
     expect(routes.map((r) => [r.path, r.roles])).toEqual([
       ['/financial-records', [ROLES.COORDINATOR, ROLES.ADMINISTRATOR]],
+      ['/financial-records/:id', [ROLES.COORDINATOR, ROLES.ADMINISTRATOR]],
     ]);
     expect(navItems.map((n) => [n.label, n.path, n.roles, n.group])).toEqual([
       ['Financial records', '/financial-records', [ROLES.COORDINATOR, ROLES.ADMINISTRATOR], 'Finance'],

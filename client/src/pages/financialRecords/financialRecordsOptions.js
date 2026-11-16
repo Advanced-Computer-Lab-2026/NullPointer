@@ -40,3 +40,31 @@ export const endOfDayIso = (value) => validDay(value)?.endOf('day').toISOString(
 
 // True when both dates are set and "to" is before "from".
 export const isRangeInvalid = (from, to) => Boolean(from && to && dayjs(to).isBefore(dayjs(from), 'day'));
+
+// The server exports at most this many rows, newest first (REQ-127).
+export const EXPORT_ROW_LIMIT = 5000;
+
+// The filters on screen as API params, shared by the list and the CSV export (REQ-127) so both always match.
+// Empty values and values the server does not accept are left out (undefined is not sent).
+export const buildFilterParams = (values) => ({
+  q: searchParam(values.q),
+  option: knownValue(values.option, OPTION_OPTIONS),
+  status: knownValue(values.status, STATUS_OPTIONS),
+  from: startOfDayIso(values.from),
+  to: endOfDayIso(values.to),
+});
+
+// Saves a downloaded file (for example the CSV export) under the server's file name.
+export function saveBlob(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// The last 8 characters of an id, upper case, the same short code the server gives requests: "...65f1a2b3" -> "65F1A2B3"
+export const shortId = (id) => (id ? String(id).slice(-8).toUpperCase() : '');

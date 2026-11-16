@@ -760,19 +760,21 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 | `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
 | `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
 
-## Financial records (REQ-098, REQ-099, REQ-100)
+## Financial records (REQ-098 to REQ-101, REQ-127)
 
-Owner: Omar Elhousseiny. Read-only: `FinancialRecord` rows are written by the settlement flow (see `schema.md`). The relevant date is `reversal.at` for refunded or cancelled records, `paidAt` for paid ones, otherwise `createdAt`; it is defined once (`RELEVANT_DATE` in the service) and used for the date filter and the order (newest first).
+Owner: Omar Elhousseiny. Read-only: `FinancialRecord` rows are written by the settlement flow (see `schema.md`). The relevant date is `reversal.at` for refunded or cancelled records, `paidAt` for paid ones, otherwise `createdAt`; it is defined once (`RELEVANT_DATE` in the service, with `relevantDateOf` as its tested JS twin for the details page) and used for the date filter and the order (newest first).
 
 | Method / endpoint | Roles | What it does |
 | --- | --- | --- |
 | `GET /api/financial-records?q&option&status&from&to&page&limit` | Coordinator, administrator | Extra-hours financial records: student, request (`code` = last 8 hex characters of its id, upper case, and `totalHours`), amount, option, method, status, `reference` / `referenceType` (`transaction`, `deferred_charge` or `null`), relevant date. `q` (up to 100 characters) matches the GUC student ID, the request ID (full id, or a 4 to 24 hex fragment at its end), the transaction reference or the deferred-charge reference; `option` is `pay_now` or `next_installment`; `status` is a financial record status; `from`/`to` are ISO date-times on the relevant date (`to` before `from` is 400). Replies `{ items, meta }`. REQ-098, REQ-099, REQ-100. |
+| `GET /api/financial-records/export?q&option&status&from&to` | Coordinator, administrator | CSV download (`toCsv`/`sendCsv` from `utils/csvExport.js`) of every record matching the list filters (same stages as the list, newest first, no paging; `page`/`limit` are 400), at most `EXPORT_ROW_LIMIT` (5000) rows. File `financial-records-YYYY-MM-DD.csv`; columns Date (relevant date, Cairo), Student ID, Student name, Request ID (short code), Amount (EGP), Settlement option, Method, Status, Reference type, Reference. REQ-127. |
+| `GET /api/financial-records/:id` | Coordinator, administrator | One record's details: amounts, references, dates, installment, reversal (with the staff user), student, request (code, hours, cost, decision, settlement status, courses, term) and `otherAttempts` (the request's other records, newest first). Invalid id 400, unknown id 404. Replies `{ record }`. REQ-101. |
 
 | Path | What it is |
 | --- | --- |
 | `server/src/routes/financial-records.routes.js` | URL, role check and Joi validation (unknown query keys are 400). |
 | `server/src/controllers/financialRecord.controller.js` | Calls the service and sends `{ success: true, data }`. |
-| `server/src/services/financialRecord.service.js` | One aggregation (`buildFinancialRecordPipeline`: filters, relevant date, sort, `$facet` page and total), then one batched lookup each for students and requests. |
+| `server/src/services/financialRecord.service.js` | `buildFinancialRecordStages` (filters, relevant date, sort) shared by the list (`$facet` page and total) and the export (`$limit`), then one batched lookup each for students and requests; `getFinancialRecord` for the details. |
 | `server/tests/financial-records.test.js` | Tests. |
 
 ## Sprint 2: shared foundation, ownership and file map

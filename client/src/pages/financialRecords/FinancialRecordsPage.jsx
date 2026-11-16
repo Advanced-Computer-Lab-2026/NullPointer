@@ -1,20 +1,32 @@
-import { Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Box, Button, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
-import { listFinancialRecords } from '../../api/financialRecords';
-import { DataTable, FilterBar, PageContainer, PageHeader, SectionCard, StatusChip, useUrlListState } from '../../ui';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import { exportFinancialRecords, listFinancialRecords } from '../../api/financialRecords';
+import { getErrorMessage } from '../../api/http';
+import {
+  DataTable,
+  FilterBar,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+  useUrlListState,
+} from '../../ui';
 import useLoad from '../dashboard/useLoad';
 import { formatDate, formatMoney } from '../myExtraHours/format';
 import {
+  EXPORT_ROW_LIMIT,
   OPTION_OPTIONS,
   STATUS_OPTIONS,
-  endOfDayIso,
+  buildFilterParams,
   isRangeInvalid,
   methodLabel,
-  knownValue,
   optionLabel,
   referenceTypeLabel,
-  searchParam,
-  startOfDayIso,
+  saveBlob,
 } from './financialRecordsOptions';
 
 const EMPTY_FILTERS = { q: '', option: '', status: '', from: '', to: '' };
@@ -78,7 +90,8 @@ const columns = [
 ];
 
 // REQ-098: every payment and deferred charge of an approved extra-hours request. REQ-099: search by student ID, request
-// ID or reference. REQ-100: filter by date range, settlement option and status.
+// ID or reference. REQ-100: filter by date range, settlement option and status. REQ-101: a row opens the record's
+// details. REQ-127: export what is displayed (all pages) as CSV.
 // From and To side by side. FilterBar keeps its actions on one line, so on a phone the two dates share the full
 // width as two equal columns instead of pushing past the edge; from the sm breakpoint they keep their natural width.
 const DATE_FIELDS_SX = {
@@ -91,20 +104,56 @@ const DATE_FIELDS_SX = {
 const DATE_FIELD_SX = { minWidth: 0, '& input': { minWidth: 0 } };
 
 export default function FinancialRecordsPage() {
+  const notify = useNotify();
+  const navigate = useNavigate();
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
+  const [exporting, setExporting] = useState(false);
+  const exportingRef = useRef(false);
   const rangeInvalid = isRangeInvalid(values.from, values.to);
-  const params = {
-    q: searchParam(values.q),
-    option: knownValue(values.option, OPTION_OPTIONS),
-    status: knownValue(values.status, STATUS_OPTIONS),
-    from: startOfDayIso(values.from),
-    to: endOfDayIso(values.to),
-    page,
-  };
+  const filterParams = buildFilterParams(values);
+  const params = { ...filterParams, page };
   // REQ-100: a range that ends before it starts is shown under "To" and never sent to the server
   const { data, loading, error, reload } = useLoad(() => listFinancialRecords(params), JSON.stringify(params), {
     skip: rangeInvalid,
   });
+
+  const handleExport = async () => {
+    // a second click while the file is being prepared is ignored
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    setExporting(true);
+    try {
+      const { blob, fileName } = await exportFinancialRecords(filterParams);
+      saveBlob(blob, fileName);
+      const total = data?.meta?.total ?? 0;
+      if (total > EXPORT_ROW_LIMIT) {
+        notify.warning(
+          `Exported the newest ${EXPORT_ROW_LIMIT.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} records. Narrow the filters to export the rest.`,
+        );
+      } else {
+        notify.success('Financial records exported');
+      }
+    } catch (err) {
+      notify.error(getErrorMessage(err));
+    } finally {
+      exportingRef.current = false;
+      setExporting(false);
+    }
+  };
+  const nothingToExport = !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
+  const exportButton = (
+    <Button
+      variant="contained"
+      startIcon={<DownloadOutlinedIcon />}
+      onClick={handleExport}
+      loading={exporting}
+      disabled={rangeInvalid || loading || nothingToExport}
+    >
+      Export CSV
+    </Button>
+  );
+  // REQ-101: the search and filters stay in this page's URL, so Back (browser history) returns to the same results
+  const openRecord = (row) => navigate(`/financial-records/${row.id}`);
 
   const dateFields = (
     <Box sx={DATE_FIELDS_SX}>
@@ -134,6 +183,15 @@ export default function FinancialRecordsPage() {
       <PageHeader
         title="Financial records"
         description="Payments and deferred charges of approved extra-hours requests, with their settlement status."
+        actions={
+          nothingToExport ? (
+            <Tooltip title="Nothing to export">
+              <span>{exportButton}</span>
+            </Tooltip>
+          ) : (
+            exportButton
+          )
+        }
       />
       <SectionCard title="Records" description="Newest first. Search or filter by date, settlement option and status.">
         <Stack spacing={2}>
@@ -171,6 +229,7 @@ export default function FinancialRecordsPage() {
             onRetry={reload}
             meta={data?.meta}
             onPageChange={setPage}
+            onRowClick={openRecord}
             emptyTitle={hasFilters ? 'No records match these filters' : 'No financial records yet'}
             emptyDescription={
               hasFilters

@@ -7,18 +7,22 @@ import Student from '../src/models/Student.js';
 import FinancialRecord from '../src/models/FinancialRecord.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import {
+  EXPORT_ROW_LIMIT,
   RELEVANT_DATE,
   buildFinancialRecordPipeline,
+  buildFinancialRecordStages,
   buildSearchFilter,
+  exportFinancialRecords,
+  relevantDateOf,
   requestCode,
 } from '../src/services/financialRecord.service.js';
 import { signToken } from '../src/utils/jwt.js';
 
-// REQ-098/099/100: the extra-hours financial records list. No database: models are mocked.
+// REQ-098/099/100: the extra-hours financial records list; REQ-101 details; REQ-127 export. No database: models are mocked.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn(), findOne: vi.fn(), findById: vi.fn() } }));
-vi.mock('../src/models/FinancialRecord.js', () => ({ default: { aggregate: vi.fn(), find: vi.fn() } }));
+vi.mock('../src/models/FinancialRecord.js', () => ({ default: { aggregate: vi.fn(), find: vi.fn(), findById: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn(), findById: vi.fn() } }));
 vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
@@ -331,5 +335,335 @@ describe('GET /api/financial-records: items', () => {
   it('builds the short request code from the last 8 hex characters, upper case', () => {
     expect(requestCode(IDS.request)).toBe('C8D9E0F1');
     expect(requestCode(null)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// REQ-127: export, REQ-101: details
+// ---------------------------------------------------------------------------------------------------------------
+
+const EXPORT = '/api/financial-records/export';
+const BOM = '﻿';
+const HEADER = 'Date,Student ID,Student name,Request ID,Amount (EGP),Settlement option,Method,Status,Reference type,Reference';
+const exportCsv = (query = {}, role = 'coordinator') =>
+  request(app).get(EXPORT).query(query).set('Authorization', tokenFor(role));
+const csvLines = (res) => res.text.replace(BOM, '').split('\r\n').filter(Boolean);
+
+describe('GET /api/financial-records/export (REQ-127)', () => {
+  beforeEach(() => {
+    FinancialRecord.aggregate.mockResolvedValue([
+      { ...row, amount: 2400, relevantDate: new Date('2026-10-31T22:30:00Z') }, // 1 Nov in Cairo
+    ]);
+  });
+
+  it('requires a login (401)', async () => {
+    expect((await request(app).get(EXPORT)).status).toBe(401);
+  });
+
+  it.each(['advisor', 'normal_student', 'advising_student'])('forbids the %s role (403)', async (role) => {
+    expect((await exportCsv({}, role)).status).toBe(403);
+    expect(FinancialRecord.aggregate).not.toHaveBeenCalled();
+  });
+
+  it.each(['coordinator', 'administrator'])('lets the %s download a CSV', async (role) => {
+    const res = await exportCsv({}, role);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/csv; charset=utf-8/);
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="financial-records-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.text.startsWith(BOM)).toBe(true);
+    expect(csvLines(res)).toEqual([HEADER, '2026-11-01,64-10001,Ahmed Hassan,C8D9E0F1,2400,Pay now,Wallet,Paid,Transaction,WAL-123']);
+  });
+
+  it('formats every label: next installment, card, deferred charge, empty method and reference', async () => {
+    FinancialRecord.aggregate.mockResolvedValue([
+      { ...row, option: 'next_installment', method: null, status: 'deferred', transactionRef: null, deferredChargeRef: 'DEF-9' },
+      { ...row, _id: 'eeeeeeeeeeeeeeeeeeeeeee2', method: 'gateway', status: 'failed', transactionRef: null },
+      { ...row, _id: 'eeeeeeeeeeeeeeeeeeeeeee3', status: 'refunded' },
+      { ...row, _id: 'eeeeeeeeeeeeeeeeeeeeeee4', status: 'cancelled', student: null, request: null },
+    ]);
+    const lines = csvLines(await exportCsv());
+    expect(lines[1]).toBe('2026-11-02,64-10001,Ahmed Hassan,C8D9E0F1,3000,Next installment,,Deferred,Deferred charge,DEF-9');
+    expect(lines[2]).toBe('2026-11-02,64-10001,Ahmed Hassan,C8D9E0F1,3000,Pay now,Card (online),Failed,,');
+    expect(lines[3]).toContain(',Refunded,Transaction,WAL-123');
+    expect(lines[4]).toBe('2026-11-02,,,,3000,Pay now,Wallet,Cancelled,Transaction,WAL-123');
+  });
+
+  it('uses the same stages as the list (filters, q, relevantDate, sort) and the row cap, without $facet', async () => {
+    Student.find.mockImplementation((filter) => chain(filter.studentId ? [{ _id: IDS.student }] : [profile]));
+    const query = { q: '64-1', option: 'pay_now', status: 'paid', from: '2026-10-01T00:00:00Z', to: '2026-10-31T23:59:59Z' };
+    const res = await exportCsv(query);
+    expect(res.status).toBe(200);
+    expect(studentLookup()).toEqual({ studentId: { $regex: '64-1', $options: 'i' } });
+    const stages = pipeline();
+    expect(stages.slice(0, -1)).toEqual(
+      buildFinancialRecordStages({ ...query, from: new Date(query.from), to: new Date(query.to) }, [IDS.student]),
+    );
+    expect(stages.at(-1)).toEqual({ $limit: EXPORT_ROW_LIMIT });
+    expect(EXPORT_ROW_LIMIT).toBe(5000);
+    expect(stages.some((stage) => stage.$facet)).toBe(false);
+    expect(buildFinancialRecordPipeline(query, { page: 1, limit: 5 }, [IDS.student]).slice(0, -1)).toEqual(
+      buildFinancialRecordStages(query, [IDS.student]),
+    );
+  });
+
+  it.each([{ page: 1 }, { limit: 10 }, { sort: 'amount' }, { status: 'pending' }])('rejects %o (400)', async (query) => {
+    expect((await exportCsv(query)).status).toBe(400);
+    expect(FinancialRecord.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an end date before the start date (400)', async () => {
+    const res = await exportCsv({ from: '2026-10-10', to: '2026-10-01' });
+    expect(res.status).toBe(400);
+  });
+
+  it('sends only the header when nothing matches, without loading students', async () => {
+    FinancialRecord.aggregate.mockResolvedValue([]);
+    const res = await exportCsv({ status: 'refunded' });
+    expect(res.status).toBe(200);
+    expect(res.text).toBe(`${BOM}${HEADER}\r\n`);
+    expect(Student.find).not.toHaveBeenCalled();
+  });
+
+  it('dates the file name in Cairo, not UTC, near midnight', async () => {
+    FinancialRecord.aggregate.mockResolvedValue([]);
+    const { fileName } = await exportFinancialRecords({}, new Date('2026-11-14T22:30:00Z'));
+    expect(fileName).toBe('financial-records-2026-11-15.csv');
+  });
+
+  it('prefixes formula-like text through the shared helper', async () => {
+    FinancialRecord.aggregate.mockResolvedValue([{ ...row, transactionRef: '=HYPERLINK("x")' }]);
+    const lines = csvLines(await exportCsv());
+    expect(lines[1].endsWith(`,"'=HYPERLINK(""x"")"`)).toBe(true);
+  });
+});
+
+// A tiny evaluator for the operators RELEVANT_DATE uses, so the aggregation and its JS twin run on the same fixtures.
+const evalExpr = (expr, doc) => {
+  if (typeof expr === 'string' && expr.startsWith('$')) {
+    return expr.slice(1).split('.').reduce((value, key) => (value == null ? undefined : value[key]), doc) ?? null;
+  }
+  if (Array.isArray(expr) || expr === null || typeof expr !== 'object') return expr;
+  const [[op, args]] = Object.entries(expr);
+  if (op === '$cond') return evalExpr(args[0], doc) ? evalExpr(args[1], doc) : evalExpr(args[2], doc);
+  if (op === '$in') return evalExpr(args[1], doc).includes(evalExpr(args[0], doc));
+  if (op === '$eq') return evalExpr(args[0], doc) === evalExpr(args[1], doc);
+  if (op === '$ifNull') return evalExpr(args[0], doc) ?? evalExpr(args[1], doc);
+  throw new Error(`unsupported ${op}`);
+};
+
+describe('relevantDateOf (REQ-101) agrees with RELEVANT_DATE', () => {
+  const created = '2026-10-01T00:00:00.000Z';
+  const paid = '2026-10-02T00:00:00.000Z';
+  const reversed = '2026-10-03T00:00:00.000Z';
+  it.each([
+    [{ status: 'paid', paidAt: paid, createdAt: created }, paid],
+    [{ status: 'paid', paidAt: null, createdAt: created }, created],
+    [{ status: 'refunded', paidAt: paid, reversal: { at: reversed }, createdAt: created }, reversed],
+    [{ status: 'cancelled', reversal: { at: reversed }, createdAt: created }, reversed],
+    [{ status: 'refunded', reversal: null, createdAt: created }, created],
+    [{ status: 'deferred', paidAt: paid, createdAt: created }, created],
+    [{ status: 'failed', createdAt: created }, created],
+  ])('%o -> %s', (record, expected) => {
+    expect(relevantDateOf(record)).toBe(expected);
+    expect(evalExpr(RELEVANT_DATE, record)).toBe(expected);
+  });
+});
+
+const DETAILS = `/api/financial-records/${IDS.record}`;
+const OTHER_IDS = { failed: 'eeeeeeeeeeeeeeeeeeeeeee7', older: 'eeeeeeeeeeeeeeeeeeeeeee6' };
+const TERM_ID = 'bbbbbbbbbbbbbbbbbbbbbbb1';
+const REVERSER_ID = 'ddddddddddddddddddddddd9';
+const fullRecord = {
+  ...row,
+  _id: IDS.record,
+  student: { _id: IDS.student, studentId: '64-10001', user: { _id: IDS.studentUser, fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' } },
+  installment: { label: null, dueDate: null },
+  failureReason: null,
+  reversal: null,
+  updatedAt: '2026-11-02T10:00:01.000Z',
+};
+const extraRequest = {
+  _id: IDS.request,
+  totalHours: 3,
+  totalCost: 3000,
+  status: 'approved',
+  settlement: { status: 'paid' },
+  courses: [{ courseCode: 'CSEN 501', hours: 3, isRepeat: false, rate: 1000, subtotal: 3000 }],
+  term: { _id: TERM_ID, academicYear: '2026/2027', season: 'Winter' },
+};
+const others = [
+  { _id: OTHER_IDS.older, status: 'failed', amount: 3000, method: 'gateway', transactionRef: 'GW-1', createdAt: '2026-10-20T09:00:00.000Z' },
+  { _id: OTHER_IDS.failed, status: 'failed', amount: 3000, method: 'gateway', transactionRef: 'GW-2', createdAt: '2026-11-02T09:00:00.000Z' },
+];
+const getDetails = (url = DETAILS, role = 'coordinator') => request(app).get(url).set('Authorization', tokenFor(role));
+
+describe('GET /api/financial-records/:id (REQ-101)', () => {
+  let findByIdChain;
+  let requestChain;
+  beforeEach(() => {
+    findByIdChain = chain(fullRecord);
+    requestChain = chain(extraRequest);
+    FinancialRecord.findById = vi.fn(() => findByIdChain);
+    FinancialRecord.find.mockImplementation(() => chain(others));
+    ExtraHoursRequest.findById.mockImplementation(() => requestChain);
+  });
+
+  it('requires a login (401)', async () => {
+    expect((await request(app).get(DETAILS)).status).toBe(401);
+  });
+
+  it.each(['advisor', 'normal_student', 'advising_student'])('forbids the %s role (403)', async (role) => {
+    expect((await getDetails(DETAILS, role)).status).toBe(403);
+    expect(FinancialRecord.findById).not.toHaveBeenCalled();
+  });
+
+  it.each(['not-an-id', 'eeeeeeeeeeeeeeeeeeeeeee', 'eeeeeeeeeeeeeeeeeeeeeeeee', 'zzzzzzzzzzzzzzzzzzzzzzzz'])('rejects the id %s (400)', async (id) => {
+    expect((await getDetails(`/api/financial-records/${id}`)).status).toBe(400);
+    expect(FinancialRecord.findById).not.toHaveBeenCalled();
+  });
+
+  it('accepts an upper-case hex id', async () => {
+    const upper = IDS.record.toUpperCase();
+    expect((await getDetails(`/api/financial-records/${upper}`)).status).toBe(200);
+    expect(FinancialRecord.findById).toHaveBeenCalledWith(upper);
+  });
+
+  it('answers 404 when no record has the id', async () => {
+    findByIdChain = chain(null);
+    const res = await getDetails();
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Financial record not found');
+  });
+
+  it.each(['coordinator', 'administrator'])('lets the %s open the full record', async (role) => {
+    const res = await getDetails(DETAILS, role);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      success: true,
+      data: {
+        record: {
+          id: IDS.record,
+          status: 'paid',
+          amount: 3000,
+          option: 'pay_now',
+          method: 'wallet',
+          reference: 'WAL-123',
+          referenceType: 'transaction',
+          transactionRef: 'WAL-123',
+          deferredChargeRef: null,
+          relevantDate: '2026-11-02T10:00:00.000Z',
+          createdAt: '2026-11-01T10:00:00.000Z',
+          updatedAt: '2026-11-02T10:00:01.000Z',
+          paidAt: '2026-11-02T10:00:00.000Z',
+          failureReason: null,
+          installment: null,
+          reversal: null,
+          student: { id: IDS.student, studentId: '64-10001', fullName: 'Ahmed Hassan', email: 'ahmed@student.guc.edu.eg' },
+          request: {
+            id: IDS.request,
+            code: 'C8D9E0F1',
+            totalHours: 3,
+            totalCost: 3000,
+            decision: 'approved',
+            settlementStatus: 'paid',
+            courses: [{ courseCode: 'CSEN 501', hours: 3, isRepeat: false, subtotal: 3000 }],
+            term: { id: TERM_ID, label: '2026/2027 Winter' },
+          },
+          otherAttempts: [
+            { id: OTHER_IDS.failed, status: 'failed', amount: 3000, method: 'gateway', reference: 'GW-2', relevantDate: '2026-11-02T09:00:00.000Z' },
+            { id: OTHER_IDS.older, status: 'failed', amount: 3000, method: 'gateway', reference: 'GW-1', relevantDate: '2026-10-20T09:00:00.000Z' },
+          ],
+        },
+      },
+    });
+    expect(FinancialRecord.findById).toHaveBeenCalledWith(IDS.record);
+    expect(findByIdChain.lean).toHaveBeenCalled();
+    expect(FinancialRecord.find).toHaveBeenCalledTimes(1);
+    expect(FinancialRecord.find.mock.calls[0][0]).toEqual({ request: IDS.request, _id: { $ne: IDS.record } });
+    expect(ExtraHoursRequest.findById).toHaveBeenCalledWith(IDS.request);
+  });
+
+  it('returns the installment when either part is set, and the reversal with the staff user', async () => {
+    findByIdChain = chain({
+      ...fullRecord,
+      option: 'next_installment',
+      method: null,
+      status: 'cancelled',
+      transactionRef: null,
+      deferredChargeRef: 'DEF-1',
+      paidAt: null,
+      installment: { label: 'Spring installment', dueDate: '2027-02-01T00:00:00.000Z' },
+      reversal: {
+        at: '2026-11-05T08:00:00.000Z',
+        reason: 'Dropped the course',
+        by: { _id: REVERSER_ID, fullName: 'Mona Admin', email: 'mona@guc.edu.eg', role: 'administrator' },
+        walletTransaction: null,
+      },
+    });
+    const { record } = (await getDetails()).body.data;
+    expect(record).toMatchObject({
+      reference: 'DEF-1',
+      referenceType: 'deferred_charge',
+      relevantDate: '2026-11-05T08:00:00.000Z',
+      installment: { label: 'Spring installment', dueDate: '2027-02-01T00:00:00.000Z' },
+      reversal: {
+        at: '2026-11-05T08:00:00.000Z',
+        reason: 'Dropped the course',
+        by: { id: REVERSER_ID, fullName: 'Mona Admin', email: 'mona@guc.edu.eg', role: 'administrator' },
+        walletTransactionId: null,
+      },
+    });
+
+    findByIdChain = chain({ ...fullRecord, installment: { label: null, dueDate: '2027-02-01T00:00:00.000Z' } });
+    expect((await getDetails()).body.data.record.installment).toEqual({ label: null, dueDate: '2027-02-01T00:00:00.000Z' });
+  });
+
+  it('uses the relevant-date rule: refunded -> reversal.at (with a missing reversal user), deferred -> createdAt', async () => {
+    findByIdChain = chain({
+      ...fullRecord,
+      status: 'refunded',
+      reversal: { at: '2026-11-06T08:00:00.000Z', reason: '', by: null, walletTransaction: 'fffffffffffffffffffffff1' },
+    });
+    let { record } = (await getDetails()).body.data;
+    expect(record.relevantDate).toBe('2026-11-06T08:00:00.000Z');
+    expect(record.reversal).toEqual({ at: '2026-11-06T08:00:00.000Z', reason: '', by: null, walletTransactionId: 'fffffffffffffffffffffff1' });
+
+    findByIdChain = chain({ ...fullRecord, status: 'deferred' });
+    ({ record } = (await getDetails()).body.data);
+    expect(record.relevantDate).toBe('2026-11-01T10:00:00.000Z');
+  });
+
+  it('gives nulls for a missing student, user, request or term, never an error', async () => {
+    findByIdChain = chain({ ...fullRecord, student: null });
+    requestChain = chain(null);
+    FinancialRecord.find.mockImplementation(() => chain([]));
+    let { record } = (await getDetails()).body.data;
+    expect(record.student).toBeNull();
+    expect(record.request).toEqual({
+      id: IDS.request,
+      code: 'C8D9E0F1',
+      totalHours: null,
+      totalCost: null,
+      decision: null,
+      settlementStatus: null,
+      courses: [],
+      term: null,
+    });
+    expect(record.otherAttempts).toEqual([]);
+
+    findByIdChain = chain({ ...fullRecord, student: { _id: IDS.student, studentId: '64-10001', user: null } });
+    requestChain = chain({ ...extraRequest, term: null, settlement: undefined });
+    ({ record } = (await getDetails()).body.data);
+    expect(record.student).toEqual({ id: IDS.student, studentId: '64-10001', fullName: null, email: null });
+    expect(record.request).toMatchObject({ term: null, settlementStatus: null });
+
+    findByIdChain = chain({ ...fullRecord, request: null });
+    ExtraHoursRequest.findById.mockClear();
+    FinancialRecord.find.mockClear();
+    const res = await getDetails();
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toMatchObject({ request: null, otherAttempts: [] });
+    expect(ExtraHoursRequest.findById).not.toHaveBeenCalled();
+    expect(FinancialRecord.find).not.toHaveBeenCalled();
   });
 });

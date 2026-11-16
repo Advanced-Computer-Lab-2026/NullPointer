@@ -71,6 +71,17 @@ const columns = [
   { key: 'reason', header: 'Reason', render: (row) => row.reason?.trim() || '-' },
 ];
 
+// From and To side by side. FilterBar keeps its actions on one line, so on a phone the two dates share the full
+// width as two equal columns instead of pushing past the edge; from the sm breakpoint they keep their natural width.
+const DATE_FIELDS_SX = {
+  display: 'grid',
+  gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(2, minmax(150px, auto))' },
+  gap: 1,
+  width: { xs: '100%', sm: 'auto' },
+  minWidth: 0,
+};
+const DATE_FIELD_SX = { minWidth: 0, '& input': { minWidth: 0 } };
+
 // REQ-123: every time an advising schedule was processed or reopened. REQ-124: filter by action and date range.
 // ?student=<id> (linked from a student's advising details) narrows the history to that student.
 // REQ-125: search by student ID, staff name or GUC email. REQ-126: export what is displayed (all pages) as CSV.
@@ -118,14 +129,14 @@ export default function ScheduleActivityPage() {
 
   const student = data?.student;
   const dateFields = (
-    <>
+    <Box sx={DATE_FIELDS_SX}>
       <TextField
         type="date"
         label="From"
         value={values.from}
         onChange={(event) => setValue('from', event.target.value)}
         slotProps={{ inputLabel: { shrink: true } }}
-        sx={{ minWidth: 150 }}
+        sx={DATE_FIELD_SX}
       />
       <TextField
         type="date"
@@ -135,9 +146,9 @@ export default function ScheduleActivityPage() {
         error={rangeInvalid}
         helperText={rangeInvalid ? 'Pick a date on or after the From date.' : undefined}
         slotProps={{ inputLabel: { shrink: true } }}
-        sx={{ minWidth: 150 }}
+        sx={DATE_FIELD_SX}
       />
-    </>
+    </Box>
   );
 
   return (
