@@ -10,6 +10,8 @@ import FinancialRecord from '../src/models/FinancialRecord.js';
 import Wallet from '../src/models/Wallet.js';
 import WalletTransaction from '../src/models/WalletTransaction.js';
 import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
+import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
+import { applySeatChanges } from '../src/services/advisingSeats.js';
 import { signToken } from '../src/utils/jwt.js';
 import { notifyEvent } from '../src/services/notification.service.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
@@ -40,6 +42,11 @@ vi.mock('../src/models/Wallet.js', () => ({ default: { findOneAndUpdate: vi.fn()
 vi.mock('../src/models/WalletTransaction.js', () => ({ default: { create: vi.fn() } }));
 vi.mock('../src/models/AdvisingSchedule.js', () => ({
   default: { findOne: vi.fn(), updateOne: vi.fn() },
+}));
+vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { updateMany: vi.fn() } }));
+vi.mock('../src/services/advisingSeats.js', () => ({
+  applySeatChanges: vi.fn(),
+  heldEntries: (schedule, entries = schedule?.entries ?? []) => (schedule?.seatsHeld ? entries : []),
 }));
 vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowState: vi.fn() }));
@@ -128,10 +135,15 @@ const deferredRecord = (extra = {}) => ({
   ...extra,
 });
 
-const draftSchedule = (status = 'draft') => ({
+const HUMA_LECTURE = { courseCode: 'HUMA 201', offering: 'offering-huma', slotId: 'slot-huma-lecture' };
+const HUMA_TUTORIAL = { courseCode: 'HUMA 201', offering: 'offering-huma', slotId: 'slot-huma-tutorial' };
+const draftSchedule = (status = 'draft', extra = {}) => ({
   _id: SCHEDULE_ID,
   status,
-  entries: [{ courseCode: 'HUMA 201' }, { courseCode: 'HUMA 201' }, { courseCode: 'CSEN 501' }],
+  seatsHeld: true,
+  addedCourses: ['HUMA 201', 'CSEN 501'],
+  entries: [HUMA_LECTURE, HUMA_TUTORIAL, { courseCode: 'CSEN 501', offering: 'offering-csen', slotId: 'slot-csen' }],
+  ...extra,
 });
 
 // The details read that ends every successful reversal (getReversibleRequest), after the transaction's reads.
@@ -408,11 +420,22 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
       expect.anything(),
     );
     // the unapplied schedule additions are removed: only the request's courses
+    // ... from the slots and from the added courses, and their seats are given back (REQ-076)
     expect(AdvisingSchedule.updateOne).toHaveBeenCalledWith(
-      { _id: SCHEDULE_ID, status: { $in: ['draft', 'ready_for_review'] } },
-      { $pull: { entries: { courseCode: { $in: ['HUMA 201'] } } }, $set: { updatedBy: USER_ID } },
+      { _id: SCHEDULE_ID, status: 'draft' },
+      {
+        $pull: { entries: { courseCode: { $in: ['HUMA 201'] } }, addedCourses: { $in: ['HUMA 201'] } },
+        $set: { updatedBy: USER_ID },
+      },
       expect.anything(),
     );
+    expect(applySeatChanges).toHaveBeenCalledWith(
+      { added: [], removed: [HUMA_LECTURE, HUMA_TUTORIAL] },
+      expect.any(Function),
+      null,
+    );
+    // a draft is not shown to the student, so no slot-change request can be open on it
+    expect(SlotChangeRequest.updateMany).not.toHaveBeenCalled();
     expect(res.body.data.removedCourses).toEqual(['HUMA 201']);
     expect(recomputeWorkflowState).toHaveBeenCalledWith(STUDENT_ID);
     expect(notifyEvent).toHaveBeenCalledWith('payment.refunded', {
@@ -422,6 +445,80 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
       amount: 2400,
       note: 'Student dropped HUMA 201 before the term',
     });
+  });
+
+  // Sets up a successful refund whose schedule read returns `schedule`.
+  const refundWith = (schedule) => {
+    ExtraHoursRequest.findOne.mockReturnValueOnce(chain(settledRequest(SETTLEMENT_STATUS.PAID)));
+    FinancialRecord.findOne.mockReturnValueOnce(chain(paidRecord()));
+    Wallet.findOneAndUpdate.mockResolvedValue({ balance: 3200 });
+    WalletTransaction.create.mockResolvedValue([{ _id: CREDIT_ID }]);
+    FinancialRecord.findOneAndUpdate.mockReturnValue(
+      chain(paidRecord({ status: FINANCIAL_RECORD_STATUS.REFUNDED })),
+    );
+    ExtraHoursRequest.findOneAndUpdate.mockReturnValue(chain({ _id: REQUEST_ID }));
+    AdvisingSchedule.findOne.mockReturnValueOnce(chain(schedule));
+    detailsAfter(SETTLEMENT_STATUS.REFUNDED, paidRecord({ status: 'refunded' }), schedule);
+  };
+
+  it('on a schedule the student is reviewing, closes their pending slot-change requests for the removed courses', async () => {
+    refundWith(draftSchedule('ready_for_review'));
+
+    const res = await reverse();
+
+    expect(res.status).toBe(200);
+    expect(AdvisingSchedule.updateOne).toHaveBeenCalledWith(
+      { _id: SCHEDULE_ID, status: 'ready_for_review' },
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(SlotChangeRequest.updateMany).toHaveBeenCalledWith(
+      { advisingSchedule: SCHEDULE_ID, status: 'pending', courseCode: { $in: ['HUMA 201'] } },
+      {
+        $set: { status: 'withdrawn' },
+        $push: {
+          history: {
+            status: 'withdrawn',
+            by: USER_ID,
+            at: expect.any(Date),
+            note: expect.stringContaining('refunded or cancelled'),
+          },
+        },
+      },
+      expect.anything(),
+    );
+  });
+
+  it('gives no seats back for a schedule that never held any (saved before REQ-076)', async () => {
+    refundWith(draftSchedule('draft', { seatsHeld: false }));
+
+    await reverse();
+
+    expect(applySeatChanges).toHaveBeenCalledWith({ added: [], removed: [] }, expect.any(Function), null);
+    expect(AdvisingSchedule.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a course that was added but has no slots yet', async () => {
+    refundWith(draftSchedule('draft', { entries: [], addedCourses: ['HUMA 201'] }));
+
+    const res = await reverse();
+
+    expect(AdvisingSchedule.updateOne).toHaveBeenCalledWith(
+      { _id: SCHEDULE_ID, status: 'draft' },
+      { $pull: { addedCourses: { $in: ['HUMA 201'] } }, $set: { updatedBy: USER_ID } },
+      expect.anything(),
+    );
+    expect(res.body.data.removedCourses).toEqual(['HUMA 201']);
+  });
+
+  it('409 when the schedule changed while the refund was being saved', async () => {
+    refundWith(draftSchedule());
+    AdvisingSchedule.updateOne.mockResolvedValue({ modifiedCount: 0 });
+
+    const res = await reverse();
+
+    expect(res.status).toBe(409);
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 
   it('cancels a deferred charge without crediting the wallet', async () => {

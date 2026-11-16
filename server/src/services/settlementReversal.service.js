@@ -1,6 +1,7 @@
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import FinancialRecord from '../models/FinancialRecord.js';
+import SlotChangeRequest from '../models/SlotChangeRequest.js';
 import Student from '../models/Student.js';
 import Wallet from '../models/Wallet.js';
 import WalletTransaction from '../models/WalletTransaction.js';
@@ -9,6 +10,7 @@ import {
   EXTRA_HOURS_DECISION,
   FINANCIAL_RECORD_STATUS,
   SETTLEMENT_STATUS,
+  SLOT_CHANGE_STATUS,
   WALLET_TRANSACTION_TYPES,
 } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -16,6 +18,7 @@ import { codeKey } from '../utils/courseCode.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
 import { paginate } from '../utils/pagination.js';
 import { runInTransaction } from '../utils/transaction.js';
+import { applySeatChanges, heldEntries } from './advisingSeats.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
 // The list populates request -> term and student -> user, so both models must be registered.
@@ -35,8 +38,8 @@ import '../models/User.js';
 //   request's settlement becomes `cancelled`. The wallet is not touched.
 // - Both: a refunded or cancelled request no longer holds its hours (ACTIVE in extraHours.service.js, isActiveRequest
 //   in bachelorTerm.js), and its courses are removed from the term's advising schedule while that schedule is not
-//   processed (draft or ready for review; no seats are held by advising entries yet, schema.md decision 14). A
-//   processed schedule is applied and left as it is. The request's history and the record's reversal keep the reason.
+//   processed (draft or ready for review): their slots give their seats back (REQ-076) and the student's pending
+//   slot-change requests for them are closed. A processed schedule is applied and left as it is. The request's history and the record's reversal keep the reason.
 
 const { APPROVED } = EXTRA_HOURS_DECISION;
 const { PAID, DEFERRED_TO_NEXT_INSTALLMENT, REFUNDED, CANCELLED } = SETTLEMENT_STATUS;
@@ -57,6 +60,8 @@ const UNAPPLIED_SCHEDULE = [
 
 const CHANGED = 'This request changed meanwhile. Reload it to see where it stands';
 const NOT_FOUND = 'This paid or deferred extra-hours request was not found';
+const SLOT_CHANGE_CLOSED_NOTE =
+  'Closed: the course was removed from the schedule after its extra-hours payment was refunded or cancelled.';
 
 const idOf = (value) => String(value?._id ?? value ?? '');
 const termName = (term) => (term?.season ? `${term.season} ${term.academicYear}` : 'extra hours');
@@ -287,20 +292,56 @@ const cancelCharge = (record, { by, at, reason, session }) =>
   ).lean();
 
 // Removes the request's courses from the term's advising schedule while it is not processed. Returns the removed codes.
-async function removeUnappliedCourses(request, by, session) {
+// Like an approved mandatory-course removal (mandatoryRemovalReview.service.js), in the same transaction:
+// - the removed slots give their seats back (REQ-076/078; a schedule saved before REQ-076 holds none: heldEntries);
+// - the courses also leave `addedCourses`, so the draft no longer lists them as "added, pick its slots";
+// - on a Ready for Student Review schedule, the student's pending slot-change requests for those courses are closed as
+//   withdrawn: they would point at entries that no longer exist.
+async function removeUnappliedCourses(request, by, session, at) {
   const schedule = await AdvisingSchedule.findOne(
     { student: request.student, term: idOf(request.term), status: { $in: UNAPPLIED_SCHEDULE } },
-    'status entries.courseCode',
+    'status entries addedCourses seatsHeld',
     { session },
   ).lean();
-  const codes = scheduledCoursesOf(request, schedule);
-  if (!codes.length) return [];
-  await AdvisingSchedule.updateOne(
-    { _id: schedule._id, status: { $in: UNAPPLIED_SCHEDULE } },
-    { $pull: { entries: { courseCode: { $in: codes } } }, $set: { updatedBy: by } },
+  if (!schedule) return [];
+
+  const requested = new Set((request.courses ?? []).map((c) => codeKey(c.courseCode)));
+  const entryCodes = scheduledCoursesOf(request, schedule);
+  const addedCodes = [
+    ...new Set((schedule.addedCourses ?? []).filter((code) => requested.has(codeKey(code)))),
+  ];
+  if (!entryCodes.length && !addedCodes.length) return [];
+
+  const released = heldEntries(schedule).filter((entry) => entryCodes.includes(entry.courseCode));
+  await applySeatChanges({ added: [], removed: released }, (entry) => entry.courseCode, session);
+
+  const pull = {};
+  if (entryCodes.length) pull.entries = { courseCode: { $in: entryCodes } };
+  if (addedCodes.length) pull.addedCourses = { $in: addedCodes };
+  const updated = await AdvisingSchedule.updateOne(
+    { _id: schedule._id, status: schedule.status },
+    { $pull: pull, $set: { updatedBy: by } },
     { session },
   );
-  return codes;
+  if (updated.modifiedCount !== 1) throw ApiError.conflict(CHANGED);
+
+  if (schedule.status === ADVISING_SCHEDULE_STATUS.READY_FOR_REVIEW && entryCodes.length) {
+    await SlotChangeRequest.updateMany(
+      {
+        advisingSchedule: schedule._id,
+        status: SLOT_CHANGE_STATUS.PENDING,
+        courseCode: { $in: entryCodes },
+      },
+      {
+        $set: { status: SLOT_CHANGE_STATUS.WITHDRAWN },
+        $push: {
+          history: { status: SLOT_CHANGE_STATUS.WITHDRAWN, by, at, note: SLOT_CHANGE_CLOSED_NOTE },
+        },
+      },
+      { session },
+    );
+  }
+  return [...new Set([...entryCodes, ...addedCodes])];
 }
 
 // POST /api/extra-hours-reversals/:id/reverse { reason }: refunds a paid request to the wallet or cancels a deferred
@@ -349,7 +390,7 @@ export async function reverseSettlement(viewer, id, { reason }) {
     ).lean();
     if (!saved) throw ApiError.conflict(CHANGED);
 
-    const removedCourses = await removeUnappliedCourses(request, by, session);
+    const removedCourses = await removeUnappliedCourses(request, by, session, at);
     return { request, record: reversed, refunding, removedCourses };
   });
 
