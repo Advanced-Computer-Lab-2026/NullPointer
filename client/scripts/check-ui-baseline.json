@@ -2,7 +2,6 @@
   "src/components/AdvisorManagementPanel.jsx",
   "src/components/OfferingDetails.jsx",
   "src/components/ScheduleTemplateEditor.jsx",
-  "src/pages/OfferingsPage.jsx",
   "src/pages/academicHistory/HistoryTable.jsx",
   "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
   "src/pages/courses/CoursesPage.jsx",
