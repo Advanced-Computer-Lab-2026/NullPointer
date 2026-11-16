@@ -1,6 +1,7 @@
 import GraduationPlan from '../models/GraduationPlan.js';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { ApiError } from '../utils/ApiError.js';
+import { notifyStudent } from './notification.service.js';
 import { EXIT_EXAM_STATUS, GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
 import { checkPlanTerms } from './graduationPlanRules.js';
@@ -16,7 +17,8 @@ import {
 // checked again with the REQ-107 rules on the student's record as it is NOW (it may have changed since the advisor
 // submitted). Rejecting is never checked: it sends the plan back to the advisor to correct. The exit exam requests are
 // not touched. Listing and opening the submitted plans is REQ-110 to 112.
-// No notification is sent here: telling the advisor is REQ-120.
+// After the decision is saved the student is told (REQ-117, `graduationPlan.decided`), for an acceptance and for a
+// rejection, with the Coordinator's note. Telling the advisor is REQ-120.
 
 // "rejected" is a decision only: there is no such plan status. A rejection sends the plan back to draft.
 export const REJECTED_DECISION = 'rejected';
@@ -113,5 +115,11 @@ export async function decideGraduationPlan(viewer, planId, { decision, responseN
   }
   if (!decided) throw ApiError.conflict(NOT_SUBMITTED);
 
+  await notifyStudent('graduationPlan.decided', plan.student, {
+    actor: viewer._id,
+    requestId: plan._id,
+    decision: accepting ? GRADUATION_PLAN_STATUS.ACCEPTED : REJECTED_DECISION,
+    note: responseNote,
+  });
   return decided;
 }

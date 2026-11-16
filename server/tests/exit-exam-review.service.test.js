@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyStudent } from '../src/services/notification.service.js';
 import {
   ALREADY_DECIDED,
   NOT_FOUND,
@@ -23,10 +24,18 @@ vi.mock('../src/models/ExitExamRequest.js', () => ({
   },
 }));
 
+vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn() }));
+
 const COORDINATOR_ID = id(0x911);
 const REQUEST_ID = id(0xb01);
 const coordinator = { _id: COORDINATOR_ID, role: ROLES.COORDINATOR };
-const pending = { _id: REQUEST_ID, student: STUDENT_ID, advisor: ADVISOR_ID, status: 'pending' };
+const pending = {
+  _id: REQUEST_ID,
+  student: STUDENT_ID,
+  advisor: ADVISOR_ID,
+  courseCode: 'CSEN 702',
+  status: 'pending',
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -172,5 +181,32 @@ describe('listExitExamReviews', () => {
     expect(full.items.map((item) => item.status)).toEqual(['pending', 'pending']);
     expect(ExitExamRequest.find).toHaveBeenCalledTimes(1);
     expect(full.meta).toEqual({ page: 1, limit: 2, total: 5, pages: 3 });
+  });
+});
+
+// REQ-117: the student the exit exam was requested for hears both decisions, only after it is saved.
+describe('telling the student', () => {
+  it.each(['approved', 'rejected'])('notifies the student when the request is %s, with the course and note', async (decision) => {
+    await decideExitExamReview(coordinator, REQUEST_ID, { decision, responseNote: 'Done.' });
+    expect(notifyStudent).toHaveBeenCalledTimes(1);
+    expect(notifyStudent).toHaveBeenCalledWith('exitExam.decided', STUDENT_ID, {
+      actor: COORDINATOR_ID,
+      requestId: REQUEST_ID,
+      decision,
+      courseCode: 'CSEN 702',
+      note: 'Done.',
+    });
+  });
+
+  it('notifies nobody when nothing was decided', async () => {
+    ExitExamRequest.findOneAndUpdate.mockResolvedValue(null);
+    await expect(
+      decideExitExamReview(coordinator, REQUEST_ID, { decision: 'rejected', responseNote: 'No.' }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    ExitExamRequest.findOneAndUpdate.mockRejectedValue(Object.assign(new Error('E11000'), { code: 11000 }));
+    await expect(
+      decideExitExamReview(coordinator, REQUEST_ID, { decision: 'approved', responseNote: 'Ok.' }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(notifyStudent).not.toHaveBeenCalled();
   });
 });

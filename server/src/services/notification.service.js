@@ -1,5 +1,6 @@
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
+import Student from '../models/Student.js';
 import { NOTIFICATION_EVENTS, USERS } from '../config/notificationEvents.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -72,6 +73,21 @@ export async function notifyEvent(eventKey, payload = {}) {
     return { sent: results.length - failed.length };
   } catch (err) {
     console.error(`notifyEvent(${eventKey}) failed`, err);
+    return { sent: 0 };
+  }
+}
+
+// REQ-117: tells the student of a request (a Student `_id`, as stored on the request) about it. Looks up the student's
+// user and calls notifyEvent with `users: [that user]`, so only the student whose request it is hears about it. Like
+// notifyEvent it never throws: the change is already saved, so a failed lookup is only logged. Returns { sent }.
+export async function notifyStudent(eventKey, studentId, payload = {}) {
+  if (!NOTIFICATION_EVENTS[eventKey]) return notifyEvent(eventKey, payload); // throws for a typo outside production
+  try {
+    const student = studentId ? await Student.findById(studentId).select('user').lean() : null;
+    if (!student?.user) return { sent: 0 };
+    return await notifyEvent(eventKey, { ...payload, users: [student.user] });
+  } catch (err) {
+    console.error(`notifyStudent(${eventKey}) failed`, err);
     return { sent: 0 };
   }
 }

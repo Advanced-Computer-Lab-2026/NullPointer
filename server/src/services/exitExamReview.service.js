@@ -3,12 +3,14 @@ import { ApiError } from '../utils/ApiError.js';
 import { buildMeta } from '../utils/pagination.js';
 import { EXIT_EXAM_STATUS, ROLES } from '../config/constants.js';
 import { findApprovedExitExam } from './graduationPlan.service.js';
+import { notifyStudent } from './notification.service.js';
 
 // REQ-109: the Coordinator lists the exit exam requests the advisors sent (REQ-108) and approves or rejects each one
 // with a response note. Any Coordinator can decide any request. The decision is final: a decided request never changes.
 // Approving makes the request the student's approved exit exam, which REQ-103 and REQ-107 already read; rejecting
 // changes nothing else. The Coordinator's decision is the check: whether the course "cannot be placed" and the student's
-// graduation plan are not looked at.
+// graduation plan are not looked at. After the decision is saved the student is told (REQ-117, `exitExam.decided`), for
+// an approval and for a rejection, with the Coordinator's note.
 
 export const NOT_FOUND = 'Exit exam request not found';
 export const ALREADY_DECIDED = 'This exit exam request was already decided';
@@ -128,5 +130,12 @@ export async function decideExitExamReview(viewer, requestId, { decision, respon
   }
   if (!decidedRequest) throw ApiError.conflict(ALREADY_DECIDED);
 
+  await notifyStudent('exitExam.decided', request.student, {
+    actor: viewer._id,
+    requestId: request._id,
+    decision,
+    courseCode: request.courseCode,
+    note: responseNote,
+  });
   return decidedRequest;
 }

@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Notification from '../src/models/Notification.js';
 import User from '../src/models/User.js';
-import { notifyEvent } from '../src/services/notification.service.js';
+import { notifyEvent, notifyStudent } from '../src/services/notification.service.js';
+import Student from '../src/models/Student.js';
 import { NOTIFICATION_EVENTS } from '../src/config/notificationEvents.js';
 import { ROLES, ROLE_VALUES } from '../src/config/constants.js';
 
 vi.mock('../src/models/Notification.js', () => ({ default: { create: vi.fn() } }));
 vi.mock('../src/models/User.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/models/Student.js', () => ({ default: { findById: vi.fn() } }));
 
 // User.find(...).select().lean() resolves to `users`.
 const usersFound = (users) => ({ select: () => ({ lean: async () => users }) });
@@ -161,5 +163,46 @@ describe('notifyEvent audience (REQ-117, REQ-119)', () => {
     User.find.mockImplementation(() => { throw new Error('db down'); });
     await expect(notifyEvent('swap.completed', { users: ['normal'] })).resolves.toEqual({ sent: 0 });
     expect(console.error).toHaveBeenCalled();
+  });
+});
+
+// REQ-117: the request's own student, looked up from the Student id the request stores.
+describe('notifyStudent', () => {
+  const studentFound = (student) => ({ select: () => ({ lean: async () => student }) });
+
+  it("notifies the user of the request's student, and only them", async () => {
+    Student.findById.mockReturnValue(studentFound({ _id: 's1', user: 'u1' }));
+    const result = await notifyStudent('exitExam.decided', 's1', {
+      users: ['someone-else'],
+      decision: 'approved',
+      courseCode: 'CSEN 702',
+    });
+    expect(Student.findById).toHaveBeenCalledWith('s1');
+    expect(result).toEqual({ sent: 1 });
+    expect(Notification.create).toHaveBeenCalledTimes(1);
+    expect(Notification.create.mock.calls[0][0]).toMatchObject({
+      user: 'u1',
+      event: 'exitExam.decided',
+      title: 'Exit exam approved',
+    });
+  });
+
+  it('sends nothing for a student that does not exist', async () => {
+    Student.findById.mockReturnValue(studentFound(null));
+    await expect(notifyStudent('graduationPlan.decided', 's1', { decision: 'accepted' })).resolves.toEqual({ sent: 0 });
+    expect(Notification.create).not.toHaveBeenCalled();
+  });
+
+  it('never throws when the lookup fails, because the change is already saved', async () => {
+    Student.findById.mockImplementation(() => {
+      throw new Error('db down');
+    });
+    await expect(notifyStudent('graduationPlan.decided', 's1', {})).resolves.toEqual({ sent: 0 });
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it('still throws for an unknown event key outside production', async () => {
+    await expect(notifyStudent('exitExam.decide', 's1', {})).rejects.toThrow(/Unknown notification event/);
+    expect(Student.findById).not.toHaveBeenCalled();
   });
 });

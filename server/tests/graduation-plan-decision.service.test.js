@@ -9,6 +9,7 @@ import {
 import { checkPlanTerms } from '../src/services/graduationPlanRules.js';
 import { plannedTermsFor } from '../src/services/graduationPlan.service.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyStudent } from '../src/services/notification.service.js';
 import {
   NOT_SUBMITTED,
   NO_LONGER_VALID,
@@ -25,6 +26,7 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
   default: { findById: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findById: vi.fn() } }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn() }));
 // What the accept check reads; the rules themselves run for real in graduation-plan-decisions.test.js.
 vi.mock('../src/services/academicHistory.service.js', () => ({
   findViewableStudent: vi.fn(),
@@ -289,5 +291,40 @@ describe('findAcceptedPlan', () => {
 
   it('answers null when the student has none', async () => {
     expect(await findAcceptedPlan(STUDENT_ID)).toBeNull();
+  });
+});
+
+// REQ-117: the student hears every graduation-plan decision ("graduation-plan decisions"), only after it is saved.
+describe('telling the student', () => {
+  it('notifies the student of the plan when it is accepted, with the note', async () => {
+    await decideGraduationPlan(coordinator, PLAN_ID, { decision: 'accepted', responseNote: 'Ok.' });
+    expect(notifyStudent).toHaveBeenCalledTimes(1);
+    expect(notifyStudent).toHaveBeenCalledWith('graduationPlan.decided', STUDENT_ID, {
+      actor: COORDINATOR_ID,
+      requestId: PLAN_ID,
+      decision: 'accepted',
+      note: 'Ok.',
+    });
+  });
+
+  it('notifies the student when it is rejected, as "rejected" (not the draft status it goes back to)', async () => {
+    await decideGraduationPlan(coordinator, PLAN_ID, { decision: 'rejected', responseNote: 'Change it.' });
+    expect(notifyStudent).toHaveBeenCalledWith(
+      'graduationPlan.decided',
+      STUDENT_ID,
+      expect.objectContaining({ decision: 'rejected', note: 'Change it.' }),
+    );
+  });
+
+  it('notifies nobody when nothing was decided', async () => {
+    GraduationPlan.findOneAndUpdate.mockResolvedValue(null);
+    await expect(
+      decideGraduationPlan(coordinator, PLAN_ID, { decision: 'rejected', responseNote: 'No.' }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    GraduationPlan.findById.mockReturnValue(chain({ ...submitted, status: 'draft' }));
+    await expect(
+      decideGraduationPlan(coordinator, PLAN_ID, { decision: 'accepted', responseNote: 'Ok.' }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(notifyStudent).not.toHaveBeenCalled();
   });
 });
