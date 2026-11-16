@@ -1,241 +1,127 @@
+import { useEffect } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Button, Stack, TextField } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
-import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
-import { Button, MenuItem, Stack, TextField } from '@mui/material';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import OfferingDetails from '../components/OfferingDetails';
-import { getErrorMessage } from '../api/http';
-import {
-  addSlot,
-  deleteOffering,
-  deleteSlot,
-  getOffering,
-  listOfferings,
-  setPublication,
-  updateOffering,
-  updateSlot,
-} from '../api/offerings';
+import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import { getTerms } from '../api/terms';
+import { listOfferings } from '../api/offerings';
 import {
   DataTable,
   EmptyState,
-  ErrorState,
-  LoadingState,
+  InlineAlert,
   PageContainer,
   PageHeader,
   SectionCard,
   StatusChip,
   useDebouncedValue,
-  useNotify,
+  useUrlListState,
 } from '../ui';
+import useRemoteData from './extraHours/useRemoteData';
 
+const PAGE_SIZE = 10;
+const termName = (term) => (term ? `${term.academicYear} — ${term.season}` : '');
+
+// The last term and page this list showed, kept for the browser tab so that Back from an offering (which returns to
+// /offerings/view without the query) shows the same list again. Storage may be blocked, so every access is guarded.
+const LAST_LIST = 'offerings-view:last-list';
+const readLastList = () => {
+  try {
+    return window.sessionStorage.getItem(LAST_LIST) ?? '';
+  } catch {
+    return '';
+  }
+};
+const rememberList = (search) => {
+  try {
+    if (search) window.sessionStorage.setItem(LAST_LIST, search);
+    else window.sessionStorage.removeItem(LAST_LIST);
+  } catch {
+    // the list still works, it just starts empty next time
+  }
+};
+
+// Browse persisted offerings by a readable academic-term selector (recipe 4.1, list). The term and page live in the
+// URL (?term=...&q=...&page=2); the search runs on the server over the whole term, not just the page on screen.
+// Opening an offering goes to its own page (/offerings/view/:id, OfferingDetailsPage), where
+// REQ-025 edit, REQ-026 delete and REQ-027 publish run.
 export default function ViewOfferingsPage() {
   const navigate = useNavigate();
-  const notify = useNotify();
-  const listScrollY = useRef(0);
-  // Each new list or detail request gets a number, so a slower older reply cannot overwrite a newer one.
-  const listRequest = useRef(0);
-  const detailRequest = useRef(0);
-  const [termsState, setTermsState] = useState({ loading: true, error: '', terms: [] });
-  const [termId, setTermId] = useState('');
-  const [listState, setListState] = useState({
-    loading: false,
-    error: '',
-    offerings: [],
-    meta: null,
-  });
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  // The server searches the whole term, so results are not limited to the page on screen.
-  const debouncedSearch = useDebouncedValue(search.trim());
-  const [selectedId, setSelectedId] = useState('');
-  const [detailState, setDetailState] = useState({ loading: false, error: '', offering: null });
+  const location = useLocation();
+  const { values, page, setValue, setPage } = useUrlListState({ term: '', q: '' });
+  const termId = values.term;
+  const search = useDebouncedValue(values.q.trim());
 
-  const loadTerms = useCallback(() => {
-    setTermsState((current) => ({ ...current, loading: true, error: '' }));
-    getTerms()
-      .then((terms) => setTermsState({ loading: false, error: '', terms }))
-      .catch((error) =>
-        setTermsState({ loading: false, error: getErrorMessage(error), terms: [] }),
-      );
-  }, []);
-  const loadOfferings = useCallback(() => {
-    if (!termId) return;
-    const request = ++listRequest.current;
-    setListState((current) => ({ ...current, loading: true, error: '' }));
-    listOfferings({ term: termId, page, search: debouncedSearch })
-      .then(({ offerings, meta }) => {
-        if (request === listRequest.current)
-          setListState({ loading: false, error: '', offerings, meta });
-      })
-      .catch((error) => {
-        if (request === listRequest.current)
-          setListState({ loading: false, error: getErrorMessage(error), offerings: [], meta: null });
-      });
-  }, [debouncedSearch, page, termId]);
+  const terms = useRemoteData(getTerms, 'terms');
+  const list = useRemoteData(
+    () => (termId ? listOfferings({ term: termId, page, limit: PAGE_SIZE, search }) : null),
+    `${termId}|${page}|${search}`,
+  );
+
+  // Remember the list the user is looking at (only when a term is chosen).
   useEffect(() => {
-    loadTerms();
-  }, [loadTerms]);
-  useEffect(() => {
-    loadOfferings();
-  }, [loadOfferings]);
+    if (termId) rememberList(location.search);
+  }, [termId, location.search]);
 
-  function selectTerm(event) {
-    listRequest.current += 1;
-    setTermId(event.target.value);
-    setPage(1);
-    setSearch('');
-    setListState({ loading: Boolean(event.target.value), error: '', offerings: [], meta: null });
-  }
-  function selectOffering(row) {
-    listScrollY.current = window.scrollY;
-    setSelectedId(row._id);
-    setDetailState({ loading: true, error: '', offering: null });
-    const request = ++detailRequest.current;
-    getOffering(row._id)
-      .then((offering) => {
-        if (request === detailRequest.current)
-          setDetailState({ loading: false, error: '', offering });
-      })
-      .catch((error) => {
-        if (request === detailRequest.current)
-          setDetailState({ loading: false, error: getErrorMessage(error), offering: null });
-      });
-  }
-  function backToList() {
-    detailRequest.current += 1;
-    setSelectedId('');
-    setDetailState({ loading: false, error: '', offering: null });
-    requestAnimationFrame(() => window.scrollTo({ top: listScrollY.current, behavior: 'auto' }));
-  }
-  function acceptUpdated(offering, message) {
-    setDetailState({ loading: false, error: '', offering });
-    setListState((current) => ({
-      ...current,
-      offerings: current.offerings.map((item) => (item._id === offering._id ? offering : item)),
-    }));
-    notify.success(message);
-  }
-  async function removeOffering() {
-    await deleteOffering(selectedId);
-    notify.success('Course offering deleted');
-    backToList();
-    loadOfferings();
-  }
-  async function removeSlot(slotId) {
-    acceptUpdated(await deleteSlot(selectedId, slotId), 'Teaching group deleted');
-  }
+  // Back from an offering lands here without a query: show the list the user left.
+  const remembered = !location.search ? readLastList() : '';
+  if (remembered) return <Navigate to={`/offerings/view${remembered}`} replace />;
 
-  if (selectedId) {
-    const offering = detailState.offering;
-    return (
-      <PageContainer maxWidth="xl">
-        <PageHeader
-          title={
-            offering
-              ? `${offering.course?.code ?? ''} — ${offering.course?.name ?? 'Course offering'}`
-              : 'Course offering'
-          }
-          description="Review the course, eligibility and every lecture, tutorial and lab group."
-          actions={
-            <Button startIcon={<ArrowBackOutlinedIcon />} onClick={backToList}>
-              Back to offerings
-            </Button>
-          }
-        />
-        {detailState.loading && <LoadingState variant="page" />}
-        {detailState.error && (
-          <ErrorState
-            title="Could not load offering details"
-            message={detailState.error}
-            onRetry={() => selectOffering({ _id: selectedId })}
-          />
-        )}
-        {offering && (
-          <SectionCard
-            title="Offering details"
-            description="Assigned students and remaining capacity are calculated by the system."
-          >
-            <OfferingDetails
-              offering={offering}
-              onDeleteOffering={removeOffering}
-              onDeleteSlot={removeSlot}
-              onSetPublication={async (isPublished) =>
-                acceptUpdated(
-                  await setPublication(selectedId, isPublished),
-                  isPublished ? 'Offering published' : 'Offering unpublished',
-                )
-              }
-              onUpdateOffering={async (changes) =>
-                acceptUpdated(await updateOffering(selectedId, changes), 'Offering updated')
-              }
-              onUpdateSlot={async (slotId, changes) =>
-                acceptUpdated(
-                  await updateSlot(selectedId, slotId, changes),
-                  'Teaching group updated',
-                )
-              }
-              onAddSlot={async (slot) =>
-                acceptUpdated(await addSlot(selectedId, slot), 'Teaching group added')
-              }
-            />
-          </SectionCard>
-        )}
-      </PageContainer>
-    );
-  }
+  const termList = terms.data ?? [];
+  const termsLoading = terms.loading && !terms.data;
+  const selectedTerm = termList.find((term) => term._id === termId);
+  const offerings = list.data?.offerings ?? [];
+  const meta = list.data?.meta;
+
+  const selectTerm = (event) => {
+    if (!event.target.value) rememberList('');
+    setValue('term', event.target.value);
+  };
+  const open = (item) => navigate(`/offerings/view/${item._id}`);
 
   const columns = [
-    {
-      key: 'course',
-      header: 'Course',
-      render: (row) => `${row.course?.code ?? '-'} — ${row.course?.name ?? '-'}`,
-    },
+    { key: 'code', header: 'Course', render: (item) => item.course?.code ?? '-' },
+    { key: 'name', header: 'Name', render: (item) => item.course?.name ?? '-' },
     {
       key: 'instructors',
       header: 'Instructors',
-      render: (row) => row.instructors?.join(', ') || '-',
+      render: (item) => (item.instructors ?? []).join(', ') || 'None assigned',
     },
     {
       key: 'slots',
-      header: 'Teaching groups',
-      render: (row) => row.slots?.length ?? 0,
+      header: 'Slots',
       align: 'right',
+      render: (item) => (item.slots ?? []).length,
     },
     {
       key: 'status',
       header: 'Status',
-      render: (row) => (
-        <StatusChip
-          status={row.isPublished ? 'published' : 'draft'}
-          label={row.isPublished ? 'Published' : 'Unpublished'}
-        />
-      ),
+      render: (item) => <StatusChip status={item.isPublished ? 'published' : 'unpublished'} />,
     },
     {
-      key: 'open',
-      header: 'Details',
+      key: 'view',
+      header: '',
       align: 'right',
-      // A real button, so keyboard and screen-reader users can open a row too.
-      render: (row) => (
+      render: (item) => (
         <Button
           size="small"
-          aria-label={`View details for ${row.course?.code ?? 'this offering'}`}
+          variant="outlined"
+          aria-label={`View details for ${item.course?.code}`}
           onClick={(event) => {
             event.stopPropagation();
-            selectOffering(row);
+            open(item);
           }}
         >
-          View
+          View details
         </Button>
       ),
     },
   ];
+
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
         title="Course offerings"
-        description="Choose a term, then search and open an offering to inspect its teaching groups."
+        description="Choose an academic term to see its offerings, then open one to edit, publish or delete it."
         actions={
           <Button
             variant="contained"
@@ -246,71 +132,104 @@ export default function ViewOfferingsPage() {
           </Button>
         }
       />
+
       <SectionCard
-        title="Choose a term"
-        description="The course-offering list updates when you choose an academic term."
+        title="1. Academic term"
+        description="Published and unpublished offerings are both listed."
       >
-        {termsState.loading ? (
-          <LoadingState />
-        ) : termsState.error ? (
-          <ErrorState
-            title="Could not load academic terms"
-            message={termsState.error}
-            onRetry={loadTerms}
-          />
-        ) : termsState.terms.length === 0 ? (
-          <EmptyState
-            title="No academic terms available"
-            description="Create an academic term before viewing its course offerings."
-          />
-        ) : (
-          <TextField select label="Academic term" value={termId} onChange={selectTerm} fullWidth>
-            {termsState.terms.map((term) => (
-              <MenuItem key={term._id} value={term._id}>
-                {term.academicYear} — {term.season}
-              </MenuItem>
-            ))}
+        <Stack spacing={2}>
+          {terms.error && (
+            <InlineAlert
+              severity="error"
+              title="Could not load the academic terms"
+              action={<Button onClick={terms.reload}>Retry</Button>}
+            >
+              {terms.error}
+            </InlineAlert>
+          )}
+          <TextField
+            select
+            fullWidth
+            label="Academic term"
+            value={termId}
+            onChange={selectTerm}
+            disabled={termsLoading || Boolean(terms.error) || termList.length === 0}
+            helperText={termsLoading ? 'Loading academic terms…' : undefined}
+            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+          >
+            <option value="">Select an academic term</option>
+            {termList.map(
+              // Label real stored terms with their academic identity, never a manual ID input.
+              (term) => (
+                <option key={term._id} value={term._id}>
+                  {termName(term)}
+                </option>
+              ),
+            )}
           </TextField>
-        )}
+          {!termsLoading && !terms.error && termList.length === 0 && (
+            <InlineAlert severity="info">
+              No academic terms are available. Create a term first.
+            </InlineAlert>
+          )}
+        </Stack>
       </SectionCard>
-      {termId && (
-        <SectionCard
-          title="Offerings in this term"
-          description="Search by course code or name, then select a row to open its full details."
-          flush
-        >
-          <Stack spacing={2}>
-            <TextField
-              label="Search courses"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
-              placeholder="For example, CSEN 102 or Database Systems"
-              fullWidth
-            />
+
+      <SectionCard
+        title={selectedTerm ? `2. Offerings in ${termName(selectedTerm)}` : '2. Offerings'}
+        description={
+          meta && !list.loading
+            ? `${meta.total} offering${meta.total === 1 ? '' : 's'} ${search ? 'match your search' : 'in this term'}. Open one to manage it.`
+            : 'Choose a term above to see its offerings.'
+        }
+        actions={
+          termId && (
+            <Button
+              startIcon={<RefreshOutlinedIcon />}
+              onClick={list.reload}
+              disabled={list.loading}
+            >
+              Refresh
+            </Button>
+          )
+        }
+        flush
+      >
+        {termId ? (
+          <>
+            <Stack sx={{ px: 2, pt: 2 }}>
+              <TextField
+                label="Search courses"
+                value={values.q}
+                onChange={(event) => setValue('q', event.target.value)}
+                placeholder="For example, CSEN 102 or Database Systems"
+                fullWidth
+              />
+            </Stack>
             <DataTable
               columns={columns}
-              rows={listState.offerings}
-              loading={listState.loading}
-              error={listState.error}
-              onRetry={loadOfferings}
-              meta={listState.meta}
+              rows={list.loading ? [] : offerings}
+              loading={list.loading}
+              error={list.error}
+              onRetry={list.reload}
+              meta={list.loading ? undefined : meta}
               onPageChange={setPage}
-              onRowClick={selectOffering}
-              emptyTitle={
-                debouncedSearch ? 'No matching course offerings' : 'No course offerings in this term'
-              }
+              onRowClick={open}
+              emptyTitle={search ? 'No matching offerings' : 'No offerings in this term'}
               emptyDescription={
-                debouncedSearch
+                search
                   ? 'Try another course code or name.'
-                  : 'Create an offering to add its teaching groups.'
+                  : 'Create an offering for this term, or choose another term.'
               }
             />
-          </Stack>
-        </SectionCard>
-      )}
+          </>
+        ) : (
+          <EmptyState
+            title="Choose an academic term"
+            description="The term's published and unpublished offerings appear here."
+          />
+        )}
+      </SectionCard>
     </PageContainer>
   );
 }

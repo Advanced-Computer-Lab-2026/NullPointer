@@ -1,8 +1,6 @@
 [
-  "src/components/OfferingDetails.jsx",
   "src/pages/academicHistory/HistoryTable.jsx",
   "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
   "src/pages/students/StudentsPage.jsx",
-  "src/pages/users/UserAccountsPage.jsx",
-  "src/pages/wallet/WalletPage.jsx"
+  "src/pages/users/UserAccountsPage.jsx"
 ]

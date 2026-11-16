@@ -1,12 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AxiosError } from 'axios';
-import { MemoryRouter } from 'react-router-dom';
-import { NotifyProvider } from '../src/ui';
 import OfferingDetails from '../src/components/OfferingDetails';
-import ViewOfferingsPage from '../src/pages/ViewOfferingsPage';
-import { getTerms } from '../src/api/terms';
-import { getOffering, listOfferings, updateOffering, updateSlot } from '../src/api/offerings';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import OfferingDetailsPage from '../src/pages/offerings/OfferingDetailsPage';
+import { NotifyProvider } from '../src/ui';
+import { getOffering, updateOffering, updateSlot } from '../src/api/offerings';
 
 // REQ-025: the Edit offering and Edit slot dialogs. The API calls are mocked; the server rules are
 // tested in server/tests/offering-update.test.js.
@@ -46,12 +45,12 @@ it('sends trimmed instructors and the edited eligible groups', async () => {
   expect(within(dialog).getByLabelText('Instructors').value).toBe('Test Instructor');
 
   fireEvent.change(within(dialog).getByLabelText('Instructors'), { target: { value: ' Dr. Slim , , Dr. Nada ' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Add eligible group' }));
-  fireEvent.mouseDown(within(dialog).getAllByRole('combobox', { name: 'Major' })[1]);
-  fireEvent.click(screen.getByRole('option', { name: 'DMET' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add group' }));
+  const majors = within(dialog).getAllByLabelText('Major');
   const semesters = within(dialog).getAllByLabelText('Semester');
+  fireEvent.change(majors[1], { target: { value: 'DMET' } });
   fireEvent.change(semesters[1], { target: { value: '2' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(onUpdateOffering).toHaveBeenCalledWith({
@@ -60,17 +59,19 @@ it('sends trimmed instructors and the edited eligible groups', async () => {
   });
 });
 
-it('refuses empty instructors and keeps at least one eligible group without calling the server', () => {
+it('refuses empty instructors or no eligible group without calling the server', () => {
   const { onUpdateOffering } = renderDetails();
   fireEvent.click(screen.getByRole('button', { name: 'Edit offering' }));
   const dialog = screen.getByRole('dialog', { name: 'Edit offering' });
 
   fireEvent.change(within(dialog).getByLabelText('Instructors'), { target: { value: ' , ' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(within(dialog).getByText('Enter at least one instructor.')).toBeTruthy();
 
-  // The last eligible group cannot be removed, so an offering always keeps one.
-  expect(within(dialog).getByRole('button', { name: 'Remove group 1' }).disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('Instructors'), { target: { value: 'X' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove group 1' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(within(dialog).getByText('Add at least one eligible group.')).toBeTruthy();
   expect(onUpdateOffering).not.toHaveBeenCalled();
 });
 
@@ -89,12 +90,12 @@ it('Cancel closes the offering dialog without saving, and it reopens with the sa
 it('sends only the slot fields that changed, with numbers as numbers and the room trimmed', async () => {
   const { onUpdateSlot } = renderDetails();
   fireEvent.click(editSlotButton());
-  const dialog = screen.getByRole('dialog', { name: 'Edit lab group 1' });
+  const dialog = screen.getByRole('dialog', { name: 'Edit slot' });
   expect(within(dialog).getByText('At least 4 (students already assigned).')).toBeTruthy();
 
   fireEvent.change(within(dialog).getByLabelText('Room'), { target: { value: '  C7.01 ' } });
   fireEvent.change(within(dialog).getByLabelText('Maximum capacity'), { target: { value: '25' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(onUpdateSlot).toHaveBeenCalledWith('slot1', { room: 'C7.01', maxCapacity: 25 });
@@ -104,7 +105,7 @@ it('sends nothing when no slot field changed', () => {
   const { onUpdateSlot } = renderDetails();
   fireEvent.click(editSlotButton());
   fireEvent.change(screen.getByLabelText('Room'), { target: { value: ' 205 ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(onUpdateSlot).not.toHaveBeenCalled();
 });
@@ -114,14 +115,14 @@ it('keeps the slot dialog open with the server\'s reason when the save is refuse
   onUpdateSlot.mockRejectedValue(new AxiosError('Request failed with status code 400', 'ERR_BAD_REQUEST',
     undefined, undefined, { status: 400, data: { success: false, message: 'endTime must be after startTime' } }));
   fireEvent.click(editSlotButton());
-  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '22:30' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  fireEvent.change(screen.getByLabelText('Start'), { target: { value: '22:30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-  const dialog = screen.getByRole('dialog', { name: 'Edit lab group 1' });
+  const dialog = screen.getByRole('dialog', { name: 'Edit slot' });
   expect(await within(dialog).findByText('endTime must be after startTime')).toBeTruthy();
   expect(onUpdateSlot).toHaveBeenCalledWith('slot1', { startTime: '22:30' });
-  expect(within(dialog).getByRole('button', { name: 'Save changes' }).disabled).toBe(false);
-  expect(screen.getByLabelText('Start time').value).toBe('22:30');
+  expect(within(dialog).getByRole('button', { name: 'Save' }).disabled).toBe(false);
+  expect(screen.getByLabelText('Start').value).toBe('22:30');
 });
 
 it('hides the Edit buttons when no update handlers are given', () => {
@@ -130,36 +131,34 @@ it('hides the Edit buttons when no update handlers are given', () => {
   expect(screen.queryByRole('button', { name: /^Edit lab/ })).toBeNull();
 });
 
-it('on the View offerings page, a saved slot edit updates the table and shows a notice', async () => {
-  getTerms.mockResolvedValue([term]);
-  listOfferings.mockResolvedValue({ offerings: [offering], meta: { page: 1, limit: 10, total: 1, pages: 1 } });
+it('on the offering page, a saved slot edit updates the table and shows a notice', async () => {
   getOffering.mockResolvedValue(offering);
   updateSlot.mockResolvedValue({ ...offering, slots: [{ ...slot, room: 'C7.01' }] });
   updateOffering.mockResolvedValue({ ...offering, instructors: ['Dr. Slim'] });
 
   render(
-    <MemoryRouter>
-      <NotifyProvider>
-        <ViewOfferingsPage />
-      </NotifyProvider>
-    </MemoryRouter>,
+    <NotifyProvider>
+      <MemoryRouter initialEntries={['/offerings/view/o1']}>
+        <Routes>
+          <Route path="/offerings/view/:id" element={<OfferingDetailsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </NotifyProvider>,
   );
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Academic term' }));
-  fireEvent.click(screen.getByRole('option', { name: '2026/2027 — Spring' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'View details for CSEN 801' }));
+  await waitFor(() => expect(getOffering).toHaveBeenCalledWith('o1'));
 
   fireEvent.click(await screen.findByRole('button', { name: /^Edit lab group 1/ }));
   fireEvent.change(screen.getByLabelText('Room'), { target: { value: 'C7.01' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-  expect(await screen.findByText('Teaching group updated', {}, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText('The slot was updated.', {}, { timeout: 3000 })).toBeTruthy();
   expect(updateSlot).toHaveBeenCalledWith('o1', 'slot1', { room: 'C7.01' });
   expect(await screen.findByRole('cell', { name: 'C7.01' }, { timeout: 3000 })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit offering' }));
   fireEvent.change(screen.getByLabelText('Instructors'), { target: { value: 'Dr. Slim' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  expect(await screen.findByText('Offering updated', {}, { timeout: 3000 })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('CSEN 801 Machine Learning was updated.', {}, { timeout: 3000 })).toBeTruthy();
   expect(updateOffering).toHaveBeenCalledWith('o1', {
     instructors: ['Dr. Slim'], eligibleGroups: [{ major: 'CS', semester: 1 }],
   });
