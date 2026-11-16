@@ -26,7 +26,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | Model | Purpose | Key fields | Used by (REQ) |
 |---|---|---|---|
 | `User` | Login identity for all 5 roles. Students use `@student.guc.edu.eg`, staff `@guc.edu.eg`. Updated with password comparison safety, account status flags (`isActive`, `status`), and password reset token tracking. | `email` (unique), `passwordHash` / `password` (hidden by default), `fullName`, `role`, `isActive`, `status`, `resetToken`, `resetTokenExpires` | 001-005, 010, everything that needs "who is logged in" |
-| `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`, `blockingStep` (what the workflow is waiting on; set by services only) | 004, 006-009, 014-015, 030, 050-053 |
+| `Student` | Academic profile of a student, 1:1 with a `User` whose role is a student role. | `user`, `studentId` (unique), `faculty`, `major`, `currentSemester`, `gpa`, `completedHours`, `academicStanding`, `advisingReasons[]`, `advisor` (-> User), `groupNumber`, `workflowStatus`, `blockingStep` (what the workflow is waiting on; set by services only), `probationStreak` (semesters in a row ended on probation, default 0), `lastStandingTerm` (-> Term, the last semester counted), `probationWarningSentAt` (the REQ-118 email of the current streak) | 004, 006-009, 014-015, 030, 050-053, 118 |
 | `Preference` | An advising student's ranked scheduling preferences for one term. Submitting again updates it. | `student` (-> Student), `term`, `items[]` (embedded, sorted: `priority` 1 = most important, `type` from `PREFERENCE_TYPES`, then `day` / `startTime` + `endTime` / `groupNumber` + optional `courseCode`, `slotType` depending on the type), `note`, `submittedAt`, `revision`; unique on student + term | 057, 058 |
 | `AdvisingSchedule` | An advising student's schedule for one term, built by an Advisor or Coordinator. Normal students' standard schedules are in `Schedule` instead. | `student` (-> Student), `term`, `status` (`draft` -> `ready_for_review` -> `processed`, from `ADVISING_SCHEDULE_STATUS`; reopening returns it to `draft`), `entries[]` (embedded: `offering`, `courseCode`, `slotType`, `slotId`, `week` A/B/null, `isMandatory`), `mandatoryCourses[]` (course codes chosen as mandatory in REQ-063; the source of truth, since a slot save rebuilds `entries[]`), `createdBy`, `updatedBy`, `processedBy` (-> User), `processedAt`, `version` (1 for a new schedule, +1 at every reopening; a missing value counts as 1), `reopenedBy` (-> User), `reopenedAt`, `reopenReason` (the latest reopening, max 500), `reopenings[]` (every reopening: `reason`, `by` -> User, `at`, oldest first); unique on student + term. **Seats:** a saved draft holds one seat in each slot of `entries[]` (`Offering.slots.assignedCount`); saving gives back the seats of removed slots and takes the seats of new ones in one transaction (`advisingSeats.js`). `seatsHeld` (true once every slot of `entries[]` holds its seat; missing on schedules saved before REQ-076, which hold none: their first save or Ready for Student Review takes them all, and `server/scripts/hold-advising-seats.js` takes those of old Ready and Processed schedules). **Reopening (REQ-082):** before the advising deadline the assigned Advisor or the Coordinator can reopen; after it only the Coordinator can reopen and edit the reopened draft (slots, mandatory courses and other courses alike, `draftAccess.js`) | 062, 074-082, and read by 031-033, 049 |
 | `RevokedToken` | A login token that was logged out. `authenticate` rejects every token listed here. Rows delete themselves when the token would have expired anyway (TTL index). | `jti` (the token's unique id, unique), `user`, `expiresAt` | 003, every protected endpoint |
@@ -348,7 +348,10 @@ that file for Sprint 2 constants)
 | `CALENDAR_PROVIDERS` | `google`, `outlook` | 116 |
 | `EXTRA_HOURS_RATES` | repeated course 1000 EGP per hour, new course 800 EGP per hour | 083 |
 | `CREDIT_HOUR_LIMITS` | allowance by semester (3-4: 34, 5-6: 30, 7: 28, 8 and later: 24), maximum 34, probation at GPA 3.70 or above (25% fewer hours, rounded up), extra hours above the allowance for a student not graduating within a year: at most 3 | 059, 063, 073, 079, 083 |
-| `NOTIFICATION_TYPES` (`constants.js`), `NOTIFICATION_EVENTS` (`config/notificationEvents.js`) | one catalogue entry per event, see decision 16 | 117, 119, 120 and every feature that notifies |
+| `NOTIFICATION_TYPES` (`constants.js`), `NOTIFICATION_EVENTS` (`config/notificationEvents.js`) | one catalogue entry per event, each with its `audience` (the roles it may reach), see decision 16 | 117, 119, 120 and every feature that notifies |
+| `ACADEMIC_STANDING` | `GOOD` (`Good Academic Standing`), `PROBATION` (`Probation`); `ACADEMIC_STANDINGS` is its list | 004, 008, 059, 118 |
+| `PROBATION_WARNING` | `afterSemesters: 2` (the warning email goes out at this streak), `semesterSeasons: ['Winter', 'Spring']` (Summer is not a semester) | 118 |
+| `APP_NAME` | `Wovn`: the product name in texts the server writes (email sender and body, seeded notifications) | 002, 011, 012, 118 |
 
 **New collections**
 
@@ -363,7 +366,7 @@ that file for Sprint 2 constants)
 | `ExitExamRequest` | Zeiad | An advisor's request to cover the one remaining failed course with an exit exam. **Built** (see "Built"): created by REQ-108, decided by REQ-109. | `student`, `advisor` (-> User), `courseCode`, `reason`, `status`, decision fields, `history[]` | 108, 109, 115 |
 | `ScheduleActivity` | Omar Elhousseiny | Append-only log of processing and reopening an advising schedule. | `student`, `term`, `schedule` (-> AdvisingSchedule), `action`, `version`, `performedBy` (-> User), a snapshot of `staffName`, `staffEmail`, `staffRole` taken at the time, `reason` (required for `reopened`) | 081, 082, 123-126 |
 | `CalendarConnection` | Khalid | A user's OAuth link to a calendar provider. **Built** (see "Built" and "Implemented calendar sync contract"). | `user`, `provider`, `accountEmail`, tokens (encrypted, hidden by default; never the calendar password), `calendarId`, `connectedAt`, `lastSyncedAt`, `needsReconnect`, `syncingUntil`, `events[]` (`key`, `externalId`); unique on user + provider | 116 |
-| `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique), `sentAt` | 118, 121 |
+| `ReminderLog` | Aly | Remembers which reminders and warning emails were sent, so a job never sends twice. | `kind` (`advising_deadline`, `probation_warning`), `user`, `term`, `key` (unique; `probation_warning:<user>:<term>` for REQ-118), `sentAt` | 118, 121 |
 | `BachelorProject` | Abdulrahman Mohamed | A bachelor project added to an eligible advising student, in Winter or Spring, with up to four extra courses. | `student` (-> Student, unique), `term` (-> Term), `season` (Winter or Spring), `courses[]` (`course`, `courseCode`, `group`), `extraHoursRequest` (-> ExtraHoursRequest), `createdBy` (-> User). Its term is the student's bachelor term: see decision 22 | 060 |
 
 **Changes to built models**
@@ -376,6 +379,8 @@ that file for Sprint 2 constants)
   through `notifyEvent()`.
 - `Student`: `workflowStatus` and `blockingStep` gain the values below. Written only through
   `recomputeWorkflowState()` (decision 17).
+- `Student` (REQ-118, built): `probationStreak`, `lastStandingTerm` and `probationWarningSentAt`, written only by
+  `services/probationStanding.service.js` (see decision 26).
 - `Wallet` and `WalletTransaction`: `related.kind` also takes `ExtraHoursRequest` and `FinancialRecord`. The writers are
   REQ-091 (debit) and REQ-102 (credit) and follow decision 15.
 
@@ -505,6 +510,10 @@ These are read by several features. Adding a field is fine; renaming, removing o
     from `notification.service.js` once their change is saved (never inside `runInTransaction`); the catalogue decides the rest. A failing
     notification never rolls the change back, and the person who did the action (`actor`) is not notified. `Notification.event` stores the
     key. Khalid checks REQ-117, 119 and 120 end to end at the end of the sprint. To add an event, ask Khalid.
+    Built for REQ-117/119: every event has an `audience` (roles); a named user whose role is not in it is skipped, so a
+    swap event never reaches an advising student. `notifyStudent(eventKey, studentId, payload)` notifies the user of a
+    request's own student (Student id as stored on the request) and never throws. Senders: graduation-plan and exit-exam
+    decisions (both outcomes, with the note), advisor assignment (`advisor.studentAssigned`, the new advisor only).
 17. **Workflow status is derived.** `recomputeWorkflowState(studentId)` (`workflowState.service.js`, Khalid) reads the
     student's schedule and open requests and writes `workflowStatus` and `blockingStep`. Each area adds one small rule file in
     `server/src/services/workflowRules/` (loaded automatically, like routes) and calls the function after its action. Nobody
@@ -583,6 +592,14 @@ These are read by several features. Adding a field is fine; renaming, removing o
     (the `ACTIVE` rule), and its courses leave the term's advising schedule only while it is a draft or ready for review;
     a processed schedule is applied and is not changed. The receipt and confirmation stay, marked with the reversal.
     A card payment recorded as `paid` without settling its request (decision 24) is not covered yet.
+26. **Probation counter (REQ-118), decided.** `Student.probationStreak` counts the semesters in a row a student ended on
+    probation. Recording a semester's standings (`recordSemesterStanding(term)`, `services/probationStanding.service.js`)
+    counts each active advising student once per semester: the `academicStanding` the profile shows decides (Probation
+    adds one, good standing resets to 0 and clears `probationWarningSentAt`). At `PROBATION_WARNING.afterSemesters` (2)
+    the warning goes to the GUC email, once per streak (`ReminderLog`); a failed email is retried on the next run.
+    Only Winter and Spring count; a semester not started yet, or older than the student's `lastStandingTerm`, is refused or
+    skipped. It runs from `jobs/probationWarning.job.js` (the latest ended semester) and from the Administrator's
+    "Record standings" on the Terms page (`POST /api/terms/:termId/standings`). The seeds start probation students at 1.
 
 ## Open questions (decide once, then update constants and this file)
 
@@ -598,5 +615,4 @@ These are read by several features. Adding a field is fine; renaming, removing o
   An Advisor-facing event (for example `extraHours.decidedForAdvisor`: "The Coordinator approved/rejected your extra-hours request for
   <student>") needs to be added to `notificationEvents.js` by Khalid; the service then sends it next to the student's one.
 - **Withdrawn extra-hours request (REQ-096).** No notification event exists for it; ask Khalid if the Coordinator should be told.
-- **Two consecutive probation semesters (REQ-118).** Which data decides it (`AcademicRecord` per season, or a stored standing history).
 - **Blocking step values.** The workbook does not define them; the Sprint 2 proposal is in the workflow table above.

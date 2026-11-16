@@ -10,6 +10,7 @@ import AdvisingSchedule from '../src/models/AdvisingSchedule.js';
 import SlotChangeRequest from '../src/models/SlotChangeRequest.js';
 import { ROLES } from '../src/config/constants.js';
 import { signToken } from '../src/utils/jwt.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 
 // REQ-043: advisors list only their assigned advising students' slot-change requests; coordinators list all.
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), find: vi.fn() } }));
@@ -589,6 +590,16 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
       expect.objectContaining({ $set: expect.objectContaining({ replacementSlotId: null }) }),
       expect.any(Object),
     );
+    // REQ-117: only the student whose request it is hears the decision, with the note.
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    expect(notifyEvent).toHaveBeenCalledWith('slotChange.decided', {
+      users: [ASSIGNED_USER_ID],
+      actor: VIEWER_ID,
+      requestId: REQUEST_ID,
+      decision: 'rejected',
+      courseCode: 'CSEN 704',
+      note: 'No suitable option.',
+    });
   });
 
   it('refuses a full replacement slot before changing the schedule or deciding the request', async () => {
@@ -629,6 +640,7 @@ describe('GET /api/slot-change-reviews (REQ-043)', () => {
     expect(response.status).toBe(409);
     expect(AdvisingSchedule.updateOne).not.toHaveBeenCalled();
     expect(SlotChangeRequest.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(notifyEvent).not.toHaveBeenCalled(); // nothing was decided, so nobody is told
   });
 
   it('refuses a replacement slot that now clashes with another scheduled session', async () => {

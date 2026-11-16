@@ -1,5 +1,4 @@
 [
-  "src/components/AdvisorManagementPanel.jsx",
   "src/pages/academicHistory/HistoryTable.jsx",
   "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
   "src/pages/students/StudentsPage.jsx",

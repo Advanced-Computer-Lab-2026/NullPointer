@@ -12,6 +12,7 @@ import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { signToken } from '../src/utils/jwt.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyStudent } from '../src/services/notification.service.js';
 import {
   ADVISOR_ID,
   EXIT_EXAM_ID,
@@ -60,6 +61,9 @@ vi.mock('../src/models/ExitExamRequest.js', () => ({
   },
 }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
+
+// REQ-117: the decision is told to the student; the lookup and message are tested in notify-event.test.js.
+vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn() }));
 
 const BASE = '/api/graduation-plan-decisions';
 const COORDINATOR_ID = id(0x911);
@@ -180,6 +184,12 @@ describe('PATCH /api/graduation-plan-decisions/:id (REQ-113)', () => {
         note: 'The plan is complete.',
       });
       expect(submitted.status).toBe('accepted');
+      expect(notifyStudent).toHaveBeenCalledWith('graduationPlan.decided', submitted.student, {
+        actor: COORDINATOR_ID,
+        requestId: submitted._id,
+        decision: 'accepted',
+        note: 'The plan is complete.',
+      });
     });
 
     it('is one update that only matches a submitted plan, so a plan decided a moment ago is not changed', async () => {

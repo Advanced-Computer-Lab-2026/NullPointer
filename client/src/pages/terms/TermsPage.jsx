@@ -4,6 +4,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { createTerm, getTerms, updateTerm } from '../../api/terms';
+import TermStandingsSection from './TermStandingsSection';
 import { getErrorMessage } from '../../api/http';
 import { TERM_SEASONS } from '../../utils/constants';
 import { getFieldErrors } from '../../utils/formErrors';
@@ -209,6 +210,7 @@ export default function TermsPage() {
             ]}
           />
         </SectionCard>
+        <TermStandingsSection key={selected._id} term={selected} />
       </PageContainer>
     );
   }

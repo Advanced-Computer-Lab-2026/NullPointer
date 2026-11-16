@@ -34,7 +34,8 @@ export const STUDENT_EMAIL_DOMAIN = '@student.guc.edu.eg';
 export const STUDENT_ID_REGEX = /^\d{2}-\d{4,5}$/;
 
 export const MAJORS = ['CS', 'DMET'];
-export const ACADEMIC_STANDINGS = ['Good Academic Standing', 'Probation'];
+export const ACADEMIC_STANDING = Object.freeze({ GOOD: 'Good Academic Standing', PROBATION: 'Probation' });
+export const ACADEMIC_STANDINGS = Object.values(ACADEMIC_STANDING);
 
 // REQ-030: a student's schedule for one term (Schedule model).
 // Workbook REQ-030: a schedule created from the group's published template is a "processed" schedule.
@@ -238,6 +239,16 @@ export const CALENDAR_PROVIDER_VALUES = Object.values(CALENDAR_PROVIDERS);
 // REQ-118, 121: what a ReminderLog row remembers.
 export const REMINDER_KINDS = Object.freeze({ ADVISING_DEADLINE: 'advising_deadline', PROBATION_WARNING: 'probation_warning' });
 export const REMINDER_KIND_VALUES = Object.values(REMINDER_KINDS);
+
+// REQ-118: the probation warning email. A student's `probationStreak` counts the semesters in a row they ended on
+// probation; the email goes out when it reaches `afterSemesters`. Only Winter and Spring are semesters (Summer is not).
+export const PROBATION_WARNING = Object.freeze({
+  afterSemesters: 2,
+  semesterSeasons: Object.freeze(['Winter', 'Spring']),
+});
+
+// The product name, for texts the server writes (emails). The client has its own copy in src/ui/brand.js.
+export const APP_NAME = 'Wovn';
 
 // REQ-083: price of extra credit hours, in whole EGP per hour.
 export const EXTRA_HOURS_RATES = Object.freeze({ REPEATED_COURSE_PER_HOUR: 1000, NEW_COURSE_PER_HOUR: 800 });

@@ -9,7 +9,7 @@ import {
   listTermsSchema,
   termIdSchema,
 } from '../middleware/term.validation.js';
-import { createTerm, listTerms, updateTerm } from '../controllers/term.controller.js';
+import { createTerm, listTerms, recordTermStandings, updateTerm } from '../controllers/term.controller.js';
 
 const router = Router();
 
@@ -36,6 +36,15 @@ router.patch(
   validate(termIdSchema, 'params'),
   validate(updateTermSchema),
   updateTerm,
+);
+
+// REQ-118: record the end-of-semester standings of one term (the probation counter and its warning emails).
+router.post(
+  '/:termId/standings',
+  authenticate,
+  authorize(ROLES.ADMINISTRATOR, ROLES.COORDINATOR),
+  validate(termIdSchema, 'params'),
+  recordTermStandings,
 );
 
 export default router;

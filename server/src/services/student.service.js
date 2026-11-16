@@ -46,6 +46,9 @@ export const toStudentDetails = (doc) => ({
   advisingReasons: doc.advisingReasons ?? [],
   groupNumber: doc.groupNumber ?? null,
   createdAt: doc.createdAt ?? null,
+  // REQ-118: the probation counter and when its warning email went out.
+  probationStreak: doc.probationStreak ?? 0,
+  probationWarningSentAt: doc.probationWarningSentAt ?? null,
 });
 
 // REQ-009: 404 when the Student is missing or its user is missing or not a student (orphan / staff).

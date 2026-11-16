@@ -25,3 +25,10 @@ export async function updateTerm(termId, payload) {
   const response = await http.patch(`/terms/${encodeURIComponent(termId)}`, payload);
   return response.data.data.term;
 }
+
+// REQ-118: count every advising student's standing for this semester and email the probation warnings that are due.
+// Returns { term, recorded, onProbation, reset, alreadyRecorded, warned: [{ studentId, email }], failed: [...] }.
+export async function recordTermStandings(termId) {
+  const response = await http.post(`/terms/${encodeURIComponent(termId)}/standings`);
+  return response.data.data;
+}

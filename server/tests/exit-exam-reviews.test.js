@@ -7,6 +7,7 @@ import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import GraduationPlan from '../src/models/GraduationPlan.js';
 import { signToken } from '../src/utils/jwt.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyStudent } from '../src/services/notification.service.js';
 import {
   ADVISOR_ID,
   OTHER_ADVISOR_ID,
@@ -41,6 +42,9 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
     findOneAndDelete: vi.fn(),
   },
 }));
+
+// REQ-117: the decision is told to the student; the lookup and message are tested in notify-event.test.js.
+vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn() }));
 
 const BASE = '/api/exit-exam-reviews';
 const COORDINATOR_ID = id(0x911);
@@ -178,6 +182,13 @@ describe('PATCH /api/exit-exam-reviews/:id (REQ-109)', () => {
         note: 'The course cannot be placed.',
       });
       expect(pending.status).toBe('approved');
+      expect(notifyStudent).toHaveBeenCalledWith('exitExam.decided', pending.student, {
+        actor: COORDINATOR_ID,
+        requestId: pending._id,
+        decision: 'approved',
+        courseCode: pending.courseCode,
+        note: 'The course cannot be placed.',
+      });
     });
 
     it('rejects it: the same fields with rejected', async () => {

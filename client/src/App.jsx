@@ -30,7 +30,7 @@ import SwapDestinationsPage from './pages/swapDestinations/SwapDestinationsPage'
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
-import AdvisorManagementPanel from './components/AdvisorManagementPanel';
+import AdvisorManagementPage from './pages/advisors/AdvisorManagementPage';
 import WalletPage from './pages/wallet/WalletPage';
 import { areaRoutes } from './areas';
 
@@ -91,7 +91,7 @@ export default function App() {
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-assignments" element={<ScheduleAssignmentsPage />} />
-            <Route path="/advisor-management" element={<AdvisorManagementPanel />} />
+            <Route path="/advisor-management" element={<AdvisorManagementPage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.COORDINATOR]} />}>
             <Route path="/schedule-templates" element={<ScheduleTemplatesPage />} />

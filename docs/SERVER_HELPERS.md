@@ -22,6 +22,10 @@ await notifyEvent('slotChange.decided', {
 ```
 
 - Events sent to a role (for example `graduationPlan.submitted` goes to every active Coordinator) need no `users`.
+- Every event has an `audience` (the roles it is for, REQ-117). A user in `users` whose role is not in it is skipped, so
+  passing the wrong person never leaks an event to another student type.
+- The request stores a Student id, not a user id? Use `notifyStudent('exitExam.decided', request.student, { actor,
+  requestId, decision, note })`: it looks up that student's user and notifies only them, and never throws.
 - A failure is logged and never undoes your change. An unknown event key throws in tests, so a typo is caught.
 - Need a new event or a different message? Ask the Scrum Master; one catalogue keeps the wording consistent.
 - Test it by mocking the service: `vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }))`, then
