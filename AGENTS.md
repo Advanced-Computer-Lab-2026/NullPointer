@@ -43,7 +43,8 @@ So the rules below are strict.
 9. A page is added in your own area file `src/areas/<area>.jsx` (`routes`, `navItems`, optional `homeWidgets`). Do not edit `App.jsx` or `navItems.js`.
 10. Server errors shown to users use `getErrorMessage()` (`api/http.js`); field errors use `getFieldErrors()` (`utils/formErrors.js`).
 11. Texts: sentence case, plain words, say what happened and what to do next ("Could not save. Check the highlighted fields."). No "Error 400".
-12. Open `/ui-kit` in development to see every component.
+12. Open `/ui-kit` in development to see every component. It is hidden by default: add `VITE_SHOW_UI_KIT=true` to
+    `client/.env.local` and restart `npm run dev`.
 13. Weekly schedules are drawn ONLY by the shared timetable (`WeeklyCalendar`, `WeeklySchedule` or `Timetable` from `src/ui`). Never build another grid of days and slots.
 14. The product is called Wovn. Use `APP_NAME` / `APP_TAGLINE` from `src/ui` instead of typing the name, and never show "University Scheduling System" in the UI.
 
