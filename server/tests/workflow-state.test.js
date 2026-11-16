@@ -12,6 +12,8 @@ vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { findOne: vi.fn(
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 // mandatoryRemoval.rule.js finds no pending mandatory-removal request
 vi.mock('../src/models/MandatoryRemovalRequest.js', () => ({ default: { exists: vi.fn(async () => null) } }));
+// slotChange.rule.js and readyToProcess.rule.js (REQ-006) find no slot-change request
+vi.mock('../src/models/SlotChangeRequest.js', () => ({ default: { exists: vi.fn(async () => null) } }));
 vi.mock('../src/models/Schedule.js', () => ({ default: { exists: vi.fn() } }));
 // REQ-035: swap.rule.js also runs for normal students; with no swap requests it does not apply.
 vi.mock('../src/models/SwapRequest.js', () => ({
