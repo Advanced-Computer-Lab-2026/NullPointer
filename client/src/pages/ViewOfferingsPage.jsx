@@ -25,6 +25,7 @@ import {
   PageHeader,
   SectionCard,
   StatusChip,
+  useDebouncedValue,
   useNotify,
 } from '../ui';
 
@@ -32,6 +33,9 @@ export default function ViewOfferingsPage() {
   const navigate = useNavigate();
   const notify = useNotify();
   const listScrollY = useRef(0);
+  // Each new list or detail request gets a number, so a slower older reply cannot overwrite a newer one.
+  const listRequest = useRef(0);
+  const detailRequest = useRef(0);
   const [termsState, setTermsState] = useState({ loading: true, error: '', terms: [] });
   const [termId, setTermId] = useState('');
   const [listState, setListState] = useState({
@@ -42,6 +46,8 @@ export default function ViewOfferingsPage() {
   });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  // The server searches the whole term, so results are not limited to the page on screen.
+  const debouncedSearch = useDebouncedValue(search.trim());
   const [selectedId, setSelectedId] = useState('');
   const [detailState, setDetailState] = useState({ loading: false, error: '', offering: null });
 
@@ -55,13 +61,18 @@ export default function ViewOfferingsPage() {
   }, []);
   const loadOfferings = useCallback(() => {
     if (!termId) return;
+    const request = ++listRequest.current;
     setListState((current) => ({ ...current, loading: true, error: '' }));
-    listOfferings({ term: termId, page })
-      .then(({ offerings, meta }) => setListState({ loading: false, error: '', offerings, meta }))
-      .catch((error) =>
-        setListState({ loading: false, error: getErrorMessage(error), offerings: [], meta: null }),
-      );
-  }, [page, termId]);
+    listOfferings({ term: termId, page, search: debouncedSearch })
+      .then(({ offerings, meta }) => {
+        if (request === listRequest.current)
+          setListState({ loading: false, error: '', offerings, meta });
+      })
+      .catch((error) => {
+        if (request === listRequest.current)
+          setListState({ loading: false, error: getErrorMessage(error), offerings: [], meta: null });
+      });
+  }, [debouncedSearch, page, termId]);
   useEffect(() => {
     loadTerms();
   }, [loadTerms]);
@@ -70,6 +81,7 @@ export default function ViewOfferingsPage() {
   }, [loadOfferings]);
 
   function selectTerm(event) {
+    listRequest.current += 1;
     setTermId(event.target.value);
     setPage(1);
     setSearch('');
@@ -79,13 +91,19 @@ export default function ViewOfferingsPage() {
     listScrollY.current = window.scrollY;
     setSelectedId(row._id);
     setDetailState({ loading: true, error: '', offering: null });
+    const request = ++detailRequest.current;
     getOffering(row._id)
-      .then((offering) => setDetailState({ loading: false, error: '', offering }))
-      .catch((error) =>
-        setDetailState({ loading: false, error: getErrorMessage(error), offering: null }),
-      );
+      .then((offering) => {
+        if (request === detailRequest.current)
+          setDetailState({ loading: false, error: '', offering });
+      })
+      .catch((error) => {
+        if (request === detailRequest.current)
+          setDetailState({ loading: false, error: getErrorMessage(error), offering: null });
+      });
   }
   function backToList() {
+    detailRequest.current += 1;
     setSelectedId('');
     setDetailState({ loading: false, error: '', offering: null });
     requestAnimationFrame(() => window.scrollTo({ top: listScrollY.current, behavior: 'auto' }));
@@ -167,11 +185,6 @@ export default function ViewOfferingsPage() {
     );
   }
 
-  const visibleOfferings = listState.offerings.filter((offering) =>
-    `${offering.course?.code ?? ''} ${offering.course?.name ?? ''}`
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
-  );
   const columns = [
     {
       key: 'course',
@@ -197,6 +210,24 @@ export default function ViewOfferingsPage() {
           status={row.isPublished ? 'published' : 'draft'}
           label={row.isPublished ? 'Published' : 'Unpublished'}
         />
+      ),
+    },
+    {
+      key: 'open',
+      header: 'Details',
+      align: 'right',
+      // A real button, so keyboard and screen-reader users can open a row too.
+      render: (row) => (
+        <Button
+          size="small"
+          aria-label={`View details for ${row.course?.code ?? 'this offering'}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            selectOffering(row);
+          }}
+        >
+          View
+        </Button>
       ),
     },
   ];
@@ -252,24 +283,27 @@ export default function ViewOfferingsPage() {
             <TextField
               label="Search courses"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
               placeholder="For example, CSEN 102 or Database Systems"
               fullWidth
             />
             <DataTable
               columns={columns}
-              rows={visibleOfferings}
+              rows={listState.offerings}
               loading={listState.loading}
               error={listState.error}
               onRetry={loadOfferings}
-              meta={search ? null : listState.meta}
+              meta={listState.meta}
               onPageChange={setPage}
               onRowClick={selectOffering}
               emptyTitle={
-                search ? 'No matching course offerings' : 'No course offerings in this term'
+                debouncedSearch ? 'No matching course offerings' : 'No course offerings in this term'
               }
               emptyDescription={
-                search
+                debouncedSearch
                   ? 'Try another course code or name.'
                   : 'Create an offering to add its teaching groups.'
               }

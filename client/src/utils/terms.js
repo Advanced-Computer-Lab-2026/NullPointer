@@ -69,6 +69,32 @@ export function toIsoTermDate(dateValue, timeValue) {
   return date.toISOString();
 }
 
+// Returns [{ path, message }] for every broken date-order rule (the server checks the same rules).
+export function termDateIssues(values = {}) {
+  const time = (field) => Date.parse(values[field]);
+  const known = (a, b) => Number.isFinite(time(a)) && Number.isFinite(time(b));
+  const issues = [];
+  if (known('termEnd', 'termStart') && time('termEnd') <= time('termStart')) {
+    issues.push({ path: 'termEnd', message: 'Term end must be after term start.' });
+  }
+  if (known('teachingEnd', 'teachingStart') && time('teachingEnd') <= time('teachingStart')) {
+    issues.push({ path: 'teachingEnd', message: 'Teaching end must be after teaching start.' });
+  }
+  if (known('teachingStart', 'termStart') && time('teachingStart') < time('termStart')) {
+    issues.push({ path: 'teachingStart', message: 'Teaching cannot start before the term starts.' });
+  }
+  if (known('teachingEnd', 'termEnd') && time('teachingEnd') > time('termEnd')) {
+    issues.push({ path: 'teachingEnd', message: 'Teaching cannot end after the term ends.' });
+  }
+  if (known('advisingDeadline', 'teachingEnd') && time('advisingDeadline') > time('teachingEnd')) {
+    issues.push({ path: 'advisingDeadline', message: 'The advising deadline cannot be after teaching ends.' });
+  }
+  if (known('swapDeadline', 'teachingEnd') && time('swapDeadline') > time('teachingEnd')) {
+    issues.push({ path: 'swapDeadline', message: 'The swap deadline cannot be after teaching ends.' });
+  }
+  return issues;
+}
+
 export function validateTermPayload(payload) {
   const errors = {};
   for (const field of TERM_FIELDS) {
@@ -82,6 +108,9 @@ export function validateTermPayload(payload) {
   }
   if (payload.season && !TERM_SEASONS.includes(payload.season)) {
     errors.season = 'Choose Winter, Spring or Summer.';
+  }
+  for (const issue of termDateIssues(payload)) {
+    if (!errors[issue.path]) errors[issue.path] = issue.message;
   }
   return errors;
 }

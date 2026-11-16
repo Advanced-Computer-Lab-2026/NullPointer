@@ -17,23 +17,29 @@ const offering = {
 
 beforeEach(() => { vi.resetAllMocks(); });
 
+// Picks an option from an MUI select through its popup, as a user would.
+function choose(dialog, label, option) {
+  fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: label }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 function fill(dialog) {
-  fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'tutorial' } });
+  choose(dialog, 'Type', 'tutorial');
   fireEvent.change(within(dialog).getByLabelText('Group number'), { target: { value: '4' } });
-  fireEvent.change(within(dialog).getByLabelText('Day'), { target: { value: 'Monday' } });
+  choose(dialog, 'Day', 'Monday');
   fireEvent.change(within(dialog).getByLabelText('Room'), { target: { value: ' C3.201 ' } });
-  fireEvent.change(within(dialog).getByLabelText('Start'), { target: { value: '10:00' } });
-  fireEvent.change(within(dialog).getByLabelText('End'), { target: { value: '11:30' } });
+  fireEvent.change(within(dialog).getByLabelText('Start time'), { target: { value: '10:00' } });
+  fireEvent.change(within(dialog).getByLabelText('End time'), { target: { value: '11:30' } });
   fireEvent.change(within(dialog).getByLabelText('Maximum capacity'), { target: { value: '25' } });
 }
 
 it('sends every field of the new slot, with numbers as numbers and the room trimmed', async () => {
   const onAddSlot = vi.fn().mockResolvedValue(undefined);
   render(<OfferingDetails offering={offering} onAddSlot={onAddSlot} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add slot' }));
-  const dialog = screen.getByRole('dialog', { name: 'Add slot' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add teaching group' });
   fill(dialog);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add group' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(onAddSlot).toHaveBeenCalledWith({
@@ -48,16 +54,16 @@ it('keeps the dialog open with the server\'s reason when the slot is a duplicate
   });
   const onAddSlot = vi.fn().mockRejectedValue(refusal);
   render(<OfferingDetails offering={offering} onAddSlot={onAddSlot} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add slot' }));
-  const dialog = screen.getByRole('dialog', { name: 'Add slot' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add teaching group' });
   fill(dialog);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add group' }));
 
   expect(await within(dialog).findByText('Slots must be distinct')).toBeTruthy();
-  expect(screen.getByRole('dialog', { name: 'Add slot' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Add teaching group' })).toBeTruthy();
 });
 
-it('hides the Add slot button when no handler is given', () => {
+it('hides the Add group button when no handler is given', () => {
   render(<OfferingDetails offering={offering} />);
-  expect(screen.queryByRole('button', { name: 'Add slot' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add group' })).toBeNull();
 });

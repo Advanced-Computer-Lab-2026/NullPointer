@@ -33,6 +33,7 @@ const formatDate = (value) => {
   });
 };
 const describeSlot = (slot) => `${slot.type} group ${slot.groupNumber}`;
+const SLOT_FIELDS = ['type', 'groupNumber', 'day', 'startTime', 'endTime', 'room', 'maxCapacity'];
 
 function Detail({ label, value }) {
   return (
@@ -62,8 +63,8 @@ function OfferingEditDialog({ offering, onSave, onClose }) {
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean);
-    if (!names.length || !groups.length)
-      return setError('Enter at least one instructor and eligible group.');
+    if (!names.length) return setError('Enter at least one instructor.');
+    if (!groups.length) return setError('Add at least one eligible group.');
     setSaving(true);
     setError('');
     try {
@@ -75,8 +76,14 @@ function OfferingEditDialog({ offering, onSave, onClose }) {
     }
   }
   return (
-    <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Edit offering</DialogTitle>
+    <Dialog
+      open
+      onClose={saving ? undefined : onClose}
+      aria-labelledby="edit-offering-title"
+      fullWidth
+      maxWidth="sm"
+    >
+      <DialogTitle id="edit-offering-title">Edit offering</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField
@@ -118,12 +125,13 @@ function OfferingEditDialog({ offering, onSave, onClose }) {
                     ),
                   )
                 }
-                inputProps={{ min: 1, max: 12 }}
+                slotProps={{ htmlInput: { min: 1, max: 12 } }}
                 fullWidth
               />
               <Button
                 type="button"
                 color="error"
+                aria-label={`Remove group ${index + 1}`}
                 onClick={() => setGroups((list) => list.filter((_, i) => i !== index))}
                 disabled={groups.length === 1}
               >
@@ -155,30 +163,41 @@ function OfferingEditDialog({ offering, onSave, onClose }) {
 
 function SlotEditDialog({ slot, onSave, onClose }) {
   const adding = !slot;
-  const [values, setValues] = useState(
-    slot ?? {
-      type: 'lecture',
-      groupNumber: '',
-      day: '',
-      startTime: '',
-      endTime: '',
-      room: '',
-      maxCapacity: '',
-    },
+  const saved = slot ?? {
+    type: SLOT_TYPES[0],
+    groupNumber: '',
+    day: '',
+    startTime: '',
+    endTime: '',
+    room: '',
+    maxCapacity: '',
+  };
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(SLOT_FIELDS.map((field) => [field, String(saved[field] ?? '')])),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (field) => (event) =>
     setValues((current) => ({ ...current, [field]: event.target.value }));
   async function save() {
+    const typed = {
+      ...values,
+      groupNumber: Number(values.groupNumber),
+      maxCapacity: Number(values.maxCapacity),
+      room: values.room.trim(),
+    };
+    // Adding sends every field; editing sends only what changed (the server forbids seat counts).
+    const changes = Object.fromEntries(
+      SLOT_FIELDS.filter((field) => adding || typed[field] !== saved[field]).map((field) => [
+        field,
+        typed[field],
+      ]),
+    );
+    if (!Object.keys(changes).length) return onClose();
     setSaving(true);
     setError('');
     try {
-      await onSave({
-        ...values,
-        groupNumber: Number(values.groupNumber),
-        maxCapacity: Number(values.maxCapacity),
-      });
+      await onSave(changes);
       onClose();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -186,8 +205,14 @@ function SlotEditDialog({ slot, onSave, onClose }) {
     }
   }
   return (
-    <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{adding ? 'Add teaching group' : `Edit ${describeSlot(slot)}`}</DialogTitle>
+    <Dialog
+      open
+      onClose={saving ? undefined : onClose}
+      aria-labelledby="edit-slot-title"
+      fullWidth
+      maxWidth="sm"
+    >
+      <DialogTitle id="edit-slot-title">{adding ? 'Add teaching group' : `Edit ${describeSlot(slot)}`}</DialogTitle>
       <DialogContent>
         <Box
           sx={{ pt: 1, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}
@@ -204,7 +229,7 @@ function SlotEditDialog({ slot, onSave, onClose }) {
             label="Group number"
             value={values.groupNumber}
             onChange={set('groupNumber')}
-            inputProps={{ min: 1 }}
+            slotProps={{ htmlInput: { min: 1 } }}
           />
           <TextField select label="Day" value={values.day} onChange={set('day')}>
             {SLOT_DAYS.map((day) => (
@@ -233,7 +258,10 @@ function SlotEditDialog({ slot, onSave, onClose }) {
             label="Maximum capacity"
             value={values.maxCapacity}
             onChange={set('maxCapacity')}
-            inputProps={{ min: 1 }}
+            helperText={
+              slot?.assignedCount ? `At least ${slot.assignedCount} (students already assigned).` : ''
+            }
+            slotProps={{ htmlInput: { min: Math.max(1, slot?.assignedCount ?? 0) } }}
           />
           {error && <InlineAlert severity="error">{error}</InlineAlert>}
         </Box>
@@ -311,7 +339,7 @@ export default function OfferingDetails({
               variant="outlined"
               onClick={() => setEditing({ kind: 'offering' })}
             >
-              Edit
+              Edit offering
             </Button>
           )}
           {onSetPublication && (
@@ -402,8 +430,13 @@ export default function OfferingDetails({
             </Button>
           )}
         </Stack>
-        <TableContainer sx={{ mt: 2 }}>
-          <Table size="small">
+        <TableContainer
+          sx={{ mt: 2 }}
+          tabIndex={0}
+          role="region"
+          aria-label="Teaching groups and capacities"
+        >
+          <Table size="small" aria-label="Offering teaching groups">
             <TableHead>
               <TableRow>
                 {[
@@ -436,7 +469,11 @@ export default function OfferingDetails({
                   <TableCell>{slot.remainingCapacity}</TableCell>
                   <TableCell>
                     {onUpdateSlot && (
-                      <Button size="small" onClick={() => setEditing({ kind: 'slot', slot })}>
+                      <Button
+                        size="small"
+                        aria-label={`Edit ${describeSlot(slot)}`}
+                        onClick={() => setEditing({ kind: 'slot', slot })}
+                      >
                         Edit
                       </Button>
                     )}
@@ -444,6 +481,7 @@ export default function OfferingDetails({
                       <Button
                         size="small"
                         color="error"
+                        aria-label={`Delete ${describeSlot(slot)}`}
                         onClick={() => {
                           setActionError('');
                           setPending({ kind: 'slot', slot });

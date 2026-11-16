@@ -3,7 +3,6 @@
   "src/components/OfferingDetails.jsx",
   "src/components/RegisteredCoursesTable.jsx",
   "src/components/ScheduleTemplateEditor.jsx",
-  "src/pages/OfferingsPage.jsx",
   "src/pages/academicHistory/HistoryTable.jsx",
   "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
   "src/pages/courses/CoursesPage.jsx",

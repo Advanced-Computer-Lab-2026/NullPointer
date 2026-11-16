@@ -79,6 +79,11 @@ export default function TermsPage() {
     setView('form');
   }
 
+  function openDetails(term) {
+    setSelected(term);
+    setView('details');
+  }
+
   function changeValue(name, value) {
     setValues((current) => ({ ...current, [name]: value }));
     setErrors((current) => ({ ...current, [name]: undefined }));
@@ -138,6 +143,24 @@ export default function TermsPage() {
       key: 'advisingDeadline',
       header: 'Advising deadline',
       render: (term) => formatDateTime(term.advisingDeadline),
+    },
+    {
+      key: 'open',
+      header: 'Details',
+      align: 'right',
+      // A real button, so keyboard and screen-reader users can open a row too.
+      render: (term) => (
+        <Button
+          size="small"
+          aria-label={`View ${labelTerm(term)}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            openDetails(term);
+          }}
+        >
+          View
+        </Button>
+      ),
     },
   ];
 
@@ -313,10 +336,7 @@ export default function TermsPage() {
           loading={listState.loading}
           error={listState.error}
           onRetry={load}
-          onRowClick={(term) => {
-            setSelected(term);
-            setView('details');
-          }}
+          onRowClick={openDetails}
           emptyTitle="No academic terms yet"
           emptyDescription="Create the first term to begin scheduling."
         />
@@ -334,23 +354,22 @@ function DateTimeField({ label, date, time, error, onDate, onTime }) {
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField
           type="date"
-          aria-label={`${label} date`}
           required
           value={date}
           onChange={(event) => onDate(event.target.value)}
           error={!!error}
           helperText={error ?? 'Choose a date.'}
+          slotProps={{ htmlInput: { 'aria-label': `${label} date` } }}
           fullWidth
         />
         <TextField
           type="time"
-          aria-label={`${label} time`}
           required
           value={time}
           onChange={(event) => onTime(event.target.value)}
           error={!!error}
           helperText={error ? 'Correct the date or time.' : '24-hour time.'}
-          inputProps={{ step: 60 }}
+          slotProps={{ htmlInput: { step: 60, 'aria-label': `${label} time` } }}
           fullWidth
         />
       </Stack>

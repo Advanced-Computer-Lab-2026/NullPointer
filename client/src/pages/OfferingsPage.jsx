@@ -18,6 +18,7 @@ import {
   SLOT_TYPES,
 } from '../utils/offerings';
 import {
+  DataTable,
   DetailsList,
   ErrorState,
   FormActions,
@@ -29,6 +30,18 @@ import {
   StatusChip,
   useNotify,
 } from '../ui';
+
+// Server-calculated seats for each group of the offering that was just created.
+const CREATED_SLOT_COLUMNS = [
+  { key: 'type', header: 'Type' },
+  { key: 'groupNumber', header: 'Group' },
+  { key: 'day', header: 'Day' },
+  { key: 'time', header: 'Time', render: (slot) => `${slot.startTime}–${slot.endTime}` },
+  { key: 'room', header: 'Room' },
+  { key: 'maxCapacity', header: 'Capacity', align: 'right' },
+  { key: 'assignedCount', header: 'Assigned', align: 'right' },
+  { key: 'remainingCapacity', header: 'Remaining', align: 'right' },
+];
 
 export default function OfferingsPage() {
   const notify = useNotify();
@@ -144,6 +157,11 @@ export default function OfferingsPage() {
                 },
                 { label: 'Teaching groups', value: saved.slots?.length },
               ]}
+            />
+            <DataTable
+              columns={CREATED_SLOT_COLUMNS}
+              rows={saved.slots ?? []}
+              emptyTitle="No teaching groups"
             />
           </Stack>
         </SectionCard>
@@ -266,7 +284,7 @@ export default function OfferingsPage() {
                       }
                       error={!!errors[`eligibleGroups.${index}.semester`]}
                       helperText={errors[`eligibleGroups.${index}.semester`]}
-                      inputProps={{ min: 1, max: 12, step: 1 }}
+                      slotProps={{ htmlInput: { min: 1, max: 12, step: 1 } }}
                       fullWidth
                     />
                   </Stack>
@@ -327,6 +345,7 @@ function RowList({ rows, label, canRemove, onAdd, onRemove, render }) {
           {render(row, index)}
           <Button
             type="button"
+            aria-label={`Remove ${label.toLowerCase()} ${index + 1}`}
             startIcon={<DeleteOutlinedIcon />}
             onClick={() => onRemove(row.key)}
             disabled={!canRemove}
@@ -355,6 +374,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
       actions={
         <Button
           type="button"
+          aria-label={`Remove group ${index + 1}`}
           startIcon={<DeleteOutlinedIcon />}
           onClick={onRemove}
           disabled={!canRemove}
@@ -389,7 +409,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
             onChange={(event) => onChange('groupNumber', event.target.value)}
             error={!!errors[field('groupNumber')]}
             helperText={errors[field('groupNumber')]}
-            inputProps={{ min: 1, step: 1 }}
+            slotProps={{ htmlInput: { min: 1, step: 1 } }}
             fullWidth
           />
           <TextField
@@ -418,7 +438,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
             onChange={(event) => onChange('startTime', event.target.value)}
             error={!!errors[field('startTime')]}
             helperText={errors[field('startTime')] ?? '24-hour time.'}
-            inputProps={{ inputMode: 'numeric', maxLength: 5 }}
+            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }}
             fullWidth
           />
           <TextField
@@ -429,7 +449,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
             onChange={(event) => onChange('endTime', event.target.value)}
             error={!!errors[field('endTime')]}
             helperText={errors[field('endTime')]}
-            inputProps={{ inputMode: 'numeric', maxLength: 5 }}
+            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }}
             fullWidth
           />
           <TextField
@@ -449,7 +469,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
             onChange={(event) => onChange('maxCapacity', event.target.value)}
             error={!!errors[field('maxCapacity')]}
             helperText={errors[field('maxCapacity')]}
-            inputProps={{ min: 1, step: 1 }}
+            slotProps={{ htmlInput: { min: 1, step: 1 } }}
             fullWidth
           />
         </Stack>
