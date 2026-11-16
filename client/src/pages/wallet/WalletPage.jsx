@@ -1,102 +1,146 @@
-import { useEffect, useState } from 'react';
-import {
-  Alert,
-  CircularProgress,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
-import dayjs from 'dayjs';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Box, Button } from '@mui/material';
+import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
+import CallReceivedOutlinedIcon from '@mui/icons-material/CallReceivedOutlined';
+import CallMadeOutlinedIcon from '@mui/icons-material/CallMadeOutlined';
 import { getMyWallet } from '../../api/wallets';
-import { getErrorMessage } from '../../api/http';
+import {
+  DataTable,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatCard,
+} from '../../ui';
+import useRemoteData from '../extraHours/useRemoteData';
+import { formatDateTime, formatMoney } from '../myExtraHours/format';
 
-const formatMoney = (value) => `${value.toLocaleString('en-US')} EGP`;
+const PAGE_SIZE = 10;
 
-// REQ-089: the advising student's wallet balance and transaction history (refund credits, payment debits).
+// Where a transaction's related record opens: a payment or refund opens its receipt (REQ-094), a request its
+// settlement page (REQ-090).
+const RELATED = {
+  FinancialRecord: { label: 'View payment', path: (id) => `/extra-hours-payments/${id}` },
+  ExtraHoursRequest: { label: 'View request', path: (id) => `/extra-hours-settlement/${id}` },
+};
+
+const sumOf = (transactions, type) =>
+  transactions
+    .filter((t) => t.type === type)
+    .reduce((total, t) => total + Number(t.amount || 0), 0);
+
+// REQ-089 (recipe 4.5 dashboard + 4.1 list): the advising student's wallet balance and its history of refund credits
+// and payment debits, each with the amount, the date, the related request or payment and the resulting balance.
 export default function WalletPage() {
-  const [wallet, setWallet] = useState(null); // { balance, transactions } once loaded
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const navigate = useNavigate();
+  const [page, setPage] = useState(1);
+  const { data: wallet, loading, error, reload } = useRemoteData(getMyWallet, 'wallet');
 
-  useEffect(() => {
-    let active = true;
-    getMyWallet()
-      .then((data) => active && setWallet(data))
-      .catch((e) => active && setError(getErrorMessage(e)))
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, []);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (!wallet) return <LoadingState />;
+
+  const transactions = wallet.transactions ?? [];
+  const pages = Math.ceil(transactions.length / PAGE_SIZE);
+  const current = Math.min(page, Math.max(pages, 1));
+  const rows = transactions.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const columns = [
+    { key: 'createdAt', header: 'Date', render: (t) => formatDateTime(t.createdAt) },
+    {
+      key: 'type',
+      header: 'Type',
+      render: (t) => (t.type === 'credit' ? 'Refund (credit)' : 'Payment (debit)'),
+    },
+    { key: 'description', header: 'Description', render: (t) => t.description || '-' },
+    {
+      key: 'related',
+      header: 'Related request or payment',
+      render: (t) => {
+        const related = RELATED[t.related?.kind];
+        if (!related || !t.related?.id) return '-';
+        return (
+          <Button size="small" onClick={() => navigate(related.path(t.related.id))}>
+            {related.label}
+          </Button>
+        );
+      },
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      render: (t) => (
+        <Box
+          component="span"
+          sx={{ color: t.type === 'credit' ? 'success.main' : 'error.main', fontWeight: 600 }}
+        >
+          {t.type === 'credit' ? '+' : '-'}
+          {formatMoney(t.amount)}
+        </Box>
+      ),
+    },
+    {
+      key: 'balanceAfter',
+      header: 'Resulting balance',
+      align: 'right',
+      render: (t) => formatMoney(t.balanceAfter),
+    },
+  ];
 
   return (
-    <>
-      <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
-        My Wallet
-      </Typography>
+    <PageContainer>
+      <PageHeader
+        title="My wallet"
+        description="Your wallet balance and every refund credit and payment debit, newest first."
+      />
 
-      {loading && <CircularProgress sx={{ display: 'block', my: 2 }} />}
-      {error && <Alert severity="error">{error}</Alert>}
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
+        }}
+      >
+        <StatCard
+          label="Current balance"
+          value={formatMoney(wallet.balance)}
+          hint="Available to pay approved extra hours"
+          icon={AccountBalanceWalletOutlinedIcon}
+          tone="primary"
+        />
+        <StatCard
+          label="Refunded to you"
+          value={formatMoney(sumOf(transactions, 'credit'))}
+          hint="All refund credits"
+          icon={CallReceivedOutlinedIcon}
+          tone="success"
+        />
+        <StatCard
+          label="Paid from wallet"
+          value={formatMoney(sumOf(transactions, 'debit'))}
+          hint="All payment debits"
+          icon={CallMadeOutlinedIcon}
+          tone="secondary"
+        />
+      </Box>
 
-      {wallet && (
-        <>
-          <Paper sx={{ p: 3, mb: 3, maxWidth: 360 }}>
-            <Typography variant="body2" color="text.secondary">
-              Current balance
-            </Typography>
-            <Typography variant="h4" component="p">
-              {formatMoney(wallet.balance)}
-            </Typography>
-          </Paper>
-
-          <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-            Transaction history
-          </Typography>
-
-          {wallet.transactions.length === 0 ? (
-            <Alert severity="info">You have no wallet transactions yet.</Alert>
-          ) : (
-            <TableContainer component={Paper}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Date</TableCell>
-                    <TableCell>Type</TableCell>
-                    <TableCell>Related request or payment</TableCell>
-                    <TableCell align="right">Amount</TableCell>
-                    <TableCell align="right">Resulting balance</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {wallet.transactions.map((t) => {
-                    const isCredit = t.type === 'credit';
-                    return (
-                      <TableRow key={t._id}>
-                        <TableCell>{dayjs(t.createdAt).format('YYYY-MM-DD HH:mm')}</TableCell>
-                        <TableCell>{isCredit ? 'Refund (credit)' : 'Payment (debit)'}</TableCell>
-                        <TableCell>{t.description}</TableCell>
-                        <TableCell
-                          align="right"
-                          sx={{ color: isCredit ? 'success.main' : 'error.main', fontWeight: 600 }}
-                        >
-                          {isCredit ? '+' : '-'}
-                          {formatMoney(t.amount)}
-                        </TableCell>
-                        <TableCell align="right">{formatMoney(t.balanceAfter)}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </>
-      )}
-    </>
+      <SectionCard
+        title="Transaction history"
+        description="Refund credits and payment debits, with the balance after each one."
+        flush
+      >
+        <DataTable
+          columns={columns}
+          rows={rows}
+          loading={loading && !transactions.length}
+          meta={pages > 1 ? { page: current, pages, total: transactions.length } : undefined}
+          onPageChange={setPage}
+          emptyTitle="No wallet transactions yet"
+          emptyDescription="Refunds you receive and payments you make from your wallet appear here."
+        />
+      </SectionCard>
+    </PageContainer>
   );
 }
