@@ -11,6 +11,8 @@ const clip = (value, max) => String(value ?? '').slice(0, max);
 
 // Who gets the event: the users named in payload.users, or every active user with the event's role.
 // The person who did the action (payload.actor) is never notified about their own action.
+// REQ-117: a named user whose role is not in the event's audience is skipped ("only events relevant to the student's
+// type"), so for example a swap event never reaches an advising student even if a caller passes one by mistake.
 async function resolveRecipients(event, payload) {
   let ids;
   if (event.recipients === USERS) {
@@ -21,13 +23,19 @@ async function resolveRecipients(event, payload) {
   }
   const skip = payload.actor ? String(payload.actor?._id ?? payload.actor) : null;
   const seen = new Set();
-  return ids.filter((id) => {
+  const unique = ids.filter((id) => {
     if (!id) return false;
     const key = String(id);
     if (key === skip || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+  if (event.recipients !== USERS || unique.length === 0) return unique;
+  const allowed = await User.find({ _id: { $in: unique }, role: { $in: event.audience } })
+    .select('_id')
+    .lean();
+  const allowedIds = new Set(allowed.map((user) => String(user._id)));
+  return unique.filter((id) => allowedIds.has(String(id)));
 }
 
 // REQ-117, 119, 120 and every Sprint 2 feature: call this AFTER your change is saved (never inside runInTransaction).
