@@ -711,13 +711,12 @@ describe('REQ-21 - delete dialog', () => {
       expect(screen.queryByText('Academic records')).toBeNull();
     });
 
-    it('46. removes the question, offers Close, and Delete no longer does anything', async () => {
+    it('46. removes the question and the Delete button, and offers only Close', async () => {
       await openBlocked();
       expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
       expect(screen.queryByText(/This cannot be undone/)).toBeNull();
-      expect(deleteCourse).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
       expect(deleteCourse).toHaveBeenCalledTimes(1);
     });
 

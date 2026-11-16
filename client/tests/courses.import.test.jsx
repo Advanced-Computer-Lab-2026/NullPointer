@@ -82,10 +82,11 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       expect(importCourses).not.toHaveBeenCalled();
     });
 
-    it('3. tells the administrator to use the template instead of listing the columns', () => {
+    it('3. explains the columns and the cell format, and points to the template', () => {
       renderDialog();
+      expect(screen.getByText(/Required columns:/)).toBeTruthy();
+      expect(screen.getByText(/if any row is invalid, nothing is imported/)).toBeTruthy();
       expect(screen.getByText(/Not sure how to write the file\?/)).toBeTruthy();
-      expect(screen.queryByText(/Required columns:/)).toBeNull();
     });
 
     it('4. the template link points to the template file', () => {
@@ -180,7 +181,7 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       fireEvent.click(importButton());
       await waitFor(() => expect(screen.queryByText('Import courses from a CSV file')).toBeNull());
       await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('Import request completed.')).toBeTruthy();
+      expect(await screen.findByText('Imported 3 courses (2 new, 1 updated).')).toBeTruthy();
     });
 
     it('13b. after an import the table stays on the page it was on', async () => {

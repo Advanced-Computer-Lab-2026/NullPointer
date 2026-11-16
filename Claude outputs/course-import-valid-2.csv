@@ -1,6 +1,0 @@
-code,name,creditHours,lectureHours,tutorialHours,labHours,type,majors,recommendedSemesters,offeringSeasons,prerequisites
-IMPT 110,Import Check Basics,5,2,1,2,core,CSEN|DMET,CSEN:1|DMET:1,Winter|Spring,
-IMPT 210,Import Check Systems,6,3,1,2,core,CSEN|DMET,CSEN:3|DMET:3,Winter|Spring|Summer,IMPT 110
-IMPT 310,Import Check Advanced Topics,4,2,0,2,elective,CSEN,CSEN:6,Spring,IMPT 210
-IMPT 410,Import Check Ethics,2,2,0,0,huma,DMET,DMET:4,Winter|Summer,
-IMPT 510,Import Check Project Lab,3,1,0,2,elective,CSEN|DMET,CSEN:8|DMET:7,Summer,IMPT 110|IMPT 210

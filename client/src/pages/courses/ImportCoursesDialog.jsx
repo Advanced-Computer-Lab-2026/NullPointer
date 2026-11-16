@@ -5,7 +5,7 @@ import { importCourses } from '../../api/courses';
 import { getErrorMessage } from '../../api/http';
 import { DataTable, FormDialog, InlineAlert, useNotify } from '../../ui';
 
-// The rows the server refuses, one line each (the table is named "Import errors" for screen readers).
+// The rows the server refuses, one line each (the table is captioned "Import errors").
 const ERROR_COLUMNS = [
   { key: 'path', header: 'Row / field' },
   { key: 'message', header: 'Message' },
@@ -52,7 +52,9 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
     setLoading(true);
     try {
       const result = await importCourses(file);
-      notify.success('Import request completed.');
+      notify.success(
+        `Imported ${result.total} ${result.total === 1 ? 'course' : 'courses'} (${result.created} new, ${result.updated} updated).`,
+      );
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;
@@ -79,12 +81,25 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
       onSubmit={handleImport}
       maxWidth="md"
     >
-      <Typography variant="body2">
-        Not sure how to write the file? Use the template:{' '}
-        <Link href={TEMPLATE_URL} download>
-          Download template
-        </Link>
-      </Typography>
+      <Box>
+        <Typography variant="body2">
+          <strong>Required columns:</strong> code, name, creditHours, type, majors,
+          recommendedSemesters, offeringSeasons, prerequisites. <strong>Optional columns:</strong>{' '}
+          lectureHours, tutorialHours, labHours.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          Separate several values in one cell with &quot;|&quot;, for example majors{' '}
+          <em>CSEN|DMET</em>. Write recommended semesters as MAJOR:number, for example{' '}
+          <em>CSEN:1|DMET:2</em>. The prerequisites column must exist, but its cells may be empty.
+          Every row must be complete: if any row is invalid, nothing is imported.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          Not sure how to write the file? Start from the template:{' '}
+          <Link href={TEMPLATE_URL} download>
+            Download template
+          </Link>
+        </Typography>
+      </Box>
 
       <Box>
         <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
@@ -126,8 +141,8 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
           dense
           caption="Import errors"
           columns={ERROR_COLUMNS}
-          rows={error.details}
-          getRowId={(detail) => `${detail.path}-${detail.message}`}
+          rows={error.details.map((detail, index) => ({ ...detail, rowId: index }))}
+          getRowId={(detail) => detail.rowId}
         />
       )}
     </FormDialog>

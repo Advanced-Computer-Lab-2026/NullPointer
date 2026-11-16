@@ -19,7 +19,7 @@ function ChipList({ items }) {
 }
 
 // REQ-19: every field of one course. onEdit(id) opens the edit form (REQ-20), onDelete(course) the delete dialog (REQ-21).
-// It is a read-only view: the main button is Edit, Cancel closes it, Delete sits under the fields.
+// It is a read-only view: the main button is Edit, Close closes it, Delete sits at the far left of the same row.
 export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelete }) {
   const [course, setCourse] = useState(null);
   const [error, setError] = useState('');
@@ -76,6 +76,14 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
       open
       title={course ? `${course.code} - ${course.name}` : 'Course details'}
       submitLabel="Edit"
+      cancelLabel="Close"
+      startAction={
+        course && (
+          <Button color="error" onClick={() => onDelete(course)}>
+            Delete
+          </Button>
+        )
+      }
       error={error}
       onClose={onClose}
       onSubmit={() => {
@@ -83,21 +91,7 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
       }}
     >
       {!course && !error && <LoadingState />}
-      {course && (
-        <>
-          <DetailsList items={items} columns={1} />
-          {/* FormDialog has no slot for a third button, so Delete is lifted onto the Cancel / Edit row (16px = the row's top padding). */}
-          <Box sx={{ position: 'relative', height: 0 }}>
-            <Button
-              color="error"
-              onClick={() => onDelete(course)}
-              sx={{ position: 'absolute', top: 16, left: 0 }}
-            >
-              Delete
-            </Button>
-          </Box>
-        </>
-      )}
+      {course && <DetailsList items={items} columns={1} />}
     </FormDialog>
   );
 }

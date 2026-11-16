@@ -159,7 +159,7 @@ export default function CoursesPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
-        title="Course Catalogue"
+        title="Course catalogue"
         description="Add, edit or delete a course, or import many from a CSV file."
         actions={
           <>

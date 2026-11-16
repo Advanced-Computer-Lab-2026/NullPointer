@@ -13,7 +13,7 @@ const USES = [
 
 // REQ-21: asks for confirmation, then deletes the course. onDeleted(result) gets { _id, code, name }.
 // A course that is in use cannot be deleted: the server answers 409, this dialog shows the message as an error with the
-// list of what uses the course, and the Delete button then does nothing (the other button reads Close).
+// list of what uses the course, and only a Close button is left.
 export default function CourseDeleteDialog({ open, course, onClose, onDeleted }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +95,8 @@ export default function CourseDeleteDialog({ open, course, onClose, onDeleted })
       description={description}
       confirmLabel="Delete"
       cancelLabel={uses ? 'Close' : 'Cancel'}
-      tone={uses ? 'inherit' : 'error'}
+      tone="error"
+      hideConfirm={Boolean(uses)}
       loading={deleting}
       onConfirm={handleDelete}
       onClose={handleClose}
