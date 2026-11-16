@@ -34,6 +34,7 @@ import {
 import { evalCourses, validateEvalCourses } from './curriculum.js';
 import { buildTimetable } from './timetable.js';
 import { recordsFor, summarize } from './records.js';
+import { startingProbationCounter } from '../probationStart.js';
 import {
   administrator,
   advisingStudents,
@@ -194,7 +195,12 @@ async function academicHistory() {
         course: ctx.courses.get(r.courseCode)._id,
       })),
     );
-    await Student.updateOne({ _id: studentOf(s.email)._id }, { $set: summarize(s, rows) });
+    // REQ-118: the probation counter follows the standing the records give (see seeds/probationStart.js).
+    const summary = summarize(s, rows);
+    await Student.updateOne(
+      { _id: studentOf(s.email)._id },
+      { $set: { ...summary, ...startingProbationCounter({ ...s, ...summary }) } },
+    );
     total += rows.length;
   }
   return `${total} academic records`;

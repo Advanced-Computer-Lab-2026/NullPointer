@@ -224,6 +224,8 @@ export const advisingStudents = [
     major: 'DMET',
     currentSemester: 3,
     active: true,
+    // REQ-118: on probation last semester, in good standing now, so recording the standings resets his counter.
+    probationLastSemester: true,
     advisor: 2,
     profile: 'average',
     events: { 'ENGD 301': 'unattended', 'CSEN 202': 'first_makeup' },
