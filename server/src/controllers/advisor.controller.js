@@ -6,6 +6,7 @@ import { STAFF_EMAIL_DOMAIN, ROLES } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../utils/sendEmail.js';
+import { notifyEvent } from '../services/notification.service.js';
 
 export const getAdvisorDropdownData = asyncHandler(async (req, res) => {
   const studentUsers = await User.find({
@@ -161,6 +162,13 @@ export const assignAdvisor = asyncHandler(async (req, res) => {
   });
   student.advisor = advisorUser._id;
   await student.save();
+
+  // REQ-119: the advisor the student is assigned to now is told, after the assignment is saved.
+  await notifyEvent('advisor.studentAssigned', {
+    users: [advisorUser._id],
+    actor: req.user._id,
+    studentName: studentUser.fullName,
+  });
 
   res.json({ success: true, message: `Advisor ${advisorUser.fullName} assigned successfully`, student });
 });
