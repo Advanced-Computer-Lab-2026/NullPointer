@@ -2,9 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
 import { getMyGraduationPlan } from '../../api/myGraduationPlan';
-import { DetailsList, EmptyState, ErrorState, LoadingState, PageContainer, PageHeader, SectionCard } from '../../ui';
+import {
+  DataTable,
+  DetailsList,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+} from '../../ui';
 
 const date = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
+
+const termColumns = [
+  { key: 'term', header: 'Term', render: (term) => `${term.season} semester ${term.semester}` },
+  { key: 'courses', header: 'Courses', render: (term) => term.courseCodes.join(', ') || 'No courses' },
+  { key: 'creditHours', header: 'Credit hours', align: 'right', render: (term) => `${term.creditHours} hours` },
+];
 
 export default function MyGraduationPlanPage() {
   const [state, setState] = useState({ plan: null, loading: true, error: '' });
@@ -41,6 +57,7 @@ export default function MyGraduationPlanPage() {
           <SectionCard title="Plan">
             <DetailsList
               items={[
+                { label: 'Status', value: <StatusChip status="accepted" /> },
                 { label: 'Advisor', value: plan.advisor ?? '—' },
                 { label: 'Submitted on', value: date(plan.submittedAt) },
                 { label: 'Accepted on', value: date(plan.acceptedAt) },
@@ -50,18 +67,14 @@ export default function MyGraduationPlanPage() {
               ]}
             />
           </SectionCard>
-          <SectionCard title="Planned terms">
-            {plan.terms.length === 0
-              ? 'No terms in this plan.'
-              : plan.terms.map((term) => (
-                  <DetailsList
-                    key={term.order}
-                    items={[
-                      { label: `${term.season} semester ${term.semester}`, value: term.courseCodes.join(', ') || 'No courses' },
-                      { label: 'Credit hours', value: `${term.creditHours} hours` },
-                    ]}
-                  />
-                ))}
+          <SectionCard title="Planned terms" flush>
+            <DataTable
+              columns={termColumns}
+              rows={plan.terms}
+              getRowId={(term) => term.order}
+              emptyTitle="No terms in this plan"
+              emptyDescription="Your advisor did not place any course in a term. Ask them if this looks wrong."
+            />
           </SectionCard>
         </>
       )}

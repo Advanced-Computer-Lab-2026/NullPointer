@@ -790,7 +790,6 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /api/my-graduation-plan`| the advising student’s own accepted graduation plan (plan: `null` until the Coordinator accepts one). |
 | `GET /api/my-exit-exam-requests?status&page&limit` | Lists the logged-in advising student's own exit-exam requests, optionally filtered by `status`, paginated (`page`, `limit`). Advising students only; own requests only. |
 | `GET /api/my-exit-exam-requests/:id` | Returns one exit-exam request belonging to the logged-in advising student (including status and decision history). Advising students only; own requests only (`404` for others). |
 
@@ -803,6 +802,26 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 | `client/src/api/myExitExam.js` | API calls for listing and viewing the student's exit-exam requests. |
 | `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
 | `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
+
+## Student's accepted graduation plan (REQ-114)
+
+Owner: Abdulrahman Mohamed. An advising student views their own graduation plan once the Coordinator has accepted it (REQ-113). A draft or a submitted plan is never returned. Advising students only (`401` without login, `403` for any other role). Read-only. Sidebar: **My graduation plan** (group Students).
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/my-graduation-plan` | `{ success, data: { plan } }`: the logged-in advising student's accepted plan (advisor, submitted and accepted dates, the Coordinator who accepted it and their note, the exit-exam course if any, and the terms in order with courses and hours). `plan` is `null` until the Coordinator accepts one. The history and other internal fields are not sent. |
+
+How to test: from the `server` folder, `node seeds/20-graduationReview-demo.seed.js`, then log in as `hossam.ezz@student.guc.edu.eg` (accepted plan). `laila.sami@student.guc.edu.eg` (submitted) and `nour.fathy@student.guc.edu.eg` (draft) see the empty state.
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/my-graduation-plan.routes.js` | Mounted at `/api/my-graduation-plan`, with authentication and the advising-student role check. |
+| `server/src/controllers/myGraduationPlan.controller.js` | Calls the service and sends `{ success: true, data: { plan } }`. |
+| `server/src/services/myGraduationPlan.service.js` | Finds the student's accepted plan and shapes what the student sees (`presentMyPlan`). |
+| `client/src/api/myGraduationPlan.js` | The API call. |
+| `client/src/areas/myGraduationPlan.jsx` | Route `/my-graduation-plan` and the sidebar link for advising students. |
+| `client/src/pages/myGraduationPlan/` | `MyGraduationPlanPage.jsx`: the plan details and its terms. |
+| `server/tests/my-graduation-plan.test.js`, `client/tests/myGraduationPlan.test.jsx` | Tests. |
 
 ## Financial records (REQ-098, REQ-099, REQ-100)
 
@@ -868,6 +887,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
 | Graduation lists | 110, 111, 112 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`) | `graduationReview.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/` |
+| Student's accepted graduation plan | 114 | Abdulrahman Mohamed | `my-graduation-plan.routes.js` (`/api/my-graduation-plan`) | `myGraduationPlan.controller.js`, `myGraduationPlan.service.js` | `api/myGraduationPlan.js`, `areas/myGraduationPlan.jsx`, `pages/myGraduationPlan/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |

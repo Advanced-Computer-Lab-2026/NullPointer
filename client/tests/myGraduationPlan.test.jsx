@@ -31,16 +31,38 @@ const renderPage = () =>
 beforeEach(() => vi.clearAllMocks());
 
 describe('MyGraduationPlanPage', () => {
-  it('shows the accepted plan with its terms, dates and the Coordinator’s note', async () => {
+  it('shows the loading state while the plan loads', () => {
+    getMyGraduationPlan.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
+  });
+
+  it('shows the accepted plan with its status, dates and the Coordinator’s note', async () => {
     getMyGraduationPlan.mockResolvedValue(plan);
     renderPage();
     expect(await screen.findByText('Dr Omar')).toBeTruthy();
+    expect(screen.getByText('Accepted')).toBeTruthy();
     expect(screen.getByText('Karim Coordinator')).toBeTruthy();
     expect(screen.getByText('10 Nov 2026')).toBeTruthy();
     expect(screen.getByText('Looks complete')).toBeTruthy();
     expect(screen.getByText('CSEN 604')).toBeTruthy();
+  });
+
+  it('shows the planned terms as a table with their courses and hours', async () => {
+    getMyGraduationPlan.mockResolvedValue(plan);
+    renderPage();
+    expect(await screen.findByRole('columnheader', { name: 'Term' })).toBeTruthy();
+    expect(screen.getByText('Spring semester 10')).toBeTruthy();
     expect(screen.getByText('CSEN 1001, CSEN 1002')).toBeTruthy();
+    expect(screen.getByText('8 hours')).toBeTruthy();
+    expect(screen.getByText('Summer semester 10')).toBeTruthy();
     expect(screen.getByText('CSEN 1003')).toBeTruthy();
+  });
+
+  it('shows an empty state when the plan has no terms', async () => {
+    getMyGraduationPlan.mockResolvedValue({ ...plan, terms: [] });
+    renderPage();
+    expect(await screen.findByText('No terms in this plan')).toBeTruthy();
   });
 
   it('shows the empty state while no plan is accepted', async () => {
