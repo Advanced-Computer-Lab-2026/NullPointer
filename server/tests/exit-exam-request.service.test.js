@@ -4,6 +4,7 @@ import AcademicRecord from '../src/models/AcademicRecord.js';
 import Course from '../src/models/Course.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import {
   ALREADY_APPROVED,
   ALREADY_PENDING,
@@ -30,6 +31,7 @@ vi.mock('../src/models/Course.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn() },
 }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 
 const advisor = { _id: ADVISOR_ID, role: ROLES.ADVISOR };
 const body = { studentId: STUDENT_NUMBER, courseCode: 'CSEN 803', reason: 'Failed once.' };
@@ -57,6 +59,23 @@ describe('createExitExamRequest', () => {
     });
     expect(created.history).toHaveLength(1);
     expect(created.history[0]).toMatchObject({ status: 'pending', by: ADVISOR_ID });
+  });
+
+  it('tells the Coordinators that a request waits for a decision (REQ-120)', async () => {
+    await createExitExamRequest({ ...advisor, fullName: 'Hana Adel' }, body);
+
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    expect(notifyEvent).toHaveBeenCalledWith('exitExam.requested', {
+      actor: ADVISOR_ID,
+      requestId: EXIT_EXAM_ID,
+      advisorName: 'Hana Adel',
+      courseCode: 'CSEN 803',
+    });
+  });
+
+  it('does not notify when the request is refused', async () => {
+    await expect(createExitExamRequest({ ...advisor, role: ROLES.COORDINATOR }, body)).rejects.toBeTruthy();
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 
   it('saves the code as the catalogue writes it, whatever the case it was sent in', async () => {

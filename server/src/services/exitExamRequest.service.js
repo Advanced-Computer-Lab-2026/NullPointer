@@ -5,6 +5,7 @@ import { EXIT_EXAM_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
 import { exitExamCovers } from './graduationPlanRules.js';
 import { findApprovedExitExam } from './graduationPlan.service.js';
+import { notifyEvent } from './notification.service.js';
 
 // REQ-108: an advisor requests an exit exam for ONE failed remaining course of an advising student. Any advisor may ask
 // for any advising student, like creating a graduation plan (REQ-103), so the student's assigned advisor is not checked.
@@ -42,8 +43,7 @@ export async function createExitExamRequest(viewer, { studentId, courseCode, rea
   }).lean();
   if (pending) throw ApiError.conflict(ALREADY_PENDING);
 
-  // REQ-120: Eslam calls notifyEvent("exitExam.requested") here
-  return ExitExamRequest.create({
+  const request = await ExitExamRequest.create({
     student: student._id,
     advisor: viewer._id,
     courseCode: course.code,
@@ -51,4 +51,14 @@ export async function createExitExamRequest(viewer, { studentId, courseCode, rea
     status: EXIT_EXAM_STATUS.PENDING,
     history: [{ status: EXIT_EXAM_STATUS.PENDING, by: viewer._id, at: new Date() }],
   });
+
+  // REQ-120: the Coordinators hear that a request waits for them. notifyEvent never throws, so the saved request
+  // is returned whatever happens to the notification.
+  await notifyEvent('exitExam.requested', {
+    actor: viewer._id,
+    requestId: request._id,
+    advisorName: viewer.fullName,
+    courseCode: course.code,
+  });
+  return request;
 }

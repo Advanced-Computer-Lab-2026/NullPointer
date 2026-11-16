@@ -3,6 +3,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { GRADUATION_PLAN_STATUS, ROLES } from '../config/constants.js';
 import { findViewableStudent, getAcademicHistory } from './academicHistory.service.js';
 import { checkPlanTerms } from './graduationPlanRules.js';
+import { notifyEvent } from './notification.service.js';
 import {
   ALREADY_SUBMITTED,
   NOT_A_DRAFT,
@@ -17,7 +18,16 @@ const DUPLICATE_KEY = 11000; // MongoDB's error code when a unique index refuses
 // with every REQ-103 rule (every remaining course placed, seasons, prerequisite order, credit-hour limits, no
 // duplicates). If this advisor has a draft for the student, it becomes the submitted plan with the sent terms; if not,
 // the submitted plan is created directly. Nothing is created or changed when the check fails.
-// No notification is sent here: telling the Coordinator is REQ-120.
+
+// REQ-120: the Coordinators hear that a plan waits for their decision. notifyEvent never throws, so a failed
+// notification cannot undo or hide the submitted plan.
+const tellCoordinators = (viewer, student, plan) =>
+  notifyEvent('graduationPlan.submitted', {
+    actor: viewer._id,
+    requestId: plan._id,
+    advisorName: viewer.fullName,
+    studentName: student.user?.fullName,
+  });
 
 // `terms` = [{ season, semester, courseCodes }]: the full choice on the advisor's screen, never only the changes.
 export async function submitGraduationPlan(
@@ -100,10 +110,11 @@ export async function submitGraduationPlan(
         { new: true, runValidators: true },
       );
       if (!submitted) throw ApiError.conflict(NOT_A_DRAFT);
+      await tellCoordinators(viewer, student, submitted);
       return submitted;
     }
 
-    return await GraduationPlan.create({
+    const created = await GraduationPlan.create({
       student: student._id,
       advisor: viewer._id,
       status: GRADUATION_PLAN_STATUS.SUBMITTED,
@@ -112,6 +123,8 @@ export async function submitGraduationPlan(
       exitExamRequest,
       history: [historyEntry],
     });
+    await tellCoordinators(viewer, student, created);
+    return created;
   } catch (error) {
     // Two submits at the same moment both passed the check above: the unique index on submitted plans refuses the
     // second one.

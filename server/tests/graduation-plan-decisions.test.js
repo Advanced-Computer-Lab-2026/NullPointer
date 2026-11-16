@@ -63,7 +63,8 @@ vi.mock('../src/models/ExitExamRequest.js', () => ({
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
 
 // REQ-117: the decision is told to the student; the lookup and message are tested in notify-event.test.js.
-vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn() }));
+// notifyEvent: REQ-120, the Coordinators hear about a (re)submitted plan
+vi.mock('../src/services/notification.service.js', () => ({ notifyStudent: vi.fn(), notifyEvent: vi.fn() }));
 
 const BASE = '/api/graduation-plan-decisions';
 const COORDINATOR_ID = id(0x911);

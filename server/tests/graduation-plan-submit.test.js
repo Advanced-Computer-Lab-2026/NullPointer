@@ -8,6 +8,7 @@ import AcademicRecord from '../src/models/AcademicRecord.js';
 import Course from '../src/models/Course.js';
 import Term from '../src/models/Term.js';
 import GraduationPlan from '../src/models/GraduationPlan.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import ExitExamRequest from '../src/models/ExitExamRequest.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import { signToken } from '../src/utils/jwt.js';
@@ -54,6 +55,7 @@ vi.mock('../src/models/GraduationPlan.js', () => ({
 }));
 vi.mock('../src/models/ExitExamRequest.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({ default: { find: vi.fn() } }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 
 const BASE = '/api/graduation-plan-submits';
 
@@ -135,6 +137,12 @@ describe('POST /api/graduation-plan-submits (REQ-107)', () => {
         by: ADVISOR_ID,
         note: 'Plan submitted',
       });
+      // REQ-120: the Coordinators hear about the submitted plan
+      expect(notifyEvent).toHaveBeenCalledTimes(1);
+      expect(notifyEvent).toHaveBeenCalledWith(
+        'graduationPlan.submitted',
+        expect.objectContaining({ actor: ADVISOR_ID, requestId: PLAN_ID }),
+      );
     });
 
     it('makes the plan read-only: update and delete refuse a submitted plan', async () => {
@@ -179,6 +187,10 @@ describe('POST /api/graduation-plan-submits (REQ-107)', () => {
         by: ADVISOR_ID,
         note: 'Plan submitted',
       });
+      expect(notifyEvent).toHaveBeenCalledWith(
+        'graduationPlan.submitted',
+        expect.objectContaining({ actor: ADVISOR_ID, requestId: PLAN_ID }),
+      );
     });
 
     it('409 when the draft was submitted a moment ago (nothing matched the draft filter)', async () => {
@@ -205,6 +217,7 @@ describe('POST /api/graduation-plan-submits (REQ-107)', () => {
       expect(res.body.message).toBe('A graduation plan for this student was already accepted');
       expect(GraduationPlan.create).not.toHaveBeenCalled();
       expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(notifyEvent).not.toHaveBeenCalled();
     });
 
     it('409 when this advisor already has a submitted plan for the student', async () => {
