@@ -2,6 +2,7 @@ import Offering from '../models/Offering.js';
 import Term from '../models/Term.js';
 import Course from '../models/Course.js';
 import { ApiError } from '../utils/ApiError.js';
+import { escapeRegex } from '../utils/escapeRegex.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 
 // Creates an offering and all embedded slots in one write, with no initial student assignments.
@@ -34,11 +35,17 @@ export async function createOffering(offeringData) {
 }
 
 // Lists all publication states in a selected term, retaining populated details and slot virtuals.
-export async function listOfferings({ term: termId, page, limit }) {
+export async function listOfferings({ term: termId, page, limit, search }) {
   const termExists = await Term.exists({ _id: termId });
   if (!termExists) throw ApiError.notFound('Academic term not found');
 
   const filter = { term: termId };
+  // Search runs over the whole term (not just one page) by matching the course code or name.
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), 'i');
+    const courseIds = await Course.find({ $or: [{ code: pattern }, { name: pattern }] }).distinct('_id');
+    filter.course = { $in: courseIds };
+  }
   const [offerings, total] = await Promise.all([
     Offering.find(filter)
       .populate('course')

@@ -4,9 +4,16 @@ import { DOCUMENT_KINDS } from './myExtraHours.service.js';
 
 // REQ-094: renders a payment receipt or a deferred-payment confirmation (getMyRecordDocument) as a PDF buffer. A paid
 // receipt shows the payment method and transaction reference; a deferred-payment confirmation shows the installment,
-// the amount due and the confirmation date, and says plainly that it is not a payment receipt. Owner: Omar Ahmed.
+// the amount due and the confirmation date, and says plainly that it is not a payment receipt. REQ-102: a refunded
+// payment or a cancelled deferred charge says so at the top, with the date and the reason. Owner: Omar Ahmed.
 
-const COLORS = { text: '#1F2937', muted: '#6B7280', border: '#D1D5DB', notice: '#FEF3C7' };
+const COLORS = {
+  text: '#1F2937',
+  muted: '#6B7280',
+  border: '#D1D5DB',
+  notice: '#FEF3C7',
+  reversal: '#FEE2E2',
+};
 const METHOD_LABELS = {
   [PAYMENT_METHODS.WALLET]: 'Wallet',
   [PAYMENT_METHODS.GATEWAY]: 'Card (online)',
@@ -80,6 +87,15 @@ function detailRows(document) {
   ];
 }
 
+// REQ-102: the notice of a refunded payment or a cancelled deferred charge.
+function reversalText(document) {
+  const when = formatDateTime(document.reversal.at);
+  const why = document.reversal.reason ? ` Reason: ${document.reversal.reason}` : '';
+  return document.kind === DOCUMENT_KINDS.RECEIPT
+    ? `Refunded: this payment was refunded to the student's wallet on ${when}.${why}`
+    : `Cancelled: this deferred charge was removed from the installment on ${when}. Nothing is due.${why}`;
+}
+
 export function buildReceiptPdf(document, { now = new Date() } = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50 });
@@ -106,17 +122,26 @@ export function buildReceiptPdf(document, { now = new Date() } = {}) {
       .text('Extra credit hours', { align: 'center' });
     doc.moveDown(1.2);
 
-    // A deferred-payment confirmation must never read as a paid receipt.
-    if (!isReceipt) {
+    // A shaded box with a bold message across the page.
+    const notice = (text, fill) => {
       const top = doc.y;
-      const text =
-        'This is a deferred-payment confirmation, not a payment receipt. Nothing has been paid yet: the amount ' +
-        'below is due with the installment shown.';
       doc.font('Helvetica-Bold').fontSize(10);
       const height = doc.heightOfString(text, { width: width - 20 }) + 16;
-      doc.rect(left, top, width, height).fill(COLORS.notice);
+      doc.rect(left, top, width, height).fill(fill);
       doc.fillColor(COLORS.text).text(text, left + 10, top + 8, { width: width - 20 });
       doc.y = top + height + 14;
+    };
+
+    // REQ-102: a reversed record says so first, so it is never mistaken for money paid or owed now.
+    if (document.reversal) notice(reversalText(document), COLORS.reversal);
+
+    // A deferred-payment confirmation must never read as a paid receipt.
+    if (!isReceipt) {
+      notice(
+        'This is a deferred-payment confirmation, not a payment receipt. Nothing has been paid yet: the amount ' +
+          'below is due with the installment shown.',
+        COLORS.notice,
+      );
     }
 
     for (const [label, value] of detailRows(document)) {

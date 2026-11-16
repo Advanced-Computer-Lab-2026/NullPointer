@@ -235,6 +235,25 @@ describe('computeEligibleCourses (REQ-070)', () => {
     expect(compute(offerings, records.slice(0, 1))).toEqual([]); // MATH 103 missing
   });
 
+  it("excludes a course of another major and keeps one of the student's major or of both", () => {
+    const withMajors = (code, majors, n) => {
+      const o = offering(code, { n });
+      return { ...o, course: { ...o.course, majors } };
+    };
+    const items = compute([
+      withMajors('DMET 501', ['DMET'], 1),
+      withMajors('CSEN 501', ['CSEN'], 2),
+      withMajors('CSEN 502', ['CSEN', 'DMET'], 3),
+    ]);
+    expect(codesOf(items)).toEqual(['CSEN 501', 'CSEN 502']); // the student's major is CS (catalogue CSEN)
+  });
+
+  it('lists a course of any semester of the major, a later one too', () => {
+    const later = offering('CSEN 901', { n: 4 });
+    const item = compute([{ ...later, course: { ...later.course, recommendedSemesters: [{ major: 'CSEN', semester: 9 }] } }]);
+    expect(codesOf(item)).toEqual(['CSEN 901']);
+  });
+
   it('excludes a course not offered in the term season', () => {
     expect(compute([offering('CSEN 601', { seasons: ['Spring', 'Summer'] })])).toEqual([]);
   });

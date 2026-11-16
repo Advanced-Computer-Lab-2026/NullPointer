@@ -160,13 +160,53 @@ describe('GET /api/my-extra-hours/records/:id (REQ-094)', () => {
     });
   });
 
-  it("looks only among the student's own paid and deferred records", async () => {
+  it("looks only among the student's own paid, deferred, refunded and cancelled deferred records", async () => {
     FinancialRecord.findOne.mockReturnValue(chain(paidRecord()));
     await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
     expect(FinancialRecord.findOne).toHaveBeenCalledWith({
       _id: String(PAID_ID),
       student: STUDENT_ID,
-      status: { $in: ['paid', 'deferred'] },
+      $or: [
+        { status: { $in: ['paid', 'deferred', 'refunded'] } },
+        { status: 'cancelled', option: 'next_installment' },
+      ],
+    });
+  });
+
+  // REQ-102: the receipt of a refunded payment stays, marked with the refund
+  it('keeps the receipt of a refunded payment, with when and why it was refunded', async () => {
+    FinancialRecord.findOne.mockReturnValue(
+      chain({
+        ...paidRecord(),
+        status: FINANCIAL_RECORD_STATUS.REFUNDED,
+        reversal: { at: new Date('2026-11-20T10:00:00Z'), reason: 'Course dropped' },
+      }),
+    );
+    const res = await request(app).get(`${BASE}/${PAID_ID}`).set('Authorization', asStudent());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      kind: 'payment_receipt',
+      status: 'refunded',
+      payment: { transactionRef: 'WAL-3F9A1C2B7D4E' },
+      reversal: { at: '2026-11-20T10:00:00.000Z', reason: 'Course dropped' },
+    });
+  });
+
+  it('keeps the confirmation of a cancelled deferred charge, never as a receipt', async () => {
+    FinancialRecord.findOne.mockReturnValue(
+      chain({
+        ...deferredRecord(),
+        status: FINANCIAL_RECORD_STATUS.CANCELLED,
+        reversal: { at: new Date('2026-11-20T10:00:00Z'), reason: 'Request cancelled' },
+      }),
+    );
+    const res = await request(app).get(`${BASE}/${DEFERRED_ID}`).set('Authorization', asStudent());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      kind: 'deferred_payment_confirmation',
+      status: 'cancelled',
+      payment: null,
+      reversal: { reason: 'Request cancelled' },
     });
   });
 
@@ -335,7 +375,10 @@ describe('REQ-094 receipt PDF', () => {
       payment: null,
       deferral: {
         deferredChargeRef: 'DEF-0A1B2C3D4E5F',
-        installment: { label: 'Spring 2027 installment', dueDate: new Date('2027-02-01T00:00:00Z') },
+        installment: {
+          label: 'Spring 2027 installment',
+          dueDate: new Date('2027-02-01T00:00:00Z'),
+        },
         amountDue: 2400,
         confirmedAt: new Date('2026-11-10T09:30:00Z'),
       },
@@ -351,5 +394,33 @@ describe('REQ-094 receipt PDF', () => {
     expect(text).toContain('DEF-0A1B2C3D4E5F');
     expect(text).not.toContain('Payment receipt');
     expect(text).not.toMatch(/Amount paid|Transaction reference|Payment method/);
+  });
+
+  // REQ-102: a refunded receipt and a cancelled confirmation say so at the top, with the reason
+  it('prints the refund or the cancelled charge, with its reason (REQ-102)', async () => {
+    const reversal = { at: new Date('2026-11-20T10:00:00Z'), reason: 'Course dropped' };
+    const refunded = await writtenText({ ...receipt, status: 'refunded', reversal });
+    expect(refunded).toContain("Refunded: this payment was refunded to the student's wallet");
+    expect(refunded).toContain('Reason: Course dropped');
+    expect(refunded).toContain('Transaction reference');
+
+    const cancelled = await writtenText({
+      ...receipt,
+      kind: 'deferred_payment_confirmation',
+      title: 'Deferred-payment confirmation',
+      status: 'cancelled',
+      payment: null,
+      deferral: {
+        deferredChargeRef: 'DEF-1',
+        installment: { label: 'Spring 2027 installment', dueDate: new Date() },
+        amountDue: 2400,
+        confirmedAt: new Date(),
+      },
+      reversal: { at: new Date('2026-11-20T10:00:00Z'), reason: '' },
+    });
+    expect(cancelled).toContain('Cancelled: this deferred charge was removed from the installment');
+    expect(cancelled).toContain('Nothing is due.');
+    expect(cancelled).toContain('not a payment receipt');
+    expect(cancelled).not.toContain('Reason:');
   });
 });

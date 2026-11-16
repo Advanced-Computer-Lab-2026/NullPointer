@@ -1,26 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert,
   Box,
   Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
+  FormControlLabel,
   List,
   ListItem,
   ListItemText,
   MenuItem,
-  Paper,
+  Radio,
+  RadioGroup,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
@@ -42,6 +32,7 @@ import {
   slotUsability,
   toRequestCourses,
 } from '../utils/scheduleTemplate';
+import { EmptyState, FormDialog, InlineAlert, SectionCard, StatusChip } from '../ui';
 
 const MODE_LABELS = {
   weekly: 'Weekly',
@@ -67,218 +58,264 @@ function isTypeDone(plan, progress, type) {
   );
 }
 
+// One slot of a course as a responsive row: what and when on the left, how it is used on the right. On a phone the
+// choice drops under the details, so the row never needs sideways scrolling.
+function SlotRow({ course, slot, picks, placed, onPick, readOnly }) {
+  const mode = picks[slot._id] ?? '';
+  const allowAlternating = course.plan?.[slot.type].alternating > 0;
+  const modes = allowAlternating ? ['weekly', 'A', 'B'] : ['weekly'];
+  const open = availableModes(course, slot, picks);
+  const quotaFull = !readOnly && !mode && !modes.some((m) => open.includes(m));
+  const helperId = `quota-${slot._id}`;
+  const usability =
+    !mode && !readOnly && !quotaFull ? slotUsability(course, slot, picks, placed, modes) : null;
+  const clashing = usability?.clash;
+  const canShare = clashing && usability.usable.length > 0;
+
+  return (
+    <Stack
+      direction={{ xs: 'column', sm: 'row' }}
+      spacing={{ xs: 1, sm: 2 }}
+      sx={{
+        py: 1.5,
+        px: 1,
+        alignItems: { sm: 'center' },
+        borderTop: 1,
+        borderColor: 'divider',
+        bgcolor: mode ? 'action.selected' : undefined,
+      }}
+    >
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography id={`slot-${slot._id}`} variant="body2" sx={{ fontWeight: 600 }}>
+          {SLOT_TYPE_LABELS[slot.type]}: {slot.day} {slot.startTime}-{slot.endTime}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          Room {slot.room} -{' '}
+          {slot.remainingCapacity > 0 ? (
+            `${slot.remainingCapacity} seats left`
+          ) : (
+            <Box component="span" sx={{ color: 'error.main' }}>
+              Full
+            </Box>
+          )}
+        </Typography>
+        {clashing && !canShare && (
+          <Typography variant="caption" color="warning.main" display="block">
+            Clashes with {slotLabel(clashing.courseCode, clashing.slot)}
+          </Typography>
+        )}
+        {canShare && (
+          <Typography variant="caption" color="text.secondary" display="block">
+            Shares this time with {clashing.courseCode}
+            {clashing.week ? ` (Week ${clashing.week})` : ''}: can be used as{' '}
+            {usability.usable.map((m) => MODE_SHORT[m]).join(' or ')}
+          </Typography>
+        )}
+      </Box>
+      <TextField
+        select
+        size="small"
+        label="Use as"
+        value={mode}
+        disabled={readOnly || quotaFull}
+        helperText={quotaFull ? `Enough ${slot.type} slots picked` : undefined}
+        onChange={(e) => onPick(slot._id, e.target.value)}
+        sx={{ width: { xs: '100%', sm: 'auto' }, flexBasis: { sm: '40%' }, flexShrink: 0 }}
+        slotProps={{
+          // The choice is named after its slot ("Use as Lecture: Saturday 08:15-09:45"), not only "Use as".
+          select: {
+            displayEmpty: true,
+            SelectDisplayProps: {
+              'aria-labelledby': `use-as-${slot._id} slot-${slot._id}`,
+              'aria-describedby': quotaFull ? helperId : undefined,
+            },
+          },
+          inputLabel: { shrink: true, id: `use-as-${slot._id}` },
+          formHelperText: { id: helperId },
+        }}
+      >
+        <MenuItem value="">Not used</MenuItem>
+        {modes.map((m) => (
+          <MenuItem
+            key={m}
+            value={m}
+            disabled={m !== mode && (!open.includes(m) || Boolean(findClash(slot, m, placed)))}
+          >
+            {MODE_LABELS[m]}
+          </MenuItem>
+        ))}
+      </TextField>
+    </Stack>
+  );
+}
+
 // One course with its required sessions and the slots the Coordinator can pick.
-function CourseCard({ course, groupNumber, picks, placed, onPick, onFindPartner, readOnly }) {
+function CourseBlock({ course, groupNumber, picks, placed, onPick, onFindPartner, readOnly }) {
   const progress = courseProgress(course, picks);
   const typesNeeded = course.plan
     ? SLOT_TYPES.filter((t) => course.plan[t].weekly + course.plan[t].alternating > 0)
     : [];
 
   return (
-    <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography variant="subtitle1" component="h2" fontWeight={600}>
-        {course.courseCode} - {course.courseName}
+    <Box component="article" sx={{ pb: 3 }}>
+      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
+        <Box component="span" sx={(t) => ({ fontFamily: t.typography.fontFamilyMono })}>
+          {course.courseCode}
+        </Box>{' '}
+        - {course.courseName}
       </Typography>
       {course.hours && (
-        <Typography variant="body2" color="text.secondary" gutterBottom>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           Weekly hours: lecture {course.hours.lecture}, tutorial {course.hours.tutorial}, lab{' '}
           {course.hours.lab}
         </Typography>
       )}
 
-      {!course.plan && (
-        <Alert severity="warning" sx={{ mb: 1 }}>
-          Lecture, tutorial and lab hours are missing in the course catalogue, so this course cannot
-          be checked or published yet.
-        </Alert>
-      )}
+      <Stack spacing={1} sx={{ mb: 1 }}>
+        {!course.plan && (
+          <InlineAlert severity="warning">
+            Lecture, tutorial and lab hours are missing in the course catalogue, so this course
+            cannot be checked or published yet.
+          </InlineAlert>
+        )}
 
-      {course.plan && (
-        <Stack direction="row" spacing={1} sx={{ mb: 1, flexWrap: 'wrap', rowGap: 1 }}>
-          {typesNeeded.map((type) => (
-            <Chip
-              key={type}
-              size="small"
-              label={requirementText(course.plan, progress, type)}
-              color={isTypeDone(course.plan, progress, type) ? 'success' : 'default'}
-            />
-          ))}
-        </Stack>
-      )}
+        {course.plan && (
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+            {typesNeeded.map((type) => (
+              <StatusChip
+                key={type}
+                status={isTypeDone(course.plan, progress, type) ? 'completed' : 'pending'}
+                label={requirementText(course.plan, progress, type)}
+              />
+            ))}
+          </Stack>
+        )}
 
-      {needsAlternating(course) && !readOnly && (
-        <Alert
-          severity="info"
-          sx={{ mb: 1 }}
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => onFindPartner(course)}
-              aria-label={`Find an alternating partner for ${course.courseCode}`}
-            >
-              Find partner
-            </Button>
-          }
-        >
-          Odd hours: this course needs a session every other week. It can share a time with another
-          course that also needs one, in alternating weeks (week A and week B).
-        </Alert>
-      )}
+        {needsAlternating(course) && !readOnly && (
+          <InlineAlert
+            severity="info"
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => onFindPartner(course)}
+                aria-label={`Find an alternating partner for ${course.courseCode}`}
+              >
+                Find partner
+              </Button>
+            }
+          >
+            Odd hours: this course needs a session every other week. It can share a time with
+            another course that also needs one, in alternating weeks (week A and week B).
+          </InlineAlert>
+        )}
 
-      {course.slots.length === 0 && (
-        <Alert severity="warning">No group {groupNumber} slots for this course</Alert>
-      )}
+        {course.slots.length === 0 && (
+          <InlineAlert severity="warning">
+            No group {groupNumber} slots for this course. Add them to the offering first.
+          </InlineAlert>
+        )}
+      </Stack>
 
-      <TableContainer sx={course.slots.length === 0 ? { display: 'none' } : undefined}>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>Type</TableCell>
-              <TableCell>Day and time</TableCell>
-              <TableCell>Room</TableCell>
-              <TableCell>Seats left</TableCell>
-              <TableCell sx={{ minWidth: 240 }}>Use as</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {course.slots.map((slot) => {
-              const mode = picks[slot._id] ?? '';
-              const allowAlternating = course.plan?.[slot.type].alternating > 0;
-              const modes = allowAlternating ? ['weekly', 'A', 'B'] : ['weekly'];
-              const open = availableModes(course, slot, picks);
-              const quotaFull = !readOnly && !mode && !modes.some((m) => open.includes(m));
-              const helperId = `quota-${slot._id}`;
-              const usability =
-                !mode && !readOnly && !quotaFull
-                  ? slotUsability(course, slot, picks, placed, modes)
-                  : null;
-              const clashing = usability?.clash;
-              const canShare = clashing && usability.usable.length > 0;
-              return (
-                <TableRow key={slot._id} selected={Boolean(mode)}>
-                  <TableCell>{SLOT_TYPE_LABELS[slot.type]}</TableCell>
-                  <TableCell>
-                    {slot.day} {slot.startTime}-{slot.endTime}
-                    {clashing && !canShare && (
-                      <Typography variant="caption" color="warning.main" display="block">
-                        Clashes with {slotLabel(clashing.courseCode, clashing.slot)}
-                      </Typography>
-                    )}
-                    {canShare && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        Shares this time with {clashing.courseCode}
-                        {clashing.week ? ` (Week ${clashing.week})` : ''}: can be used as{' '}
-                        {usability.usable.map((m) => MODE_SHORT[m]).join(' or ')}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>{slot.room}</TableCell>
-                  <TableCell>
-                    {slot.remainingCapacity > 0 ? (
-                      slot.remainingCapacity
-                    ) : (
-                      <Typography variant="body2" color="error">
-                        Full
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <TextField
-                      select
-                      size="small"
-                      fullWidth
-                      value={mode}
-                      disabled={readOnly || quotaFull}
-                      helperText={quotaFull ? `Enough ${slot.type} slots picked` : undefined}
-                      onChange={(e) => onPick(slot._id, e.target.value)}
-                      slotProps={{
-                        select: { displayEmpty: true },
-                        htmlInput: {
-                          'aria-label': `Use ${slotLabel(course.courseCode, slot)} as`,
-                          'aria-describedby': quotaFull ? helperId : undefined,
-                        },
-                        formHelperText: { id: helperId },
-                      }}
-                    >
-                      <MenuItem value="">Not used</MenuItem>
-                      {modes.map((m) => (
-                        <MenuItem
-                          key={m}
-                          value={m}
-                          disabled={
-                            m !== mode && (!open.includes(m) || Boolean(findClash(slot, m, placed)))
-                          }
-                        >
-                          {MODE_LABELS[m]}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    </Paper>
+      {course.slots.map((slot) => (
+        <SlotRow
+          key={slot._id}
+          course={course}
+          slot={slot}
+          picks={picks}
+          placed={placed}
+          onPick={onPick}
+          readOnly={readOnly}
+        />
+      ))}
+    </Box>
   );
 }
 
-// Lists slots of other courses that can share a time with this course in alternating weeks.
+// Lists slots of other courses that can share a time with this course in alternating weeks; the Coordinator picks
+// one pairing and applies it.
 function PartnerDialog({ course, options, picks, onApply, onClose }) {
+  const [choice, setChoice] = useState('');
+  const [error, setError] = useState('');
   const suggestions = course ? partnerSuggestions(course, options, picks) : [];
   const hasPlaced = course
     ? course.slots.some((s) => picks[s._id] === 'A' || picks[s._id] === 'B')
     : false;
+
+  // Closes the dialog and forgets the choice, so the next course starts clean.
+  const close = () => {
+    setChoice('');
+    setError('');
+    onClose();
+  };
+
+  // Applies the chosen pairing, or asks for one.
+  const submit = () => {
+    const chosen = suggestions.find((s) => s.key === choice);
+    if (!chosen) {
+      setError(
+        suggestions.length
+          ? 'Choose a pairing first.'
+          : 'No pairing to use. Choose Cancel, then pick a week A or week B slot for this course on its own.',
+      );
+      return;
+    }
+    setChoice('');
+    setError('');
+    onApply(chosen.sets);
+  };
+
   return (
-    <Dialog open={Boolean(course)} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Alternating partner for {course?.courseCode}</DialogTitle>
-      <DialogContent>
-        {suggestions.length === 0 ? (
-          <Alert severity="info">
-            {hasPlaced
-              ? 'No other course has a free every-other-week slot at the same time as this course’s every-other-week session.'
-              : 'No matching times: no other course needing an every-other-week session has a free slot at the same time. Pick a slot for this course as week A or week B on its own.'}
-          </Alert>
-        ) : (
-          <List dense>
-            {suggestions.map(({ key, partner, anchor, sets }) => {
-              const first = sets[0];
-              const when = `${first.slot.day} ${first.slot.startTime}-${first.slot.endTime}`;
-              const text = sets.map((s) => `${s.courseCode} as Week ${s.week}`).join(' + ');
-              const rooms = sets.map((s) => s.slot.room).join(' / ');
-              const sharing = anchor
-                ? `same time as ${anchor.courseCode} (Week ${anchor.week}), `
-                : '';
-              return (
-                <ListItem
-                  key={key}
-                  secondaryAction={
-                    <Button
-                      size="small"
-                      onClick={() => onApply(sets)}
-                      aria-label={`Use ${text} with ${partner.courseCode} on ${when}`}
-                    >
-                      Use
-                    </Button>
-                  }
-                >
+    <FormDialog
+      open={Boolean(course)}
+      title={`Alternating partner for ${course?.courseCode ?? ''}`}
+      onClose={close}
+      onSubmit={submit}
+      submitLabel="Use this pairing"
+      error={error}
+    >
+      {suggestions.length === 0 ? (
+        <InlineAlert severity="info">
+          {hasPlaced
+            ? "No other course has a free every-other-week slot at the same time as this course's every-other-week session."
+            : 'No matching times: no other course needing an every-other-week session has a free slot at the same time. Pick a slot for this course as week A or week B on its own.'}
+        </InlineAlert>
+      ) : (
+        <RadioGroup
+          aria-label={`Pairings for ${course?.courseCode ?? ''}`}
+          value={choice}
+          onChange={(e) => {
+            setChoice(e.target.value);
+            setError('');
+          }}
+        >
+          {suggestions.map(({ key, anchor, sets }) => {
+            const first = sets[0];
+            const when = `${first.slot.day} ${first.slot.startTime}-${first.slot.endTime}`;
+            const text = sets.map((s) => `${s.courseCode} as Week ${s.week}`).join(' + ');
+            const rooms = sets.map((s) => s.slot.room).join(' / ');
+            const sharing = anchor
+              ? `same time as ${anchor.courseCode} (Week ${anchor.week}), `
+              : '';
+            return (
+              <FormControlLabel
+                key={key}
+                value={key}
+                control={<Radio />}
+                label={
                   <ListItemText primary={text} secondary={`${sharing}${when} (rooms ${rooms})`} />
-                </ListItem>
-              );
-            })}
-          </List>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
+                }
+              />
+            );
+          })}
+        </RadioGroup>
+      )}
+    </FormDialog>
   );
 }
 
-// REQ-028 / REQ-029: slot picker, weekly preview, checklist and save buttons for one template.
+// REQ-028 / REQ-029: slot picker, weekly preview, checklist and save buttons for one template. It renders flat
+// numbered sections (SectionCard), so it must sit inside a PageContainer.
 // Mount it with a `key` per cohort so `initialPicks` is read once and never copied in an effect.
 // onSave(publish, courses) returns a promise; a rejection is shown with the server's details.
 // `options` must already be limited to the slots of `groupNumber` (see keepGroupSlots).
@@ -293,12 +330,11 @@ export default function ScheduleTemplateEditor({
   publishLabel = 'Publish',
   actionsNote = '',
   cancelTo,
-  cancelState,
   onSave,
 }) {
   const [picks, setPicks] = useState(() => initialPicks ?? {});
   const [saveError, setSaveError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState(''); // 'draft' | 'publish' while a save runs
   const [partnerFor, setPartnerFor] = useState(null);
 
   const placed = useMemo(() => placedSessions(options, picks), [options, picks]);
@@ -306,6 +342,7 @@ export default function ScheduleTemplateEditor({
   const clashes = useMemo(() => clashList(options, picks), [options, picks]);
   const extras = useMemo(() => overPickedSessions(options, picks), [options, picks]);
 
+  const saving = Boolean(savingMode);
   const hasPicks = placed.length > 0;
   const draftValid = hasPicks && clashes.length === 0 && extras.length === 0;
   const canSaveDraft = canSubmit && draftValid && !saving;
@@ -330,24 +367,26 @@ export default function ScheduleTemplateEditor({
     setPartnerFor(null);
   };
 
-  // Sends the picks; the page decides the request and navigation, errors are shown here.
+  // Sends the picks; the page decides the request, the message and navigation, errors are shown here.
   const save = async (publish) => {
-    setSaving(true);
+    setSavingMode(publish ? 'publish' : 'draft');
     setSaveError(null);
     try {
       await onSave(publish, toRequestCourses(options, picks));
     } catch (e) {
       setSaveError({ message: getErrorMessage(e), details: e.response?.data?.details ?? [] });
-      setSaving(false);
+      setSavingMode('');
     }
   };
 
   if (options.length === 0) {
     return (
-      <Alert severity="info">
-        There are no published offerings for this term, major and semester. The Administrator has to
-        create and publish them first.
-      </Alert>
+      <SectionCard title="Courses and slots">
+        <EmptyState
+          title="No published offerings"
+          description="There are no published offerings for this term, major and semester. The Administrator has to create and publish them first."
+        />
+      </SectionCard>
     );
   }
 
@@ -366,90 +405,116 @@ export default function ScheduleTemplateEditor({
   else if (!draftValid) draftHint = 'Remove clashes and extra sessions to save.';
 
   return (
-    <Box sx={{ display: 'flex', gap: 2, flexDirection: { xs: 'column', lg: 'row' } }}>
+    // Stacked on every screen up to xl; on very wide screens the preview and checklist sit beside the courses.
+    <Box sx={{ display: 'flex', gap: 4, flexDirection: { xs: 'column', xl: 'row' } }}>
       <Box sx={{ flex: 3, minWidth: 0 }}>
-        {options.map((course) => (
-          <CourseCard
-            key={course.offeringId}
-            course={course}
-            groupNumber={groupNumber}
-            picks={picks}
-            placed={placed}
-            onPick={pick}
-            onFindPartner={setPartnerFor}
-            readOnly={readOnly}
-          />
-        ))}
+        <SectionCard
+          title="Courses and slots"
+          description={
+            readOnly
+              ? `The slots this group ${groupNumber} template uses.`
+              : `Choose how each group ${groupNumber} slot is used. A course is covered when every chip is green.`
+          }
+        >
+          {options.map((course) => (
+            <CourseBlock
+              key={course.offeringId}
+              course={course}
+              groupNumber={groupNumber}
+              picks={picks}
+              placed={placed}
+              onPick={pick}
+              onFindPartner={setPartnerFor}
+              readOnly={readOnly}
+            />
+          ))}
+        </SectionCard>
       </Box>
 
       <Box sx={{ flex: 2, minWidth: 0 }}>
-        <Paper sx={{ p: 2, mb: 2, position: { lg: 'sticky' }, top: { lg: 80 } }}>
-          <Typography variant="subtitle1" component="h2" gutterBottom>
-            Weekly preview
-          </Typography>
-          <WeeklySchedule sessions={previewSessions} />
+        <Box sx={{ position: { xl: 'sticky' }, top: { xl: 80 } }}>
+          <SectionCard
+            title="Weekly preview"
+            description="The week students in this group get, with the sessions picked so far."
+          >
+            <WeeklySchedule sessions={previewSessions} />
+          </SectionCard>
 
           {!readOnly && (
-            <>
-              <Typography variant="subtitle1" component="h2" sx={{ mt: 2 }}>
-                Before publishing
-              </Typography>
-              {remaining.length === 0 ? (
-                <Alert severity="success" sx={{ mt: 1 }}>
-                  Every course is fully covered and nothing clashes. Ready to publish.
-                </Alert>
-              ) : (
-                <List dense>
-                  {remaining.map((note) => (
-                    <ListItem key={note} disableGutters>
-                      <ListItemText primary={note} />
-                    </ListItem>
-                  ))}
-                </List>
-              )}
+            <SectionCard
+              title="Before publishing"
+              description="Every course must be fully covered with no clashes."
+            >
+              <Stack spacing={2}>
+                {remaining.length === 0 ? (
+                  <InlineAlert severity="success">
+                    Every course is fully covered and nothing clashes. Ready to publish.
+                  </InlineAlert>
+                ) : (
+                  <List dense disablePadding>
+                    {remaining.map((note) => (
+                      <ListItem key={note} disableGutters>
+                        <ListItemText primary={note} />
+                      </ListItem>
+                    ))}
+                  </List>
+                )}
 
-              {saveError && (
-                <Alert severity="error" sx={{ mt: 1 }}>
-                  {saveError.message}
-                  {saveError.details.length > 0 && (
-                    <ul style={{ margin: 0, paddingLeft: 20 }}>
-                      {saveError.details.map((d) => (
-                        <li key={`${d.path}-${d.message}`}>{d.message}</li>
-                      ))}
-                    </ul>
-                  )}
-                </Alert>
-              )}
+                {saveError && (
+                  <InlineAlert severity="error" title="Could not save the template">
+                    {saveError.message}
+                    {saveError.details.length > 0 && (
+                      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                        {saveError.details.map((d) => (
+                          <li key={`${d.path}-${d.message}`}>{d.message}</li>
+                        ))}
+                      </Box>
+                    )}
+                  </InlineAlert>
+                )}
 
-              <Stack
-                direction="row"
-                spacing={1}
-                sx={{ mt: 2, justifyContent: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}
-              >
-                <Button component={RouterLink} to={cancelTo} state={cancelState}>
-                  Cancel
-                </Button>
-                <Button variant="outlined" disabled={!canSaveDraft} onClick={() => save(false)}>
-                  {draftLabel}
-                </Button>
-                <Button variant="contained" disabled={!canPublish} onClick={() => save(true)}>
-                  {publishLabel}
-                </Button>
-              </Stack>
-              {[submitHint, canSubmit ? draftHint : '', actionsNote].filter(Boolean).map((text) => (
-                <Typography
-                  key={text}
-                  variant="caption"
-                  color="text.secondary"
-                  display="block"
-                  align="right"
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ justifyContent: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}
                 >
-                  {text}
-                </Typography>
-              ))}
-            </>
+                  <Button component={RouterLink} to={cancelTo} disabled={saving}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    disabled={!canSaveDraft}
+                    loading={savingMode === 'draft'}
+                    onClick={() => save(false)}
+                  >
+                    {draftLabel}
+                  </Button>
+                  <Button
+                    variant="contained"
+                    disabled={!canPublish}
+                    loading={savingMode === 'publish'}
+                    onClick={() => save(true)}
+                  >
+                    {publishLabel}
+                  </Button>
+                </Stack>
+                {[submitHint, canSubmit ? draftHint : '', actionsNote]
+                  .filter(Boolean)
+                  .map((text) => (
+                    <Typography
+                      key={text}
+                      variant="caption"
+                      color="text.secondary"
+                      display="block"
+                      align="right"
+                    >
+                      {text}
+                    </Typography>
+                  ))}
+              </Stack>
+            </SectionCard>
           )}
-        </Paper>
+        </Box>
       </Box>
 
       <PartnerDialog

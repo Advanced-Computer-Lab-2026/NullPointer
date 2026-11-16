@@ -59,8 +59,8 @@ next deadline). Everything below comes from the theme and the kit; pages never r
 | `useUrlListState` | Search, filters and page in the URL: `{ values, page, setValue, setPage, reset, hasFilters }`. |
 | `StatusChip` | Every status. Unknown statuses get a neutral chip; add new ones to `src/ui/statusTone.js` (Scrum Master). |
 | `useNotify` | `notify.success('...')`, `notify.error('...')`, `notify.info`, `notify.warning`. |
-| `ConfirmDialog` | `open`, `title`, `description`, `confirmLabel`, `tone`, `loading`, `onConfirm`, `onClose`. |
-| `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `loading`, `error`. |
+| `ConfirmDialog` | `open`, `title`, `description`, `confirmLabel`, `cancelLabel`, `tone`, `loading`, `onConfirm`, `onClose`, `hideConfirm` (only the cancel button, when the action is impossible). |
+| `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `cancelLabel`, `startAction` (one extra button at the far left), `loading`, `error`. |
 | `FormActions` | Cancel and Save buttons, same place everywhere. |
 | `InlineAlert` | A message that stays on the page (`severity`, `title`). |
 | `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view. |

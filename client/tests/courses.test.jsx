@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { NotifyProvider } from '../src/ui';
 import CoursesPage from '../src/pages/courses/CoursesPage';
 import CourseFormDialog from '../src/pages/courses/CourseFormDialog';
 import CourseDetailsDialog from '../src/pages/courses/CourseDetailsDialog';
 import CourseDeleteDialog from '../src/pages/courses/CourseDeleteDialog';
-import { createCourse, deleteCourse, getAllCourses, getCourse, getCourses, updateCourse } from '../src/api/courses';
+import {
+  createCourse,
+  deleteCourse,
+  getAllCourses,
+  getCourse,
+  getCourses,
+  updateCourse,
+} from '../src/api/courses';
 
 // The API module is mocked, so these tests exercise the real screens without a server.
 vi.mock('../src/api/courses', () => ({
@@ -36,16 +45,35 @@ const course = {
   createdAt: '2026-01-01T10:00:00.000Z',
   updatedAt: '2026-02-01T10:00:00.000Z',
 };
-const second = { ...course, _id: 'c2', code: 'CSEN 202', name: 'Introduction to Programming', prerequisites: [] };
+const second = {
+  ...course,
+  _id: 'c2',
+  code: 'CSEN 202',
+  name: 'Introduction to Programming',
+  prerequisites: [],
+};
 
 // The shape of an error that axios raises for a failed request.
 const serverError = (status, message, details) =>
-  Object.assign(new Error(message), { isAxiosError: true, response: { status, data: { success: false, message, details } } });
+  Object.assign(new Error(message), {
+    isAxiosError: true,
+    response: { status, data: { success: false, message, details } },
+  });
 
 const page = (courses, total = courses.length, pages = 1) => ({
   courses,
   meta: { page: 1, limit: 10, total, pages },
 });
+
+// The page shows its messages ("Course deleted") through the notification provider and keeps its page number in the URL.
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <NotifyProvider>
+        <CoursesPage />
+      </NotifyProvider>
+    </MemoryRouter>,
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -81,7 +109,7 @@ async function selectMajors(user, ...majors) {
 
 describe('REQ-19 - course catalogue page', () => {
   it('1. lists the courses with code, name, type, credit hours, majors and seasons', async () => {
-    render(<CoursesPage />);
+    renderPage();
     const row = (await screen.findByText('CSEN 102')).closest('tr');
     expect(within(row).getByText('Introduction to Computer Science')).toBeTruthy();
     expect(within(row).getByText('core')).toBeTruthy();
@@ -92,77 +120,50 @@ describe('REQ-19 - course catalogue page', () => {
   });
 
   it('2. asks the server for page 1 with 10 rows per page', async () => {
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     expect(getCourses).toHaveBeenCalledWith({ page: 1, limit: 10 });
   });
 
   it('3. shows "No courses yet" when the catalogue is empty', async () => {
     getCourses.mockResolvedValue(page([]));
-    render(<CoursesPage />);
+    renderPage();
     expect(await screen.findByText('No courses yet')).toBeTruthy();
   });
 
   it('4. shows the server error and loads again when Retry is clicked', async () => {
     getCourses.mockRejectedValueOnce(serverError(500, 'Database is down'));
-    render(<CoursesPage />);
+    renderPage();
     expect(await screen.findByText('Database is down')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('CSEN 102')).toBeTruthy();
     expect(getCourses).toHaveBeenCalledTimes(2);
   });
 
   it('5. asks for page 2 when the next-page button is clicked', async () => {
     getCourses.mockResolvedValue(page([course], 25, 3));
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
     await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 10 }));
   });
 
-  // Picks a number of rows per page from the pagination footer.
-  async function chooseRowsPerPage(user, rows) {
-    await user.click(screen.getByRole('combobox', { name: /rows per page/i }));
-    await user.click(await screen.findByRole('option', { name: String(rows) }));
-  }
-
-  it('5b. keeps the first row on screen when the rows per page change (page 3 of 10 -> page 2 of 20)', async () => {
-    const user = userEvent.setup();
-    getCourses.mockResolvedValue(page([course], 45, 5));
-    render(<CoursesPage />);
+  // The shared table has page buttons only (no "rows per page" choice), so the page size stays at 10.
+  it('5b. keeps asking for 10 rows on every page and goes back one page when the last row of a page is deleted', async () => {
+    getCourses.mockResolvedValue(page([course], 11, 2));
+    deleteCourse.mockResolvedValue({ _id: 'c1', code: 'CSEN 102', name: course.name });
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: /next page/i }));
     await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 10 }));
-    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 3, limit: 10 }));
-    await chooseRowsPerPage(user, 20);
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 20 }));
-  });
-
-  it('5c. stays on the first page when the rows per page change there', async () => {
-    const user = userEvent.setup();
-    getCourses.mockResolvedValue(page([course], 45, 5));
-    render(<CoursesPage />);
     await screen.findByText('CSEN 102');
-    await chooseRowsPerPage(user, 50);
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 1, limit: 50 }));
-  });
-
-  it('5d. does not jump back to page 1 when fewer rows per page are chosen', async () => {
-    const user = userEvent.setup();
-    getCourses.mockResolvedValue(page([course], 45, 3));
-    render(<CoursesPage />);
-    await screen.findByText('CSEN 102');
-    await chooseRowsPerPage(user, 20);
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 1, limit: 20 }));
-    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 2, limit: 20 }));
-    await chooseRowsPerPage(user, 10);
-    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 3, limit: 10 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete CSEN 102' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(getCourses).toHaveBeenLastCalledWith({ page: 1, limit: 10 }));
   });
 
   it('6. has an Add course button, a View, an Edit and a Delete button on every row', async () => {
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     expect(screen.getByRole('button', { name: 'Add course' })).toBeTruthy();
     for (const action of ['View', 'Edit', 'Delete']) {
@@ -172,7 +173,7 @@ describe('REQ-19 - course catalogue page', () => {
   });
 
   it('7. opens an empty create form from Add course', async () => {
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: 'Add course' }));
     expect(await screen.findByText('Add course', { selector: 'h2' })).toBeTruthy();
@@ -180,7 +181,7 @@ describe('REQ-19 - course catalogue page', () => {
   });
 
   it('8. opens the details of a course from View', async () => {
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: 'View CSEN 102' }));
     expect(await screen.findByText('CSEN 102 - Introduction to Computer Science')).toBeTruthy();
@@ -188,7 +189,7 @@ describe('REQ-19 - course catalogue page', () => {
   });
 
   it('9. opens the edit form with the course values from Edit', async () => {
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: 'Edit CSEN 102' }));
     await screen.findByText('Edit course');
@@ -198,7 +199,7 @@ describe('REQ-19 - course catalogue page', () => {
 
   it('10. refreshes the list and shows a message after a course is deleted', async () => {
     deleteCourse.mockResolvedValue({ _id: 'c1', code: 'CSEN 102', name: course.name });
-    render(<CoursesPage />);
+    renderPage();
     await screen.findByText('CSEN 102');
     fireEvent.click(screen.getByRole('button', { name: 'Delete CSEN 102' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
@@ -210,7 +211,14 @@ describe('REQ-19 - course catalogue page', () => {
 
 describe('REQ-19 - course details dialog', () => {
   it('11. shows every field of the course', async () => {
-    render(<CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    render(
+      <CourseDetailsDialog
+        courseId="c1"
+        onClose={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
+    );
     await screen.findByText('CSEN 102 - Introduction to Computer Science');
     expect(screen.getByText('2 / 1 / 3')).toBeTruthy();
     expect(screen.getByText('CSEN: semester 1')).toBeTruthy();
@@ -224,21 +232,37 @@ describe('REQ-19 - course details dialog', () => {
 
   it('12. shows "None" when a course has no prerequisites', async () => {
     getCourse.mockResolvedValue({ ...course, prerequisites: [] });
-    render(<CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    render(
+      <CourseDetailsDialog
+        courseId="c1"
+        onClose={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
+    );
     await screen.findByText('CSEN 102 - Introduction to Computer Science');
     expect(screen.getByText('None')).toBeTruthy();
   });
 
   it('13. shows an error when the course cannot be loaded', async () => {
     getCourse.mockRejectedValue(serverError(404, 'Course not found'));
-    render(<CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    render(
+      <CourseDetailsDialog
+        courseId="c1"
+        onClose={() => {}}
+        onEdit={() => {}}
+        onDelete={() => {}}
+      />,
+    );
     expect(await screen.findByText('Course not found')).toBeTruthy();
   });
 
   it('14. the Edit and Delete buttons hand over the course', async () => {
     const onEdit = vi.fn();
     const onDelete = vi.fn();
-    render(<CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={onEdit} onDelete={onDelete} />);
+    render(
+      <CourseDetailsDialog courseId="c1" onClose={() => {}} onEdit={onEdit} onDelete={onDelete} />,
+    );
     await screen.findByText('CSEN 102 - Introduction to Computer Science');
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -359,7 +383,10 @@ describe('REQ-18 - create form', () => {
     createCourse.mockRejectedValue(
       serverError(400, 'Validation failed', [
         { path: 'code', message: 'Course code must look like "CSEN 102"' },
-        { path: 'recommendedSemesters.0.semester', message: 'semester must be less than or equal to 10' },
+        {
+          path: 'recommendedSemesters.0.semester',
+          message: 'semester must be less than or equal to 10',
+        },
         { path: '', message: 'A course cannot be its own prerequisite' },
       ]),
     );
@@ -373,11 +400,16 @@ describe('REQ-18 - create form', () => {
     expect(screen.getByText('A course cannot be its own prerequisite')).toBeTruthy();
   });
 
-  it('24. disables Create and shows an alert when the prerequisite list cannot be loaded', async () => {
+  it('24. shows an alert, and Create says why it cannot save, when the prerequisite list cannot be loaded', async () => {
+    const user = userEvent.setup();
     getAllCourses.mockRejectedValue(serverError(500, 'Database is down'));
     renderCreate();
     expect(await screen.findByText(/The prerequisite list could not be loaded/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Create course' }).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Create course' }));
+    expect(
+      await screen.findByText(/cannot be created until the prerequisites can be loaded/),
+    ).toBeTruthy();
+    expect(createCourse).not.toHaveBeenCalled();
   });
 
   it('25. offers every existing course code as a prerequisite', async () => {
@@ -416,18 +448,25 @@ describe('REQ-20 - edit form', () => {
     expect(screen.getByRole('combobox', { name: 'CSEN semester' }).textContent).toBe('1');
     expect(screen.getByRole('combobox', { name: 'DMET semester' }).textContent).toBe('2');
     expect(
-      screen.getByText('Changing the code also updates every course that lists it as a prerequisite.'),
+      screen.getByText(
+        'Changing the code also updates every course that lists it as a prerequisite.',
+      ),
     ).toBeTruthy();
   });
 
-  it('27. keeps Save disabled until something changes', async () => {
+  it('27. Save says there is nothing to save until something changes', async () => {
     const user = userEvent.setup();
+    updateCourse.mockResolvedValue({ ...course, name: `${course.name} II` });
     renderEdit();
     await loaded();
     const save = screen.getByRole('button', { name: 'Save changes' });
-    expect(save.disabled).toBe(true);
-    await user.type(screen.getByLabelText(/^Name/), ' II');
     expect(save.disabled).toBe(false);
+    await user.click(save);
+    expect(await screen.findByText(/no changes to save/)).toBeTruthy();
+    expect(updateCourse).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(/^Name/), ' II');
+    await user.click(save);
+    await waitFor(() => expect(updateCourse).toHaveBeenCalledTimes(1));
   });
 
   it('28. sends only the changed field', async () => {
@@ -456,14 +495,16 @@ describe('REQ-20 - edit form', () => {
     await waitFor(() => expect(updateCourse).toHaveBeenCalledWith('c1', { code: 'CHEMp 150' }));
   });
 
-  it('30. does not send the code, and keeps Save disabled, when the code is typed back unchanged', async () => {
+  it('30. does not send the code, and Save says there is nothing to save, when the code is typed back unchanged', async () => {
     const user = userEvent.setup();
     renderEdit();
     await loaded();
     const code = screen.getByLabelText(/^Code/);
     await user.clear(code);
     await user.type(code, 'CSEN 102');
-    expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/no changes to save/)).toBeTruthy();
+    expect(updateCourse).not.toHaveBeenCalled();
   });
 
   it('31. shows a duplicate new code (409) under the Code field and keeps the dialog open', async () => {
@@ -484,7 +525,9 @@ describe('REQ-20 - edit form', () => {
   it('32. shows the server format error under the Code field', async () => {
     const user = userEvent.setup();
     updateCourse.mockRejectedValue(
-      serverError(400, 'Validation failed', [{ path: 'code', message: 'Course code must look like "CSEN 102"' }]),
+      serverError(400, 'Validation failed', [
+        { path: 'code', message: 'Course code must look like "CSEN 102"' },
+      ]),
     );
     renderEdit();
     await loaded();
@@ -521,17 +564,30 @@ describe('REQ-20 - edit form', () => {
     await waitFor(() => expect(screen.queryByRole('option', { name: 'CSEN 202' })).toBeNull());
   });
 
-  it('35. shows an error when the course cannot be loaded', async () => {
+  it('35. shows an error when the course cannot be loaded, and Save says there is nothing to save', async () => {
+    const user = userEvent.setup();
     getCourse.mockRejectedValue(serverError(404, 'Course not found'));
     renderEdit();
     expect(await screen.findByText('Course not found')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save changes' }).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText(/could not be loaded, so there is nothing to save/),
+    ).toBeTruthy();
+    expect(updateCourse).not.toHaveBeenCalled();
   });
 });
 
 describe('REQ-21 - delete dialog', () => {
   const renderDelete = (props = {}) =>
-    render(<CourseDeleteDialog open course={course} onClose={() => {}} onDeleted={() => {}} {...props} />);
+    render(
+      <CourseDeleteDialog
+        open
+        course={course}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        {...props}
+      />,
+    );
 
   it('36. asks for confirmation with the course code and name', () => {
     renderDelete();
@@ -594,7 +650,15 @@ describe('REQ-21 - delete dialog', () => {
 
     async function openBlocked(props = {}) {
       deleteCourse.mockRejectedValue(serverError(409, message, details));
-      render(<CourseDeleteDialog open course={course} onClose={() => {}} onDeleted={() => {}} {...props} />);
+      render(
+        <CourseDeleteDialog
+          open
+          course={course}
+          onClose={() => {}}
+          onDeleted={() => {}}
+          {...props}
+        />,
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       await screen.findByText(message);
     }
@@ -609,7 +673,8 @@ describe('REQ-21 - delete dialog', () => {
     it('42. lists every entry of a long list (30 courses) inside a scrollable container', async () => {
       await openBlocked();
       const region = screen.getByRole('region', { name: 'What uses this course' });
-      for (const { message: entry } of manyPrerequisites) expect(within(region).getByText(entry)).toBeTruthy();
+      for (const { message: entry } of manyPrerequisites)
+        expect(within(region).getByText(entry)).toBeTruthy();
       expect(within(region).getAllByRole('listitem')).toHaveLength(30 + 2 + 1);
       expect(getComputedStyle(region).maxHeight).toBe('300px');
       expect(getComputedStyle(region).overflow).toBe('auto');
@@ -625,7 +690,9 @@ describe('REQ-21 - delete dialog', () => {
 
     it('44. puts each entry under its own section', async () => {
       await openBlocked();
-      const sectionOf = (text) => screen.getByText(text).closest('li').parentElement.previousSibling.textContent;
+      const sectionOf = (text) =>
+        screen.getByText(text).closest('[role="listitem"]').parentElement.previousSibling
+          .textContent;
       expect(sectionOf('CSEN 9100 (Course 1)')).toBe('Prerequisites');
       expect(sectionOf('2026/2027 Spring')).toBe('Offerings');
       expect(sectionOf('2026/2027 Winter: 3 record(s)')).toBe('Academic records');
@@ -644,12 +711,12 @@ describe('REQ-21 - delete dialog', () => {
       expect(screen.queryByText('Academic records')).toBeNull();
     });
 
-    it('46. removes the Delete button and the question, and offers Close', async () => {
+    it('46. removes the question and the Delete button, and offers only Close', async () => {
       await openBlocked();
-      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
       expect(screen.queryByText(/This cannot be undone/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
       expect(deleteCourse).toHaveBeenCalledTimes(1);
     });
 

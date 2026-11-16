@@ -51,3 +51,33 @@ export const processSchedule = asyncHandler(async (req, res) => {
   );
   res.json({ success: true, data });
 });
+
+// GET /api/advising-schedules/students/:studentId/draft/offerings/:offeringId (REQ-075):
+// one course's lecture, tutorial and lab slots with the seats left in each
+export const getOfferingSlots = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.getOfferingSlots(
+    req.user,
+    req.params.studentId,
+    req.params.offeringId,
+    { termId: req.query.termId },
+  );
+  res.json({ success: true, data });
+});
+
+// GET /api/advising-schedules/students/:studentId/draft/validation (REQ-079): every validation issue, checked now
+export const getValidation = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.getValidation(req.user, req.params.studentId, {
+    termId: req.query.termId,
+  });
+  res.json({ success: true, data });
+});
+
+// POST /api/advising-schedules/students/:studentId/draft/reopen (REQ-082): back to draft, with a reason
+export const reopenSchedule = asyncHandler(async (req, res) => {
+  const data = await advisingScheduleService.reopenSchedule(
+    req.user,
+    req.params.studentId,
+    req.body,
+  );
+  res.json({ success: true, data });
+});

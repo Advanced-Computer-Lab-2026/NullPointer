@@ -195,7 +195,7 @@ A standard (normal student) schedule takes its classes from the group's `Schedul
 lists them in `entries`. Classes held every other week are marked Week A or Week B. Terms, courses, offerings, schedule templates and schedules are all read through their models,
 only in `scheduleLookup.js`. Advising schedules built by staff live in `AdvisingSchedule` (see below).
 
-## Advising schedules (REQ-062/074/080/081)
+## Advising schedules (REQ-062/074/075-082)
 
 | Method and URL | Who | What it does |
 | --- | --- | --- |
@@ -205,23 +205,33 @@ only in `scheduleLookup.js`. Advising schedules built by staff live in `Advising
 | `PUT /api/advising-schedules/students/:studentId/draft` | Advisor, coordinator | Save the picked slots, even if the draft is still incomplete; send back the `termId` and `version` you loaded (`version` is required) (REQ-074). |
 | `POST /api/advising-schedules/students/:studentId/draft/ready` | Advisor, coordinator | Mark the saved draft Ready for Student Review once it is complete and valid; the student can then see it, read-only; send the `termId` and `version` you loaded (REQ-080). |
 | `POST /api/advising-schedules/students/:studentId/draft/process` | Advisor, coordinator | Process a schedule that is Ready for Student Review; it becomes final and the student can download it as a PDF; send the `termId` and `version` you loaded (REQ-081). |
+| `GET /api/advising-schedules/students/:studentId/draft/offerings/:offeringId` | Advisor, coordinator | One course of the draft's term with every lecture, tutorial and lab slot, its seats left and whether the draft holds it (REQ-075). |
+| `GET /api/advising-schedules/students/:studentId/draft/validation` | Advisor, coordinator | Every validation issue of the saved schedule, checked now: `{ canMarkReady, canProcess, issues, checkedAt }` (REQ-079). |
+| `POST /api/advising-schedules/students/:studentId/draft/reopen` | Advisor, coordinator | Reopen a processed schedule with a reason (5 to 500 characters) and the `version` you loaded; before the deadline the assigned Advisor or the Coordinator, after it only the Coordinator (REQ-082). |
 
 Advisors work only on the advising students assigned to them; coordinators on any advising student; administrators and
 students are refused. There is one advising schedule per student per term (unique index), so two drafts can never be
 created. Saving checks that every slot belongs to a published offering of the term and is listed once, and takes the
 course code and slot type from the database. It is atomic and only succeeds if nobody saved the draft since it was
-opened (`409` otherwise). Saving does not take seats yet: capacity, clashes and completeness are checked when slots are
-assigned (REQ-076/077/078) and before processing (REQ-079). Only a `draft` can be edited.
-**Open seat dependency:** REQ-048 slot-change approval already moves one seat (takes the replacement's, gives back the
-current slot's), so REQ-076/077/078 must make every entry hold exactly 1 seat by Ready for Student Review. Until then,
-approval can return 409 or give back another student's seat. See `docs/schema.md`, decision 14.
+opened (`409` otherwise). Only a `draft` can be edited (after the deadline: a reopened one, by the Coordinator,
+`draftAccess.js`). Slots are saved only for a **chosen course** of the draft: a mandatory course chosen in REQ-063, a
+course added in REQ-071, or a course the saved draft already holds (`400` otherwise); the editor lists only these courses
+(`schedule.chosenCourses`). Overlapping slots are refused (`400`).
+**Seats (REQ-076/077/078):** every save takes a seat in each new slot and gives back the seat of each removed one, in one
+transaction with the new entries (`advisingSeats.js`; a full slot is a `409` and nothing is saved). Removing a course
+(REQ-072) and approving a mandatory-course removal (REQ-069) give back the seats of its slots the same way. A schedule
+holds its seats once `seatsHeld` is true; one saved before REQ-076 holds none, so its first save (or Ready for Student
+Review) takes them all and gives none back. `server/scripts/hold-advising-seats.js` takes the seats of old Ready and
+Processed schedules once (dry run first; read its header before using it). REQ-048 slot-change approval moves the held seat.
 
 REQ-080 marks a draft `ready_for_review` only when it has at least one course, exactly the lecture, tutorial and lab
 sessions each picked course needs, only published offerings of the term, and no timetable clash (week A and week B
 sessions never clash). The sessions a course needs come from its hours through `sessionPlan()` (REQ-028,
 `scheduleTemplateRules.js`): 2 hours = 1 weekly session, and a leftover odd hour = 1 session every other week
-(week A or B). Too many or too few sessions of a kind block it. Mandatory courses and credit-hour limits
-(REQ-063/073) and seats (REQ-076) are added by their REQs. The draft returned by `GET .../draft` includes `readiness: { canMarkReady, issues }`, so the
+(week A or B). Too many or too few sessions of a kind block it, and so does every other validation issue of REQ-079:
+missing mandatory courses, prerequisites not passed, a course already passed, not of the student's major or not offered in
+the term's season, capacity, and hours above the allowance plus the approved extra hours (`CREDIT_HOURS_OVER`). Open
+extra-hours requests and pending slot-change requests only block processing (REQ-081). A mandatory course with no published offering in the term cannot be taken, so it does not block; it is listed in `readiness.notes` (`MANDATORY_NOT_OFFERED`). The draft returned by `GET .../draft` includes `readiness: { canMarkReady, canProcess, issues, notes }`, so the
 editor lists what still blocks it. The change is atomic and refused if the draft was saved since it was opened.
 From then on the student sees the schedule on **My schedule** (REQ-031/032/033), never while it is a draft;
 advisors and coordinators also see drafts on **Student schedules**. `scheduleLookup.js` reads both `Schedule`
@@ -251,14 +261,18 @@ and filters (REQ-050/052) and the profile (REQ-004) read these values.
 | `GET /api/mandatory-removals` | Coordinator | One page of removal requests, newest first, as `{ items, meta }` (REQ-065). An item has the student, the course (code and name), the reason, the note, the requesting Advisor, the term, the status and the dates. Optional query, all combined: `q` searches a student ID, a course code (however it is typed: `CSEN 301`, `csen301`) or the Advisor's name or GUC email (REQ-066); `advisorId`, `status` and `dateFrom` / `dateTo` (`YYYY-MM-DD`, Cairo days, both included) filter (REQ-067); `page`, `limit`. |
 | `GET /api/mandatory-removals/:id` | Coordinator | One request with everything needed to decide it (REQ-068): the student, course, term, reason, advisor note, the history, and `checks` from the student's record (completed hours, how many courses are failed, and the course's sitting). `canDecide` is true while it is pending. |
 | `POST /api/mandatory-removals/:id/decision` | Coordinator | `{ decision: 'approved' | 'rejected', note }`, the note is always required (REQ-069). Only a pending request, and only once (409 otherwise). Approval takes the course out of `mandatoryCourses` and `entries[]` of the student's draft or ready-for-review schedule of that term (a plain `$pull` of the stored spellings), in the same transaction; a processed schedule is left as it is. On a ready-for-review schedule the student's pending slot-change requests for that course are closed as `withdrawn` in the same transaction, and the student gets a `mandatoryRemoval.scheduleChanged` notification. Rejection changes nothing else: the course stays mandatory. The student's status is recalculated and the advisor gets a `mandatoryRemoval.decided` notification. |
+| `GET /api/advising-courses/students/:studentId/courses` | Advisor, coordinator | The draft's non-mandatory courses (the added ones, plus any course whose slots were picked), each with its hours, the slots picked and whether it is still offered; the eligible courses that can still be added (REQ-070, in the bachelor term only the project's approved courses); `addBlockedReason` while mandatory courses are not chosen yet (REQ-071/072). Optional `termId`. |
+| `POST /api/advising-courses/students/:studentId/courses` | Advisor, coordinator | Add an eligible non-mandatory course to the open draft: `{ termId?, courseCode }` (REQ-071). Refused with the reason (400) when the course is not eligible, is mandatory, mandatory courses are not chosen yet, it is not one of the bachelor project's courses in the bachelor term, or it would take the schedule above the allowed hours plus the approved extra hours (REQ-063; no limit for a semester without an allowance, the same as the processing check); 409 when it is already in the draft. The draft's version is not changed. |
+| `DELETE /api/advising-courses/students/:studentId/courses/:courseCode` | Advisor, coordinator | Remove a non-mandatory course and its slots from the open draft (REQ-072). A mandatory course is refused (409): it leaves only through an approved removal request (REQ-064 to 069). The answer carries `draft`, the whole draft as `GET /api/advising-schedules` returns it, because its slots and its version changed. |
 
 Advisors work only on their assigned students; coordinators on any advising student. The mandatory courses are stored on the
 schedule (`AdvisingSchedule.mandatoryCourses`, the source of truth); `entries[].isMandatory` is kept in step by the REQ-063 save.
 Choosing them does not change the editor's `version`, so an unsaved slot selection is never made outdated. The hours summary
 (REQ-073) is calculated in the editor (`utils/creditHours.js`) from the server's allowance and what is picked right now.
 The allowance is `allowedCreditHours()` of REQ-059 (`creditRules.service.js`); it is `null` for semesters without one.
-Processing (REQ-081) is blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code `CREDIT_HOURS_OVER`) while the
-schedule's hours are above the allowance plus the student's approved extra hours (REQ-063). Demo data:
+Marking ready (REQ-080) and processing (REQ-081) are blocked by `creditHourBlockers()` (`advisingCourses.service.js`, code
+`CREDIT_HOURS_OVER`) while the schedule's hours are above the allowance plus the student's approved extra hours (REQ-063);
+the draft's validation list (REQ-079) shows it from the draft stage. Demo data:
 `seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
 seed (`npm run seed:eval`, `mandatoryRemovals` in `seeds/eval/data.js`) has one in every state: pending for Nour Ibrahim (DMET 603,
 chosen as mandatory in her draft, the one to approve) and Farida Samir (MATH 203, the one to reject), rejected for Ahmed Hassan, approved
@@ -556,7 +570,7 @@ Models: `Wallet` and `WalletTransaction` (see `docs/schema.md`, "Implemented Wal
 | `client/src/api/wallets.js` | The API call. |
 | `client/src/pages/wallet/WalletPage.jsx` | The My Wallet page (`/wallet`): balance card and transaction table, amounts in EGP. |
 
-## Extra hours: student settlement, current implementation (REQ-088, REQ-090 to REQ-094, REQ-097)
+## Extra hours: student settlement, current implementation (REQ-088, REQ-090 to REQ-094, REQ-097, REQ-102)
 **REQ-088 (view a Coordinator-approved extra-hours request).** Covered by Eslam's REQ-095 student view, with no separate
 code. An advising student opens **Finance → My extra-hours requests** and sets **Decision** to **Approved**
 (`/my-extra-hours-requests?status=approved`). Opening a row shows the request's courses, credit hours, rate per hour,
@@ -605,10 +619,27 @@ recorded"), and the student asks for a refund.
 (payment method, transaction reference, amount paid, paid on); a `deferred` one has a **deferred-payment
 confirmation** (installment and its due date, amount due, deferred-charge reference, confirmation date), which is
 never labelled a receipt: its page and PDF both say it is not a payment receipt. Both also show the student, the term
-and the courses. Failed and cancelled card attempts have no document; refunded records are decided with REQ-102. The
+and the courses. Failed and cancelled card attempts have no document; a refunded payment keeps its receipt and a cancelled deferred charge its confirmation (REQ-102). The
 student opens one from the settled card of the settlement page (**View receipt** / **View confirmation**) or from its
 row in Payment history, sees it at `/extra-hours-payments/:recordId` and downloads it as a PDF (`receiptPdf.service.js`,
 pdfkit, dates in Cairo time). Read-only: nothing is written.
+
+**REQ-102 (refund a paid charge or cancel a deferred one).** A request is cancelled outside the app (schema.md, decision
+25): the Coordinator or Administrator opens **Finance -> Extra-hours refunds** (`/extra-hours-refunds`), finds the paid or
+deferred request (search by student ID, filter by settlement status) and clicks **Refund to wallet** or **Cancel deferred
+charge**. A dialog says what will happen and asks for the reason. A refund runs in one transaction (schema.md decision 15,
+in reverse): the wallet is credited (created if missing), a credit `WalletTransaction` is added, the `paid`
+`FinancialRecord` becomes `refunded` with its `reversal` (`by`, `at`, `reason`, `walletTransaction`), and the request's
+settlement becomes `refunded` with a history entry holding the reason. Only a `paid` record with no reversal is refunded,
+so it can never be refunded twice. Cancelling a deferred charge does the same without the wallet: the record and the
+settlement become `cancelled`. In both cases the request no longer holds its hours (`ACTIVE` in `extraHours.service.js`,
+`isActiveRequest` in `bachelorTerm.js`, and `creditHourBlockers` in `advisingCourses.service.js`, which now skips
+refunded and cancelled requests), and its courses are removed from the term's advising schedule while it is a draft or
+ready for review (no seats are held by advising entries, decision 14); a processed schedule is applied and left as it is.
+Then `recomputeWorkflowState` runs and the student is notified with the reason as the note: `payment.refunded` for a
+refund, `payment.deferralCancelled` for a cancelled deferred charge (added to `notificationEvents.js` with Khalid's
+agreement). The student sees the reversal on the
+settled card, in Payment history (Details) and on the receipt or confirmation and its PDF.
 
 | Endpoint | What it does |
 |---|---|
@@ -622,6 +653,9 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `POST /api/my-extra-hours/requests/:id/pay/card/confirm` | REQ-091: body `{ sessionId }` (`cs_test_...`). Asks Stripe about the session; when it is paid and belongs to this student and request, records the payment and replies like `GET /requests/:id`. Confirming the same payment again records nothing. 400 for a bad `sessionId`, 404 for a session of another request or student, 409 when the card payment was not completed or was declined (with Stripe's reason; nothing is saved), or when the charged payment cannot settle the request: settled another way meanwhile, no longer approved, or an amount or currency other than the approved total (the card payment is still recorded, the reply has `details: { cardCharged: true, transactionRef }` and tells the student to ask for a refund). |
 | `GET /api/my-extra-hours/history?page=&limit=` | The logged-in student's `FinancialRecord`s, newest first: `{ items, meta }`. Each item: `createdAt`, `option`, `method`, `amount`, `status`, `transactionRef`, `deferredChargeRef`, `installment` (or `null`), `paidAt`, `failureReason` (REQ-093, or `null`), `reversal` (`at`, `reason`, or `null`) and `request` (`_id`, `courseCodes`, `term`, or `null`). 400 for a bad `page` or `limit`, 401 without login, 403 for any other role, 404 without a student profile. |
 | `GET /api/my-extra-hours/records/:id` | REQ-094: the payment receipt or deferred-payment confirmation of one of the student's records: `{ id, kind ('payment_receipt' or 'deferred_payment_confirmation'), title, status, option, amount, student { fullName, studentId }, request { id, term, courses [{ courseCode, hours, isRepeat, subtotal }], totalHours } (or `null`), payment { method, transactionRef, paidAt } (receipt only), deferral { deferredChargeRef, installment { label, dueDate }, amountDue, confirmedAt } (confirmation only) }`. 400 for a bad id; 404 for another student's record or one without a document (failed, cancelled, refunded). |
+| `GET /api/extra-hours-reversals?page=&limit=&status=&studentId=` | REQ-102, Coordinator and Administrator: approved requests whose settlement is `paid`, `deferred_to_next_installment`, `refunded` or `cancelled`, newest decision first: `{ items, meta }`. Each item: `id`, `student` (`fullName`, `studentId`), `term`, `courseCodes`, `totalHours`, `totalCost`, `decidedAt`, `settlement` (`status`, `option`, `method`), `action` (`refund`, `cancel_charge` or `null` once reversed). `status` narrows to one settlement status; `studentId` matches the start of a student ID. 400 for a bad filter, 401, 403 for other roles. |
+| `GET /api/extra-hours-reversals/:id` | REQ-102: one such request with `courses`, `record` (the record that settled it, with `reversal`: `at`, `reason`, `by` name, `walletTransaction`), `schedule` (`status`, `applied` (processed), `courses` of the request in it, or `null`), `action` and `canReverse`. 404 for any other request. |
+| `POST /api/extra-hours-reversals/:id/reverse` | REQ-102: body `{ reason }` (1 to 500 characters, required). Refunds a paid request to the wallet or cancels a deferred charge (see above) and replies like `GET /:id` plus `removedCourses`. 409 when it was already refunded or cancelled, when it is not paid or deferred, when its record is missing, or when it changed meanwhile; 404 when it is not an approved request. |
 | `GET /api/my-extra-hours/records/:id/pdf` | REQ-094: the same document as a PDF download (`receipt-<transactionRef>.pdf` or `deferred-payment-confirmation-<deferredChargeRef>.pdf`). Errors as above, in JSON. |
 
 | Path | What it is |
@@ -642,7 +676,11 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `server/tests/extra-hours-settlement-seed.test.js` | Seed 15's wallet refund for Mariam: added once with the right `balanceAfter`, a missing wallet created, an unknown student skipped; Tarek's declined card payment: the record and its history entry, added once, skipped without the approved request. |
 | `server/tests/settlement-activation.test.js` | REQ-092 "activates immediately": runs Eslam's real `extraHoursProcessingBlockers` and `creditHourBlockers` on in-memory requests; a request awaiting the choice blocks processing, a deferred one does not and its hours count in the limit. |
 | `server/src/services/myExtraHours.service.js` | Finds the student's records, newest first, with the request's term and course codes in the same query. A reversal shows only when and why. REQ-094: builds the receipt or confirmation of one own `paid` or `deferred` record. |
-| `server/src/services/receiptPdf.service.js` | REQ-094: renders the receipt or confirmation as an A4 PDF (pdfkit) and names the file; a confirmation carries a "not a payment receipt" notice. |
+| `server/src/services/receiptPdf.service.js` | REQ-094: renders the receipt or confirmation as an A4 PDF (pdfkit) and names the file; a confirmation carries a "not a payment receipt" notice. REQ-102: a refunded or cancelled one starts with a notice giving the date and reason. |
+| `server/src/services/settlementReversal.service.js` | REQ-102: lists and shows paid, deferred, refunded and cancelled requests for the Coordinator and Administrator, and refunds or cancels one in one transaction (wallet credit, record and request statuses, schedule removal), then the workflow and the notification. |
+| `server/src/routes/extra-hours-reversals.routes.js`, `server/src/controllers/extraHoursReversal.controller.js`, `server/src/middleware/extraHoursReversal.validation.js` | REQ-102: the three URLs above (Coordinator and Administrator only) and their Joi schemas (filters, id, reason). |
+| `server/tests/extra-hours-reversals.test.js` | REQ-102: login and roles (Administrator allowed), the list and its filters, the details (actions, schedule applied or not, a reversal), the refund transaction (the record claimed before the wallet credit, history, schedule removal, workflow, notification), cancelling a deferred charge without the wallet, a processed schedule left alone, refusing a second refund (wallet untouched) or a reversed or unsettled request, a 200 when the workflow or notification fails after the save, a request changed meanwhile, a missing record, the reason rules. |
+| `server/tests/refund-schedule-seed.test.js` | Seed 19: one schedule per demo student with the table's status and courses on the lecture slot, safe to run twice, an offering created when missing, a missing student or term skipped. |
 | `server/tests/my-extra-hours.test.js` | Login, roles, no student profile, own records newest first with paging meta, the reply fields, the populate, what a reversal shows, the empty page, bad `page` or `limit`. |
 | `server/tests/my-extra-hours-receipt.test.js` | REQ-094: login, roles, bad id, no student profile, a receipt with method and reference, a confirmation with installment, amount due and confirmation date (never titled a receipt), only own paid or deferred records, 404, a deleted request, both PDF downloads and their file names, a PDF error in JSON, rendering both kinds. |
 | `server/seeds/15-extra-hours-settlement-demo.seed.js` | Creates no requests. Adds the `FinancialRecord` for Eslam's two settled demos (seed 11): Ziad Emad paid EGP 3,000 from his wallet (with the wallet refund and payment rows) and Kareem Tamer's EGP 2,400 deferred to the Spring 2027 installment. Amounts are the request's `totalCost`. For trying REQ-091 it adds an EGP 2,000 refund to Mariam Khaled's wallet (EGP 800 -> 2,800), enough for her EGP 2,400 HUMA 201 request once a Coordinator approves it; Tarek Wael's approved request keeps an empty wallet and is paid by card. For REQ-093 it adds one declined card payment (`failed`, "Your card was declined.", `pi_SEED_DECLINED_0001`) to Tarek's request, with its history entry: it shows in Payment history at once and as the last attempt with **Retry card payment** once he saves "Pay now", without a Stripe key. Safe to run twice. |
@@ -655,6 +693,11 @@ pdfkit, dates in Cairo time). Read-only: nothing is written.
 | `client/tests/myExtraHoursReceipt.test.jsx` | REQ-094: a receipt with method and reference, a confirmation never called a receipt, downloading and a failed download, an error with retry, the links in Payment history (none for a failed attempt) and on the settled card. |
 | `client/src/pages/myExtraHours/PaymentHistoryPage.jsx` | Payment history (recipe 4.1): date and time, term, courses, settlement option, status, method, amount, reference and installment or reversal details; REQ-094: **View receipt** on a paid row, **View confirmation** on a deferred one. |
 | `client/src/pages/myExtraHours/ReceiptPage.jsx` | REQ-094 (recipe 4.2, details): the payment receipt or deferred-payment confirmation, the courses, a link back to the request and **Download PDF**; a confirmation shows "This is not a payment receipt". |
+| `client/src/api/extraHoursReversals.js` | REQ-102: list, details and reverse. |
+| `client/src/pages/extraHoursReversals/ReversalsPage.jsx` | REQ-102 (recipe 4.1, list): **Extra-hours refunds**, with student ID search and a settlement status filter; a row opens the details. |
+| `client/src/pages/extraHoursReversals/ReversalDetailsPage.jsx` | REQ-102 (recipe 4.4): the request, courses, the payment or deferred charge and the advising schedule, with **Refund to wallet** or **Cancel deferred charge**; afterwards the reversal (when, by whom, why). |
+| `client/src/pages/extraHoursReversals/ReverseSettlementDialog.jsx` | REQ-102: the `FormDialog` that says what the reversal does (money, hours, schedule, cannot be undone) and requires the reason. |
+| `client/tests/extraHoursReversals.test.jsx` | REQ-102: the list and opening a row, error with retry, a refund with its required reason and the reloaded reversal, cancelling a deferred charge with a processed schedule, a server refusal, Cancel; the student's refunded receipt and Payment history links. |
 | `client/src/pages/myExtraHours/format.js` | Money (`EGP 2,800.00`), dates (`14 Oct 2026`), date and time, term, settlement option and payment method labels. |
 | `client/src/ui/statusTone.js` | `deferred` added to the warning tones for `FINANCIAL_RECORD_STATUS.DEFERRED` (agreed with Khalid). |
 
@@ -720,8 +763,9 @@ normal students only.
 An advisor or coordinator sees the courses an advising student can take in a term. A course is listed when its offering is
 published in the term and: the student has not completed it (a
 failed course passed in a makeup counts as completed) and is not taking it now; the student has passed every
-prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); and the term's season
-is in the course's `offeringSeasons`. A course that passes these rules is listed even if it is a mandatory candidate
+prerequisite (a failed or current prerequisite does not count; codes are compared ignoring case); the course belongs to
+the student's major (`Course.majors` holds the catalogue code, CS -> `CSEN`, `MAJOR_TO_CATALOGUE`; humanities list both);
+and the term's season is in the course's `offeringSeasons`. Courses of any semester are listed, later ones too. A course that passes these rules is listed even if it is a mandatory candidate
 (a failed or unattended course, REQ-061): PM decision. Any advisor or coordinator can read any advising student (the
 student lookup is the one REQ-061 uses). Read only: nothing is written, so there is no transaction, notification or workflow change.
 The semester progression is information only (`recommendedSemester` and `recommendedSemesters` are returned, not
@@ -738,7 +782,7 @@ used as a filter); the PO has not defined a progression rule. The list is comput
 | `server/src/controllers/eligibleCourses.controller.js` | Calls the service and sends `{ success: true, data }`. |
 | `server/src/services/eligibleCourses.service.js` | `getEligibleCourses` (role check, term lookup, one query for records and one for offerings) and the pure `computeEligibleCourses`, reusing `findViewableStudent` and `buildAcademicHistory`. |
 | `client/src/api/eligibleCourses.js` | `getEligibleCourses(studentId, params)`: the API call; empty params are not sent. |
-| `client/src/components/draft/EligibleCoursesPanel.jsx` | The "Eligible courses" card (all course fields, loading, empty, error with retry, paging), mounted in `DraftEditorPage.jsx` with `studentId` and `termId`. |
+| `client/src/components/draft/EligibleCoursesPanel.jsx` | The stand-alone "Eligible courses" card (all course fields, loading, empty, error with retry, paging). Not mounted in the draft editor any more: the editor shows the eligible courses, with an Add button, in the one course list of `DraftCoursesPanel.jsx`. |
 | `server/seeds/14-eligible-courses-demo.seed.js` | Students 64-14001 to 64-14007 (advisor1): completed, unmet prerequisite, unpublished, mandatory, current and not-offered cases give an empty list; 64-14007 has every case and exactly CSEN 958 and CSEN 959 eligible in Spring 2026/2027. |
 | `server/seeds/16-mandatory-removals-demo.seed.js` | Three removal requests for Winter 2026/2027 from two advisors on different days: Mariam Khaled's failed course (pending), her CSEN 802 (rejected), Tarek Wael's CSEN 801 (approved). |
 | `server/tests/eligible-courses.test.js`, `eligible-courses-seed.test.js`, `client/tests/eligibleCoursesPanel.test.jsx` | The tests for the rules, roles, paging, seed and panel. |
@@ -787,6 +831,26 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 | `client/src/api/myExitExam.js` | API calls for listing and viewing the student's exit-exam requests. |
 | `client/src/areas/myExitExams.jsx` | Registers the client routes and sidebar navigation entry for advising students. |
 | `client/src/pages/myExitExams/` | Advising student exit-exam list and details screens. |
+
+## Student's accepted graduation plan (REQ-114)
+
+Owner: Abdulrahman Mohamed. An advising student views their own graduation plan once the Coordinator has accepted it (REQ-113). A draft or a submitted plan is never returned. Advising students only (`401` without login, `403` for any other role). Read-only. Sidebar: **My graduation plan** (group Students).
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/my-graduation-plan` | `{ success, data: { plan } }`: the logged-in advising student's accepted plan (advisor, submitted and accepted dates, the Coordinator who accepted it and their note, the exit-exam course if any, and the terms in order with courses and hours). `plan` is `null` until the Coordinator accepts one. The history and other internal fields are not sent. |
+
+How to test: from the `server` folder, `node seeds/20-graduationReview-demo.seed.js`, then log in as `hossam.ezz@student.guc.edu.eg` (accepted plan). `laila.sami@student.guc.edu.eg` (submitted) and `nour.fathy@student.guc.edu.eg` (draft) see the empty state.
+
+| Path | What it is |
+| --- | --- |
+| `server/src/routes/my-graduation-plan.routes.js` | Mounted at `/api/my-graduation-plan`, with authentication and the advising-student role check. |
+| `server/src/controllers/myGraduationPlan.controller.js` | Calls the service and sends `{ success: true, data: { plan } }`. |
+| `server/src/services/myGraduationPlan.service.js` | Finds the student's accepted plan and shapes what the student sees (`presentMyPlan`). |
+| `client/src/api/myGraduationPlan.js` | The API call. |
+| `client/src/areas/myGraduationPlan.jsx` | Route `/my-graduation-plan` and the sidebar link for advising students. |
+| `client/src/pages/myGraduationPlan/` | `MyGraduationPlanPage.jsx`: the plan details and its terms. |
+| `server/tests/my-graduation-plan.test.js`, `client/tests/myGraduationPlan.test.jsx` | Tests. |
 
 ## Financial records (REQ-098, REQ-099, REQ-100)
 
@@ -837,8 +901,8 @@ same area they get separate route files, so there is never a shared file to edit
 | Swap requests | 035-039 | Youssef Rafik | `swap-requests.routes.js` (`/api/swap-requests`) | `swapRequest.controller.js`, `swapRequest.service.js`, `SwapRequest.js`, `swapRequest.validation.js` (middleware), `workflowRules/swap.rule.js` | `api/swapRequests.js`, `pages/swapRequests/`, `areas/swapRequests.jsx`, `utils/swapSessions.js` |
 | Slot change, student | 040-042 | Youssef Rafik | `slot-change-requests.routes.js` (`/api/slot-change-requests`) | `slotChangeRequest.controller.js`, `slotChangeRequest.service.js`, `SlotChangeRequest.js` | `api/slotChangeRequests.js`, `pages/slotChangeRequests/` |
 | Slot change, staff | 043-048 | Aly | `slot-change-reviews.routes.js` (`/api/slot-change-reviews`) | `slotChangeReview.controller.js`, `slotChangeReview.service.js` (same model) | `api/slotChangeReviews.js`, `pages/slotChangeReviews/` |
-| Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-slots.routes.js` (`/api/advising-slots`); reopen is added to `advising-schedules.routes.js` | `advisingSlots.service.js`, `advisingValidation.service.js` (keeps the `BACHELOR_TERM` issues, schema decision 22), `advisingSchedule.service.js` (existing) | `components/draft/SlotPicker.jsx`, `ValidationIssuesPanel.jsx`; he owns `DraftEditorPage.jsx` |
-| Draft courses, mandatory courses, hours | 063, 071-073 | Abdelrahman Ossama | `advising-courses.routes.js` (`/api/advising-courses`) | `advisingCourses.service.js`; REQ-071 must follow the bachelor term (`bachelorTermOf`, schema decision 22) | `components/draft/MandatoryCoursesPanel.jsx`, `CreditHoursSummary.jsx` |
+| Draft slots, validation, reopen | 075-079, 082 | Youssef Roshdy | `advising-schedules.routes.js` (existing: `.../draft/offerings/:offeringId`, `.../draft/validation`, `.../draft/reopen`) | `advisingSchedule.service.js` (existing; keeps the `BACHELOR_TERM` issues, schema decision 22), `advisingSeats.js` (seats), `draftValidation.js` (REQ-079 checks), `draftAccess.js` (who may edit a draft), `workflowRules/reopened.rule.js`, `scripts/hold-advising-seats.js` | `pages/advisingSchedules/SlotPickerDialog.jsx`, the validation card in `DraftEditorPage.jsx`; he owns `DraftEditorPage.jsx` |
+| Draft courses, mandatory courses, hours | 063, 071-073 | Abdelrahman Ossama | `advising-courses.routes.js` (`/api/advising-courses`) | `advisingCourses.service.js`, `draftCourses.service.js`, `draftCourseIssues.js` (REQ-071 follows the bachelor term through `bachelorAddProblem`, schema decision 22) | `components/draft/DraftCoursesPanel.jsx` (the editor's one course list: mandatory, added and eligible courses with Add / Remove, Request removal, Pick slots), `CreditHoursSummary.jsx`, `RemovalRequestForm.jsx` |
 | Eligible courses | 070 | Zeiad | `eligible-courses.routes.js` (`/api/eligible-courses`) | `eligibleCourses.service.js` | `components/draft/EligibleCoursesPanel.jsx` |
 | Mandatory-course removal | 064-069 | Abdelrahman Ossama | `mandatory-removals.routes.js` (`/api/mandatory-removals`) | `mandatoryRemoval.controller.js`, `mandatoryRemoval.service.js`, `mandatoryRemovalList.service.js`, `mandatoryRemovalReview.service.js`, `mandatoryRemovalReview.controller.js`, `MandatoryRemovalRequest.js` | `api/mandatoryRemovals.js`, `pages/mandatoryRemovals/` |
 | Advising summary, allowance, bachelor project | 059, 060 | Abdulrahman Mohamed | `advising-students.routes.js` (`/api/advising-students/:id/advising-summary` and `/api/advising-students/find`), `bachelor-projects.routes.js` (`/api/bachelor-projects`) | `creditRules.service.js` (`allowedCreditHours`), `bachelorProject.service.js`, `bachelorTerm.js` (the bachelor term rule, decision 22), `BachelorProject.js`, `bachelorProject.controller.js`; seed `18-bachelor-project-demo.seed.js`; the bachelor-project mode of `requestExtraHours` (agreed with Eslam) | `AdvisingStudentDetailsPage.jsx` (only a "View advising summary" button), `AdvisingSummaryPage.jsx`, `areas/advisingSummary.jsx`, `pages/bachelorProjects/BachelorProjectPage.jsx`, `api/bachelorProjects.js`, `areas/bachelorProjects.jsx` |
@@ -851,7 +915,8 @@ same area they get separate route files, so there is never a shared file to edit
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
-| Graduation lists, student views | 110, 111, 112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
+| Graduation lists | 110, 111, 112 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`) | `graduationReview.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/` |
+| Student's accepted graduation plan | 114 | Abdulrahman Mohamed | `my-graduation-plan.routes.js` (`/api/my-graduation-plan`) | `myGraduationPlan.controller.js`, `myGraduationPlan.service.js` | `api/myGraduationPlan.js`, `areas/myGraduationPlan.jsx`, `pages/myGraduationPlan/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
 | Advising-deadline reminders | 121 | Aly | none (job) | `server/src/jobs/index.js` (runner), `reminders.job.js`, `ReminderLog.js` | none |

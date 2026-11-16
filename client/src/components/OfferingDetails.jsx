@@ -252,7 +252,7 @@ function EditSlotDialog({ slot, onSave, onClose }) {
           label="Maximum capacity"
           value={values.maxCapacity}
           onChange={update('maxCapacity')}
-          slotProps={{ htmlInput: { min: 1 } }}
+          slotProps={{ htmlInput: { min: Math.max(1, saved.assignedCount ?? 0) } }}
           helperText={
             adding ? undefined : `At least ${saved.assignedCount} (students already assigned).`
           }

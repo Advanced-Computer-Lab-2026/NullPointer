@@ -13,6 +13,7 @@ import {
   PageHeader,
   SectionCard,
   StatusChip,
+  useDebouncedValue,
   useUrlListState,
 } from '../ui';
 import useRemoteData from './extraHours/useRemoteData';
@@ -40,18 +41,20 @@ const rememberList = (search) => {
 };
 
 // Browse persisted offerings by a readable academic-term selector (recipe 4.1, list). The term and page live in the
-// URL (?term=...&page=2); opening an offering goes to its own page (/offerings/view/:id, OfferingDetailsPage), where
+// URL (?term=...&q=...&page=2); the search runs on the server over the whole term, not just the page on screen.
+// Opening an offering goes to its own page (/offerings/view/:id, OfferingDetailsPage), where
 // REQ-025 edit, REQ-026 delete and REQ-027 publish run.
 export default function ViewOfferingsPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { values, page, setValue, setPage } = useUrlListState({ term: '' });
+  const { values, page, setValue, setPage } = useUrlListState({ term: '', q: '' });
   const termId = values.term;
+  const search = useDebouncedValue(values.q.trim());
 
   const terms = useRemoteData(getTerms, 'terms');
   const list = useRemoteData(
-    () => (termId ? listOfferings({ term: termId, page, limit: PAGE_SIZE }) : null),
-    `${termId}|${page}`,
+    () => (termId ? listOfferings({ term: termId, page, limit: PAGE_SIZE, search }) : null),
+    `${termId}|${page}|${search}`,
   );
 
   // Remember the list the user is looking at (only when a term is chosen).
@@ -176,7 +179,7 @@ export default function ViewOfferingsPage() {
         title={selectedTerm ? `2. Offerings in ${termName(selectedTerm)}` : '2. Offerings'}
         description={
           meta && !list.loading
-            ? `${meta.total} offering${meta.total === 1 ? '' : 's'} in this term. Open one to manage it.`
+            ? `${meta.total} offering${meta.total === 1 ? '' : 's'} ${search ? 'match your search' : 'in this term'}. Open one to manage it.`
             : 'Choose a term above to see its offerings.'
         }
         actions={
@@ -193,18 +196,33 @@ export default function ViewOfferingsPage() {
         flush
       >
         {termId ? (
-          <DataTable
-            columns={columns}
-            rows={list.loading ? [] : offerings}
-            loading={list.loading}
-            error={list.error}
-            onRetry={list.reload}
-            meta={list.loading ? undefined : meta}
-            onPageChange={setPage}
-            onRowClick={open}
-            emptyTitle="No offerings in this term"
-            emptyDescription="Create an offering for this term, or choose another term."
-          />
+          <>
+            <Stack sx={{ px: 2, pt: 2 }}>
+              <TextField
+                label="Search courses"
+                value={values.q}
+                onChange={(event) => setValue('q', event.target.value)}
+                placeholder="For example, CSEN 102 or Database Systems"
+                fullWidth
+              />
+            </Stack>
+            <DataTable
+              columns={columns}
+              rows={list.loading ? [] : offerings}
+              loading={list.loading}
+              error={list.error}
+              onRetry={list.reload}
+              meta={list.loading ? undefined : meta}
+              onPageChange={setPage}
+              onRowClick={open}
+              emptyTitle={search ? 'No matching offerings' : 'No offerings in this term'}
+              emptyDescription={
+                search
+                  ? 'Try another course code or name.'
+                  : 'Create an offering for this term, or choose another term.'
+              }
+            />
+          </>
         ) : (
           <EmptyState
             title="Choose an academic term"

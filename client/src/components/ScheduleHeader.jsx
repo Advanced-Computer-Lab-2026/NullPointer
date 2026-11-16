@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import { Box, Stack, Typography } from '@mui/material';
 import { palette } from '../ui/themeVars';
-import CheckIcon from '@mui/icons-material/Check';
+import { StatusChip } from '../ui';
 import PageHeader from './PageHeader';
 import { SCHEDULE_STATUSES, TIME_SLOTS, slotTone, weeklyHours } from '../utils/scheduleConstants';
 
@@ -9,38 +9,18 @@ const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const slotIndexOf = (s) =>
   TIME_SLOTS.findIndex((slot) => overlaps(slot, { start: s.startTime, end: s.endTime }));
 
-// The schedule's status as a badge, with what it means for this audience.
+// The schedule's status (the kit's StatusChip), with what it means for this audience.
 function StatusBadge({ status, audience }) {
   const info = SCHEDULE_STATUSES[status] ?? { label: status, student: '', staff: '' };
-  const final = status === 'processed';
   return (
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
       spacing={1.5}
       sx={{ alignItems: { sm: 'center' } }}
     >
-      <Stack
-        direction="row"
-        spacing={0.75}
-        sx={(theme) => {
-          const p = palette(theme);
-          return {
-            alignSelf: 'flex-start',
-            alignItems: 'center',
-            px: 1.25,
-            py: 0.5,
-            borderRadius: 0.75,
-            fontWeight: 700,
-            color: final ? 'success.main' : p.thread?.ink ?? 'text.secondary',
-            bgcolor: final ? `rgba(${p.success.mainChannel} / 0.14)` : p.thread?.soft ?? 'action.hover',
-          };
-        }}
-      >
-        {final && <CheckIcon sx={{ fontSize: 16 }} />}
-        <Typography variant="body2" sx={{ fontWeight: 700, color: 'inherit' }}>
-          {info.label}
-        </Typography>
-      </Stack>
+      <Box sx={{ alignSelf: 'flex-start' }}>
+        <StatusChip status={status} label={info.label} />
+      </Box>
       {info[audience] && (
         <Typography variant="body2" color="textSecondary">
           {info[audience]}
@@ -103,7 +83,14 @@ function Fact({ label, value }) {
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
         {label}
       </Typography>
-      <Typography sx={(t) => ({ fontFamily: t.typography.fontFamilyDisplay, fontWeight: 700, fontSize: '1.15rem', fontVariantNumeric: 'tabular-nums' })}>
+      <Typography
+        sx={(t) => ({
+          fontFamily: t.typography.fontFamilyDisplay,
+          fontWeight: 700,
+          fontSize: '1.15rem',
+          fontVariantNumeric: 'tabular-nums',
+        })}
+      >
         {value}
       </Typography>
     </Box>

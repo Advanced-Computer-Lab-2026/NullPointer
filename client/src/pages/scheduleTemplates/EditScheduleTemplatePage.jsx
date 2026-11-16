@@ -1,19 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
-  AlertTitle,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  List,
-  ListItem,
-  ListItemText,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Box, Button, Stack } from '@mui/material';
 import {
   getScheduleTemplate,
   getTemplateOptions,
@@ -22,7 +9,18 @@ import {
 import { getErrorMessage } from '../../api/http';
 import ScheduleTemplateEditor from '../../components/ScheduleTemplateEditor';
 import { TEMPLATE_STATUS_LABELS } from '../../utils/constants';
-import { keepGroupSlots, picksFromTemplate } from '../../utils/scheduleTemplate';
+import { keepGroupSlots, picksFromTemplate, templatesListPath } from '../../utils/scheduleTemplate';
+import {
+  DetailsList,
+  ErrorState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+} from '../../ui';
 
 // Start of the server's 409 message for a template in use; the other 409 is a save conflict.
 const IN_USE_PREFIX = 'This template is already assigned to students';
@@ -30,19 +28,7 @@ const IN_USE_PREFIX = 'This template is already assigned to students';
 const LOCKED_TEXT =
   'This template is already assigned to students, so it can no longer be edited. It is shown read-only.';
 
-// One read-only cohort value (term, major, semester or group) with its label.
-function FixedField({ label, value }) {
-  return (
-    <Box sx={{ minWidth: 120 }}>
-      <Typography variant="caption" color="text.secondary" display="block">
-        {label}
-      </Typography>
-      <Typography variant="body1">{value}</Typography>
-    </Box>
-  );
-}
-
-// Notice shown on the list after saving, phrased by the status before and after the change.
+// The success message after saving, phrased by the status before and after the change.
 function savedNotice(template, publish) {
   const wasPublished = template.status === 'published';
   let outcome = publish ? 'published' : 'saved as a draft';
@@ -50,18 +36,21 @@ function savedNotice(template, publish) {
   return `Template for ${template.major} semester ${template.semester} group ${template.groupNumber} ${outcome}.`;
 }
 
-// REQ-029: the Coordinator changes the picked slots and the status of an existing template.
+// REQ-029: the Coordinator changes the picked slots and the status of an existing template. A template already
+// assigned to students is shown read-only.
 export default function EditScheduleTemplatePage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const notify = useNotify();
   const [loadedTemplate, setLoadedTemplate] = useState({ id: null, template: null, error: '' });
   const [loadedOptions, setLoadedOptions] = useState({ key: null, options: null, error: '' });
   const [locked, setLocked] = useState({ id: null, message: '' });
-  // Bumped by "Reload" so the template and options are fetched again after a conflict.
+  // Bumped by "Reload" or "Try again" so the template and options are fetched again.
   const [version, setVersion] = useState(0);
   const [conflict, setConflict] = useState({ key: null, message: '' });
   const loadKey = `${id}#${version}`;
 
+  // Loads the template; a stale response is ignored after cleanup.
   useEffect(() => {
     let active = true;
     getScheduleTemplate(id)
@@ -83,6 +72,7 @@ export default function EditScheduleTemplatePage() {
   const semester = template?.semester;
   const cohortKey = template ? `${termId}|${major}|${semester}#${version}` : null;
 
+  // Loads the courses and slots of the template's term, major and semester.
   useEffect(() => {
     if (!cohortKey) return undefined;
     let active = true;
@@ -115,16 +105,13 @@ export default function EditScheduleTemplatePage() {
 
   const lockedMessage = locked.id === id ? locked.message : '';
   const readOnly = Boolean(template?.inUse) || Boolean(lockedMessage);
-  // The key below remounts the editor when the page locks, so it shows the saved picks again.
   const isPublished = template?.status === 'published';
-  const listState = termId ? { term: termId } : undefined;
-
+  const listPath = templatesListPath(termId);
   const conflictMessage = conflict.key === loadKey ? conflict.message : '';
 
-  // Saves the new picks and status, then returns to the list with a notice for this term.
-  // A 409 has two meanings: students were assigned meanwhile (the page becomes read-only), or
-  // another Coordinator saved first (the page stays editable and offers a reload).
-  // The editor shows the server message in its error alert in both cases.
+  // Saves the new picks and status, says so, then returns to the list of this term.
+  // A 409 has two meanings: students were assigned meanwhile (the page becomes read-only), or another Coordinator
+  // saved first (the page stays editable and offers a reload). The editor shows the server message in both cases.
   const save = async (publish, courses) => {
     try {
       await updateScheduleTemplate(id, { courses, publish });
@@ -136,102 +123,101 @@ export default function EditScheduleTemplatePage() {
       }
       throw e;
     }
-    navigate('/schedule-templates', {
-      state: { term: termId, notice: savedNotice(template, publish) },
-    });
+    notify.success(savedNotice(template, publish));
+    navigate(listPath);
   };
 
   return (
-    <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <Typography variant="h5" component="h1" sx={{ flexGrow: 1 }}>
-          {readOnly ? 'View schedule template' : 'Edit schedule template'}
-        </Typography>
-        <Button component={RouterLink} to="/schedule-templates" state={listState}>
-          Back to templates
-        </Button>
-      </Box>
+    <PageContainer maxWidth="xl">
+      <PageHeader
+        title={readOnly ? 'View schedule template' : 'Edit schedule template'}
+        description={
+          readOnly
+            ? 'This group template is assigned to students, so it is shown read-only.'
+            : 'Change the slots of this group template, then save it as a draft or publish it.'
+        }
+        meta={
+          template && (
+            <Stack direction="row" spacing={1}>
+              <StatusChip
+                status={template.status}
+                label={TEMPLATE_STATUS_LABELS[template.status] ?? undefined}
+              />
+              {readOnly && <StatusChip status="assigned" label="Assigned to students" />}
+            </Stack>
+          )
+        }
+      />
 
-      {loading && !error && <CircularProgress aria-label="Loading template" />}
+      {loading && !error && <LoadingState variant="page" />}
+
       {error && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
+        <ErrorState
+          title="Could not load the template"
+          message={error}
+          onRetry={() => setVersion((v) => v + 1)}
+        />
       )}
 
-      {template && (
-        <Paper sx={{ p: 2, mb: 2 }}>
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap', rowGap: 1 }}
-          >
-            <Typography variant="subtitle2" component="h2" sx={{ flexGrow: 1 }}>
-              Group (cannot be changed)
-            </Typography>
-            <Chip
-              size="small"
-              label={`Status: ${TEMPLATE_STATUS_LABELS[template.status] ?? template.status}`}
-              color={isPublished ? 'success' : 'default'}
-            />
-            {readOnly && <Chip size="small" label="Assigned to students" color="info" />}
-          </Stack>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 4 }}>
-            <FixedField
-              label="Term"
-              value={
-                template.term?.season
-                  ? `${template.term.season} ${template.term.academicYear}`
-                  : '—'
+      {template && !error && (
+        <SectionCard title="Group" description="The group of a template cannot be changed.">
+          <DetailsList
+            columns={4}
+            items={[
+              {
+                label: 'Term',
+                value: template.term?.season
+                  ? `${template.term.academicYear} ${template.term.season}`
+                  : '-',
+              },
+              { label: 'Major', value: template.major },
+              { label: 'Semester', value: template.semester },
+              { label: 'Study group number', value: template.groupNumber },
+            ]}
+          />
+        </SectionCard>
+      )}
+
+      {template && !error && (readOnly || conflictMessage || prefill?.dropped.length > 0) && (
+        <Stack spacing={2}>
+          {readOnly && (
+            <InlineAlert severity="info">
+              {lockedMessage
+                ? `${lockedMessage.replace(/\.$/, '')}. It is shown read-only.`
+                : LOCKED_TEXT}
+            </InlineAlert>
+          )}
+
+          {conflictMessage && !readOnly && (
+            <InlineAlert
+              severity="warning"
+              action={
+                <Button color="inherit" size="small" onClick={() => setVersion((v) => v + 1)}>
+                  Reload
+                </Button>
               }
-            />
-            <FixedField label="Major" value={template.major} />
-            <FixedField label="Semester" value={template.semester} />
-            <FixedField label="Study group number" value={template.groupNumber} />
-          </Stack>
-        </Paper>
+            >
+              {conflictMessage} Reloading shows the latest saved version and discards your unsaved
+              changes.
+            </InlineAlert>
+          )}
+
+          {prefill?.dropped.length > 0 && (
+            <InlineAlert severity="warning" title="Some saved picks are no longer available">
+              {readOnly
+                ? 'They are not shown below:'
+                : 'They were left out below. Saving stores the template without them:'}
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {prefill.dropped.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </Box>
+            </InlineAlert>
+          )}
+        </Stack>
       )}
 
-      {template && readOnly && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {lockedMessage
-            ? `${lockedMessage.replace(/\.$/, '')}. It is shown read-only.`
-            : LOCKED_TEXT}
-        </Alert>
-      )}
-
-      {conflictMessage && !readOnly && (
-        <Alert
-          severity="warning"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => setVersion((v) => v + 1)}>
-              Reload
-            </Button>
-          }
-        >
-          {conflictMessage} Reloading shows the latest saved version and discards your unsaved
-          changes.
-        </Alert>
-      )}
-
-      {prefill?.dropped.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          <AlertTitle>Some saved picks are no longer available</AlertTitle>
-          {readOnly
-            ? 'They are not shown below:'
-            : 'They were left out below. Saving stores the template without them:'}
-          <List dense disablePadding>
-            {prefill.dropped.map((note) => (
-              <ListItem key={note} disableGutters>
-                <ListItemText primary={note} />
-              </ListItem>
-            ))}
-          </List>
-        </Alert>
-      )}
-
-      {!loading && options && prefill && (
+      {!loading && !error && options && prefill && (
         <ScheduleTemplateEditor
           key={`${id}|${cohortKey}|${readOnly ? 'locked' : 'open'}`}
           options={options}
@@ -243,11 +229,10 @@ export default function EditScheduleTemplatePage() {
           actionsNote={
             isPublished ? 'Move to draft saves your changes and sets the status back to Draft.' : ''
           }
-          cancelTo="/schedule-templates"
-          cancelState={listState}
+          cancelTo={listPath}
           onSave={save}
         />
       )}
-    </>
+    </PageContainer>
   );
 }

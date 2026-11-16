@@ -134,7 +134,7 @@ it('lists the selected term and opens an offering on its own page with every det
   expect(screen.queryByRole('textbox')).toBeNull();
   await selectTerm();
   expect(await screen.findByText('Instructor One, Instructor Two')).toBeTruthy();
-  expect(listOfferings).toHaveBeenCalledWith({ term: 'winter', page: 1, limit: 10 });
+  expect(listOfferings).toHaveBeenCalledWith({ term: 'winter', page: 1, limit: 10, search: '' });
   expect(location()).toBe('/offerings/view?term=winter');
 
   fireEvent.click(screen.getByRole('button', { name: 'View details for CSEN 102' }));
@@ -174,7 +174,7 @@ it('opens an offering by clicking its row too', async () => {
 it('shows the same term and page again after Back from an offering', async () => {
   renderAt('/offerings/view?term=spring&page=2');
   await screen.findByText('Instructor One, Instructor Two');
-  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'spring', page: 2, limit: 10 });
+  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'spring', page: 2, limit: 10, search: '' });
   fireEvent.click(screen.getByRole('button', { name: 'View details for CSEN 102' }));
   await screen.findByRole('region', { name: /Offering details:/ });
 
@@ -224,12 +224,28 @@ it('paginates both directions and keeps the page in the URL', async () => {
   expect(screen.getByRole('button', { name: 'Go to previous page' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
   await screen.findByRole('button', { name: 'page 2', current: 'page' });
-  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 2, limit: 10 });
+  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 2, limit: 10, search: '' });
   expect(location()).toBe('/offerings/view?term=winter&page=2');
   expect(screen.getByRole('button', { name: 'Go to next page' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Go to previous page' }));
   await screen.findByRole('button', { name: 'page 1', current: 'page' });
-  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 1, limit: 10 });
+  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 1, limit: 10, search: '' });
+});
+
+it('searches the whole term on the server, back on page 1, and keeps the search in the URL', async () => {
+  listOfferings.mockImplementation(async ({ page }) => result([offering], page, 2));
+  renderAt();
+  await selectTerm();
+  await screen.findByRole('button', { name: 'View details for CSEN 102' });
+  fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+  await screen.findByRole('button', { name: 'page 2', current: 'page' });
+  listOfferings.mockResolvedValue(result([], 1, 0));
+  fireEvent.change(screen.getByLabelText('Search courses'), { target: { value: ' CSEN 9 ' } });
+  await waitFor(() =>
+    expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 1, limit: 10, search: 'CSEN 9' }),
+  );
+  expect(await screen.findByText('No matching offerings')).toBeTruthy();
+  expect(location()).toBe('/offerings/view?term=winter&q=+CSEN+9+');
 });
 
 it('ignores stale list responses after switching terms', async () => {

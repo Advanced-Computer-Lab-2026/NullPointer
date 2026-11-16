@@ -1,6 +1,6 @@
 import FinancialRecord from '../models/FinancialRecord.js';
 import Student from '../models/Student.js';
-import { FINANCIAL_RECORD_STATUS } from '../config/constants.js';
+import { FINANCIAL_RECORD_STATUS, SETTLEMENT_OPTIONS } from '../config/constants.js';
 import { ApiError } from '../utils/ApiError.js';
 import { paginate } from '../utils/pagination.js';
 // The history populates request -> term, so both models must be registered even though they are not used by name.
@@ -68,17 +68,32 @@ export const listMyPaymentHistory = async (userId, { page, limit }) => {
 
 // REQ-094: the two documents a student can view and download. A paid record gives a payment receipt; a deferred record
 // gives a deferred-payment confirmation, which is never called a receipt. Failed and cancelled card attempts have no
-// document; refunded records are decided with REQ-102.
+// document. REQ-102: a refunded payment keeps its receipt and a cancelled deferred charge keeps its confirmation, both
+// marked with the reversal (when and why), because the payment or the deferral really happened.
 export const DOCUMENT_KINDS = Object.freeze({
   RECEIPT: 'payment_receipt',
   DEFERRAL: 'deferred_payment_confirmation',
 });
-const DOCUMENT_STATUSES = [FINANCIAL_RECORD_STATUS.PAID, FINANCIAL_RECORD_STATUS.DEFERRED];
+const DOCUMENT_FILTER = {
+  $or: [
+    {
+      status: {
+        $in: [
+          FINANCIAL_RECORD_STATUS.PAID,
+          FINANCIAL_RECORD_STATUS.DEFERRED,
+          FINANCIAL_RECORD_STATUS.REFUNDED,
+        ],
+      },
+    },
+    // a cancelled deferred charge (REQ-102); a cancelled card attempt (REQ-093) has option pay_now and no document
+    { status: FINANCIAL_RECORD_STATUS.CANCELLED, option: SETTLEMENT_OPTIONS.NEXT_INSTALLMENT },
+  ],
+};
 
 // One record as its document: who, which request (term, courses, hours), how much, and then either the payment
 // (method, transaction reference, paid on) or the deferral (installment, amount due, confirmation date).
 const toDocument = (record, student) => {
-  const paid = record.status === FINANCIAL_RECORD_STATUS.PAID;
+  const paid = record.option !== SETTLEMENT_OPTIONS.NEXT_INSTALLMENT;
   const request = record.request;
   return {
     id: record._id,
@@ -121,11 +136,13 @@ const toDocument = (record, student) => {
           amountDue: record.amount,
           confirmedAt: record.createdAt,
         },
+    // REQ-102: when a payment was refunded to the wallet or a deferred charge was cancelled, and why
+    reversal: record.reversal ? { at: record.reversal.at, reason: record.reversal.reason } : null,
   };
 };
 
 // GET /api/my-extra-hours/records/:id (REQ-094): the payment receipt or deferred-payment confirmation of one of the
-// student's records. Another student's record, or one without a document (failed, cancelled, refunded), is 404.
+// student's records. Another student's record, or one without a document (a failed or cancelled card attempt), is 404.
 export const getMyRecordDocument = async (userId, recordId) => {
   const student = await Student.findOne({ user: userId })
     .select('_id studentId user')
@@ -135,7 +152,7 @@ export const getMyRecordDocument = async (userId, recordId) => {
   const record = await FinancialRecord.findOne({
     _id: recordId,
     student: student._id,
-    status: { $in: DOCUMENT_STATUSES },
+    ...DOCUMENT_FILTER,
   })
     .populate({
       path: 'request',

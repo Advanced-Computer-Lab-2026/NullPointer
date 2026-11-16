@@ -1,35 +1,27 @@
 import { useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Link,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Link, Stack, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { importCourses } from '../../api/courses';
 import { getErrorMessage } from '../../api/http';
+import { DataTable, FormDialog, InlineAlert, useNotify } from '../../ui';
+
+// The rows the server refuses, one line each (the table is captioned "Import errors").
+const ERROR_COLUMNS = [
+  { key: 'path', header: 'Row / field' },
+  { key: 'message', header: 'Message' },
+];
 
 const TEMPLATE_URL = '/course-import-template.csv';
 
-const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const formatSize = (bytes) =>
+  bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(1)} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 // REQ-128: import many courses from a CSV file. onImported({ created, updated, total }) is called on success.
 // The page mounts this dialog each time it opens, so the file and the errors always start empty.
 export default function ImportCoursesDialog({ onClose, onImported }) {
+  const notify = useNotify();
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,15 +42,26 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
   };
 
   const handleImport = async () => {
-    if (!file || loading) return;
+    if (loading) return;
+    // Import is always pressable. Without a valid file it says what to do instead of sending anything.
+    if (!file) {
+      if (!fileError) setFileError('Choose a CSV file to import');
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
       const result = await importCourses(file);
+      notify.success(
+        `Imported ${result.total} ${result.total === 1 ? 'course' : 'courses'} (${result.created} new, ${result.updated} updated).`,
+      );
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;
-      setError({ message: getErrorMessage(e), details: Array.isArray(details) && details.length ? details : null });
+      setError({
+        message: getErrorMessage(e),
+        details: Array.isArray(details) && details.length ? details : null,
+      });
     } finally {
       setLoading(false);
     }
@@ -69,84 +72,79 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
   };
 
   return (
-    <Dialog open onClose={handleClose} fullWidth maxWidth="md">
-      <DialogTitle>Import courses from a CSV file</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          <Box>
+    <FormDialog
+      open
+      title="Import courses from a CSV file"
+      submitLabel="Import"
+      loading={loading}
+      onClose={handleClose}
+      onSubmit={handleImport}
+      maxWidth="md"
+    >
+      <Box>
+        <Typography variant="body2">
+          <strong>Required columns:</strong> code, name, creditHours, type, majors,
+          recommendedSemesters, offeringSeasons, prerequisites. <strong>Optional columns:</strong>{' '}
+          lectureHours, tutorialHours, labHours.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          Separate several values in one cell with &quot;|&quot;, for example majors{' '}
+          <em>CSEN|DMET</em>. Write recommended semesters as MAJOR:number, for example{' '}
+          <em>CSEN:1|DMET:2</em>. The prerequisites column must exist, but its cells may be empty.
+          Every row must be complete: if any row is invalid, nothing is imported.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1 }}>
+          Not sure how to write the file? Start from the template:{' '}
+          <Link href={TEMPLATE_URL} download>
+            Download template
+          </Link>
+        </Typography>
+      </Box>
+
+      <Box>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+          <Button
+            component="label"
+            variant="outlined"
+            startIcon={<UploadFileIcon />}
+            disabled={loading}
+          >
+            Choose CSV file
+            <input
+              type="file"
+              hidden
+              accept=".csv,text/csv"
+              aria-label="CSV file"
+              onChange={handleFileChange}
+            />
+          </Button>
+          {file && (
             <Typography variant="body2">
-              <strong>Required columns:</strong> code, name, creditHours, type, majors, recommendedSemesters,
-              offeringSeasons, prerequisites. <strong>Optional columns:</strong> lectureHours, tutorialHours, labHours.
+              {file.name} ({formatSize(file.size)})
             </Typography>
-            <Typography variant="body2" sx={{ mt: 1 }}>
-              Separate several values in one cell with &quot;|&quot;, for example majors <em>CSEN|DMET</em>. Write
-              recommended semesters as MAJOR:number, for example <em>CSEN:1|DMET:2</em>. The prerequisites column must
-              exist, but its cells may be empty. Every row must be complete: if any row is invalid, nothing is imported.
-            </Typography>
-            <Link href={TEMPLATE_URL} download variant="body2" sx={{ display: 'inline-block', mt: 1 }}>
-              Download template
-            </Link>
-          </Box>
-
-          <Box>
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-              <Button component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={loading}>
-                Choose CSV file
-                <input type="file" hidden accept=".csv,text/csv" aria-label="CSV file" onChange={handleFileChange} />
-              </Button>
-              {file && (
-                <Typography variant="body2">
-                  {file.name} ({formatSize(file.size)})
-                </Typography>
-              )}
-            </Stack>
-            {fileError && (
-              <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
-                {fileError}
-              </Typography>
-            )}
-          </Box>
-
-          {error && (
-            <Alert severity="error">
-              {error.details ? 'Import failed, nothing was imported' : error.message}
-            </Alert>
-          )}
-          {error?.details && (
-            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 300 }}>
-              <Table size="small" stickyHeader aria-label="Import errors">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Row / field</TableCell>
-                    <TableCell>Message</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {error.details.map((detail, index) => (
-                    <TableRow key={`${detail.path}-${index}`}>
-                      <TableCell>{detail.path}</TableCell>
-                      <TableCell>{detail.message}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
           )}
         </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={handleClose} disabled={loading}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={handleImport}
-          disabled={!file || loading}
-          startIcon={loading ? <CircularProgress size={16} color="inherit" /> : null}
-        >
-          Import
-        </Button>
-      </DialogActions>
-    </Dialog>
+        {fileError && (
+          <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+            {fileError}
+          </Typography>
+        )}
+      </Box>
+
+      {error && (
+        <InlineAlert severity="error">
+          {error.details ? 'Import failed, nothing was imported' : error.message}
+        </InlineAlert>
+      )}
+      {error?.details && (
+        <DataTable
+          dense
+          caption="Import errors"
+          columns={ERROR_COLUMNS}
+          rows={error.details.map((detail, index) => ({ ...detail, rowId: index }))}
+          getRowId={(detail) => detail.rowId}
+        />
+      )}
+    </FormDialog>
   );
 }

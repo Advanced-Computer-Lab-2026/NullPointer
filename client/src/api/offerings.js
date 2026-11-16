@@ -1,8 +1,10 @@
 import http from './http';
 
-// Read a single page of offerings in the selected academic term.
-export async function listOfferings({ term, page = 1, limit = 10 }) {
-  const response = await http.get('/offerings', { params: { term, page, limit } });
+// Read a single page of offerings in the selected academic term, optionally matching a course code or name.
+export async function listOfferings({ term, page = 1, limit = 10, search = '' }) {
+  const params = { term, page, limit };
+  if (search.trim()) params.search = search.trim();
+  const response = await http.get('/offerings', { params });
   return { offerings: response.data.data, meta: response.data.meta };
 }
 
