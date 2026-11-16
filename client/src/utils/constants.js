@@ -73,6 +73,28 @@ export const ADVISING_BLOCKING_STEPS = [
   'Advisor to process the schedule',
   'Advisor to update the reopened schedule',
 ];
+// REQ-052: advising reasons and the workflow statuses of an advising schedule (advising students filters).
+// The server holds the master copies: keep in sync with ADVISING_REASONS and ADVISING_WORKFLOW_STATUS_VALUES in
+// server/src/config/constants.js.
+export const ADVISING_REASONS = [
+  'Probation',
+  'More than two failed courses in a season',
+  'Unattended courses',
+  'Undeclared major',
+  'Transfer',
+];
+export const ADVISING_WORKFLOW_STATUSES = [
+  'Not Started',
+  'Draft',
+  'Ready for Student Review',
+  'Change Request Pending',
+  'Pending Approval',
+  'Awaiting Payment Choice',
+  'Deferred to Next Installment',
+  'Ready to Process',
+  'Processed',
+  'Reopened',
+];
 export const SLOT_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 export const SLOT_TYPES = ['lecture', 'tutorial', 'lab'];
 export const SLOT_TYPE_LABELS = { lecture: 'Lecture', tutorial: 'Tutorial', lab: 'Lab' };
@@ -93,6 +115,8 @@ export const TEMPLATE_STATUS_LABELS = { draft: 'Draft', published: 'Published' }
 
 // Keep season choices aligned with server/src/config/constants.js.
 export const TERM_SEASONS = ['Winter', 'Spring', 'Summer'];
+// REQ-118: only Winter and Spring are semesters for the probation counter (same as PROBATION_WARNING on the server).
+export const PROBATION_SEMESTER_SEASONS = ['Winter', 'Spring'];
 
 // Course catalogue (REQ-18 to REQ-20). The server is the authority, these only drive the form controls.
 export const COURSE_TYPES = ['core', 'elective', 'huma'];

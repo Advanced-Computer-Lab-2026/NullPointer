@@ -17,7 +17,13 @@ export default function WorkflowStepper({ steps, activeStep, failed = false }) {
         p: 0,
         display: 'grid',
         gap: { xs: 1.5, sm: 2 },
-        gridTemplateColumns: { xs: '1fr', sm: `repeat(${steps.length}, minmax(0, 1fr))` },
+        width: '100%',
+        // Every step but the last shares the width (its connector line stretches); the last step is only as wide as
+        // its label, so the bar runs to the right edge instead of leaving an empty last column.
+        gridTemplateColumns: {
+          xs: '1fr',
+          sm: steps.length > 1 ? `repeat(${steps.length - 1}, minmax(0, 1fr)) auto` : '1fr',
+        },
       }}
     >
       {steps.map((label, index) => {

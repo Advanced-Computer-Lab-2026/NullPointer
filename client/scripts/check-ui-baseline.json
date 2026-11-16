@@ -1,16 +1,1 @@
-[
-  "src/components/AdvisorManagementPanel.jsx",
-  "src/components/OfferingDetails.jsx",
-  "src/components/RegisteredCoursesTable.jsx",
-  "src/components/ScheduleTemplateEditor.jsx",
-  "src/pages/OfferingsPage.jsx",
-  "src/pages/academicHistory/HistoryTable.jsx",
-  "src/pages/advisingStudents/AdvisingStudentsPage.jsx",
-  "src/pages/courses/CoursesPage.jsx",
-  "src/pages/courses/ImportCoursesDialog.jsx",
-  "src/pages/scheduleAssignments/ScheduleAssignmentsPage.jsx",
-  "src/pages/scheduleTemplates/ScheduleTemplatesPage.jsx",
-  "src/pages/students/StudentsPage.jsx",
-  "src/pages/users/UserAccountsPage.jsx",
-  "src/pages/wallet/WalletPage.jsx"
-]
+[]

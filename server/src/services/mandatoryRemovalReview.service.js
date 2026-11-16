@@ -7,6 +7,7 @@ import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import { CODE_COLLATION, codeKey } from '../utils/courseCode.js';
 import { runInTransaction } from '../utils/transaction.js';
+import { applySeatChanges, heldEntries } from './advisingSeats.js';
 import {
   ADVISING_SCHEDULE_STATUS,
   MANDATORY_REMOVAL_DEFERRAL_HOURS,
@@ -135,7 +136,7 @@ async function removeFromUnprocessedSchedule(request, viewer, session, at) {
   const code = codeKey(request.courseCode);
   const schedule = await AdvisingSchedule.findOne(
     { student: request.student, term: request.term, status: { $in: UNPROCESSED } },
-    'status mandatoryCourses entries.courseCode',
+    'status mandatoryCourses entries seatsHeld',
     { session },
   ).lean();
   if (!schedule) return null;
@@ -148,6 +149,10 @@ async function removeFromUnprocessedSchedule(request, viewer, session, at) {
   const pull = {};
   if (chosenCodes.length) pull.mandatoryCourses = { $in: chosenCodes };
   if (entryCodes.length) pull.entries = { courseCode: { $in: entryCodes } };
+  // REQ-076/078: the removed slots give their seats back, in this same transaction (never below 0). A schedule saved
+  // before REQ-076 holds none (heldEntries).
+  const released = heldEntries(schedule).filter((entry) => matches(entry.courseCode));
+  await applySeatChanges({ added: [], removed: released }, () => request.courseCode, session);
   const updated = await AdvisingSchedule.updateOne(
     { _id: schedule._id, status: schedule.status },
     { $pull: pull, $set: { updatedBy: viewer._id } },

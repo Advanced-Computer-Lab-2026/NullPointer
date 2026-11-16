@@ -8,6 +8,7 @@ import {
   chooseOptionSchema,
   confirmCardSchema,
   listQuerySchema,
+  recordIdParams,
   requestIdParams,
 } from '../middleware/myExtraHours.validation.js';
 import * as myExtraHoursController from '../controllers/myExtraHours.controller.js';
@@ -22,6 +23,18 @@ router.get(
   validate(listQuerySchema, 'query'),
   myExtraHoursController.listMyPaymentHistory,
 ); // REQ-097
+
+router.get(
+  '/records/:id',
+  validate(recordIdParams, 'params'),
+  myExtraHoursController.getMyRecordDocument,
+); // REQ-094
+
+router.get(
+  '/records/:id/pdf',
+  validate(recordIdParams, 'params'),
+  myExtraHoursController.downloadMyRecordPdf,
+); // REQ-094
 
 router.get(
   '/requests',

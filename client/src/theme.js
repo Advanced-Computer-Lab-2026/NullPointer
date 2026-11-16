@@ -90,6 +90,19 @@ const theme = createTheme({
       styleOverrides: (t) => ({
         body: { fontFeatureSettings: '"cv11", "ss01"' },
         '::selection': { backgroundColor: t.vars.palette.thread.soft },
+        // Scrollbars: thin, a seam-coloured thumb on no track, so they sit quietly on the paper in both modes.
+        // Firefox and current Chrome/Edge read scrollbar-color; Safari reads the ::-webkit-scrollbar rules.
+        '*': { scrollbarWidth: 'thin', scrollbarColor: `${t.vars.palette.seam} transparent` },
+        '*::-webkit-scrollbar': { width: 10, height: 10 },
+        '*::-webkit-scrollbar-track': { backgroundColor: 'transparent' },
+        '*::-webkit-scrollbar-thumb': {
+          backgroundColor: t.vars.palette.seam,
+          borderRadius: 8,
+          border: '3px solid transparent',
+          backgroundClip: 'content-box',
+        },
+        '*::-webkit-scrollbar-thumb:hover': { backgroundColor: t.vars.palette.text.secondary },
+        '*::-webkit-scrollbar-corner': { backgroundColor: 'transparent' },
       }),
     },
     MuiButton: {

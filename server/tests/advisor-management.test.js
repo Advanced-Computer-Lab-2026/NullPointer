@@ -8,12 +8,14 @@ import AdvisorAssignment from '../src/models/AdvisorAssignment.js';
 import RevokedToken from '../src/models/RevokedToken.js';
 import { signToken } from '../src/utils/jwt.js';
 import { ROLES } from '../src/config/constants.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 
 vi.mock('../src/models/User.js', () => ({ default: { findById: vi.fn(), findOne: vi.fn(), find: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
 vi.mock('../src/models/Advisor.js', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
 vi.mock('../src/models/AdvisorAssignment.js', () => ({ default: { create: vi.fn(), updateOne: vi.fn(), updateMany: vi.fn(), exists: vi.fn() } }));
 vi.mock('../src/models/RevokedToken.js', () => ({ default: { exists: vi.fn() } }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 
 const USER_ID = '64b000000000000000000001';
 const COORDINATOR_ID = '64b000000000000000000003';
@@ -189,6 +191,7 @@ describe('POST /api/advisors/assign', () => {
     const res = await call('post', '/api/advisors/assign', coordinator, { studentEmail, advisorEmail });
     expect(res.status).toBe(409);
     expect(AdvisorAssignment.create).not.toHaveBeenCalled();
+    expect(notifyEvent).not.toHaveBeenCalled(); // nothing changed, so the advisor is not told
   });
 
   it('409 when an open assignment already exists via AdvisorAssignment.exists', async () => {
@@ -200,11 +203,12 @@ describe('POST /api/advisors/assign', () => {
 
     const res = await call('post', '/api/advisors/assign', coordinator, { studentEmail, advisorEmail });
     expect(res.status).toBe(409);
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 
   it('success, first assignment', async () => {
     const mockStudent = { _id: 'st1', user: studentUserId, advisor: null, save: vi.fn().mockResolvedValue(true) };
-    User.findOne.mockResolvedValueOnce({ _id: studentUserId, role: ROLES.ADVISING_STUDENT });
+    User.findOne.mockResolvedValueOnce({ _id: studentUserId, fullName: 'Layla Samir', role: ROLES.ADVISING_STUDENT });
     Student.findOne.mockResolvedValueOnce(mockStudent);
     User.findOne.mockResolvedValueOnce({ _id: advisorUserId, fullName: 'Advisor 1', role: ROLES.ADVISOR });
     Advisor.findOne.mockResolvedValueOnce({ _id: advisorRecordId, status: 'active' });
@@ -224,6 +228,14 @@ describe('POST /api/advisors/assign', () => {
     });
     expect(mockStudent.advisor).toBe(advisorUserId);
     expect(mockStudent.save).toHaveBeenCalled();
+    // REQ-119: the new advisor hears about it, after the save, with the student's name.
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    expect(notifyEvent).toHaveBeenCalledWith('advisor.studentAssigned', {
+      users: [advisorUserId],
+      actor: coordinator._id,
+      studentName: 'Layla Samir',
+    });
+    expect(mockStudent.save.mock.invocationCallOrder[0]).toBeLessThan(notifyEvent.mock.invocationCallOrder[0]);
   });
 
   it('success, reassignment from advisor A to advisor B', async () => {
@@ -240,6 +252,33 @@ describe('POST /api/advisors/assign', () => {
     expect(AdvisorAssignment.updateMany).toHaveBeenCalled();
     expect(AdvisorAssignment.create).toHaveBeenCalled();
     expect(mockStudent.advisor).toBe(advisorUserId);
+    // REQ-119 says "when I am assigned": only the new advisor is told, not the previous one.
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    expect(notifyEvent).toHaveBeenCalledWith('advisor.studentAssigned', expect.objectContaining({ users: [advisorUserId] }));
+  });
+
+  it('does not notify when saving the student fails', async () => {
+    const mockStudent = { _id: 'st1', user: studentUserId, advisor: null, save: vi.fn().mockRejectedValue(new Error('db down')) };
+    User.findOne.mockResolvedValueOnce({ _id: studentUserId, role: ROLES.ADVISING_STUDENT });
+    Student.findOne.mockResolvedValueOnce(mockStudent);
+    User.findOne.mockResolvedValueOnce({ _id: advisorUserId, fullName: 'Advisor 1', role: ROLES.ADVISOR });
+    Advisor.findOne.mockResolvedValueOnce({ _id: advisorRecordId, status: 'active' });
+    AdvisorAssignment.exists.mockResolvedValueOnce(false);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await call('post', '/api/advisors/assign', coordinator, { studentEmail, advisorEmail });
+    expect(res.status).toBe(500);
+    expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not notify anyone when a student is unassigned', async () => {
+    User.findOne.mockResolvedValueOnce({ _id: studentUserId, role: ROLES.ADVISING_STUDENT });
+    Student.findOne.mockReturnValueOnce({
+      populate: vi.fn().mockResolvedValue({ _id: 'st1', advisor: null, save: vi.fn().mockResolvedValue(true) }),
+    });
+    const res = await call('post', '/api/advisors/remove', coordinator, { studentEmail });
+    expect(res.status).toBe(200);
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 });
 

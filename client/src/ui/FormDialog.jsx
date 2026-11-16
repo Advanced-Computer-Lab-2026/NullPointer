@@ -3,6 +3,7 @@ import FormActions from './FormActions';
 import InlineAlert from './InlineAlert';
 
 // A dialog around a form. Put the fields in children. onSubmit gets the submit event; `error` shows a message at the top.
+// cancelLabel renames Cancel (e.g. "Close" for a read-only view); startAction puts one extra button at the far left.
 export default function FormDialog({
   open,
   title,
@@ -12,6 +13,8 @@ export default function FormDialog({
   loading = false,
   error,
   maxWidth = 'sm',
+  cancelLabel = 'Cancel',
+  startAction,
   children,
 }) {
   const handleSubmit = (event) => {
@@ -27,7 +30,13 @@ export default function FormDialog({
             {error && <InlineAlert severity="error">{error}</InlineAlert>}
             {children}
           </Stack>
-          <FormActions onCancel={onClose} submitLabel={submitLabel} loading={loading} />
+          <FormActions
+            onCancel={onClose}
+            submitLabel={submitLabel}
+            cancelLabel={cancelLabel}
+            loading={loading}
+            startAction={startAction}
+          />
         </form>
       </DialogContent>
     </Dialog>

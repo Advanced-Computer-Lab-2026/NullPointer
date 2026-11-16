@@ -3,7 +3,7 @@
 // assignment, preferences, advising drafts), so the data obeys exactly the rules the evaluators will test.
 import mongoose from 'mongoose';
 import { env } from '../../src/config/env.js';
-import { ADVISING_WORKFLOW_STATUSES, ROLES } from '../../src/config/constants.js';
+import { ADVISING_WORKFLOW_STATUSES, APP_NAME, ROLES } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
 import Student from '../../src/models/Student.js';
 import Advisor from '../../src/models/Advisor.js';
@@ -34,6 +34,7 @@ import {
 import { evalCourses, validateEvalCourses } from './curriculum.js';
 import { buildTimetable } from './timetable.js';
 import { recordsFor, summarize } from './records.js';
+import { startingProbationCounter } from '../probationStart.js';
 import {
   administrator,
   advisingStudents,
@@ -194,7 +195,12 @@ async function academicHistory() {
         course: ctx.courses.get(r.courseCode)._id,
       })),
     );
-    await Student.updateOne({ _id: studentOf(s.email)._id }, { $set: summarize(s, rows) });
+    // REQ-118: the probation counter follows the standing the records give (see seeds/probationStart.js).
+    const summary = summarize(s, rows);
+    await Student.updateOne(
+      { _id: studentOf(s.email)._id },
+      { $set: { ...summary, ...startingProbationCounter({ ...s, ...summary }) } },
+    );
     total += rows.length;
   }
   return `${total} academic records`;
@@ -247,8 +253,16 @@ async function advisingWorkflow() {
   for (const s of advisingStudents.filter((x) => x.workflow !== 'not_started')) {
     const viewer = { _id: userOf(advisors[s.advisor].email)._id, role: ROLES.ADVISOR };
     await createDraft(viewer, s.studentId, { termId });
-    const entries = ctx.timetable
-      .picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses)
+    const picks = ctx.timetable.picksFor(s.major, s.currentSemester, s.draft.group, s.draft.courses);
+    // REQ-071/075: slots are saved only for courses chosen for the draft. These are the courses of the term being
+    // advised, which the records mark as `current`, so REQ-071's eligibility check would refuse them: the seed chooses
+    // them directly, as the advisor's choice.
+    await AdvisingSchedule.updateOne(
+      { student: studentOf(s.email)._id, term: ctx.term._id },
+      { $addToSet: { addedCourses: { $each: picks.map(({ code }) => code) } } },
+      { timestamps: false },
+    );
+    const entries = picks
       .flatMap(({ code, slots }) =>
         slots.map(({ slotId, week }) => ({
           offeringId: String(ctx.offerings.get(code)._id),
@@ -431,7 +445,7 @@ async function notifications() {
       240,
       true,
       'general',
-      'Welcome to the University Scheduling System',
+      `Welcome to ${APP_NAME}`,
       'Your account is ready. Your details are on the My Profile page.',
     );
     add(

@@ -236,6 +236,8 @@ const termSummary = (term) =>
 /**
  * The student's current schedule that the viewer may see: the latest term (by term start) with a visible schedule,
  * or the requested term. onlyProcessed limits it to final schedules (REQ-049).
+ * In a term with an AdvisingSchedule, findSchedules() ignores any Schedule record, so a reopened (draft) advising
+ * schedule hides the term from the student instead of showing an older record.
  */
 export async function loadVisibleSchedule(
   viewerRole,
