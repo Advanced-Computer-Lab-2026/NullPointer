@@ -34,7 +34,7 @@ vi.mock('../src/models/ExtraHoursRequest.js', () => ({
   default: { find: vi.fn(), countDocuments: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/models/FinancialRecord.js', () => ({
-  default: { findOne: vi.fn(), findOneAndUpdate: vi.fn() },
+  default: { findOne: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn() },
 }));
 vi.mock('../src/models/Wallet.js', () => ({ default: { findOneAndUpdate: vi.fn() } }));
 vi.mock('../src/models/WalletTransaction.js', () => ({ default: { create: vi.fn() } }));
@@ -367,7 +367,8 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
       ],
       expect.anything(),
     );
-    // only a paid record with no reversal yet can be refunded, so it is never refunded twice
+    // only a paid record with no reversal yet can be refunded, so it is never refunded twice; it is claimed before
+    // the wallet is credited, and the credit is linked to it afterwards
     expect(FinancialRecord.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: RECORD_ID, status: 'paid', reversal: null },
       {
@@ -377,10 +378,18 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
             by: USER_ID,
             at: expect.any(Date),
             reason: 'Student dropped HUMA 201 before the term',
-            walletTransaction: CREDIT_ID,
+            walletTransaction: null,
           },
         },
       },
+      expect.anything(),
+    );
+    expect(FinancialRecord.findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      Wallet.findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+    expect(FinancialRecord.updateOne).toHaveBeenCalledWith(
+      { _id: RECORD_ID },
+      { $set: { 'reversal.walletTransaction': CREDIT_ID } },
       expect.anything(),
     );
     expect(ExtraHoursRequest.findOneAndUpdate).toHaveBeenCalledWith(
@@ -503,19 +512,45 @@ describe('POST /api/extra-hours-reversals/:id/reverse', () => {
     expect(FinancialRecord.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('refuses a second refund at the same moment: the record is no longer paid', async () => {
+  it('refuses a second refund at the same moment: the record is no longer paid, the wallet is not touched', async () => {
     ExtraHoursRequest.findOne.mockReturnValueOnce(chain(settledRequest(SETTLEMENT_STATUS.PAID)));
     FinancialRecord.findOne.mockReturnValueOnce(chain(paidRecord()));
-    Wallet.findOneAndUpdate.mockResolvedValue({ balance: 2400 });
-    WalletTransaction.create.mockResolvedValue([{ _id: CREDIT_ID }]);
     FinancialRecord.findOneAndUpdate.mockReturnValue(chain(null));
 
     const res = await reverse();
     expect(res.status).toBe(409);
     expect(res.body.message).toMatch(/already refunded/);
+    expect(Wallet.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(WalletTransaction.create).not.toHaveBeenCalled();
     expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
     expect(recomputeWorkflowState).not.toHaveBeenCalled();
     expect(notifyEvent).not.toHaveBeenCalled();
+  });
+
+  it('still answers 200 when the workflow update or the notification fails after the save', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    ExtraHoursRequest.findOne.mockReturnValueOnce(
+      chain(settledRequest(SETTLEMENT_STATUS.DEFERRED_TO_NEXT_INSTALLMENT)),
+    );
+    FinancialRecord.findOne.mockReturnValueOnce(chain(deferredRecord()));
+    FinancialRecord.findOneAndUpdate.mockReturnValue(
+      chain(deferredRecord({ status: FINANCIAL_RECORD_STATUS.CANCELLED })),
+    );
+    ExtraHoursRequest.findOneAndUpdate.mockReturnValue(chain({ _id: REQUEST_ID }));
+    AdvisingSchedule.findOne.mockReturnValueOnce(chain(null));
+    detailsAfter(SETTLEMENT_STATUS.CANCELLED, deferredRecord({ status: 'cancelled' }), null);
+    recomputeWorkflowState.mockRejectedValueOnce(new Error('workflow down'));
+    Student.findById.mockReturnValueOnce({
+      lean: vi.fn(async () => {
+        throw new Error('database down');
+      }),
+    });
+
+    const res = await reverse({ reason: 'Request cancelled by the faculty' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.settlement.status).toBe('cancelled');
+    expect(log).toHaveBeenCalledTimes(2);
+    log.mockRestore();
   });
 
   it('refuses when the request changed meanwhile', async () => {

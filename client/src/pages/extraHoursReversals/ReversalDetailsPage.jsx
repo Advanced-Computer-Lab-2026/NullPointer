@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@mui/material';
 import { getReversibleRequest } from '../../api/extraHoursReversals';
 import {
   DataTable,
   DetailsList,
+  EmptyState,
   ErrorState,
   InlineAlert,
   LoadingState,
@@ -83,10 +84,43 @@ function scheduleItems(schedule) {
 export default function ReversalDetailsPage() {
   const { id } = useParams();
   const [open, setOpen] = useState(false);
-  const { data, loading, error, reload } = useRemoteData(() => getReversibleRequest(id), id);
+  const navigate = useNavigate();
+  // a 404 is not an error to retry: the request is not paid, deferred or reversed (or does not exist)
+  const { data, loading, error, reload } = useRemoteData(
+    () =>
+      getReversibleRequest(id).catch((err) => {
+        if (err?.response?.status === 404) return null;
+        throw err;
+      }),
+    id,
+  );
 
-  if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!data || (loading && data.id !== id)) return <LoadingState />;
+  if (error || data === null || data === undefined || (loading && data.id !== id)) {
+    let body = <LoadingState />;
+    if (error) body = <ErrorState message={error} onRetry={reload} />;
+    else if (data === null && !loading) {
+      body = (
+        <EmptyState
+          title="Request not found"
+          description="This extra-hours request is not paid, deferred or reversed, or it no longer exists. Go back to the list and pick another one."
+          action={
+            <Button variant="contained" onClick={() => navigate('/extra-hours-refunds')}>
+              Back to extra-hours refunds
+            </Button>
+          }
+        />
+      );
+    }
+    return (
+      <PageContainer>
+        <PageHeader
+          title="Extra-hours request"
+          description="Refund a paid charge to the wallet or cancel a deferred one."
+        />
+        <SectionCard>{body}</SectionCard>
+      </PageContainer>
+    );
+  }
 
   const reversal = data.record?.reversal;
   const refunded = data.settlement?.status === 'refunded';

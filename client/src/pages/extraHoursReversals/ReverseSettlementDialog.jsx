@@ -19,7 +19,8 @@ const COPY = {
   },
   cancel_charge: {
     title: 'Cancel this deferred charge',
-    submit: 'Cancel charge',
+    // never "Cancel ...": it sits next to the dialog's own Cancel button
+    submit: 'Remove from installment',
     effect: (amount) =>
       `${amount} is removed from the student's next installment. Nothing is credited to the wallet.`,
     done: (amount, removed) => `Deferred charge of ${amount} cancelled.${removedText(removed)}`,

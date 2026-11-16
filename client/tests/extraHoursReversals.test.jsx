@@ -205,6 +205,30 @@ describe('Refunding or cancelling one request (REQ-102)', () => {
     expect(within(dialog).getByText(/removed from the student's next installment/)).toBeTruthy();
     expect(within(dialog).getByText(/already processed, so it is left as it is/)).toBeTruthy();
     expect(screen.getByText('DEF-0A1B2C3D4E5F')).toBeTruthy();
+    // the submit button never reads like a second Cancel
+    expect(within(dialog).getByRole('button', { name: 'Remove from installment' })).toBeTruthy();
+    expect(within(dialog).getAllByRole('button', { name: /cancel/i })).toHaveLength(1);
+  });
+
+  it('says a request that is not paid, deferred or reversed was not found, with a way back', async () => {
+    getReversibleRequest.mockRejectedValue({ response: { status: 404, data: { message: 'Not found' } } });
+    renderAt(`/extra-hours-refunds/${REQUEST_ID}`);
+
+    expect(await screen.findByText('Request not found')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to extra-hours refunds' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it('shows a load error inside the page with a retry', async () => {
+    getReversibleRequest
+      .mockRejectedValueOnce({ response: { status: 500, data: { message: 'Could not reach the server' } } })
+      .mockResolvedValueOnce(paidRequest());
+    renderAt(`/extra-hours-refunds/${REQUEST_ID}`);
+
+    expect(await screen.findByText('Could not reach the server')).toBeTruthy();
+    expect(screen.getByText('Extra-hours request')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(await screen.findByRole('button', { name: 'Refund to wallet' })).toBeTruthy();
   });
 
   it('shows the server refusal in the dialog', async () => {

@@ -236,9 +236,22 @@ export async function getReversibleRequest(id) {
   };
 }
 
-// The paid record becomes refunded and the wallet is credited, inside the caller's transaction. The record update is
-// conditional on `paid` with no reversal yet, so a second refund at the same moment finds nothing and rolls back.
+// The paid record becomes refunded and the wallet is credited, inside the caller's transaction. The record is claimed
+// FIRST, conditional on `paid` with no reversal yet: a second refund at the same moment finds nothing and stops before
+// the wallet is touched, so "never twice" does not depend on the rollback alone. The credit's id is linked afterwards.
 async function refundRecord(request, record, { by, at, reason, session }) {
+  const claimed = await FinancialRecord.findOneAndUpdate(
+    { _id: record._id, status: FINANCIAL_RECORD_STATUS.PAID, reversal: null },
+    {
+      $set: {
+        status: FINANCIAL_RECORD_STATUS.REFUNDED,
+        reversal: { by, at, reason, walletTransaction: null },
+      },
+    },
+    { session, returnDocument: 'after' },
+  ).lean();
+  if (!claimed) return null;
+
   const wallet = await Wallet.findOneAndUpdate(
     { student: request.student },
     { $inc: { balance: record.amount } },
@@ -257,16 +270,12 @@ async function refundRecord(request, record, { by, at, reason, session }) {
     ],
     { session },
   );
-  return FinancialRecord.findOneAndUpdate(
-    { _id: record._id, status: FINANCIAL_RECORD_STATUS.PAID, reversal: null },
-    {
-      $set: {
-        status: FINANCIAL_RECORD_STATUS.REFUNDED,
-        reversal: { by, at, reason, walletTransaction: credit._id },
-      },
-    },
-    { session, returnDocument: 'after' },
-  ).lean();
+  await FinancialRecord.updateOne(
+    { _id: record._id },
+    { $set: { 'reversal.walletTransaction': credit._id } },
+    { session },
+  );
+  return { ...claimed, reversal: { ...claimed.reversal, walletTransaction: credit._id } };
 }
 
 // The deferred charge is cancelled, so no installment includes it any more. The wallet is not touched.
@@ -345,17 +354,26 @@ export async function reverseSettlement(viewer, id, { reason }) {
   });
 
   // After the save and outside the transaction (AGENTS.md): the workflow status and the student's notification, which
-  // carries the reason as its note.
-  await recomputeWorkflowState(result.request.student);
-  const owner = await Student.findById(result.request.student, 'user').lean();
-  if (owner?.user) {
-    await notifyEvent(result.refunding ? 'payment.refunded' : 'payment.deferralCancelled', {
-      users: [owner.user],
-      actor: by,
-      requestId: result.record._id,
-      amount: result.record.amount,
-      note: reason,
-    });
+  // carries the reason as its note. The reversal is already saved, so a failure here is logged and never turns the
+  // reply into an error (the staff member would retry and only get "already refunded").
+  try {
+    await recomputeWorkflowState(result.request.student);
+  } catch (err) {
+    console.error('settlement reversal: could not update the workflow status', err);
+  }
+  try {
+    const owner = await Student.findById(result.request.student, 'user').lean();
+    if (owner?.user) {
+      await notifyEvent(result.refunding ? 'payment.refunded' : 'payment.deferralCancelled', {
+        users: [owner.user],
+        actor: by,
+        requestId: result.record._id,
+        amount: result.record.amount,
+        note: reason,
+      });
+    }
+  } catch (err) {
+    console.error('settlement reversal: could not tell the student', err);
   }
 
   return {
