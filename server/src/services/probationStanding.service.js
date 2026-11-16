@@ -164,3 +164,18 @@ export async function recordSemesterStanding(term, now = new Date()) {
   }
   return result;
 }
+
+export const TERM_NOT_FOUND = 'Term not found';
+
+// The trigger (POST /api/terms/:termId/standings): records the standings of one term, by id.
+export async function recordStandingsForTerm(termId, now = new Date()) {
+  const term = await Term.findById(termId).lean();
+  if (!term) throw ApiError.notFound(TERM_NOT_FOUND);
+  return recordSemesterStanding(term, now);
+}
+
+// The job: the latest Winter or Spring semester that has ended, or null when none has.
+export const latestEndedSemester = (now = new Date()) =>
+  Term.findOne({ season: { $in: PROBATION_WARNING.semesterSeasons }, termEnd: { $lte: now } })
+    .sort({ termEnd: -1 })
+    .lean();
