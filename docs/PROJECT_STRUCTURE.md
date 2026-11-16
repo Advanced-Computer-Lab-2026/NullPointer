@@ -737,6 +737,7 @@ An advising student views their own exit-exam requests and the Coordinator's dec
 
 | Endpoint | What it does |
 | --- | --- |
+| `GET /api/my-graduation-plan`| the advising student’s own accepted graduation plan (plan: `null` until the Coordinator accepts one). |
 | `GET /api/my-exit-exam-requests?status&page&limit` | Lists the logged-in advising student's own exit-exam requests, optionally filtered by `status`, paginated (`page`, `limit`). Advising students only; own requests only. |
 | `GET /api/my-exit-exam-requests/:id` | Returns one exit-exam request belonging to the logged-in advising student (including status and decision history). Advising students only; own requests only (`404` for others). |
 
@@ -798,6 +799,7 @@ same area they get separate route files, so there is never a shared file to edit
 | Graduation plans, plan decision | 103-107, 113 | Zeiad | `graduation-plans.routes.js` (`/api/graduation-plans`) | `graduationPlan.controller.js`, `graduationPlan.service.js`, `GraduationPlan.js` | `api/graduationPlans.js`, `pages/graduationPlans/` |
 | Exit exams | 108, 109 | Zeiad | `exit-exams.routes.js` (`/api/exit-exams`) | `exitExam.controller.js`, `exitExam.service.js`, `ExitExamRequest.js` | `api/exitExams.js`, `pages/exitExams/` |
 | Student’s exit-exam response | 115 | Abdulrahman Mohamed | `my-exit-exam-requests.routes.js` (`/api/my-exit-exam-requests`) | `myExitExam.controller.js`, `myExitExam.service.js` | `api/myExitExam.js`, `areas/myExitExams.jsx`, `pages/myExitExams/` |
+| Student’s accepted graduation plan | 114 | Abdulrahman Mohamed | `my-graduation-plan.routes.js` (`/api/my-graduation-plan`) | `myGraduationPlan.controller.js`, `myGraduationPlan.service.js` | `api/myGraduationPlan.js`, `areas/myGraduationPlan.jsx`, `pages/myGraduationPlan/` |
 | Graduation lists, student views | 110-112, 114 | Abdulrahman Mohamed | `graduation-reviews.routes.js` (`/api/graduation-reviews`), `my-graduation.routes.js` (`/api/my-graduation`) | `graduationReview.service.js`, `myGraduation.service.js` | `api/graduationReviews.js`, `areas/graduationReviews.jsx`, `pages/graduationReviews/`, `pages/myGraduation/` |
 | Notifications for Coordinators | 120 | Eslam | `notifications.routes.js` (existing) | calls `notifyEvent` where each action happens (the events are already in the catalogue) | none |
 | Duplicate offerings | 024 | Aly | `offering-duplication.routes.js` (`/api/offering-duplication`) | `offeringDuplication.controller.js`, `offeringDuplication.service.js` | `pages/offerings/DuplicateOfferingsPage.jsx` |
