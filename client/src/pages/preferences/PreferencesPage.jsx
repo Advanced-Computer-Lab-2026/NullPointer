@@ -1,14 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import {
-  Alert,
   Box,
   Button,
-  CircularProgress,
   IconButton,
   MenuItem,
-  Paper,
-  Snackbar,
   Stack,
   TextField,
   Tooltip,
@@ -25,11 +21,21 @@ import DoNotDisturbOnOutlinedIcon from '@mui/icons-material/DoNotDisturbOnOutlin
 import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
 import TimerOffOutlinedIcon from '@mui/icons-material/TimerOffOutlined';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import PageHeader from '../../components/PageHeader';
 import { getMyPreferences, saveMyPreferences } from '../../api/preferences';
 import { getErrorMessage } from '../../api/http';
+import {
+  EmptyState,
+  ErrorState,
+  InlineAlert,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  StatusChip,
+  useNotify,
+} from '../../ui';
+
+const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 });
 
 // Same values as the server (server/src/config/constants.js)
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
@@ -374,14 +380,10 @@ function WeekPreview({ rows }) {
     .filter(({ row }) => row.type === 'preferredGroup');
 
   return (
-    <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3 }}>
-      <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
-        Your week, as you asked for it
-      </Typography>
-      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-        Updates as you edit. Your advisor sees the same priorities.
-      </Typography>
-
+    <SectionCard
+      title="Your week, as you asked for it"
+      description="Updates as you edit. Your advisor sees the same priorities."
+    >
       <Stack spacing={0.75}>
         {DAYS.map((day) => {
           const rule = byDay.get(day);
@@ -415,8 +417,11 @@ function WeekPreview({ rows }) {
                 {day}
               </Typography>
               {rule ? (
-                <Typography variant="caption" sx={{ fontWeight: 700, color: `${rule.tone}.main` }}>
-                  #{rule.rank} {rule.label}
+                <Typography
+                  variant="caption"
+                  sx={(t) => ({ ...mono(t), color: `${rule.tone}.main` })}
+                >
+                  {String(rule.rank).padStart(2, '0')} {rule.label}
                 </Typography>
               ) : (
                 <Typography variant="caption" color="textDisabled">
@@ -432,8 +437,8 @@ function WeekPreview({ rows }) {
         <Stack spacing={0.5} sx={{ mt: 2 }}>
           {ranges.map(({ row, rank }) => (
             <Typography key={row.key} variant="body2" color="textSecondary">
-              <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>
-                #{rank}
+              <Box component="span" sx={(t) => ({ ...mono(t), color: 'text.primary' })}>
+                {String(rank).padStart(2, '0')}
               </Box>{' '}
               {row.type === 'avoidedTimeRange' ? 'Avoid' : 'Prefer'} {row.startTime}–{row.endTime}{' '}
               {row.day ? `on ${row.day}` : 'every day'}
@@ -441,8 +446,8 @@ function WeekPreview({ rows }) {
           ))}
           {groups.map(({ row, rank }) => (
             <Typography key={row.key} variant="body2" color="textSecondary">
-              <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>
-                #{rank}
+              <Box component="span" sx={(t) => ({ ...mono(t), color: 'text.primary' })}>
+                {String(rank).padStart(2, '0')}
               </Box>{' '}
               Group {row.groupNumber}
               {row.courseCode.trim() ? ` for ${row.courseCode.trim().toUpperCase()}` : ''}
@@ -451,52 +456,18 @@ function WeekPreview({ rows }) {
           ))}
         </Stack>
       )}
-    </Paper>
+    </SectionCard>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Deadline badge
+// Deadline: shown as a status chip beside the title
 // ---------------------------------------------------------------------------
-function Deadline({ locked, deadline }) {
+function deadlineText(locked, deadline) {
+  if (locked) return `Closed on ${deadline.format('D MMM YYYY')}`;
   const daysLeft = Math.max(0, deadline.diff(dayjs(), 'day'));
-  return (
-    <Box
-      sx={(theme) => ({
-        display: 'flex',
-        alignItems: 'center',
-        gap: 1.5,
-        px: 2,
-        py: 1.25,
-        borderRadius: 2,
-        border: 1,
-        borderColor: locked ? 'divider' : alpha(theme.palette.success.main, 0.5),
-        bgcolor: locked
-          ? 'action.hover'
-          : alpha(theme.palette.success.main, theme.palette.mode === 'dark' ? 0.16 : 0.08),
-      })}
-    >
-      {locked ? (
-        <LockOutlinedIcon color="disabled" />
-      ) : (
-        <EventAvailableOutlinedIcon color="success" />
-      )}
-      <Box>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          {locked
-            ? `Closed on ${deadline.format('D MMM YYYY')}`
-            : `Open until ${deadline.format('D MMM, HH:mm')}`}
-        </Typography>
-        <Typography variant="caption" color="textSecondary">
-          {locked
-            ? 'The advising deadline has passed'
-            : daysLeft === 0
-              ? 'Last day to submit'
-              : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
-        </Typography>
-      </Box>
-    </Box>
-  );
+  const left = daysLeft === 0 ? 'last day' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
+  return `Open until ${deadline.format('D MMM, HH:mm')} · ${left}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +476,7 @@ function Deadline({ locked, deadline }) {
 
 // REQ-057: an advising student submits or updates ranked scheduling preferences before the advising deadline.
 export default function PreferencesPage() {
+  const notify = useNotify();
   const [info, setInfo] = useState(null);
   const [rows, setRows] = useState([]);
   const [note, setNote] = useState('');
@@ -512,7 +484,6 @@ export default function PreferencesPage() {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState(null);
-  const [saved, setSaved] = useState('');
 
   const apply = (data) => {
     setInfo(data);
@@ -520,16 +491,27 @@ export default function PreferencesPage() {
     setNote(data.preferences?.note ?? '');
   };
 
+  const load = useCallback(
+    (isActive = () => true) =>
+      getMyPreferences()
+        .then((data) => isActive() && apply(data))
+        .catch((err) => isActive() && setLoadError(getErrorMessage(err)))
+        .finally(() => isActive() && setLoading(false)),
+    [],
+  );
+  const retry = () => {
+    setLoading(true);
+    setLoadError('');
+    load();
+  };
+
   useEffect(() => {
     let active = true;
-    getMyPreferences()
-      .then((data) => active && apply(data))
-      .catch((err) => active && setLoadError(getErrorMessage(err)))
-      .finally(() => active && setLoading(false));
+    load(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [load]);
 
   const update = (index, row) => setRows((prev) => prev.map((r, i) => (i === index ? row : r)));
   const move = (index, delta) =>
@@ -548,9 +530,10 @@ export default function PreferencesPage() {
     try {
       const data = await saveMyPreferences({ items: rows.map(toItem), note });
       apply(data);
-      setSaved(`Preferences saved (version ${data.preferences.revision})`);
+      notify.success(`Preferences saved (version ${data.preferences.revision}).`);
     } catch (err) {
       setSaveError({ message: getErrorMessage(err), details: err.response?.data?.details ?? [] });
+      notify.error('Could not save your preferences. Check the highlighted rows.');
     } finally {
       setSaving(false);
     }
@@ -558,17 +541,17 @@ export default function PreferencesPage() {
 
   if (loading) {
     return (
-      <Box sx={{ py: 8, textAlign: 'center' }}>
-        <CircularProgress />
-      </Box>
+      <PageContainer maxWidth="xl">
+        <LoadingState />
+      </PageContainer>
     );
   }
   if (loadError) {
     return (
-      <Stack spacing={3}>
+      <PageContainer>
         <PageHeader title="Scheduling preferences" />
-        <Alert severity="warning">{loadError}</Alert>
-      </Stack>
+        <ErrorState title="Could not load your preferences" message={loadError} onRetry={retry} />
+      </PageContainer>
     );
   }
 
@@ -583,7 +566,7 @@ export default function PreferencesPage() {
   );
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 1280 }}>
+    <PageContainer maxWidth="xl">
       <PageHeader
         title="Scheduling preferences"
         description={`Tell your advisor how you would like your ${info.term.season} ${info.term.academicYear} week to look. ${
@@ -591,12 +574,12 @@ export default function PreferencesPage() {
             ? `Last saved ${dayjs(info.preferences.updatedAt).format('D MMM YYYY, HH:mm')} (version ${info.preferences.revision}).`
             : 'You have not submitted any preferences yet.'
         }`}
-        actions={<Deadline locked={locked} deadline={deadline} />}
+        meta={
+          <StatusChip status={locked ? 'closed' : 'open'} label={deadlineText(locked, deadline)} />
+        }
       />
 
-      <Alert severity="info" variant="outlined">
-        {info.disclaimer}
-      </Alert>
+      <InlineAlert severity="info">{info.disclaimer}</InlineAlert>
 
       <Box
         sx={{
@@ -607,36 +590,22 @@ export default function PreferencesPage() {
         }}
       >
         {/* Ranked list */}
-        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3 }}>
-          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
-            Ranked preferences
-          </Typography>
-          <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-            Number 1 matters most. Use the arrows to change the order.
-          </Typography>
-
+        <SectionCard
+          title="Ranked preferences"
+          description="Number 1 matters most. Use the arrows to change the order."
+        >
           <Stack spacing={1.5}>
             {rows.length === 0 && (
-              <Box
-                sx={{
-                  py: 5,
-                  px: 2,
-                  textAlign: 'center',
-                  borderRadius: 2,
-                  border: 1,
-                  borderStyle: 'dashed',
-                  borderColor: 'divider',
-                }}
-              >
-                <Typography sx={{ fontWeight: 600 }}>
-                  {locked ? 'No preferences were submitted' : 'Start with what matters most to you'}
-                </Typography>
-                {!locked && (
-                  <Typography variant="body2" color="textSecondary">
-                    For example a day off, a time to avoid, or the tutorial group you want.
-                  </Typography>
-                )}
-              </Box>
+              <EmptyState
+                title={
+                  locked ? 'No preferences were submitted' : 'Start with what matters most to you'
+                }
+                description={
+                  locked
+                    ? undefined
+                    : 'For example a day off, a time to avoid, or the tutorial group you want.'
+                }
+              />
             )}
 
             {rows.map((row, index) => (
@@ -667,7 +636,7 @@ export default function PreferencesPage() {
               </Button>
             )}
           </Stack>
-        </Paper>
+        </SectionCard>
 
         {/* Preview, note and submit */}
         <Stack spacing={2} sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
@@ -684,7 +653,7 @@ export default function PreferencesPage() {
           />
 
           {saveError && (
-            <Alert severity="error" onClose={() => setSaveError(null)}>
+            <InlineAlert severity="error" onClose={() => setSaveError(null)}>
               {saveError.message}
               {saveError.details.length > 1 && (
                 <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
@@ -693,26 +662,21 @@ export default function PreferencesPage() {
                   ))}
                 </Box>
               )}
-            </Alert>
+            </InlineAlert>
           )}
 
           <Button
             variant="contained"
             size="large"
             onClick={handleSave}
-            disabled={locked || saving}
+            disabled={locked}
+            loading={saving}
             fullWidth
           >
-            {saving ? 'Saving…' : info.submitted ? 'Update preferences' : 'Submit preferences'}
+            {info.submitted ? 'Update preferences' : 'Submit preferences'}
           </Button>
         </Stack>
       </Box>
-
-      <Snackbar open={Boolean(saved)} autoHideDuration={3500} onClose={() => setSaved('')}>
-        <Alert severity="success" onClose={() => setSaved('')} variant="filled">
-          {saved}
-        </Alert>
-      </Snackbar>
-    </Stack>
+    </PageContainer>
   );
 }

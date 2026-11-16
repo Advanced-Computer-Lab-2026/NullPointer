@@ -77,9 +77,39 @@ const cardWasCharged = (err) => Boolean(err?.response?.data?.details?.cardCharge
 // What the settled card says for each kind of record: a deferred charge (REQ-092, never called a receipt), a payment
 // (REQ-091) or anything else (failed, cancelled, refunded), which never claims the hours are active.
 function describeRecord(record) {
+  // REQ-102: the Coordinator or Administrator refunded the payment or cancelled the deferred charge
+  if (record.status === 'refunded' || (record.status === 'cancelled' && record.deferredChargeRef)) {
+    const refunded = record.status === 'refunded';
+    return {
+      title: refunded ? 'Refunded payment' : 'Cancelled deferred charge',
+      documentLabel: refunded ? 'View receipt' : 'View confirmation',
+      description: refunded
+        ? 'This payment was refunded to your wallet.'
+        : 'This deferred charge was removed from your installment.',
+      alert: {
+        severity: 'info',
+        text: refunded
+          ? `${formatMoney(record.amount)} was refunded to your wallet. These extra hours are no longer active.`
+          : 'Nothing is due for this request. These extra hours are no longer active.',
+      },
+      items: [
+        {
+          label: refunded ? 'Transaction reference' : 'Deferred-charge reference',
+          value: record.transactionRef ?? record.deferredChargeRef ?? '-',
+        },
+        { label: 'Amount', value: formatMoney(record.amount) },
+        {
+          label: refunded ? 'Refunded on' : 'Cancelled on',
+          value: formatDateTime(record.reversal?.at),
+        },
+        { label: 'Reason', value: record.reversal?.reason || '-' },
+      ],
+    };
+  }
   if (record.status === 'deferred') {
     return {
       title: 'Deferred charge',
+      documentLabel: 'View confirmation', // REQ-094
       description: 'This is a confirmation of a deferred charge, not a payment receipt.',
       alert: {
         severity: 'success',
@@ -97,6 +127,7 @@ function describeRecord(record) {
   if (record.status === 'paid') {
     return {
       title: 'Payment',
+      documentLabel: 'View receipt', // REQ-094
       description: 'This request is paid in full.',
       alert: { severity: 'success', text: 'Your extra hours are active. Nothing more is due.' },
       items: [
@@ -109,6 +140,7 @@ function describeRecord(record) {
   }
   return {
     title: 'Settlement',
+    documentLabel: null,
     description: undefined,
     alert: null,
     items: [
@@ -471,9 +503,19 @@ export default function SettlementPage() {
           title={recordView.title}
           description={recordView.description}
           actions={
-            <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
-              View payment history
-            </Button>
+            <Stack direction="row" spacing={1}>
+              {recordView.documentLabel && (
+                <Button
+                  variant="contained"
+                  onClick={() => navigate(`/extra-hours-payments/${record.id}`)}
+                >
+                  {recordView.documentLabel}
+                </Button>
+              )}
+              <Button variant="outlined" onClick={() => navigate('/extra-hours-payments')}>
+                View payment history
+              </Button>
+            </Stack>
           }
         >
           <Stack spacing={2}>

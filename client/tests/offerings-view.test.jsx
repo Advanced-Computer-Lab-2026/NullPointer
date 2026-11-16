@@ -1,197 +1,255 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ViewOfferingsPage from '../src/pages/ViewOfferingsPage';
+import { NotifyProvider } from '../src/ui';
 import { getTerms } from '../src/api/terms';
 import { getOffering, listOfferings } from '../src/api/offerings';
-import http from '../src/api/http';
 
 // Keep HTTP boundaries isolated while exercising actual UI interactions.
 vi.mock('../src/api/terms', () => ({ getTerms: vi.fn() }));
-// Supply current server envelopes to the real reader component.
-vi.mock('../src/api/offerings', () => ({ getOffering: vi.fn(), listOfferings: vi.fn() }));
+vi.mock('../src/api/offerings', () => ({
+  getOffering: vi.fn(),
+  listOfferings: vi.fn(),
+  addSlot: vi.fn(),
+  deleteOffering: vi.fn(),
+  deleteSlot: vi.fn(),
+  setPublication: vi.fn(),
+  updateOffering: vi.fn(),
+  updateSlot: vi.fn(),
+}));
 
 const terms = [
   { _id: 'winter', academicYear: '2026/2027', season: 'Winter' },
   { _id: 'spring', academicYear: '2026/2027', season: 'Spring' },
 ];
 const offering = {
-  _id: 'offering', term: terms[0], isPublished: false,
-  course: { code: 'CSEN 102', name: 'Computer Science', creditHours: 3, type: 'core',
-    lectureHours: 2, tutorialHours: 2, labHours: 2, majors: ['CSEN'],
-    recommendedSemesters: [{ major: 'CSEN', semester: 1 }], offeringSeasons: ['Winter'],
-    prerequisites: ['MATH 101'] },
+  _id: 'offering',
+  term: terms[0],
+  isPublished: false,
+  course: {
+    code: 'CSEN 102',
+    name: 'Computer Science',
+    creditHours: 3,
+    type: 'core',
+    lectureHours: 2,
+    tutorialHours: 2,
+    labHours: 2,
+  },
   instructors: ['Instructor One', 'Instructor Two'],
-  eligibleGroups: [{ major: 'CS', semester: 1 }, { major: 'DMET', semester: 3 }],
+  eligibleGroups: [
+    { major: 'CS', semester: 1 },
+    { major: 'DMET', semester: 3 },
+  ],
   // Every group must retain all required persisted fields and its server-calculated seats.
   slots: ['lecture', 'tutorial', 'lab'].map((type, index) => ({
-    _id: type, type, groupNumber: index + 1, day: 'Saturday', startTime: '08:00',
-    endTime: '10:00', room: `C${index + 1}`, maxCapacity: 30,
-    assignedCount: index + 1, remainingCapacity: 29 - index,
+    _id: type,
+    type,
+    groupNumber: index + 1,
+    day: 'Saturday',
+    startTime: '08:00',
+    endTime: '10:00',
+    room: `C${index + 1}`,
+    maxCapacity: 30,
+    assignedCount: index + 1,
+    remainingCapacity: 29 - index,
   })),
 };
 
 // Build the API's paginated envelope without implicitly filtering publication state.
 function result(records = [offering], page = 1, pages = 1) {
-  return { offerings: records, meta: { page, limit: 10, total: records.length, pages } };
+  return { offerings: records, meta: { page, limit: 10, total: records.length * pages, pages } };
 }
 
 // Allow deterministic resolution of an obsolete asynchronous response.
 function deferred() {
   let resolve;
-  const promise = new Promise((done) => { resolve = done; });
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
-// Reset all network responses before an independent scenario.
 beforeEach(() => {
   vi.resetAllMocks();
+  window.scrollTo = vi.fn();
   getTerms.mockResolvedValue(terms);
   listOfferings.mockResolvedValue(result());
   getOffering.mockResolvedValue(offering);
 });
 
-// Select a stored term through the actual native dropdown.
-async function selectTerm(value = 'winter') {
-  const control = await screen.findByRole('combobox', { name: 'Academic term' });
-  await waitFor(() => expect(control.disabled).toBe(false));
-  fireEvent.change(control, { target: { value } });
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <NotifyProvider>
+        <ViewOfferingsPage />
+      </NotifyProvider>
+    </MemoryRouter>,
+  );
 }
 
-// Select the actual offering action rendered after the list request completes.
+// Select a stored term through the real MUI select popup.
+async function selectTerm(season = 'Winter') {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Academic term' }));
+  fireEvent.click(screen.getByRole('option', { name: `2026/2027 — ${season}` }));
+}
+
+// Open the offering through its keyboard-reachable View button.
 async function selectOffering() {
   fireEvent.click(await screen.findByRole('button', { name: 'View details for CSEN 102' }));
 }
 
-// Confirm human-readable references and every required group field.
+const detailsHeading = () => screen.queryByRole('heading', { name: 'CSEN 102 — Computer Science' });
+
 it('selects a stored term and renders every detail and slot from fresh server data', async () => {
-  render(<ViewOfferingsPage />);
-  await screen.findByRole('option', { name: '2026/2027 — Winter' });
+  renderPage();
+  await screen.findByRole('combobox', { name: 'Academic term' });
   expect(listOfferings).not.toHaveBeenCalled();
-  expect(screen.queryByRole('textbox')).toBeNull();
   await selectTerm();
   await selectOffering();
-  const details = await screen.findByRole('region', { name: /Offering details:/ });
-  expect(listOfferings).toHaveBeenCalledWith({ term: 'winter', page: 1, limit: 10 });
+  await waitFor(() => expect(detailsHeading()).not.toBeNull());
+  expect(listOfferings).toHaveBeenCalledWith({ term: 'winter', page: 1, search: '' });
   expect(getOffering).toHaveBeenCalledWith('offering');
-  expect(within(details).getByText('Instructor One, Instructor Two')).toBeTruthy();
-  expect(within(details).getByText('CS / semester 1, DMET / semester 3')).toBeTruthy();
-  expect(within(details).getByText(/cannot be scheduled/)).toBeTruthy();
-  const rows = within(details).getAllByRole('row');
+  expect(screen.getByText('Instructor One, Instructor Two')).toBeTruthy();
+  expect(screen.getByText('CS / semester 1, DMET / semester 3')).toBeTruthy();
+  expect(screen.getByText(/cannot be scheduled/)).toBeTruthy();
+  const table = screen.getByRole('table', { name: 'Offering teaching groups' });
+  const rows = within(table).getAllByRole('row');
   expect(rows).toHaveLength(4);
   offering.slots.forEach((slot, index) => {
-    const values = within(rows[index + 1]).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(values).toEqual([slot.type, String(slot.groupNumber), slot.day, slot.startTime,
-      slot.endTime, slot.room, '30', String(slot.assignedCount), String(slot.remainingCapacity), 'EditDelete']);
+    const values = within(rows[index + 1])
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(values).toEqual([
+      slot.type,
+      String(slot.groupNumber),
+      slot.day,
+      `${slot.startTime}–${slot.endTime}`,
+      slot.room,
+      '30',
+      String(slot.assignedCount),
+      String(slot.remainingCapacity),
+      'EditDelete',
+    ]);
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Back to offerings' }));
+  expect(await screen.findByRole('button', { name: 'View details for CSEN 102' })).toBeTruthy();
+});
+
+it('opens an offering by clicking its row too', async () => {
+  renderPage();
+  await selectTerm();
+  fireEvent.click(await screen.findByText('Instructor One, Instructor Two'));
+  await waitFor(() => expect(detailsHeading()).not.toBeNull());
+  expect(getOffering).toHaveBeenCalledTimes(1);
 });
 
 // Empty lookup results must never ask the administrator to enter an identifier.
 it('handles no stored academic terms without a manual ID fallback', async () => {
   getTerms.mockResolvedValue([]);
-  render(<ViewOfferingsPage />);
-  await screen.findByText('No academic terms are available.');
-  expect(screen.getByRole('combobox').disabled).toBe(true);
+  renderPage();
+  await screen.findByText('No academic terms available');
+  expect(screen.queryByRole('combobox', { name: 'Academic term' })).toBeNull();
   expect(listOfferings).not.toHaveBeenCalled();
 });
 
 // An existing term with no offerings is a successful empty state.
 it('shows an empty selected term', async () => {
   listOfferings.mockResolvedValue(result([], 1, 0));
-  render(<ViewOfferingsPage />);
+  renderPage();
   await selectTerm();
-  await screen.findByText('No course offerings found in this academic term.');
-  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+  await screen.findByText('No course offerings in this term');
 });
 
-// Lookup failure remains recoverable without losing the reference-selection workflow.
 it('retries failed term lookup', async () => {
   getTerms.mockRejectedValueOnce(new Error('Term lookup unavailable'));
-  render(<ViewOfferingsPage />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry terms' }));
-  await screen.findByRole('option', { name: '2026/2027 — Winter' });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await screen.findByRole('combobox', { name: 'Academic term' });
   expect(getTerms).toHaveBeenCalledTimes(2);
 });
 
-// List failure should be distinct from an empty successful term.
 it('retries failed offering list', async () => {
   listOfferings.mockRejectedValueOnce(new Error('List unavailable'));
-  render(<ViewOfferingsPage />);
+  renderPage();
   await selectTerm();
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry offerings' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   await screen.findByRole('button', { name: 'View details for CSEN 102' });
   expect(listOfferings).toHaveBeenCalledTimes(2);
 });
 
-// Detail failure retains the selection and re-fetches fresh data.
-it('retries failed details and reselects the same offering freshly', async () => {
+it('retries failed details', async () => {
   getOffering.mockRejectedValueOnce(new Error('Detail unavailable'));
-  render(<ViewOfferingsPage />);
+  renderPage();
   await selectTerm();
   await selectOffering();
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry details' }));
-  await screen.findByRole('region', { name: /Offering details:/ });
-  await selectOffering();
-  await screen.findByRole('region', { name: /Offering details:/ });
-  expect(getOffering).toHaveBeenCalledTimes(3);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(detailsHeading()).not.toBeNull());
+  expect(getOffering).toHaveBeenCalledTimes(2);
 });
 
-// Every page is reachable and selection must be cleared when list context changes.
-it('paginates both directions and clears obsolete details', async () => {
+it('paginates through the server', async () => {
   listOfferings.mockResolvedValue(result([offering], 1, 2));
-  render(<ViewOfferingsPage />);
+  renderPage();
   await selectTerm();
-  await selectOffering();
-  await screen.findByRole('region', { name: /Offering details:/ });
-  expect(screen.getByRole('button', { name: 'Previous' }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await screen.findByText('Page 2 of 2');
-  expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 2, limit: 10 });
-  expect(screen.queryByRole('region', { name: /Offering details:/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Next' }).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-  await screen.findByText('Page 1 of 2');
+  fireEvent.click(await screen.findByRole('button', { name: 'Go to page 2' }));
+  await waitFor(() =>
+    expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 2, search: '' }),
+  );
+});
+
+// Search runs on the server over the whole term, and starts again from page 1.
+it('searches the whole term on the server and keeps pagination', async () => {
+  listOfferings.mockResolvedValue(result([offering], 1, 3));
+  renderPage();
+  await selectTerm();
+  fireEvent.click(await screen.findByRole('button', { name: 'Go to page 2' }));
+  await waitFor(() => expect(listOfferings).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search courses' }), {
+    target: { value: '  csen 1 ' },
+  });
+  await waitFor(() =>
+    expect(listOfferings).toHaveBeenLastCalledWith({ term: 'winter', page: 1, search: 'csen 1' }),
+  );
+  expect(await screen.findByRole('button', { name: 'Go to page 3' })).toBeTruthy();
+});
+
+it('shows a no-match message when the search finds nothing', async () => {
+  renderPage();
+  await selectTerm();
+  await screen.findByRole('button', { name: 'View details for CSEN 102' });
+  listOfferings.mockResolvedValue(result([], 1, 0));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search courses' }), {
+    target: { value: 'zzz' },
+  });
+  expect(await screen.findByText('No matching course offerings')).toBeTruthy();
 });
 
 // A slower previous term response cannot overwrite the selected term.
 it('ignores stale list responses after switching terms', async () => {
   const stale = deferred();
   listOfferings.mockReturnValueOnce(stale.promise).mockResolvedValue(result([], 1, 0));
-  render(<ViewOfferingsPage />);
+  renderPage();
   await selectTerm();
-  await selectTerm('spring');
-  await screen.findByText('No course offerings found in this academic term.');
-  await act(async () => { stale.resolve(result()); });
+  await selectTerm('Spring');
+  await screen.findByText('No course offerings in this term');
+  await act(async () => {
+    stale.resolve(result());
+  });
   expect(screen.queryByRole('button', { name: 'View details for CSEN 102' })).toBeNull();
 });
 
-// A delayed detail cannot leak into a different term's display.
-it('ignores stale detail after changing terms', async () => {
+// A slow detail reply for an offering the user already left must not reopen it.
+it('ignores a stale detail after going back to the list', async () => {
   const stale = deferred();
-  getOffering.mockReturnValue(stale.promise);
-  render(<ViewOfferingsPage />);
+  getOffering.mockReturnValueOnce(stale.promise);
+  renderPage();
   await selectTerm();
   await selectOffering();
-  await selectTerm('spring');
-  await act(async () => { stale.resolve(offering); });
-  expect(screen.queryByRole('region', { name: /Offering details:/ })).toBeNull();
-});
-
-// A stale or inconsistent detail response fails closed against the chosen term.
-it('rejects details belonging to another term', async () => {
-  getOffering.mockResolvedValue({ ...offering, term: terms[1] });
-  render(<ViewOfferingsPage />);
-  await selectTerm();
-  await selectOffering();
-  await screen.findByText(/no longer in the selected academic term/);
-  expect(screen.queryByRole('region', { name: /Offering details:/ })).toBeNull();
-});
-
-// Clearing the selector removes all old list and detail state.
-it('clears selection and refreshes the current list', async () => {
-  render(<ViewOfferingsPage />);
-  await selectTerm();
-  fireEvent.click(await screen.findByRole('button', { name: 'Refresh offerings' }));
-  await waitFor(() => expect(listOfferings).toHaveBeenCalledTimes(2));
-  await selectTerm('');
-  expect(screen.queryByRole('region', { name: 'Course offerings' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to offerings' }));
+  await act(async () => {
+    stale.resolve(offering);
+  });
+  expect(detailsHeading()).toBeNull();
+  expect(screen.getByRole('button', { name: 'View details for CSEN 102' })).toBeTruthy();
 });

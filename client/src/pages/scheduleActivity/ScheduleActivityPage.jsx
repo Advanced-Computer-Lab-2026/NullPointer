@@ -1,7 +1,10 @@
-import { Box, Button, Stack, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Box, Button, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import dayjs from 'dayjs';
-import { listScheduleActivity } from '../../api/scheduleActivity';
+import { exportScheduleActivity, listScheduleActivity } from '../../api/scheduleActivity';
+import { getErrorMessage } from '../../api/http';
 import { ROLE_LABELS } from '../../utils/constants';
 import {
   DataTable,
@@ -11,12 +14,13 @@ import {
   PageHeader,
   SectionCard,
   StatusChip,
+  useNotify,
   useUrlListState,
 } from '../../ui';
 import useLoad from '../dashboard/useLoad';
-import { ACTION_OPTIONS, endOfDayIso, isRangeInvalid, startOfDayIso } from './scheduleActivityOptions';
+import { ACTION_OPTIONS, EXPORT_ROW_LIMIT, buildFilterParams, isRangeInvalid, saveBlob } from './scheduleActivityOptions';
 
-const EMPTY_FILTERS = { student: '', action: '', from: '', to: '' };
+const EMPTY_FILTERS = { q: '', student: '', action: '', from: '', to: '' };
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 
 const columns = [
@@ -69,20 +73,48 @@ const columns = [
 
 // REQ-123: every time an advising schedule was processed or reopened. REQ-124: filter by action and date range.
 // ?student=<id> (linked from a student's advising details) narrows the history to that student.
+// REQ-125: search by student ID, staff name or GUC email. REQ-126: export what is displayed (all pages) as CSV.
 export default function ScheduleActivityPage() {
+  const notify = useNotify();
   const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState(EMPTY_FILTERS);
+  const [exporting, setExporting] = useState(false);
   const rangeInvalid = isRangeInvalid(values.from, values.to);
-  const params = {
-    student: values.student || undefined,
-    action: values.action || undefined,
-    from: startOfDayIso(values.from),
-    to: endOfDayIso(values.to),
-    page,
-  };
+  const filterParams = buildFilterParams(values);
+  const params = { ...filterParams, page };
   // REQ-124: a range that ends before it starts is shown under "To" and never sent to the server
   const { data, loading, error, reload } = useLoad(() => listScheduleActivity(params), JSON.stringify(params), {
     skip: rangeInvalid,
   });
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const { blob, fileName } = await exportScheduleActivity(filterParams);
+      saveBlob(blob, fileName);
+      const total = data?.meta?.total ?? 0;
+      if (total > EXPORT_ROW_LIMIT) {
+        notify.warning(`Exported the newest ${EXPORT_ROW_LIMIT.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries. Narrow the filters to export the rest.`);
+      } else {
+        notify.success('Schedule activity exported');
+      }
+    } catch (err) {
+      notify.error(getErrorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const nothingToExport = !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
+  const exportButton = (
+    <Button
+      variant="contained"
+      startIcon={<DownloadOutlinedIcon />}
+      onClick={handleExport}
+      loading={exporting}
+      disabled={rangeInvalid || loading || nothingToExport}
+    >
+      Export CSV
+    </Button>
+  );
 
   const student = data?.student;
   const dateFields = (
@@ -113,6 +145,15 @@ export default function ScheduleActivityPage() {
       <PageHeader
         title="Schedule activity"
         description="Every time an advising schedule was processed or reopened, recorded automatically."
+        actions={
+          nothingToExport ? (
+            <Tooltip title="Nothing to export">
+              <span>{exportButton}</span>
+            </Tooltip>
+          ) : (
+            exportButton
+          )
+        }
       />
       <SectionCard title="History" description="Newest first. Filter by action or date range.">
         <Stack spacing={2}>
@@ -131,6 +172,11 @@ export default function ScheduleActivityPage() {
             </InlineAlert>
           )}
           <FilterBar
+            search={{
+              value: values.q,
+              onChange: (v) => setValue('q', v),
+              placeholder: 'Search by student ID, staff name or email',
+            }}
             filters={[
               {
                 name: 'action',
@@ -157,7 +203,7 @@ export default function ScheduleActivityPage() {
               hasFilters
                 ? rangeInvalid
                   ? 'The To date is before the From date. Change one of them to see activity.'
-                  : 'Try another action or date range, or clear the filters.'
+                  : 'Try another search, action or date range, or clear the filters.'
                 : 'Entries appear here when an advisor processes or reopens an advising schedule.'
             }
             emptyAction={

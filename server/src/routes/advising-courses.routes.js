@@ -4,6 +4,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/advisingCourses.controller.js';
+import * as draftCoursesController from '../controllers/draftCourses.controller.js';
 import { ROLES, STUDENT_ID_REGEX } from '../config/constants.js';
 
 // Mounted automatically at /api/advising-courses
@@ -45,6 +46,43 @@ router.put(
   validate(studentParams, 'params'),
   validate(mandatoryBody),
   controller.saveMandatory,
+);
+
+// REQ-071/072: the draft's non-mandatory courses, add an eligible course to the draft, remove one from it
+const addCourseBody = Joi.object({
+  termId,
+  courseCode: Joi.string()
+    .trim()
+    .min(1)
+    .max(20)
+    .required()
+    .messages({ 'string.empty': 'Choose a course', 'any.required': 'Choose a course' }),
+});
+const courseParams = studentParams.keys({ courseCode: Joi.string().trim().min(1).max(20).required() });
+
+router.get(
+  '/students/:studentId/courses',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(termQuery, 'query'),
+  draftCoursesController.listCourses,
+);
+router.post(
+  '/students/:studentId/courses',
+  authenticate,
+  builders,
+  validate(studentParams, 'params'),
+  validate(addCourseBody),
+  draftCoursesController.addCourse,
+);
+router.delete(
+  '/students/:studentId/courses/:courseCode',
+  authenticate,
+  builders,
+  validate(courseParams, 'params'),
+  validate(termQuery, 'query'),
+  draftCoursesController.removeCourse,
 );
 
 export default router;

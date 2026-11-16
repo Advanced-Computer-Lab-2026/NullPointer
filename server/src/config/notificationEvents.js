@@ -74,7 +74,12 @@ export const NOTIFICATION_EVENTS = Object.freeze({
   'payment.refunded': {
     type: 'payment', recipients: USERS, ref: ref('FinancialRecord'),
     title: () => 'Refund issued',
-    message: (p) => `EGP ${text(p.amount, '0')} was refunded to your wallet.`,
+    message: (p) => `EGP ${text(p.amount, '0')} was refunded to your wallet.${withNote(p)}`,
+  },
+  'payment.deferralCancelled': {
+    type: 'payment', recipients: USERS, ref: ref('FinancialRecord'),
+    title: () => 'Deferred charge cancelled',
+    message: (p) => `EGP ${text(p.amount, '0')} was removed from your next installment. Nothing is due for it.${withNote(p)}`,
   },
   'graduationPlan.decided': {
     type: 'graduation', recipients: USERS, ref: ref('GraduationPlan'),

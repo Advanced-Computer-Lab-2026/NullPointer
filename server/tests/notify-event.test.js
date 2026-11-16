@@ -61,6 +61,18 @@ describe('notifyEvent', () => {
     expect(saved.message.length).toBeLessThanOrEqual(1000);
   });
 
+  // REQ-102: a cancelled deferred charge and a refund tell the student what happened and why
+  it('says a deferred charge was cancelled and a payment refunded, with the reason as the note', async () => {
+    await notifyEvent('payment.deferralCancelled', { users: ['u1'], amount: 2400, note: 'Course dropped' });
+    await notifyEvent('payment.refunded', { users: ['u1'], amount: 2400, note: 'Course dropped' });
+    const [cancelled, refunded] = Notification.create.mock.calls.map((call) => call[0]);
+    expect(cancelled).toMatchObject({ type: 'payment', event: 'payment.deferralCancelled', title: 'Deferred charge cancelled' });
+    expect(cancelled.message).toBe(
+      'EGP 2400 was removed from your next installment. Nothing is due for it. Note: Course dropped',
+    );
+    expect(refunded.message).toBe('EGP 2400 was refunded to your wallet. Note: Course dropped');
+  });
+
   it('has a recipients rule on every catalogue entry', () => {
     for (const [key, event] of Object.entries(NOTIFICATION_EVENTS)) {
       expect(event.recipients === 'users' || typeof event.recipients?.role === 'string', key).toBe(true);

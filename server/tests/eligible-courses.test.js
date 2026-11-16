@@ -139,17 +139,79 @@ describe('computeEligibleCourses (REQ-070)', () => {
     expect(compute([offering('CSEN 601')], records)).toEqual([]);
   });
 
-  it('excludes mandatory candidates (failed or unattended, never repeated)', () => {
-    const records = [
-      rec('MATH 203', '2024/2025', 'Spring', 'failed'),
-      rec('PHYSp 301', '2025/2026', 'Winter', 'unattended'),
-    ];
-    const offerings = [
-      offering('MATH 203'),
-      offering('PHYSp 301', { n: 2 }),
-      offering('CSEN 601', { n: 3 }),
-    ];
-    expect(codesOf(compute(offerings, records))).toEqual(['CSEN 601']);
+  // PM decision: a course that passes the eligibility rules is listed even if it is a mandatory candidate (a failed or
+  // unattended course). The rules themselves (season, prerequisites, completed, being taken now) still apply to it.
+  describe('mandatory candidates (failed or unattended courses)', () => {
+    it('lists a failed course that is offered in the term season and has its prerequisites passed', () => {
+      const records = [
+        rec('CSEN 601', '2024/2025', 'Winter', 'passed'),
+        rec('CSEN 701', '2025/2026', 'Winter', 'failed'),
+      ];
+      const offerings = [offering('CSEN 701', { prerequisites: ['CSEN 601'] })];
+      expect(codesOf(compute(offerings, records))).toEqual(['CSEN 701']);
+    });
+
+    it('lists a failed course with no prerequisites', () => {
+      const records = [rec('MATH 203', '2024/2025', 'Spring', 'failed')];
+      expect(codesOf(compute([offering('MATH 203')], records))).toEqual(['MATH 203']);
+    });
+
+    it('lists an unattended course that passes the rules', () => {
+      const records = [rec('PHYSp 301', '2025/2026', 'Winter', 'unattended')];
+      expect(codesOf(compute([offering('PHYSp 301')], records))).toEqual(['PHYSp 301']);
+    });
+
+    it('lists failed and unattended courses together with the other eligible courses, sorted by code', () => {
+      const records = [
+        rec('MATH 203', '2024/2025', 'Spring', 'failed'),
+        rec('PHYSp 301', '2025/2026', 'Winter', 'unattended'),
+      ];
+      const offerings = [
+        offering('PHYSp 301', { n: 2 }),
+        offering('CSEN 601', { n: 3 }),
+        offering('MATH 203'),
+      ];
+      expect(codesOf(compute(offerings, records))).toEqual(['CSEN 601', 'MATH 203', 'PHYSp 301']);
+    });
+
+    it.each(['failed', 'unattended'])(
+      'does not list a %s course that is not offered in the term season',
+      (status) => {
+        const records = [rec('CSEN 601', '2025/2026', 'Spring', status)];
+        const offerings = [offering('CSEN 601', { seasons: ['Spring', 'Summer'] })];
+        expect(compute(offerings, records)).toEqual([]);
+      },
+    );
+
+    it.each(['failed', 'unattended'])(
+      'does not list a %s course with an unmet prerequisite',
+      (status) => {
+        const records = [rec('CSEN 701', '2025/2026', 'Winter', status)];
+        const offerings = [offering('CSEN 701', { prerequisites: ['CSEN 601'] })];
+        expect(compute(offerings, records)).toEqual([]);
+      },
+    );
+
+    it('does not list a failed course that was passed in a makeup: it is completed', () => {
+      const records = [
+        rec('MATH 103', '2024/2025', 'Winter', 'failed'),
+        rec('MATH 103', '2024/2025', 'Winter', 'passed', 'first_makeup'),
+      ];
+      expect(compute([offering('MATH 103')], records)).toEqual([]);
+    });
+
+    it('does not list a failed course that is being retaken now', () => {
+      const records = [
+        rec('CSEN 601', '2025/2026', 'Winter', 'failed'),
+        rec('CSEN 601', '2026/2027', 'Winter', 'current'),
+      ];
+      expect(compute([offering('CSEN 601')], records)).toEqual([]);
+    });
+
+    it('does not list an unpublished offering of a failed course', () => {
+      const records = [rec('CSEN 601', '2025/2026', 'Winter', 'failed')];
+      expect(compute([offering('CSEN 601', { published: false })], records)).toEqual([]);
+    });
   });
 
   it('excludes a course whose prerequisite is not passed', () => {
@@ -171,6 +233,25 @@ describe('computeEligibleCourses (REQ-070)', () => {
     ];
     expect(codesOf(compute(offerings, records))).toEqual(['CSEN 701']);
     expect(compute(offerings, records.slice(0, 1))).toEqual([]); // MATH 103 missing
+  });
+
+  it("excludes a course of another major and keeps one of the student's major or of both", () => {
+    const withMajors = (code, majors, n) => {
+      const o = offering(code, { n });
+      return { ...o, course: { ...o.course, majors } };
+    };
+    const items = compute([
+      withMajors('DMET 501', ['DMET'], 1),
+      withMajors('CSEN 501', ['CSEN'], 2),
+      withMajors('CSEN 502', ['CSEN', 'DMET'], 3),
+    ]);
+    expect(codesOf(items)).toEqual(['CSEN 501', 'CSEN 502']); // the student's major is CS (catalogue CSEN)
+  });
+
+  it('lists a course of any semester of the major, a later one too', () => {
+    const later = offering('CSEN 901', { n: 4 });
+    const item = compute([{ ...later, course: { ...later.course, recommendedSemesters: [{ major: 'CSEN', semester: 9 }] } }]);
+    expect(codesOf(item)).toEqual(['CSEN 901']);
   });
 
   it('excludes a course not offered in the term season', () => {
@@ -518,7 +599,9 @@ describe('REQ-070 in the bachelor term (REQ-060)', () => {
     const res = await get(advisor, URL);
     expect(codesOf(res.body.data.items)).toEqual(['CSEN 602']);
     expect(res.body.data.meta.total).toBe(1);
-    expect(res.body.data.bachelorTerm.message).toMatch(/bachelor term\. Only the bachelor project's courses/);
+    expect(res.body.data.bachelorTerm.message).toMatch(
+      /bachelor term\. Only the bachelor project's courses/,
+    );
   });
 
   it('lists nothing while the project request waits for the Coordinator', async () => {
