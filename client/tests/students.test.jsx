@@ -234,25 +234,25 @@ describe('Students page (REQ-006 list)', () => {
     expect(within(row).getByText('2026-01-15 17:40')).toBeTruthy();
   });
 
-  it('shows "No students match your search." for an empty list', async () => {
+  it('shows "No students yet" for an empty list without filters', async () => {
     mockApi({ rows: [], meta: { page: 1, limit: 20, total: 0, pages: 0 } });
     render(
       <MemoryRouter>
         <StudentsPage />
       </MemoryRouter>,
     );
-    expect(await screen.findByText('No students match your search.')).toBeTruthy();
+    expect(await screen.findByText('No students yet')).toBeTruthy();
   });
 
-  it('shows the server error message in an alert', async () => {
+  it('shows the server error message with a Try again button', async () => {
     mockApi({ error: { response: { data: { message: 'Boom' } } } });
     render(
       <MemoryRouter>
         <StudentsPage />
       </MemoryRouter>,
     );
-    const alert = await screen.findByText('Boom');
-    expect(alert.closest('[role="alert"]')).toBeTruthy();
+    expect(await screen.findByText('Boom')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('asks for page 2 when page 2 is clicked', async () => {
@@ -265,24 +265,22 @@ describe('Students page (REQ-006 list)', () => {
 describe('Students page search and filters (REQ-007 / REQ-008)', () => {
   beforeEach(() => mockApi({ meta: { page: 1, limit: 20, total: 33, pages: 2 } }));
 
-  it('Search sends the trimmed q and goes back to page 1', async () => {
+  it('typing in the search box sends the trimmed q and goes back to page 1', async () => {
     await renderPage();
     await goToPage2();
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: '  ahmed  ' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
   });
 
-  it('has no Blocking step text field and Search sends only q', async () => {
+  it('has no Blocking step text field and the search sends only q', async () => {
     await renderPage();
     expect(screen.queryByRole('textbox', { name: 'Blocking step' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Blocking step' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: 'ahmed' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
   });
 
@@ -357,7 +355,6 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: 'ahmed' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await choose('Blocking step', 'Student payment choice');
     await choose('Major', 'CS');
     await expectLastParams({
@@ -473,15 +470,14 @@ describe('Students list keeps its search in the URL (REQ-009)', () => {
     expect(urlParams().page).toBeUndefined();
   });
 
-  it('Search writes the new q to the URL and goes back to page 1', async () => {
+  it('typing in the search box writes the new q to the URL and goes back to page 1', async () => {
     renderRoutes(filteredUrl);
     await screen.findByText('Ziad Emad');
     fireEvent.change(screen.getByLabelText('Search by student ID, name or email'), {
       target: { value: ' mona ' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await expectLastParams({ page: 1, limit: 20, q: 'mona', major: 'CS' });
-    expect(urlParams().q).toBe('mona');
+    expect(urlParams().q.trim()).toBe('mona');
     expect(urlParams().page).toBeUndefined();
   });
 

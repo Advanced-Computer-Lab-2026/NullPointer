@@ -141,6 +141,10 @@ export default function AppLayout() {
         pb: 3,
         bgcolor: (t) => palette(t).sidebar?.main,
         color: (t) => palette(t).sidebar?.contrastText,
+        // The sidebar is ink in both modes: its scrollbar thumb uses the sidebar's own shade instead of the seam.
+        scrollbarColor: (t) => `${palette(t).sidebar?.active} transparent`,
+        '&::-webkit-scrollbar-thumb': { backgroundColor: (t) => palette(t).sidebar?.active },
+        '&::-webkit-scrollbar-thumb:hover': { backgroundColor: (t) => palette(t).sidebar?.muted },
       }}
     >
       <Box

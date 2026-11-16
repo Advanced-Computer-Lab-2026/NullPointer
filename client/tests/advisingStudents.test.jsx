@@ -70,7 +70,7 @@ async function renderPage(entry = '/advising-students') {
   );
 }
 
-// The page waits 500 ms before each request, so allow more than waitFor's default.
+// The search box waits before it updates the list, so allow more than waitFor's default.
 const eventually = (assertion) => waitFor(assertion, { timeout: 4000 });
 const lastFilterArg = () => filterAdvisingStudents.mock.calls.at(-1)?.[0];
 
@@ -103,10 +103,10 @@ describe('Advising students page: pending request type (blocking step) filter', 
     expect(options).not.toContain('Swap request awaiting review');
   });
 
-  it('choosing a step filters by it, shows the returned rows and enables Clear filters', async () => {
+  it('choosing a step filters by it, shows the returned rows and shows Clear filters', async () => {
     await renderPage();
     await screen.findByText('Omar Adel');
-    expect(screen.getByRole('button', { name: 'Clear filters' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
 
     await choose(LABEL, 'Approval pending');
 
@@ -114,7 +114,7 @@ describe('Advising students page: pending request type (blocking step) filter', 
     await screen.findByText('Sara Ali');
     expect(screen.queryByText('Omar Adel')).toBeNull();
     expect(screen.getByText('Ziad Emad')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Clear filters' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
   });
 
   it("choosing 'No blocking step' sends blockingStep: 'none'", async () => {
@@ -168,7 +168,7 @@ describe('Advising students page: pending request type (blocking step) filter', 
     await screen.findByText('Sara Ali');
     expect(filterAdvisingStudents).toHaveBeenCalledWith({ blockingStep: 'Approval pending' });
     expect(screen.getByRole('combobox', { name: LABEL }).textContent).toContain('Approval pending');
-    expect(screen.getByRole('button', { name: 'Clear filters' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
   });
 
   it('writes the choice to the URL and Clear filters removes it and loads the full list', async () => {
@@ -195,8 +195,8 @@ describe('Advising students page: pending request type (blocking step) filter', 
     });
     await renderPage('/advising-students?blockingStep=Approval%20pending');
 
-    const alert = await screen.findByText('Invalid blocking step');
-    expect(alert.closest('[role="alert"]')).toBeTruthy();
+    expect(await screen.findByText('Invalid blocking step')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });
 
