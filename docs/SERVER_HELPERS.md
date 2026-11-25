@@ -32,7 +32,7 @@ await notifyEvent('slotChange.decided', {
   `expect(notifyEvent).toHaveBeenCalledWith('slotChange.decided', expect.objectContaining({ decision: 'approved' }))`.
 
 Event keys: swap.requested, swap.completed, swap.expired, advising.readyForReview, slotChange.decided, schedule.processed,
-schedule.reopened, extraHours.decided, payment.paid, payment.deferred, payment.refunded, payment.deferralCancelled, graduationPlan.decided, exitExam.decided,
+schedule.reopened, extraHours.decided, payment.paid, payment.deferred, payment.refunded, payment.deferralCancelled, reversal.rejected, graduationPlan.decided, exitExam.decided,
 advisor.studentAssigned, slotChange.submitted, slotChange.withdrawn, graduationPlan.submitted, exitExam.requested,
 mandatoryRemoval.requested, mandatoryRemoval.decided, mandatoryRemoval.scheduleChanged, extraHours.requested, reversal.requested,
 advising.deadlineReminder.

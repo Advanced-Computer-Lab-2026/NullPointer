@@ -1,4 +1,5 @@
 import AdvisingSchedule from '../models/AdvisingSchedule.js';
+import CancellationRequest from '../models/CancellationRequest.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import FinancialRecord from '../models/FinancialRecord.js';
 import SlotChangeRequest from '../models/SlotChangeRequest.js';
@@ -7,6 +8,7 @@ import Wallet from '../models/Wallet.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import {
   ADVISING_SCHEDULE_STATUS,
+  CANCELLATION_REQUEST_STATUS,
   EXTRA_HOURS_DECISION,
   FINANCIAL_RECORD_STATUS,
   SETTLEMENT_STATUS,
@@ -20,36 +22,42 @@ import { paginate } from '../utils/pagination.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { applySeatChanges, heldEntries } from './advisingSeats.js';
 import { notifyEvent } from './notification.service.js';
+import { getMySettlement } from './settlement.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
-// The list populates request -> term and student -> user, so both models must be registered.
+// The lists populate request -> term and student -> user, so both models must be registered.
 import '../models/Term.js';
 import '../models/User.js';
 
-// REQ-102: the Coordinator or Administrator reverses the settlement of an approved extra-hours request that was
-// cancelled outside the app (decided with the user: the student asks the university, the staff member records the
-// reason here; students have no refund button). Owner: Omar Ahmed. Workbook: "A paid amount is refunded to the
-// student's wallet and cannot be refunded twice. An unpaid deferred charge is removed from the next installment without
-// crediting the wallet. In both cases, revoke the related extra hours and unapplied schedule additions and retain the
-// reversal history."
-// - Paid: one transaction (schema.md decision 15, in reverse): wallet credit, one WalletTransaction, the record becomes
-//   `refunded` with its reversal, the request's settlement becomes `refunded`. Only a `paid` record can be refunded,
-//   so it can never be refunded twice.
-// - Deferred: the record becomes `cancelled` with its reversal (so no installment includes it any more) and the
-//   request's settlement becomes `cancelled`. The wallet is not touched.
-// - Both: a refunded or cancelled request no longer holds its hours (ACTIVE in extraHours.service.js, isActiveRequest
-//   in bachelorTerm.js), and its courses are removed from the term's advising schedule while that schedule is not
-//   processed (draft or ready for review): their slots give their seats back (REQ-076) and the student's pending
-//   slot-change requests for them are closed. A processed schedule is applied and left as it is. The request's history and the record's reversal keep the reason.
+// REQ-102: an advising student asks to cancel an approved extra-hours request that is paid or deferred; the
+// Coordinator or Administrator approves (refund or cancelled charge) or rejects it. Option two, chosen by the PM
+// (docs/schema.md, decision 25): staff act only on a student's request, never on their own. Owner: Omar Ahmed.
+// Workbook: "A paid amount is refunded to the student's wallet and cannot be refunded twice. An unpaid deferred charge
+// is removed from the next installment without crediting the wallet. In both cases, revoke the related extra hours and
+// unapplied schedule additions and retain the reversal history."
+// - Asking (student): one CancellationRequest, pending, with the student's reason; only one may wait per request. The
+//   student may withdraw it while it waits, and ask again after a rejection or a withdrawal. The Coordinators are told.
+// - Approving (staff), in ONE transaction: the request is claimed (pending -> approved, so two staff members or a
+//   withdrawal at the same moment cannot both win), then the settlement is reversed as below. Any failure rolls it all
+//   back, so a request is never approved without its reversal.
+//   - Paid: wallet credit, one WalletTransaction, the record becomes `refunded` with its reversal, the request's
+//     settlement becomes `refunded`. Only a `paid` record can be refunded, so it can never be refunded twice.
+//   - Deferred: the record becomes `cancelled` with its reversal (so no installment includes it any more) and the
+//     request's settlement becomes `cancelled`. The wallet is not touched.
+//   - Both: a refunded or cancelled request no longer holds its hours (ACTIVE in extraHours.service.js,
+//     isActiveRequest in bachelorTerm.js), and its courses are removed from the term's advising schedule while that
+//     schedule is not processed (draft or ready for review): their slots give their seats back (REQ-076) and the
+//     student's pending slot-change requests for them are closed. A processed schedule is applied and left as it is.
+//     The request's history and the record's reversal keep the reason.
+// - Rejecting (staff): the request becomes rejected with the staff note; nothing else changes. The student is told.
 
 const { APPROVED } = EXTRA_HOURS_DECISION;
 const { PAID, DEFERRED_TO_NEXT_INSTALLMENT, REFUNDED, CANCELLED } = SETTLEMENT_STATUS;
+const { PENDING } = CANCELLATION_REQUEST_STATUS;
 
-// Settlement statuses the reversal pages list: the ones that can be reversed, then the reversed ones.
+// Settlement statuses a student may ask to cancel.
 export const REVERSIBLE_STATUSES = [PAID, DEFERRED_TO_NEXT_INSTALLMENT];
-export const REVERSED_STATUSES = [REFUNDED, CANCELLED];
-export const LISTED_STATUSES = [...REVERSIBLE_STATUSES, ...REVERSED_STATUSES];
 
-// The action the details page offers for each reversible settlement status.
+// What approving a cancellation does, by the request's settlement status.
 export const REVERSAL_ACTIONS = Object.freeze({ REFUND: 'refund', CANCEL_CHARGE: 'cancel_charge' });
 
 // A schedule that is not processed yet still has "unapplied schedule additions".
@@ -59,7 +67,7 @@ const UNAPPLIED_SCHEDULE = [
 ];
 
 const CHANGED = 'This request changed meanwhile. Reload it to see where it stands';
-const NOT_FOUND = 'This paid or deferred extra-hours request was not found';
+const NOT_FOUND = 'This cancellation request was not found';
 const SLOT_CHANGE_CLOSED_NOTE =
   'Closed: the course was removed from the schedule after its extra-hours payment was refunded or cancelled.';
 
@@ -75,19 +83,24 @@ const studentView = (student) =>
         studentId: student.studentId ?? null,
       }
     : null;
+const settlementView = (request) => ({
+  status: request?.settlement?.status ?? null,
+  option: request?.settlement?.option ?? null,
+  method: request?.settlement?.method ?? null,
+});
 
-const actionFor = (status) => {
+export const actionFor = (status) => {
   if (status === PAID) return REVERSAL_ACTIONS.REFUND;
   if (status === DEFERRED_TO_NEXT_INSTALLMENT) return REVERSAL_ACTIONS.CANCEL_CHARGE;
   return null;
 };
 
-// The 409 message when the request cannot be reversed (already reversed, or not settled).
+// The 409 message when the request's settlement cannot be cancelled (already reversed, or not settled).
 function notReversible(status) {
   if (status === REFUNDED) return 'This payment was already refunded. It cannot be refunded twice';
   if (status === CANCELLED) return 'This deferred charge was already cancelled';
   return (
-    'Only a paid or deferred request can be refunded or cancelled ' +
+    'Only a paid or deferred request can be cancelled ' +
     `(this one is ${String(status ?? 'not settled').replace(/_/g, ' ')})`
   );
 }
@@ -146,100 +159,6 @@ const STUDENT_POPULATE = {
   populate: { path: 'user', select: 'fullName' },
 };
 const TERM_POPULATE = { path: 'term', select: 'academicYear season' };
-
-// GET /api/extra-hours-reversals?page=&limit=&status=&studentId=: approved requests that were paid or deferred (which
-// can be reversed) or already refunded or cancelled, newest decision first. `status` narrows to one settlement status;
-// `studentId` matches the start of a student ID ("64-1" finds 64-10001).
-export async function listReversibleRequests({ status, studentId }, { page, limit }) {
-  const filter = {
-    status: APPROVED,
-    'settlement.status': status ? status : { $in: LISTED_STATUSES },
-  };
-  const search = studentId?.trim();
-  if (search) {
-    const students = await Student.find(
-      { studentId: { $regex: `^${escapeRegex(search)}` } },
-      '_id',
-    ).lean();
-    filter.student = { $in: students.map((s) => s._id) };
-  }
-  const { items, meta } = await paginate(ExtraHoursRequest, filter, {
-    page,
-    limit,
-    sort: { decidedAt: -1, createdAt: -1 },
-    select: 'student term courses.courseCode totalHours totalCost decidedAt settlement updatedAt',
-    populate: [STUDENT_POPULATE, TERM_POPULATE],
-  });
-  return {
-    items: items.map((request) => ({
-      id: idOf(request._id),
-      student: studentView(request.student),
-      term: termView(request.term),
-      courseCodes: (request.courses ?? []).map((c) => c.courseCode),
-      totalHours: request.totalHours,
-      totalCost: request.totalCost,
-      decidedAt: request.decidedAt ?? null,
-      settlement: {
-        status: request.settlement?.status ?? null,
-        option: request.settlement?.option ?? null,
-        method: request.settlement?.method ?? null,
-      },
-      action: actionFor(request.settlement?.status),
-    })),
-    meta,
-  };
-}
-
-// GET /api/extra-hours-reversals/:id: one paid, deferred, refunded or cancelled request with the record that settled
-// it, its reversal once reversed, and what a reversal does to the term's advising schedule.
-export async function getReversibleRequest(id) {
-  const request = await ExtraHoursRequest.findOne({
-    _id: id,
-    status: APPROVED,
-    'settlement.status': { $in: LISTED_STATUSES },
-  })
-    .populate([STUDENT_POPULATE, TERM_POPULATE])
-    .lean();
-  if (!request) throw ApiError.notFound(NOT_FOUND);
-
-  const [record, schedule] = await Promise.all([
-    request.settlement?.financialRecord
-      ? FinancialRecord.findOne({ _id: request.settlement.financialRecord, request: request._id })
-          .populate({ path: 'reversal.by', select: 'fullName' })
-          .lean()
-      : null,
-    AdvisingSchedule.findOne(
-      { student: idOf(request.student), term: idOf(request.term) },
-      'status entries.courseCode',
-    ).lean(),
-  ]);
-
-  const action = actionFor(request.settlement?.status);
-  return {
-    id: idOf(request._id),
-    student: studentView(request.student),
-    term: termView(request.term),
-    courses: (request.courses ?? []).map((c) => ({
-      courseCode: c.courseCode,
-      hours: c.hours,
-      isRepeat: Boolean(c.isRepeat),
-      subtotal: c.subtotal,
-    })),
-    totalHours: request.totalHours,
-    totalCost: request.totalCost,
-    bachelorProject: Boolean(request.bachelorProject),
-    decidedAt: request.decidedAt ?? null,
-    settlement: {
-      status: request.settlement?.status ?? null,
-      option: request.settlement?.option ?? null,
-      method: request.settlement?.method ?? null,
-    },
-    record: recordView(record),
-    schedule: scheduleView(request, schedule),
-    action,
-    canReverse: Boolean(action && record),
-  };
-}
 
 // The paid record becomes refunded and the wallet is credited, inside the caller's transaction. The record is claimed
 // FIRST, conditional on `paid` with no reversal yet: a second refund at the same moment finds nothing and stops before
@@ -344,81 +263,361 @@ async function removeUnappliedCourses(request, by, session, at) {
   return [...new Set([...entryCodes, ...addedCodes])];
 }
 
-// POST /api/extra-hours-reversals/:id/reverse { reason }: refunds a paid request to the wallet or cancels a deferred
-// charge, in one transaction, then updates the student's workflow and notifies them (payment.refunded or
-// payment.deferralCancelled, with the reason).
-export async function reverseSettlement(viewer, id, { reason }) {
+// The settlement of one extra-hours request reversed inside the caller's transaction: the record is refunded or
+// cancelled, the request's settlement follows with a history entry, and the unapplied schedule courses are removed.
+async function reverseSettlement(requestId, { by, at, reason, historyNote, session }) {
+  const request = await ExtraHoursRequest.findOne({ _id: requestId, status: APPROVED }, null, {
+    session,
+  })
+    .populate(TERM_POPULATE)
+    .lean();
+  if (!request) throw ApiError.conflict('This extra-hours request is no longer approved');
+  const current = request.settlement?.status;
+  const action = actionFor(current);
+  if (!action) throw ApiError.conflict(notReversible(current));
+
+  const record = request.settlement?.financialRecord
+    ? await FinancialRecord.findOne(
+        { _id: request.settlement.financialRecord, request: request._id },
+        null,
+        { session },
+      ).lean()
+    : null;
+  if (!record) {
+    throw ApiError.conflict('The payment or deferred charge of this request was not found');
+  }
+
+  const refunding = action === REVERSAL_ACTIONS.REFUND;
+  const reversed = refunding
+    ? await refundRecord(request, record, { by, at, reason, session })
+    : await cancelCharge(record, { by, at, reason, session });
+  if (!reversed) throw ApiError.conflict(notReversible(refunding ? REFUNDED : CANCELLED));
+
+  const next = refunding ? REFUNDED : CANCELLED;
+  const saved = await ExtraHoursRequest.findOneAndUpdate(
+    { _id: request._id, status: APPROVED, 'settlement.status': current },
+    {
+      $set: { 'settlement.status': next },
+      $push: { history: { status: next, by, at, note: historyNote } },
+    },
+    { session, returnDocument: 'after' },
+  ).lean();
+  if (!saved) throw ApiError.conflict(CHANGED);
+
+  const removedCourses = await removeUnappliedCourses(request, by, session, at);
+  return { request, record: reversed, refunding, removedCourses };
+}
+
+// After a save, outside any transaction (AGENTS.md): a failure is logged and never turns the reply into an error,
+// because the change is already saved.
+async function afterSave(label, task) {
+  try {
+    await task();
+  } catch (err) {
+    console.error(`cancellation request: could not ${label}`, err);
+  }
+}
+
+// The user id of a student, for a notification.
+const userOf = async (studentId) => (await Student.findById(studentId, 'user').lean())?.user;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The advising student (routes under /api/my-extra-hours)
+// ---------------------------------------------------------------------------------------------------------------
+
+const findOwnStudent = async (userId) => {
+  const student = await Student.findOne({ user: userId })
+    .select('_id user studentId')
+    .populate({ path: 'user', select: 'fullName' })
+    .lean();
+  if (!student) throw ApiError.notFound('Student profile not found');
+  return student;
+};
+
+// POST /api/my-extra-hours/requests/:id/cancellation { reason }: asks to cancel a paid or deferred request. Replies
+// like GET /requests/:id. 409 when it is not paid or deferred, or when a request already waits for a decision.
+export async function requestCancellation(userId, requestId, { reason }) {
+  const student = await findOwnStudent(userId);
+  const request = await ExtraHoursRequest.findOne(
+    { _id: requestId, student: student._id, status: APPROVED },
+    'settlement',
+  ).lean();
+  if (!request) throw ApiError.notFound('This approved extra-hours request was not found');
+  const action = actionFor(request.settlement?.status);
+  if (!action) throw ApiError.conflict(notReversible(request.settlement?.status));
+
+  const record = request.settlement?.financialRecord
+    ? await FinancialRecord.findOne(
+        { _id: request.settlement.financialRecord, request: request._id, reversal: null },
+        '_id amount',
+      ).lean()
+    : null;
+  if (!record) {
+    throw ApiError.conflict('The payment or deferred charge of this request was not found');
+  }
+
+  const at = new Date();
+  try {
+    await CancellationRequest.create({
+      student: student._id,
+      request: request._id,
+      financialRecord: record._id,
+      reason,
+      requestedBy: userId,
+      history: [{ action: 'requested', by: userId, at, note: reason }],
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw ApiError.conflict(
+        'You already asked to cancel this request. Wait for the decision or withdraw it first',
+      );
+    }
+    throw err;
+  }
+
+  await afterSave('tell the Coordinators', () =>
+    notifyEvent('reversal.requested', {
+      actor: userId,
+      requestId: record._id,
+      studentName: student.user?.fullName,
+      refund: action === REVERSAL_ACTIONS.REFUND,
+      note: reason,
+    }),
+  );
+  return getMySettlement(userId, requestId);
+}
+
+// POST /api/my-extra-hours/requests/:id/cancellation/withdraw: withdraws the student's pending cancellation request.
+// Replies like GET /requests/:id. 409 when none is pending (it may have been decided meanwhile).
+export async function withdrawCancellation(userId, requestId) {
+  const student = await findOwnStudent(userId);
+  const at = new Date();
+  const saved = await CancellationRequest.findOneAndUpdate(
+    { request: requestId, student: student._id, status: PENDING },
+    {
+      $set: { status: CANCELLATION_REQUEST_STATUS.WITHDRAWN, decidedAt: at },
+      $push: { history: { action: CANCELLATION_REQUEST_STATUS.WITHDRAWN, by: userId, at } },
+    },
+    { returnDocument: 'after' },
+  ).lean();
+  if (!saved) {
+    throw ApiError.conflict(
+      'There is no waiting cancellation request to withdraw. It may have been decided already; reload the page',
+    );
+  }
+  return getMySettlement(userId, requestId);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Coordinator and the Administrator (routes under /api/extra-hours-reversals)
+// ---------------------------------------------------------------------------------------------------------------
+
+const REQUEST_POPULATE = {
+  path: 'request',
+  select: 'term courses totalHours totalCost bachelorProject decidedAt settlement',
+  populate: TERM_POPULATE,
+};
+
+// GET /api/extra-hours-reversals?page=&limit=&status=&studentId=: the students' cancellation requests, newest first.
+// `status` narrows to one status; `studentId` matches the start of a student ID ("64-1" finds 64-10001).
+export async function listCancellationRequests({ status, studentId }, { page, limit }) {
+  const filter = status ? { status } : {};
+  const search = studentId?.trim();
+  if (search) {
+    const students = await Student.find(
+      { studentId: { $regex: `^${escapeRegex(search)}` } },
+      '_id',
+    ).lean();
+    filter.student = { $in: students.map((s) => s._id) };
+  }
+  const { items, meta } = await paginate(CancellationRequest, filter, {
+    page,
+    limit,
+    sort: { createdAt: -1, _id: -1 },
+    select: 'student request status reason createdAt decidedAt',
+    populate: [STUDENT_POPULATE, REQUEST_POPULATE],
+  });
+  return {
+    items: items.map((item) => ({
+      id: idOf(item._id),
+      status: item.status,
+      reason: item.reason,
+      createdAt: item.createdAt,
+      decidedAt: item.decidedAt ?? null,
+      student: studentView(item.student),
+      term: termView(item.request?.term),
+      courseCodes: (item.request?.courses ?? []).map((c) => c.courseCode),
+      totalHours: item.request?.totalHours ?? null,
+      totalCost: item.request?.totalCost ?? null,
+      settlement: settlementView(item.request),
+      action: actionFor(item.request?.settlement?.status),
+    })),
+    meta,
+  };
+}
+
+// GET /api/extra-hours-reversals/:id: one cancellation request with the student's reason, the decision, the
+// extra-hours request, the record that settled it (with its reversal once approved) and what approving does to the
+// term's advising schedule.
+export async function getCancellationRequest(id) {
+  const item = await CancellationRequest.findById(id)
+    .populate([
+      STUDENT_POPULATE,
+      REQUEST_POPULATE,
+      { path: 'decidedBy', select: 'fullName' },
+      { path: 'history.by', select: 'fullName' },
+    ])
+    .lean();
+  if (!item) throw ApiError.notFound(NOT_FOUND);
+
+  const request = item.request;
+  const [record, schedule] = await Promise.all([
+    FinancialRecord.findOne({ _id: item.financialRecord })
+      .populate({ path: 'reversal.by', select: 'fullName' })
+      .lean(),
+    request
+      ? AdvisingSchedule.findOne(
+          { student: idOf(item.student), term: idOf(request.term) },
+          'status entries.courseCode',
+        ).lean()
+      : null,
+  ]);
+
+  const action = actionFor(request?.settlement?.status);
+  return {
+    id: idOf(item._id),
+    status: item.status,
+    reason: item.reason,
+    createdAt: item.createdAt,
+    decidedBy: item.decidedBy?.fullName ?? null,
+    decidedAt: item.decidedAt ?? null,
+    decisionNote: item.decisionNote ?? null,
+    history: (item.history ?? []).map((step) => ({
+      action: step.action,
+      by: step.by?.fullName ?? null,
+      at: step.at,
+      note: step.note ?? null,
+    })),
+    student: studentView(item.student),
+    request: request
+      ? {
+          id: idOf(request._id),
+          term: termView(request.term),
+          courses: (request.courses ?? []).map((c) => ({
+            courseCode: c.courseCode,
+            hours: c.hours,
+            isRepeat: Boolean(c.isRepeat),
+            subtotal: c.subtotal,
+          })),
+          totalHours: request.totalHours,
+          totalCost: request.totalCost,
+          bachelorProject: Boolean(request.bachelorProject),
+          decidedAt: request.decidedAt ?? null,
+          settlement: settlementView(request),
+        }
+      : null,
+    record: recordView(record),
+    schedule: request ? scheduleView(request, schedule) : null,
+    action,
+    canDecide: item.status === PENDING && Boolean(action && record && !record.reversal),
+  };
+}
+
+// The 409 when a cancellation request is no longer pending (or 404 when it does not exist).
+async function notPending(id) {
+  const current = await CancellationRequest.findById(id, 'status').lean();
+  if (!current) return ApiError.notFound(NOT_FOUND);
+  return ApiError.conflict(`This cancellation request was already ${current.status}`);
+}
+
+// The history note of the extra-hours request: why it was cancelled, and the staff note if any.
+const historyNoteOf = (reason, note) =>
+  `Cancelled at the student's request: ${reason}${note ? ` Staff note: ${note}` : ''}`;
+
+// POST /api/extra-hours-reversals/:id/approve { note? }: approves a pending request and reverses the settlement, in
+// one transaction (see the top of this file). Then the workflow status and the student's notification
+// (payment.refunded or payment.deferralCancelled). Replies like GET /:id plus removedCourses.
+export async function approveCancellation(viewer, id, { note } = {}) {
   const at = new Date();
   const by = viewer._id;
+  const staffNote = note?.trim() || undefined;
 
   const result = await runInTransaction(async (session) => {
-    const request = await ExtraHoursRequest.findOne({ _id: id, status: APPROVED }, null, {
-      session,
-    })
-      .populate(TERM_POPULATE)
-      .lean();
-    if (!request) throw ApiError.notFound(NOT_FOUND);
-    const current = request.settlement?.status;
-    const action = actionFor(current);
-    if (!action) throw ApiError.conflict(notReversible(current));
-
-    const record = request.settlement?.financialRecord
-      ? await FinancialRecord.findOne(
-          { _id: request.settlement.financialRecord, request: request._id },
-          null,
-          { session },
-        ).lean()
-      : null;
-    if (!record) {
-      throw ApiError.conflict('The payment or deferred charge of this request was not found');
-    }
-
-    const refunding = action === REVERSAL_ACTIONS.REFUND;
-    const reversed = refunding
-      ? await refundRecord(request, record, { by, at, reason, session })
-      : await cancelCharge(record, { by, at, reason, session });
-    if (!reversed) throw ApiError.conflict(notReversible(refunding ? REFUNDED : CANCELLED));
-
-    const next = refunding ? REFUNDED : CANCELLED;
-    const saved = await ExtraHoursRequest.findOneAndUpdate(
-      { _id: request._id, status: APPROVED, 'settlement.status': current },
+    const claimed = await CancellationRequest.findOneAndUpdate(
+      { _id: id, status: PENDING },
       {
-        $set: { 'settlement.status': next },
-        $push: { history: { status: next, by, at, note: reason } },
+        $set: {
+          status: CANCELLATION_REQUEST_STATUS.APPROVED,
+          decidedBy: by,
+          decidedAt: at,
+          decisionNote: staffNote,
+        },
+        $push: {
+          history: { action: CANCELLATION_REQUEST_STATUS.APPROVED, by, at, note: staffNote },
+        },
       },
       { session, returnDocument: 'after' },
     ).lean();
-    if (!saved) throw ApiError.conflict(CHANGED);
+    if (!claimed) throw await notPending(id);
 
-    const removedCourses = await removeUnappliedCourses(request, by, session, at);
-    return { request, record: reversed, refunding, removedCourses };
+    const reversal = await reverseSettlement(claimed.request, {
+      by,
+      at,
+      reason: claimed.reason,
+      historyNote: historyNoteOf(claimed.reason, staffNote),
+      session,
+    });
+    return { claimed, ...reversal };
   });
 
-  // After the save and outside the transaction (AGENTS.md): the workflow status and the student's notification, which
-  // carries the reason as its note. The reversal is already saved, so a failure here is logged and never turns the
-  // reply into an error (the staff member would retry and only get "already refunded").
-  try {
-    await recomputeWorkflowState(result.request.student);
-  } catch (err) {
-    console.error('settlement reversal: could not update the workflow status', err);
-  }
-  try {
-    const owner = await Student.findById(result.request.student, 'user').lean();
-    if (owner?.user) {
-      await notifyEvent(result.refunding ? 'payment.refunded' : 'payment.deferralCancelled', {
-        users: [owner.user],
-        actor: by,
-        requestId: result.record._id,
-        amount: result.record.amount,
-        note: reason,
-      });
-    }
-  } catch (err) {
-    console.error('settlement reversal: could not tell the student', err);
-  }
+  await afterSave('update the workflow status', () =>
+    recomputeWorkflowState(result.request.student),
+  );
+  await afterSave('tell the student', async () => {
+    const user = await userOf(result.request.student);
+    if (!user) return;
+    await notifyEvent(result.refunding ? 'payment.refunded' : 'payment.deferralCancelled', {
+      users: [user],
+      actor: by,
+      requestId: result.record._id,
+      amount: result.record.amount,
+      note: staffNote,
+    });
+  });
 
-  return {
-    ...(await getReversibleRequest(id)),
-    removedCourses: result.removedCourses,
-  };
+  return { ...(await getCancellationRequest(id)), removedCourses: result.removedCourses };
+}
+
+// POST /api/extra-hours-reversals/:id/reject { note }: rejects a pending request with a note; the payment or the
+// deferred charge stays as it is. The student is told. Replies like GET /:id.
+export async function rejectCancellation(viewer, id, { note }) {
+  const at = new Date();
+  const saved = await CancellationRequest.findOneAndUpdate(
+    { _id: id, status: PENDING },
+    {
+      $set: {
+        status: CANCELLATION_REQUEST_STATUS.REJECTED,
+        decidedBy: viewer._id,
+        decidedAt: at,
+        decisionNote: note,
+      },
+      $push: {
+        history: { action: CANCELLATION_REQUEST_STATUS.REJECTED, by: viewer._id, at, note },
+      },
+    },
+    { returnDocument: 'after' },
+  ).lean();
+  if (!saved) throw await notPending(id);
+
+  await afterSave('tell the student', async () => {
+    const user = await userOf(saved.student);
+    if (!user) return;
+    await notifyEvent('reversal.rejected', {
+      users: [user],
+      actor: viewer._id,
+      requestId: saved.financialRecord,
+      note,
+    });
+  });
+  return getCancellationRequest(id);
 }

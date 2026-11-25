@@ -186,6 +186,12 @@ describe('notificationLink', () => {
     expect(notificationLink({ event: 'advising.deadlineReminder' }, ROLES.COORDINATOR)).toBe('/pending-work');
   });
 
+  it('sends a rejected cancellation request (REQ-102) to the settlement list', () => {
+    expect(notificationLink({ event: 'reversal.rejected', ref: { id: 'r1' } }, ROLES.ADVISING_STUDENT)).toBe(
+      '/extra-hours-settlement',
+    );
+  });
+
   it('has no link for an unknown or missing event', () => {
     expect(notificationLink({ event: 'something.else' }, ROLES.ADVISOR)).toBeNull();
     expect(notificationLink({}, ROLES.ADVISOR)).toBeNull();
@@ -195,7 +201,7 @@ describe('notificationLink', () => {
     const studentAndAdvisorEvents = [
       'swap.requested', 'swap.completed', 'swap.expired', 'advising.readyForReview', 'slotChange.decided',
       'schedule.processed', 'schedule.reopened', 'extraHours.decided', 'payment.paid', 'payment.deferred',
-      'payment.refunded', 'payment.deferralCancelled', 'graduationPlan.decided', 'exitExam.decided',
+      'payment.refunded', 'payment.deferralCancelled', 'reversal.rejected', 'graduationPlan.decided', 'exitExam.decided',
       'mandatoryRemoval.scheduleChanged', 'advisor.studentAssigned', 'slotChange.submitted', 'slotChange.withdrawn',
     ];
     for (const key of studentAndAdvisorEvents) expect(LINKED_EVENTS, key).toContain(key);

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import CancellationRequest from '../models/CancellationRequest.js';
 import FinancialRecord from '../models/FinancialRecord.js';
 import Student from '../models/Student.js';
 import Wallet from '../models/Wallet.js';
 import { isStripeConfigured } from '../config/env.js';
 import {
   EXTRA_HOURS_DECISION,
+  CANCELLATION_REQUEST_STATUS,
   FINANCIAL_RECORD_STATUS,
   SETTLEMENT_OPTIONS,
   SETTLEMENT_STATUS,
@@ -21,7 +23,7 @@ import { recomputeWorkflowState } from './workflowState.service.js';
 // university installment) and confirms a deferral. Paying now is REQ-091 (payment.service.js). Owner: Omar Ahmed.
 
 const { APPROVED } = EXTRA_HOURS_DECISION;
-const { AWAITING_PAYMENT_CHOICE, DEFERRED_TO_NEXT_INSTALLMENT } = SETTLEMENT_STATUS;
+const { AWAITING_PAYMENT_CHOICE, DEFERRED_TO_NEXT_INSTALLMENT, PAID } = SETTLEMENT_STATUS;
 
 // REQ-092 (confirmed by the Scrum Master): installments have fixed due dates per season and never depend on when a
 // term starts, so the Term collection is not read. The installment is the season after the request's term, due on the
@@ -165,15 +167,30 @@ const lastUnfinishedAttempt = (studentId, requestId) =>
     .sort({ createdAt: -1 })
     .lean();
 
+// REQ-102: the newest cancellation request the student made for this request, as the settlement page shows it.
+const presentCancellation = (item) =>
+  item
+    ? {
+        id: String(item._id),
+        status: item.status,
+        reason: item.reason,
+        createdAt: item.createdAt ?? null,
+        decidedAt: item.decidedAt ?? null,
+        decisionNote: item.decisionNote ?? null,
+      }
+    : null;
+
 // GET /api/my-extra-hours/requests/:id: one approved request, the installment it would be deferred to while the
 // choice is open, and the record that settled it once it is settled. While the student can pay (REQ-091) it also
 // gives the wallet balance and whether card payment is set up, so the page can offer only what works.
+// REQ-102: also the newest cancellation request (`cancellation`) and whether the student may ask to cancel now
+// (`canRequestCancellation`: paid or deferred, not reversed, and no request waiting for a decision).
 export async function getMySettlement(userId, id) {
   const student = await findStudent(userId);
   const request = await findMyApprovedRequest(student, id);
   const awaiting = request.settlement?.status === AWAITING_PAYMENT_CHOICE;
   const canPay = awaiting && request.settlement?.option === SETTLEMENT_OPTIONS.PAY_NOW;
-  const [installment, record, wallet, attempt] = await Promise.all([
+  const [installment, record, wallet, attempt, cancellation] = await Promise.all([
     awaiting && request.term ? nextInstallment(request.term) : null,
     request.settlement?.financialRecord
       ? FinancialRecord.findOne({
@@ -183,8 +200,18 @@ export async function getMySettlement(userId, id) {
       : null,
     canPay ? Wallet.findOne({ student: student._id }, 'balance').lean() : null,
     canPay ? lastUnfinishedAttempt(student._id, request._id) : null,
+    CancellationRequest.findOne({ request: request._id, student: student._id })
+      .sort({ createdAt: -1 })
+      .lean(),
   ]);
+  const settled = [PAID, DEFERRED_TO_NEXT_INSTALLMENT].includes(request.settlement?.status);
   return present(request, {
+    cancellation: presentCancellation(cancellation),
+    canRequestCancellation:
+      settled &&
+      Boolean(record) &&
+      !record.reversal &&
+      cancellation?.status !== CANCELLATION_REQUEST_STATUS.PENDING,
     nextInstallment: installment,
     record: presentRecord(record),
     payment: canPay

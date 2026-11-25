@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Button } from '@mui/material';
-import { getReversibleRequest } from '../../api/extraHoursReversals';
+import { Button, Stack } from '@mui/material';
+import { getCancellationRequest } from '../../api/extraHoursReversals';
 import {
   DataTable,
   DetailsList,
@@ -23,15 +23,29 @@ import {
   optionLabel,
   termLabel,
 } from '../myExtraHours/format';
-import ReverseSettlementDialog from './ReverseSettlementDialog';
+import CancellationDecisionDialog from './CancellationDecisionDialog';
 
-const ACTION_BUTTONS = { refund: 'Refund to wallet', cancel_charge: 'Cancel deferred charge' };
+const LIST_PATH = '/extra-hours-refunds';
+const APPROVE_LABELS = { refund: 'Approve and refund', cancel_charge: 'Approve and remove charge' };
 
 const courseColumns = [
   { key: 'courseCode', header: 'Course' },
   { key: 'hours', header: 'Credit hours', align: 'right' },
   { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
+];
+
+const HISTORY_LABELS = {
+  requested: 'Requested by the student',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  withdrawn: 'Withdrawn by the student',
+};
+const historyColumns = [
+  { key: 'at', header: 'When', render: (step) => formatDateTime(step.at) },
+  { key: 'action', header: 'What', render: (step) => HISTORY_LABELS[step.action] ?? step.action },
+  { key: 'by', header: 'By', render: (step) => step.by ?? '-' },
+  { key: 'note', header: 'Note', render: (step) => step.note || '-' },
 ];
 
 // The rows of the record that settled the request: a payment or a deferred charge.
@@ -60,7 +74,7 @@ function recordItems(record) {
   ];
 }
 
-// What a reversal does (or did) to the term's advising schedule.
+// What approving does (or did) to the term's advising schedule.
 function scheduleItems(schedule) {
   if (!schedule) return [{ label: 'Advising schedule', value: 'None for this term' }];
   return [
@@ -70,26 +84,58 @@ function scheduleItems(schedule) {
       value: schedule.courses.length ? schedule.courses.join(', ') : 'None',
     },
     {
-      label: 'On a refund or cancellation',
+      label: 'If approved',
       value: schedule.applied
         ? 'Left as it is (already processed); only the extra hours are revoked'
-        : 'These courses are removed from the schedule',
+        : 'These courses are removed from the schedule and give their seats back',
     },
   ];
 }
 
-// REQ-102 (recipe 4.4, request and decision page): one paid or deferred extra-hours request. The Coordinator or
-// Administrator refunds the payment to the student's wallet or cancels the deferred charge, with a reason; afterwards
-// the page shows the reversal (who, when, why), which is kept for good.
+// The alert at the top: where the request stands.
+function statusAlert(data) {
+  const when = formatDateTime(data.decidedAt);
+  const by = data.decidedBy ? ` by ${data.decidedBy}` : '';
+  if (data.status === 'approved') {
+    const refunded = data.record?.status === 'refunded';
+    return {
+      severity: 'success',
+      title: refunded ? 'Approved: refunded to the wallet' : 'Approved: deferred charge removed',
+      text: `${when}${by}.${data.decisionNote ? ` Note: ${data.decisionNote}` : ''}`,
+    };
+  }
+  if (data.status === 'rejected') {
+    return {
+      severity: 'warning',
+      title: 'Rejected',
+      text: `${when}${by}. Note: ${data.decisionNote || '-'}`,
+    };
+  }
+  if (data.status === 'withdrawn') {
+    return { severity: 'info', title: 'Withdrawn by the student', text: `${when}.` };
+  }
+  if (!data.canDecide) {
+    return {
+      severity: 'warning',
+      title: 'This request can no longer be approved',
+      text: 'The payment or deferred charge was already reversed or changed. Reject it with a note.',
+    };
+  }
+  return null;
+}
+
+// REQ-102 (option two, recipe 4.4 request and decision page): one student's request to cancel paid or deferred extra
+// hours. The Coordinator or Administrator approves it (refund to the wallet, or the charge removed from the next
+// installment) or rejects it with a note. Afterwards the page shows who decided, when and why.
 export default function ReversalDetailsPage() {
   const { id } = useParams();
-  const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-  // a 404 is not an error to retry: the request is not paid, deferred or reversed (or does not exist)
+  const [decision, setDecision] = useState(null); // 'approve' | 'reject' while a dialog is open
+  // a 404 is not an error to retry: the request does not exist
   const { data, loading, error, reload } = useRemoteData(
     () =>
-      getReversibleRequest(id).catch((err) => {
-        if (err?.response?.status === 404) return null;
+      getCancellationRequest(id).catch((err) => {
+        if ([400, 404].includes(err?.response?.status)) return null;
         throw err;
       }),
     id,
@@ -102,10 +148,10 @@ export default function ReversalDetailsPage() {
       body = (
         <EmptyState
           title="Request not found"
-          description="This extra-hours request is not paid, deferred or reversed, or it no longer exists. Go back to the list and pick another one."
+          description="This cancellation request does not exist. Go back to the list and pick another one."
           action={
-            <Button variant="contained" onClick={() => navigate('/extra-hours-refunds')}>
-              Back to extra-hours refunds
+            <Button variant="contained" onClick={() => navigate(LIST_PATH)}>
+              Back to extra-hours cancellations
             </Button>
           }
         />
@@ -114,88 +160,102 @@ export default function ReversalDetailsPage() {
     return (
       <PageContainer>
         <PageHeader
-          title="Extra-hours request"
-          description="Refund a paid charge to the wallet or cancel a deferred one."
+          title="Cancellation request"
+          description="A student's request to cancel paid or deferred extra hours."
         />
         <SectionCard>{body}</SectionCard>
       </PageContainer>
     );
   }
 
-  const reversal = data.record?.reversal;
-  const refunded = data.settlement?.status === 'refunded';
+  const request = data.request ?? {};
+  const alert = statusAlert(data);
+  const pendingAndDecidable = data.status === 'pending';
 
   return (
     <PageContainer>
       <PageHeader
-        title={`${data.student?.fullName ?? 'Student'} - extra hours`}
-        description={`${data.totalHours} extra hours for ${termLabel(data.term)}, ${formatMoney(data.totalCost)}.`}
-        meta={<StatusChip status={data.settlement?.status} />}
+        title={`${data.student?.fullName ?? 'Student'} - cancellation request`}
+        description={`${request.totalHours ?? '-'} extra hours for ${termLabel(request.term)}, ${formatMoney(request.totalCost)}.`}
+        meta={<StatusChip status={data.status} />}
         actions={
-          data.canReverse && (
-            <Button variant="contained" color="error" onClick={() => setOpen(true)}>
-              {ACTION_BUTTONS[data.action]}
-            </Button>
+          pendingAndDecidable && (
+            <Stack direction="row" spacing={1}>
+              <Button variant="outlined" color="error" onClick={() => setDecision('reject')}>
+                Reject
+              </Button>
+              {data.canDecide && (
+                <Button variant="contained" onClick={() => setDecision('approve')}>
+                  {APPROVE_LABELS[data.action]}
+                </Button>
+              )}
+            </Stack>
           )
         }
       />
 
-      {reversal && (
-        <InlineAlert
-          severity="info"
-          title={refunded ? 'Refunded to the wallet' : 'Deferred charge cancelled'}
-        >
-          {`${formatDateTime(reversal.at)}${reversal.by ? ` by ${reversal.by}` : ''}. Reason: ${
-            reversal.reason || '-'
-          }`}
+      {alert && (
+        <InlineAlert severity={alert.severity} title={alert.title}>
+          {alert.text}
         </InlineAlert>
       )}
 
-      <SectionCard title="1. Request" description="The approved extra hours and who they are for.">
+      <SectionCard title="The student's request">
         <DetailsList
           items={[
             {
               label: 'Student',
               value: `${data.student?.fullName ?? '-'} (${data.student?.studentId ?? '-'})`,
             },
-            { label: 'Term', value: termLabel(data.term) },
-            { label: 'Extra hours', value: String(data.totalHours ?? '-') },
-            { label: 'Total cost', value: formatMoney(data.totalCost) },
-            { label: 'Approved on', value: formatDate(data.decidedAt) },
+            { label: 'Reason', value: data.reason },
+            { label: 'Asked on', value: formatDateTime(data.createdAt) },
+            { label: 'Request status', value: <StatusChip status={data.status} /> },
           ]}
         />
       </SectionCard>
 
-      <SectionCard title="2. Courses">
+      <SectionCard
+        title="Extra hours"
+        description={`Approved on ${formatDate(request.decidedAt)}.`}
+      >
         <DataTable
           columns={courseColumns}
-          rows={(data.courses ?? []).map((course) => ({ ...course, id: course.courseCode }))}
+          rows={(request.courses ?? []).map((course) => ({ ...course, id: course.courseCode }))}
           emptyTitle="No courses"
           emptyDescription="This request has no courses."
         />
       </SectionCard>
 
       <SectionCard
-        title={data.record?.deferredChargeRef ? '3. Deferred charge' : '3. Payment'}
+        title={data.record?.deferredChargeRef ? 'Deferred charge' : 'Payment'}
         description="The record that settled this request."
       >
         <DetailsList items={recordItems(data.record)} />
       </SectionCard>
 
       <SectionCard
-        title="4. Advising schedule"
-        description="Courses of this request that a refund or cancellation removes."
+        title="Advising schedule"
+        description="Courses of this request that approving removes."
       >
         <DetailsList items={scheduleItems(data.schedule)} />
       </SectionCard>
 
-      {data.canReverse && (
-        <ReverseSettlementDialog
-          open={open}
+      <SectionCard title="History" description="Every step of this request, oldest first." flush>
+        <DataTable
+          columns={historyColumns}
+          rows={(data.history ?? []).map((step, index) => ({ ...step, id: String(index) }))}
+          emptyTitle="No history"
+          emptyDescription="Nothing has happened to this request yet."
+        />
+      </SectionCard>
+
+      {pendingAndDecidable && (
+        <CancellationDecisionDialog
+          decision={decision}
           request={data}
-          onClose={() => setOpen(false)}
-          onReversed={() => {
-            setOpen(false);
+          onClose={() => setDecision(null)}
+          onDecided={() => {
+            setDecision(null);
             reload();
           }}
         />

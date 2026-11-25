@@ -10,7 +10,7 @@ import ReversalsPage from '../pages/extraHoursReversals/ReversalsPage';
 import ReversalDetailsPage from '../pages/extraHoursReversals/ReversalDetailsPage';
 
 // Extra hours: student settlement (REQ-090-094, 097), advising students; refunds and cancelled deferred charges
-// (REQ-102), Coordinator and Administrator. Owner: Omar Ahmed.
+// requested by the student (REQ-102), decided by the Coordinator and Administrator. Owner: Omar Ahmed.
 // The approved requests themselves (REQ-088) are Eslam's "My extra-hours requests" page with Decision = Approved.
 const STUDENT = [ROLES.ADVISING_STUDENT];
 const FINANCE_STAFF = [ROLES.COORDINATOR, ROLES.ADMINISTRATOR];
@@ -40,7 +40,7 @@ export const navItems = [
     icon: PaymentsOutlinedIcon,
   },
   {
-    label: 'Extra-hours refunds',
+    label: 'Extra-hours cancellations',
     path: '/extra-hours-refunds',
     roles: FINANCE_STAFF,
     group: 'Finance',

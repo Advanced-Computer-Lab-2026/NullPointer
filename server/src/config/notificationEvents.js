@@ -156,7 +156,12 @@ export const NOTIFICATION_EVENTS = Object.freeze({
   'reversal.requested': {
     audience: COORDINATOR, type: 'payment', recipients: COORDINATORS, ref: ref('FinancialRecord'),
     title: () => 'Financial reversal needs action',
-    message: (p) => `A refund was requested for ${text(p.studentName, 'a student')}.`,
+    message: (p) => `${text(p.studentName, 'A student')} asked to cancel extra hours and ${p.refund ? 'get a refund' : 'remove the deferred charge'}.${withNote(p)}`,
+  },
+  'reversal.rejected': {
+    audience: ADVISING, type: 'payment', recipients: USERS, ref: ref('FinancialRecord'),
+    title: () => 'Cancellation request rejected',
+    message: (p) => `Your request to cancel your extra hours was rejected, so nothing changed.${withNote(p)}`,
   },
 
   // ---- Reminders (REQ-121), sent by the reminder job ----
