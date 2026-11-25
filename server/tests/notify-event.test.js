@@ -83,6 +83,22 @@ describe('notifyEvent', () => {
     expect(refunded.message).toBe('EGP 2400 was refunded to your wallet. Note: Course dropped');
   });
 
+  // REQ-102 (option two): the Coordinators hear about a student's request, the student hears about a rejection
+  it('tells the Coordinators what the student asked, and the student why it was rejected', async () => {
+    User.find.mockReturnValueOnce(usersFound([{ _id: 'c1' }]));
+    await notifyEvent('reversal.requested', { studentName: 'Tarek Wael', refund: true, note: 'Dropped' });
+    User.find.mockReturnValueOnce(usersFound([{ _id: 'c1' }]));
+    await notifyEvent('reversal.requested', { studentName: 'Tarek Wael', refund: false });
+    await notifyEvent('reversal.rejected', { users: ['u1'], note: 'The term already started' });
+    const [refund, charge, rejected] = Notification.create.mock.calls.map((call) => call[0]);
+    expect(refund.message).toBe('Tarek Wael asked to cancel extra hours and get a refund. Note: Dropped');
+    expect(charge.message).toBe('Tarek Wael asked to cancel extra hours and remove the deferred charge.');
+    expect(rejected).toMatchObject({ type: 'payment', title: 'Cancellation request rejected' });
+    expect(rejected.message).toBe(
+      'Your request to cancel your extra hours was rejected, so nothing changed. Note: The term already started',
+    );
+  });
+
   it('has a recipients rule on every catalogue entry', () => {
     for (const [key, event] of Object.entries(NOTIFICATION_EVENTS)) {
       expect(event.recipients === 'users' || typeof event.recipients?.role === 'string', key).toBe(true);

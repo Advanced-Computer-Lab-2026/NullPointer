@@ -40,6 +40,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { forgetCheckout, goToCheckout, readCheckout, rememberCheckout } from './checkoutRedirect';
+import CancellationSection from './CancellationSection';
 import {
   formatDate,
   formatDateTime,
@@ -534,6 +535,9 @@ export default function SettlementPage() {
           </Stack>
         </SectionCard>
       )}
+
+      {/* REQ-102: ask to cancel a paid or deferred request, or follow that request */}
+      {record && <CancellationSection request={request} onChanged={reload} />}
 
       <ConfirmDialog
         open={confirmOpen}

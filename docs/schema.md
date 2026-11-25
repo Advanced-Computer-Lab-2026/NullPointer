@@ -48,6 +48,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | `MandatoryRemovalRequest` | An advisor's request to remove one mandatory course of an advising student for one term; the Coordinator decides (REQ-069). | `student` (-> Student), `term`, `courseCode`, `reason` (`MANDATORY_REMOVAL_REASONS`), `note`, `requestedBy` (-> User), `status` (`MANDATORY_REMOVAL_STATUS`), `decidedBy`, `decidedAt`, `decisionNote`, `history[]` (`requested`, `approved`, `rejected`); unique on student + term + course while `pending`; index on status + createdAt | 064-069 |
 | `ScheduleActivity` (**built**) | Append-only log of processing and reopening an advising schedule (REQ-123 to 126). Written only through `recordScheduleActivity()` (`scheduleActivity.service.js`), which never throws and is called after the schedule is saved. | `student` (-> Student), `studentId` (snapshot of the GUC ID, for display and search), `term`, `schedule` (-> AdvisingSchedule), `action` (`SCHEDULE_ACTIVITY_ACTIONS`), `version` (starts at 1; processed = 1 + earlier reopenings, a reopening opens the next version), `performedBy` (-> User), `staffName`, `staffEmail`, `staffRole` (snapshots taken at the time), `reason` (required for `reopened`), timestamps; indexes on student + createdAt, action + createdAt, createdAt | 081, 082, 123-126 |
 | `FinancialRecord` (**built**) | One payment attempt, deferred charge or reversal of an extra-hours request (REQ-097 created it). Never card numbers, CVVs or gateway passwords. | `student` (-> Student), `request` (-> ExtraHoursRequest), `option` (`SETTLEMENT_OPTIONS`), `method` (`PAYMENT_METHODS`; empty for a deferral), `amount` (min 1), `status` (`FINANCIAL_RECORD_STATUS`), `transactionRef` and `deferredChargeRef` (each unique when set), `installment` (`label`, `dueDate`), `paidAt`, `failureReason` (REQ-093: the gateway's message for a failed card payment), `reversal` (`by`, `at`, `reason`, `walletTransaction`); indexes on student + createdAt and on request | 097; writers 091, 092, 093, 102; read by 094, 098-101, 127 |
+| `CancellationRequest` (**built**) | REQ-102: an advising student's request to cancel a `paid` or `deferred_to_next_installment` extra-hours request, decided by the Coordinator or Administrator (decision 25). | `student` (-> Student), `request` (-> ExtraHoursRequest), `financialRecord` (-> FinancialRecord, the record that settled it when asked), `reason` (the student's, required, max 500), `requestedBy` (-> User), `status` (`CANCELLATION_REQUEST_STATUS`: `pending` -> `approved`, `rejected` or `withdrawn`), `decidedBy`, `decidedAt`, `decisionNote` (required to reject, max 500), `history[]` (`action` requested/approved/rejected/withdrawn, `by`, `at`, `note`; append-only). Unique `{ request }` while `pending`; indexes `{ status, createdAt }` and `{ student, createdAt }`. |
 
 ### Planned (Sprint 1): closed
 
@@ -582,16 +583,23 @@ These are read by several features. Adding a field is fine; renaming, removing o
     as a `paid` record for a refund, the request is not changed, and the 409 reply carries `details.cardCharged`. A retry is a new Checkout session. Stripe adds the session id only to the
     success link, so the page keeps it in `sessionStorage` before leaving; a student who closes the tab on Stripe leaves
     no record (the session expires after 30 minutes and nothing is charged). No notification is sent.
-25. **Refunds and cancelled deferred charges (REQ-102, decided with the team; the PM did not answer).** An approved
-    extra-hours request is cancelled outside the app (the student asks the university); there is no student refund
-    button and `EXTRA_HOURS_DECISION` gets no new value. The Coordinator or Administrator records it on **Extra-hours
-    refunds** with a required reason, which is the cancellation. A `paid` settlement becomes `refunded` (wallet credit,
-    decision 15 in reverse); a `deferred_to_next_installment` one becomes `cancelled` (the deferred `FinancialRecord`
-    becomes `cancelled`, so no installment includes it; the wallet is not touched). Both write `FinancialRecord.reversal`
-    and a request `history` entry with the reason; nothing is deleted. A refunded or cancelled request holds no hours
-    (the `ACTIVE` rule), and its courses leave the term's advising schedule only while it is a draft or ready for review;
-    a processed schedule is applied and is not changed. The receipt and confirmation stay, marked with the reversal.
-    A card payment recorded as `paid` without settling its request (decision 24) is not covered yet.
+25. **Refunds and cancelled deferred charges (REQ-102, option two, chosen by the PM).** The advising student asks
+    in the app: on a `paid` or `deferred_to_next_installment` request the settlement page offers **Request
+    cancellation** with a required reason, which creates a `CancellationRequest` (`pending`). Only one may wait per
+    extra-hours request (partial unique index); the student may withdraw it while it waits and ask again after a
+    rejection or a withdrawal. A request that is not settled yet has no button. The Coordinators get
+    `reversal.requested`. The Coordinator or Administrator decides on **Extra-hours cancellations**; there is no direct
+    refund without a student request. **Approving** runs in one transaction: the request is claimed (`pending` ->
+    `approved`, so a withdrawal or a second decision at the same moment cannot also win), then a `paid` settlement
+    becomes `refunded` (wallet credit, decision 15 in reverse) or a deferred one becomes `cancelled` (the deferred
+    `FinancialRecord` becomes `cancelled`, so no installment includes it; the wallet is not touched); any failure rolls
+    the approval back. `FinancialRecord.reversal.reason` keeps the student's reason and the request's `history` entry
+    keeps it with the optional staff note. A refunded or cancelled request holds no hours (the `ACTIVE` rule), and its
+    courses leave the term's advising schedule only while it is a draft or ready for review (their seats are given back
+    and the student's pending slot-change requests for them are closed); a processed schedule is not changed. The
+    student gets `payment.refunded` or `payment.deferralCancelled`. **Rejecting** requires a note, changes nothing
+    else, and sends `reversal.rejected`. Nothing is deleted. The receipt and confirmation stay, marked with the
+    reversal. A card payment recorded as `paid` without settling its request (decision 24) is not covered yet.
 26. **Probation counter (REQ-118), decided.** `Student.probationStreak` counts the semesters in a row a student ended on
     probation. Recording a semester's standings (`recordSemesterStanding(term)`, `services/probationStanding.service.js`)
     counts each active advising student once per semester: the `academicStanding` the profile shows decides (Probation

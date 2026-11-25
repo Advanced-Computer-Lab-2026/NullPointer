@@ -44,6 +44,17 @@ export const recordUnfinishedCardPayment = (id, sessionId) =>
     .post(`/my-extra-hours/requests/${id}/pay/card/cancel`, { sessionId })
     .then((res) => res.data.data);
 
+// REQ-102: POST /api/my-extra-hours/requests/:id/cancellation { reason } -> the request, with its pending
+// cancellation request (the Coordinator or Administrator decides)
+export const requestCancellation = (id, reason) =>
+  http.post(`/my-extra-hours/requests/${id}/cancellation`, { reason }).then((res) => res.data.data);
+
+// REQ-102: POST /api/my-extra-hours/requests/:id/cancellation/withdraw -> the request, its cancellation withdrawn
+export const withdrawCancellation = (id) =>
+  http
+    .post(`/my-extra-hours/requests/${id}/cancellation/withdraw`, {})
+    .then((res) => res.data.data);
+
 // REQ-094: GET /api/my-extra-hours/records/:id -> a payment receipt (kind 'payment_receipt') or a deferred-payment
 // confirmation (kind 'deferred_payment_confirmation') of one of the student's records
 export const getMyRecordDocument = (recordId) =>

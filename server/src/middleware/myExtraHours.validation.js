@@ -37,6 +37,16 @@ export const confirmCardSchema = Joi.object({
     .messages({ '*': 'The card payment reference is missing or not valid' }),
 });
 
+// REQ-102: the student's reason for asking to cancel a paid or deferred request.
+export const cancellationSchema = Joi.object({
+  reason: Joi.string().trim().min(1).max(500).required().messages({
+    'string.empty': 'Write why you want to cancel these extra hours',
+    'any.required': 'Write why you want to cancel these extra hours',
+    'string.base': 'Write why you want to cancel these extra hours',
+    'string.max': 'The reason is at most 500 characters',
+  }),
+});
+
 // REQ-094: the payment record id in the URL.
 export const recordIdParams = Joi.object({
   id: Joi.string()

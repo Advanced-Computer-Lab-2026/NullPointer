@@ -7,6 +7,7 @@ import RevokedToken from '../src/models/RevokedToken.js';
 import Student from '../src/models/Student.js';
 import ExtraHoursRequest from '../src/models/ExtraHoursRequest.js';
 import FinancialRecord from '../src/models/FinancialRecord.js';
+import CancellationRequest from '../src/models/CancellationRequest.js';
 import Term from '../src/models/Term.js';
 import { signToken } from '../src/utils/jwt.js';
 import { notifyEvent } from '../src/services/notification.service.js';
@@ -29,6 +30,10 @@ vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Term.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({
   default: { findOne: vi.fn(), findOneAndUpdate: vi.fn(), find: vi.fn(), countDocuments: vi.fn() },
+}));
+// REQ-102: the settlement page also reads the newest cancellation request (none unless a test sets one)
+vi.mock('../src/models/CancellationRequest.js', () => ({
+  default: { findOne: vi.fn(() => ({ sort: () => ({ lean: async () => null }) })) },
 }));
 vi.mock('../src/models/FinancialRecord.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), find: vi.fn(), countDocuments: vi.fn() },
@@ -263,7 +268,71 @@ describe('GET /api/my-extra-hours/requests/:id (REQ-090, 092)', () => {
         deferredChargeRef: 'DEF-ABC123DEF456',
         installment: { label: 'Spring 2027 installment' },
       },
+      // REQ-102: a deferred charge can be cancelled while no request waits for a decision
+      cancellation: null,
+      canRequestCancellation: true,
     });
+  });
+
+  // REQ-102: the newest cancellation request, and whether the student may ask (again) now
+  const deferredWith = (cancellation) => {
+    ExtraHoursRequest.findOne.mockReturnValue(
+      chain(
+        approvedRequest({
+          status: SETTLEMENT_STATUS.DEFERRED_TO_NEXT_INSTALLMENT,
+          option: SETTLEMENT_OPTIONS.NEXT_INSTALLMENT,
+          financialRecord: RECORD_ID,
+        }),
+      ),
+    );
+    FinancialRecord.findOne.mockReturnValue(chain(deferredRecord()));
+    CancellationRequest.findOne.mockReturnValueOnce({
+      sort: () => ({ lean: async () => cancellation }),
+    });
+  };
+
+  it('shows a cancellation request that waits for a decision, and no new request can be made', async () => {
+    const auth = loginAs(ROLES.ADVISING_STUDENT);
+    deferredWith({
+      _id: 'c1',
+      status: 'pending',
+      reason: 'I dropped the course',
+      createdAt: new Date('2026-11-20T09:00:00Z'),
+    });
+
+    const res = await request(app).get(`${BASE}/${REQUEST_ID}`).set('Authorization', auth);
+
+    expect(CancellationRequest.findOne).toHaveBeenCalledWith({
+      request: REQUEST_ID,
+      student: STUDENT_ID,
+    });
+    expect(res.body.data).toMatchObject({
+      cancellation: { id: 'c1', status: 'pending', reason: 'I dropped the course' },
+      canRequestCancellation: false,
+    });
+  });
+
+  it('shows a rejected request with the staff note, and the student may ask again', async () => {
+    const auth = loginAs(ROLES.ADVISING_STUDENT);
+    deferredWith({
+      _id: 'c1',
+      status: 'rejected',
+      reason: 'I dropped the course',
+      decisionNote: 'The term already started',
+    });
+
+    const res = await request(app).get(`${BASE}/${REQUEST_ID}`).set('Authorization', auth);
+    expect(res.body.data).toMatchObject({
+      cancellation: { status: 'rejected', decisionNote: 'The term already started' },
+      canRequestCancellation: true,
+    });
+  });
+
+  it('offers no cancellation before the request is paid or deferred', async () => {
+    const auth = loginAs(ROLES.ADVISING_STUDENT);
+    ExtraHoursRequest.findOne.mockReturnValue(chain(approvedRequest()));
+    const res = await request(app).get(`${BASE}/${REQUEST_ID}`).set('Authorization', auth);
+    expect(res.body.data.canRequestCancellation).toBe(false);
   });
 });
 

@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import {
+  cancellationSchema,
   chooseOptionSchema,
   confirmCardSchema,
   listQuerySchema,
@@ -89,5 +90,19 @@ router.post(
   validate(confirmCardSchema),
   myExtraHoursController.recordUnfinishedCardPayment,
 ); // REQ-093
+
+router.post(
+  '/requests/:id/cancellation',
+  validate(requestIdParams, 'params'),
+  validate(cancellationSchema),
+  myExtraHoursController.requestCancellation,
+); // REQ-102
+
+router.post(
+  '/requests/:id/cancellation/withdraw',
+  validate(requestIdParams, 'params'),
+  validate(Joi.object({})),
+  myExtraHoursController.withdrawCancellation,
+); // REQ-102
 
 export default router;

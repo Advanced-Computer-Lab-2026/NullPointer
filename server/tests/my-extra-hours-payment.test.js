@@ -38,6 +38,10 @@ vi.mock('../src/models/Student.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/ExtraHoursRequest.js', () => ({
   default: { findOne: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn() },
 }));
+// REQ-102: the settlement page also reads the newest cancellation request (none unless a test sets one)
+vi.mock('../src/models/CancellationRequest.js', () => ({
+  default: { findOne: vi.fn(() => ({ sort: () => ({ lean: async () => null }) })) },
+}));
 vi.mock('../src/models/FinancialRecord.js', () => ({
   default: { findOne: vi.fn(), create: vi.fn(), exists: vi.fn() },
 }));
