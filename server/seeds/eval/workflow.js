@@ -304,6 +304,14 @@ async function extraHours() {
   for (const s of advisingStudents.filter((x) => x.paidCourses)) {
     await extendDraft(s.key, s.paidCourses);
   }
+
+  // REQ-102: a cancellation request left pending, so the Coordinator and Administrator have one to decide.
+  for (const plan of extraHoursPlan.filter((p) => p.pendingCancellation)) {
+    const requestId = ctx.requests[`extraHours:${plan.student}:${plan.outcome}`];
+    await requestCancellation(studentViewer(plan.student)._id, requestId, {
+      reason: plan.pendingCancellation,
+    });
+  }
   return `${extraHoursPlan.length} extra-hours requests (${extraHoursPlan.map((p) => p.outcome).join(', ')})`;
 }
 

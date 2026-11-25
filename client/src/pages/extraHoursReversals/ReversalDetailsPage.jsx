@@ -200,7 +200,7 @@ export default function ReversalDetailsPage() {
         </InlineAlert>
       )}
 
-      <SectionCard title="1. The student's request">
+      <SectionCard title="The student's request">
         <DetailsList
           items={[
             {
@@ -215,7 +215,7 @@ export default function ReversalDetailsPage() {
       </SectionCard>
 
       <SectionCard
-        title="2. Extra hours"
+        title="Extra hours"
         description={`Approved on ${formatDate(request.decidedAt)}.`}
       >
         <DataTable
@@ -227,20 +227,20 @@ export default function ReversalDetailsPage() {
       </SectionCard>
 
       <SectionCard
-        title={data.record?.deferredChargeRef ? '3. Deferred charge' : '3. Payment'}
+        title={data.record?.deferredChargeRef ? 'Deferred charge' : 'Payment'}
         description="The record that settled this request."
       >
         <DetailsList items={recordItems(data.record)} />
       </SectionCard>
 
       <SectionCard
-        title="4. Advising schedule"
+        title="Advising schedule"
         description="Courses of this request that approving removes."
       >
         <DetailsList items={scheduleItems(data.schedule)} />
       </SectionCard>
 
-      <SectionCard title="5. History" description="Every step of this request, oldest first." flush>
+      <SectionCard title="History" description="Every step of this request, oldest first." flush>
         <DataTable
           columns={historyColumns}
           rows={(data.history ?? []).map((step, index) => ({ ...step, id: String(index) }))}

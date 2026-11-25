@@ -359,7 +359,7 @@ export const advisingStudents = [
     courses: 'cohort',
     paidCourses: ['CSEN 703'],
     story:
-      'Reopened: extra hours paid by card (receipt, REQ-094; refundable, REQ-102), then processed and reopened with a reason (REQ-082). Decided slot-change requests of a second advisor.',
+      'Reopened: extra hours paid by card (receipt, REQ-094) with a pending cancellation request to approve or reject (REQ-102), then processed and reopened with a reason (REQ-082). Decided slot-change requests of a second advisor.',
     wallet: [
       [
         '2026-06-25T08:45:00+03:00',
@@ -460,6 +460,7 @@ export const studentByKey = (key) => {
 // stored directly, because the seed cannot type a card at the gateway.
 //   outcome   rejected | withdrawn | pending | awaiting (approved, one declined card attempt) |
 //             paid_card | deferred | refunded (paid from the wallet, then refunded) | cancelled (deferred, then cancelled)
+//   pendingCancellation   optional: the student's reason for a cancellation request left pending (REQ-102)
 // ---------------------------------------------------------------------------------------------
 export const extraHoursPlan = [
   {
@@ -487,6 +488,9 @@ export const extraHoursPlan = [
     courses: ['CSEN 703'],
     outcome: 'paid_card',
     note: 'Approved: strong record, one course above the allowance.',
+    // REQ-102: then the student asks to cancel it; the request waits for the Coordinator or Administrator
+    pendingCancellation:
+      'I want to take CSEN 703 next term instead, so I no longer need these extra hours.',
   },
   {
     student: 'layla',
