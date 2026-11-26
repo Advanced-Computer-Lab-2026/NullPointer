@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
+  Box,
   Button,
+  ButtonBase,
   Checkbox,
-  FormControl,
-  FormControlLabel,
-  FormGroup,
+  Chip,
   FormHelperText,
-  FormLabel,
   MenuItem,
   Stack,
   TextField,
+  Typography,
 } from '@mui/material';
 import dayjs from 'dayjs';
 import { getErrorMessage } from '../../api/http';
@@ -36,7 +35,10 @@ import {
   SectionCard,
   StatusChip,
   useNotify,
+  useUrlListState,
 } from '../../ui';
+import { palette } from '../../ui/themeVars';
+import { WEEK_DAYS } from '../../utils/scheduleConstants';
 
 // Formats a term as "YYYY/YYYY Season".
 const termLabel = (term) => `${term.academicYear} ${term.season}`;
@@ -56,15 +58,80 @@ async function loadTermDetails(term) {
   return { destinations, current };
 }
 
-// REQ-035: a normal student submits a whole-schedule swap request. The current group and complete schedule come from
-// the processed record and are read-only; the student only chooses one or more eligible desired groups.
+// "2 days off · starts 08:15": a one-line hint about a group's week, so groups can be compared before opening them.
+function weekHint(sessions = []) {
+  const days = new Set(sessions.map((s) => s.day));
+  const off = WEEK_DAYS.filter((d) => !days.has(d)).length;
+  const starts = sessions.map((s) => s.startTime).sort();
+  return `${off} day${off === 1 ? '' : 's'} off${starts.length ? ` · starts ${starts[0]}` : ''}`;
+}
+
+// "Closes in 3 days" / "Closes in 5 h" / "Closed": the swap deadline as a chip.
+function deadlineChip(value) {
+  if (!value) return null;
+  const hours = dayjs(value).diff(dayjs(), 'hour');
+  if (hours < 0) return <Chip size="small" variant="outlined" label="Swaps closed" />;
+  const label = hours < 24 ? `Closes in ${hours} h` : `Closes in ${Math.ceil(hours / 24)} days`;
+  return <Chip size="small" color={hours < 48 ? 'error' : 'secondary'} label={label} />;
+}
+
+// One row of the group list: a checkbox to choose it (when a request can be made) and the row itself to view its week.
+function GroupRow({ title, hint, selected, onView, checkbox, tag }) {
+  return (
+    <Box
+      sx={(t) => ({
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
+        pl: checkbox ? 0.5 : 1.5,
+        pr: 1,
+        borderRadius: 1,
+        border: '1px solid',
+        borderColor: selected ? palette(t).primary.main : 'divider',
+        bgcolor: selected ? palette(t).action?.selected : 'background.paper',
+      })}
+    >
+      {checkbox}
+      <ButtonBase
+        onClick={onView}
+        aria-pressed={selected}
+        aria-label={`View the week of ${title}`}
+        sx={{
+          flex: 1,
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          py: 1.1,
+          borderRadius: 1,
+          minWidth: 0,
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: 14 }} noWrap>
+            {title}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+            {hint}
+          </Typography>
+        </Box>
+      </ButtonBase>
+      {tag}
+    </Box>
+  );
+}
+
+// REQ-034 + REQ-035 on one page (UI revamp, PM feedback week: "Swap groups"). The student looks through the groups
+// with exactly their courses (REQ-034: each group number and its complete lecture, tutorial and lab week), ticks the
+// ones they would accept and submits the request right here (REQ-035). The current group and schedule come from the
+// processed record and are read-only. REQ-039: an open request can be withdrawn here. The term is kept in the URL
+// (?term=), so the old /swap-destinations?term=... links open the same view.
 export default function NewSwapRequestPage() {
-  const navigate = useNavigate();
   const notify = useNotify();
+  const { values: urlValues, setValue: setUrlValue } = useUrlListState({ term: '' });
+  const termChoice = urlValues.term;
+  const [viewed, setViewed] = useState({ key: '', group: 'current' });
 
   const [termsVersion, setTermsVersion] = useState(0);
   const [termsResult, setTermsResult] = useState({ version: -1, terms: [], error: '' });
-  const [termChoice, setTermChoice] = useState('');
   const [detailsVersion, setDetailsVersion] = useState(0);
   const [detailsResult, setDetailsResult] = useState({ key: '', data: null, error: '' });
 
@@ -129,7 +196,7 @@ export default function NewSwapRequestPage() {
 
   // Switches the term and clears the messages of the previous one.
   const changeTerm = (value) => {
-    setTermChoice(value);
+    setUrlValue('term', value);
     setFieldError('');
     setFormError('');
   };
@@ -191,23 +258,66 @@ export default function NewSwapRequestPage() {
     }
   };
 
+  // The group whose week is shown on the right: the student's own group until they pick another one.
+  const viewedKey = viewed.key === selectedTerm ? viewed.group : 'current';
+  const viewedGroup =
+    viewedKey === 'current'
+      ? currentGroup
+      : (destinations.find((g) => g.templateId === viewedKey) ?? currentGroup);
+  const view = (key) => setViewed({ key: selectedTerm, group: key });
+  const deadline = current?.term?.swapDeadline;
+
   // Destination labels include major and semester, because a group of another major can have the same courses.
   const destinationLabel = (group) =>
     `Group ${group.groupNumber} (${group.major}, semester ${group.semester})`;
 
   return (
-    <PageContainer>
+    <PageContainer maxWidth="xl">
       <PageHeader
-        title="New swap request"
-        description="Ask to swap your whole schedule into another group. Your current group and schedule come from your processed record."
+        title="Swap groups"
+        description="Look through every group with exactly your courses, tick the ones you would move into and send one swap request."
+        meta={
+          data && currentGroup ? (
+            <>
+              {current?.term && (
+                <Chip size="small" variant="outlined" label={termLabel(current.term)} />
+              )}
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`Your group: ${currentGroup.groupNumber}`}
+              />
+              {deadlineChip(deadline)}
+            </>
+          ) : null
+        }
         actions={
-          <Button component={RouterLink} to="/swap-destinations" variant="outlined">
-            See groups you can swap into
-          </Button>
+          terms.length > 1 ? (
+            /* A picker is only useful when the student has schedules in several terms (older ones). */
+            <TextField
+              select
+              size="small"
+              label="Term"
+              value={selectedTerm}
+              onChange={(e) => changeTerm(e.target.value)}
+              sx={{ minWidth: 240, maxWidth: '100%' }}
+            >
+              {terms.map((t) => (
+                <MenuItem key={t._id} value={t._id}>
+                  {termLabel(t)} (Group {t.groupNumber})
+                </MenuItem>
+              ))}
+            </TextField>
+          ) : null
         }
       />
 
-      {termsLoading && <LoadingState variant="page" />}
+      {termsLoading && (
+        <LoadingState
+          variant="sections"
+          sections={[{ kind: 'form', fields: 1, columns: 1 }, 'details']}
+        />
+      )}
 
       {!termsLoading && termsResult.error && (
         <ErrorState
@@ -226,25 +336,6 @@ export default function NewSwapRequestPage() {
 
       {terms.length > 0 && (
         <>
-          {/* A picker is only useful when the student has schedules in several terms (older ones). */}
-          {terms.length > 1 && (
-            <SectionCard title="Term" description="The term whose schedule you want to swap.">
-              <TextField
-                select
-                label="Term"
-                value={selectedTerm}
-                onChange={(e) => changeTerm(e.target.value)}
-                sx={{ minWidth: 240, maxWidth: '100%' }}
-              >
-                {terms.map((t) => (
-                  <MenuItem key={t._id} value={t._id}>
-                    {termLabel(t)} (Group {t.groupNumber})
-                  </MenuItem>
-                ))}
-              </TextField>
-            </SectionCard>
-          )}
-
           {detailsLoading && <LoadingState variant="cards" rows={2} />}
 
           {detailsError && (
@@ -253,28 +344,6 @@ export default function NewSwapRequestPage() {
               message={detailsError}
               onRetry={() => setDetailsVersion((v) => v + 1)}
             />
-          )}
-
-          {data && currentGroup && (
-            <SectionCard
-              title="Your current group"
-              description="Read from your processed schedule. You cannot change it here."
-            >
-              <Stack spacing={2}>
-                <DetailsList
-                  columns={3}
-                  items={[
-                    { label: 'Term', value: current?.term ? termLabel(current.term) : '' },
-                    { label: 'Group', value: currentGroup.groupNumber },
-                    { label: 'Major', value: currentGroup.major },
-                    { label: 'Semester', value: currentGroup.semester },
-                    { label: 'Courses', value: (currentGroup.courseCodes ?? []).join(', ') },
-                    { label: 'Swap deadline', value: formatDeadline(current?.term?.swapDeadline) },
-                  ]}
-                />
-                <WeeklySchedule sessions={toScheduleSessions(currentGroup.sessions)} />
-              </Stack>
-            </SectionCard>
           )}
 
           {data && openRequest && (
@@ -321,6 +390,23 @@ export default function NewSwapRequestPage() {
             </InlineAlert>
           )}
 
+          {data && currentGroup && (
+            <SectionCard
+              title="Your current group"
+              description="Read from your processed schedule. You cannot change it here."
+            >
+              <DetailsList
+                columns={4}
+                items={[
+                  { label: 'Group', value: currentGroup.groupNumber },
+                  { label: 'Major', value: currentGroup.major },
+                  { label: 'Semester', value: currentGroup.semester },
+                  { label: 'Courses', value: (currentGroup.courseCodes ?? []).join(', ') },
+                ]}
+              />
+            </SectionCard>
+          )}
+
           {data && !openRequest && !current?.deadlinePassed && destinations.length === 0 && (
             <EmptyState
               title="No group to swap with"
@@ -328,42 +414,114 @@ export default function NewSwapRequestPage() {
             />
           )}
 
-          {canSubmit && (
+          {data && currentGroup && (
             <SectionCard
-              title="Desired groups"
-              description="Choose every group you would accept to move into. Each one has exactly your courses."
+              title="Groups you can swap into"
+              description={
+                canSubmit
+                  ? 'Select a group to see its week. Tick every group you would accept, then submit one request.'
+                  : 'Select a group to see its week. Each one has exactly your courses.'
+              }
             >
-              <form onSubmit={review} noValidate>
-                <Stack spacing={2}>
+              <Box
+                component="form"
+                onSubmit={review}
+                noValidate
+                sx={{
+                  display: 'grid',
+                  gap: 3,
+                  gridTemplateColumns: { xs: '1fr', lg: '300px minmax(0, 1fr)' },
+                  alignItems: 'start',
+                }}
+              >
+                <Stack spacing={1} role="group" aria-label="Groups you can swap into">
                   {formError && <InlineAlert severity="error">{formError}</InlineAlert>}
-                  <FormControl error={Boolean(fieldError)} component="fieldset" variant="standard">
-                    <FormLabel component="legend">Groups you can swap into</FormLabel>
-                    <FormGroup>
-                      {destinations.map((group) => (
-                        <FormControlLabel
-                          key={group.templateId}
-                          control={
+                  <GroupRow
+                    title={`Your group (current): ${currentGroup.groupNumber}`}
+                    hint={weekHint(currentGroup.sessions)}
+                    selected={viewedKey === 'current'}
+                    onView={() => view('current')}
+                  />
+                  {destinations.map((group) => {
+                    const requested = openRequest?.desiredGroups?.includes(group.groupNumber);
+                    return (
+                      <GroupRow
+                        key={group.templateId}
+                        title={destinationLabel(group)}
+                        hint={weekHint(group.sessions)}
+                        selected={viewedKey === group.templateId}
+                        onView={() => view(group.templateId)}
+                        tag={
+                          requested ? (
+                            <Chip size="small" color="secondary" label="Requested" />
+                          ) : null
+                        }
+                        checkbox={
+                          canSubmit ? (
                             <Checkbox
                               checked={chosen.includes(group.groupNumber)}
                               onChange={() => toggleGroup(group.groupNumber)}
+                              slotProps={{ input: { 'aria-label': destinationLabel(group) } }}
                             />
-                          }
-                          label={destinationLabel(group)}
-                        />
-                      ))}
-                    </FormGroup>
-                    <FormHelperText>
+                          ) : null
+                        }
+                      />
+                    );
+                  })}
+                  {canSubmit && (
+                    <FormHelperText error={Boolean(fieldError)} sx={{ mx: 0.5 }}>
                       {fieldError ||
                         'A student in one of these groups can complete your request until the swap deadline.'}
                     </FormHelperText>
-                  </FormControl>
-                  <FormActions
-                    onCancel={() => navigate('/swap-destinations')}
-                    submitLabel="Submit request"
-                    loading={saving}
-                  />
+                  )}
                 </Stack>
-              </form>
+
+                <Box sx={{ minWidth: 0 }}>
+                  {viewedGroup && (
+                    <>
+                      <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
+                        {viewedGroup === currentGroup
+                          ? `Your group ${currentGroup.groupNumber} (current)`
+                          : destinationLabel(viewedGroup)}
+                      </Typography>
+                      <WeeklySchedule sessions={toScheduleSessions(viewedGroup.sessions)} />
+                    </>
+                  )}
+                </Box>
+
+                {canSubmit && (
+                  <Box
+                    sx={(t) => ({
+                      gridColumn: '1 / -1',
+                      position: 'sticky',
+                      bottom: 0,
+                      zIndex: 2,
+                      py: 1.5,
+                      bgcolor: 'background.default',
+                      borderTop: '1.5px dashed',
+                      borderColor: palette(t).seam ?? palette(t).divider,
+                    })}
+                  >
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      spacing={2}
+                      sx={{ alignItems: { sm: 'center' } }}
+                    >
+                      <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+                        {chosen.length
+                          ? `${chosen.length} selected: group ${groupList([...chosen].sort((a, b) => a - b))}`
+                          : 'No group selected yet.'}
+                      </Typography>
+                      <FormActions
+                        onCancel={() => setSelection({ key: selectedTerm, groups: [] })}
+                        cancelLabel="Clear selection"
+                        submitLabel="Submit request"
+                        loading={saving}
+                      />
+                    </Stack>
+                  </Box>
+                )}
+              </Box>
             </SectionCard>
           )}
         </>

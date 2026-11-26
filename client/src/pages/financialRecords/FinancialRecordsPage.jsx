@@ -10,10 +10,10 @@ import {
   FilterBar,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useNotify,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import useLoad from '../dashboard/useLoad';
 import { formatDate, formatMoney } from '../myExtraHours/format';
@@ -57,7 +57,13 @@ const columns = [
   {
     key: 'student',
     header: 'Student',
-    render: (row) => <TwoLines main={row.student?.fullName ?? '-'} secondary={row.student?.studentId ?? '-'} monoSecondary />,
+    render: (row) => (
+      <TwoLines
+        main={row.student?.fullName ?? '-'}
+        secondary={row.student?.studentId ?? '-'}
+        monoSecondary
+      />
+    ),
   },
   {
     key: 'request',
@@ -74,7 +80,9 @@ const columns = [
   {
     key: 'option',
     header: 'Settlement option',
-    render: (row) => <TwoLines main={optionLabel(row.option)} secondary={methodLabel(row.method)} />,
+    render: (row) => (
+      <TwoLines main={optionLabel(row.option)} secondary={methodLabel(row.method)} />
+    ),
   },
   {
     key: 'reference',
@@ -113,9 +121,13 @@ export default function FinancialRecordsPage() {
   const filterParams = buildFilterParams(values);
   const params = { ...filterParams, page };
   // REQ-100: a range that ends before it starts is shown under "To" and never sent to the server
-  const { data, loading, error, reload } = useLoad(() => listFinancialRecords(params), JSON.stringify(params), {
-    skip: rangeInvalid,
-  });
+  const { data, loading, error, reload } = useLoad(
+    () => listFinancialRecords(params),
+    JSON.stringify(params),
+    {
+      skip: rangeInvalid,
+    },
+  );
 
   const handleExport = async () => {
     // a second click while the file is being prepared is ignored
@@ -140,7 +152,8 @@ export default function FinancialRecordsPage() {
       setExporting(false);
     }
   };
-  const nothingToExport = !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
+  const nothingToExport =
+    !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
   const exportButton = (
     <Button
       variant="contained"
@@ -181,6 +194,12 @@ export default function FinancialRecordsPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading,
+          meta: data?.meta,
+          rows: data?.items,
+          noun: 'record',
+        })}
         title="Financial records"
         description="Payments and deferred charges of approved extra-hours requests, with their settlement status."
         actions={
@@ -193,61 +212,61 @@ export default function FinancialRecordsPage() {
           )
         }
       />
-      <SectionCard title="Records" description="Newest first. Search or filter by date, settlement option and status.">
-        <Stack spacing={2}>
-          <FilterBar
-            search={{
-              value: values.q,
-              onChange: (v) => setValue('q', v),
-              placeholder: 'Search by student ID, request ID or reference',
-            }}
-            filters={[
-              {
-                name: 'option',
-                label: 'Settlement option',
-                value: values.option,
-                onChange: (v) => setValue('option', v),
-                options: OPTION_OPTIONS,
-              },
-              {
-                name: 'status',
-                label: 'Status',
-                value: values.status,
-                onChange: (v) => setValue('status', v),
-                options: STATUS_OPTIONS,
-              },
-            ]}
-            showReset={hasFilters}
-            onReset={reset}
-            actions={dateFields}
-          />
-          <DataTable
-            columns={columns}
-            rows={data?.items ?? []}
-            loading={loading}
-            error={error}
-            onRetry={reload}
-            meta={data?.meta}
-            onPageChange={setPage}
-            onRowClick={openRecord}
-            emptyTitle={hasFilters ? 'No records match these filters' : 'No financial records yet'}
-            emptyDescription={
-              hasFilters
-                ? rangeInvalid
-                  ? 'The To date is before the From date. Change one of them to see records.'
-                  : 'Try another search, option, status or date range, or clear the filters.'
-                : 'Records appear when an advising student pays or defers an approved extra-hours request.'
-            }
-            emptyAction={
-              hasFilters ? (
-                <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={reset}>
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
-          />
-        </Stack>
-      </SectionCard>
+      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      <Stack spacing={2}>
+        <FilterBar
+          search={{
+            value: values.q,
+            onChange: (v) => setValue('q', v),
+            placeholder: 'Search by student ID, request ID or reference',
+          }}
+          filters={[
+            {
+              name: 'option',
+              label: 'Settlement option',
+              value: values.option,
+              onChange: (v) => setValue('option', v),
+              options: OPTION_OPTIONS,
+            },
+            {
+              name: 'status',
+              label: 'Status',
+              value: values.status,
+              onChange: (v) => setValue('status', v),
+              options: STATUS_OPTIONS,
+            },
+          ]}
+          showReset={hasFilters}
+          onReset={reset}
+          actions={dateFields}
+        />
+        <DataTable
+          fill
+          columns={columns}
+          rows={data?.items ?? []}
+          loading={loading}
+          error={error}
+          onRetry={reload}
+          meta={data?.meta}
+          onPageChange={setPage}
+          onRowClick={openRecord}
+          emptyTitle={hasFilters ? 'No records match these filters' : 'No financial records yet'}
+          emptyDescription={
+            hasFilters
+              ? rangeInvalid
+                ? 'The To date is before the From date. Change one of them to see records.'
+                : 'Try another search, option, status or date range, or clear the filters.'
+              : 'Records appear when an advising student pays or defers an approved extra-hours request.'
+          }
+          emptyAction={
+            hasFilters ? (
+              <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={reset}>
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        />
+      </Stack>
     </PageContainer>
   );
 }

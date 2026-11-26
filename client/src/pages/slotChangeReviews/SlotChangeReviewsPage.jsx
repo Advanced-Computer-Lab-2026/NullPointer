@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { Stack, TextField } from '@mui/material';
+import { Stack } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { getAdvisorDropdownData } from '../../api/advisor';
@@ -14,7 +14,6 @@ import {
   InlineAlert,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useUrlListState,
 } from '../../ui';
@@ -43,10 +42,18 @@ const STATUS_OPTIONS = [
   { value: 'withdrawn', label: 'Withdrawn' },
 ];
 
-const EMPTY_FILTERS = { q: '', status: '', advisorId: '', courseCode: '', submittedFrom: '', submittedTo: '' };
+const EMPTY_FILTERS = {
+  q: '',
+  status: '',
+  advisorId: '',
+  courseCode: '',
+  submittedFrom: '',
+  submittedTo: '',
+};
 
 // Uses the field-level validation detail when the server provides one.
-const listErrorMessage = (error) => error.response?.data?.details?.[0]?.message ?? getErrorMessage(error);
+const listErrorMessage = (error) =>
+  error.response?.data?.details?.[0]?.message ?? getErrorMessage(error);
 
 // REQ-043: advisors see their assigned students' slot-change requests; coordinators see every request.
 export default function SlotChangeReviewsPage() {
@@ -118,7 +125,7 @@ export default function SlotChangeReviewsPage() {
   const loading =
     !invalidRange &&
     state.key !==
-    `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
+      `${values.q}|${values.status}|${values.advisorId}|${values.courseCode}|${values.submittedFrom}|${values.submittedTo}|${page}|${version}`;
   const columns = [
     { key: 'student', header: 'Student', render: (row) => studentText(row.student) },
     { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.fullName || 'Unassigned' },
@@ -129,7 +136,11 @@ export default function SlotChangeReviewsPage() {
       render: (row) => SLOT_TYPE_LABELS[row.slotType] ?? row.slotType,
     },
     { key: 'currentSlot', header: 'Current slot', render: (row) => slotText(row.currentSlot) },
-    { key: 'preferenceNote', header: 'Student preference', render: (row) => row.preferenceNote || '-' },
+    {
+      key: 'preferenceNote',
+      header: 'Student preference',
+      render: (row) => row.preferenceNote || '-',
+    },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
     { key: 'createdAt', header: 'Submitted', render: (row) => formatDate(row.createdAt) },
   ];
@@ -137,92 +148,89 @@ export default function SlotChangeReviewsPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={
+          loading || !state.meta
+            ? undefined
+            : `${state.meta.total} ${state.meta.total === 1 ? 'request' : 'requests'}`
+        }
         title="Slot-change requests"
-        description="Review requests from advising students you are permitted to support."
-      />
-      <SectionCard
-        title="Requests"
         description="Advisors see requests from their assigned students. Coordinators see all requests."
-        flush
-      >
-        <Stack spacing={2}>
-          <FilterBar
-            search={{
-              value: values.q,
-              onChange: (value) => setValue('q', value),
-              placeholder: 'Search by student ID, student name or course code',
-            }}
-            filters={[
-              {
-                name: 'status',
-                label: 'Request status',
-                value: values.status,
-                onChange: (value) => setValue('status', value),
-                options: STATUS_OPTIONS,
-              },
-              {
-                name: 'courseCode',
-                label: 'Course',
-                value: values.courseCode,
-                onChange: (value) => setValue('courseCode', value),
-                options: courseOptions,
-              },
-              ...(coordinator
-                ? [
-                    {
-                      name: 'advisorId',
-                      label: 'Advisor',
-                      value: values.advisorId,
-                      onChange: (value) => setValue('advisorId', value),
-                      options: advisorOptions,
-                    },
-                  ]
-                : []),
-            ]}
-            showReset={hasFilters}
-            onReset={reset}
-          />
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
-            <TextField
-              label="Submitted from"
-              type="date"
-              value={values.submittedFrom}
-              onChange={(event) => setValue('submittedFrom', event.target.value)}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: values.submittedTo || undefined } }}
-              sx={{ minWidth: 170 }}
-            />
-            <TextField
-              label="Submitted to"
-              type="date"
-              value={values.submittedTo}
-              onChange={(event) => setValue('submittedTo', event.target.value)}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: values.submittedFrom || undefined } }}
-              sx={{ minWidth: 170 }}
-            />
-          </Stack>
-          {invalidRange && (
-            <InlineAlert severity="warning">
-              The end date is before the start date. Change one of them to see the requests.
-            </InlineAlert>
-          )}
-          <DataTable
-            columns={columns}
-            rows={loading || invalidRange ? [] : state.items}
-            loading={loading}
-            error={loading || invalidRange ? '' : state.error}
-            onRetry={() => setVersion((current) => current + 1)}
-            meta={loading || invalidRange ? null : state.meta}
-            onPageChange={setPage}
-            onRowClick={(row) => navigate(`/slot-change-reviews/${row._id}`)}
-            emptyTitle={hasFilters ? 'No requests match these filters' : 'No slot-change requests'}
-            emptyDescription={
-              hasFilters
-                ? 'Change the filters or clear them to see every request.'
-                : 'Try another search, or wait for an advising student to submit a request.'
-            }
-          />
-        </Stack>
-      </SectionCard>
+      />
+      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      <Stack spacing={2}>
+        <FilterBar
+          search={{
+            value: values.q,
+            onChange: (value) => setValue('q', value),
+            placeholder: 'Search by student ID, student name or course code',
+          }}
+          filters={[
+            {
+              name: 'status',
+              label: 'Request status',
+              value: values.status,
+              onChange: (value) => setValue('status', value),
+              options: STATUS_OPTIONS,
+            },
+            {
+              name: 'courseCode',
+              label: 'Course',
+              value: values.courseCode,
+              onChange: (value) => setValue('courseCode', value),
+              options: courseOptions,
+            },
+            ...(coordinator
+              ? [
+                  {
+                    name: 'advisorId',
+                    label: 'Advisor',
+                    value: values.advisorId,
+                    onChange: (value) => setValue('advisorId', value),
+                    options: advisorOptions,
+                  },
+                ]
+              : []),
+          ]}
+          showReset={hasFilters}
+          onReset={reset}
+          // UI revamp: at most three filters, so all of them stay in the row (no "Filters" button).
+          visibleCount={3}
+          dateRange={{
+            from: {
+              label: 'Submitted from',
+              value: values.submittedFrom,
+              onChange: (v) => setValue('submittedFrom', v),
+            },
+            to: {
+              label: 'Submitted to',
+              value: values.submittedTo,
+              onChange: (v) => setValue('submittedTo', v),
+            },
+          }}
+        />
+        {invalidRange && (
+          <InlineAlert severity="warning">
+            The end date is before the start date. Change one of them to see the requests.
+          </InlineAlert>
+        )}
+        <DataTable
+          fill
+          columns={columns}
+          rows={loading || invalidRange ? [] : state.items}
+          loading={loading}
+          error={loading || invalidRange ? '' : state.error}
+          onRetry={() => setVersion((current) => current + 1)}
+          meta={loading || invalidRange ? null : state.meta}
+          onPageChange={setPage}
+          onRowClick={(row) => navigate(`/slot-change-reviews/${row._id}`)}
+          emptyTitle={hasFilters ? 'No requests match these filters' : 'No slot-change requests'}
+          emptyDescription={
+            hasFilters
+              ? 'Change the filters or clear them to see every request.'
+              : 'Try another search, or wait for an advising student to submit a request.'
+          }
+        />
+      </Stack>
     </PageContainer>
   );
 }

@@ -347,7 +347,7 @@ export default function NewGraduationPlanPage() {
       key: 'status',
       header: 'Status',
       render: (course) => (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
           <StatusChip status={course.status} />
           {course.code === covered?.code && (
             <StatusChip status="approved" label="Exit exam approved" />
@@ -475,7 +475,7 @@ export default function NewGraduationPlanPage() {
 
       {urlStudentId ? (
         <>
-          {loading && <LoadingState />}
+          {loading && <LoadingState variant="sections" />}
           {loadError && (
             <ErrorState message={loadError} onRetry={() => loadStudent(urlStudentId)} />
           )}

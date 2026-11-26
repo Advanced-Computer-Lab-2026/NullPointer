@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Stack } from '@mui/material';
-import dayjs from 'dayjs';
 import { getStudents } from '../../api/students';
+import {
+  DateTimeCell,
+  NoWrap,
+  StandingChip,
+  StudentIdText,
+  TwoLines,
+  WorkflowCell,
+} from '../../components/StudentCells';
 import { getErrorMessage } from '../../api/http';
 import {
   ACADEMIC_STANDINGS,
@@ -20,7 +27,6 @@ import {
   InlineAlert,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useUrlListState,
 } from '../../ui';
@@ -39,24 +45,46 @@ const DEFAULTS = {
 };
 const SEMESTERS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value);
-const chip = (status) => (status ? <StatusChip status={status} /> : '—');
 
+// UI revamp: related fields share a column (name over email, program over student type, workflow status over its
+// blocking step), so every REQ-006 field fits without scrolling sideways.
 const COLUMNS = [
-  { key: 'studentId', header: 'Student ID', render: (s) => show(s.studentId) },
-  { key: 'fullName', header: 'Full name', render: (s) => show(s.fullName) },
-  { key: 'email', header: 'GUC email', render: (s) => show(s.email) },
-  { key: 'studentType', header: 'Type', render: (s) => show(ROLE_LABELS[s.studentType]) },
-  { key: 'major', header: 'Major', render: (s) => show(s.major) },
-  { key: 'currentSemester', header: 'Semester', render: (s) => show(s.currentSemester) },
-  { key: 'academicStanding', header: 'Academic standing', render: (s) => chip(s.academicStanding) },
-  { key: 'advisor', header: 'Advisor', render: (s) => show(s.advisor?.fullName) },
-  { key: 'workflowStatus', header: 'Workflow status', render: (s) => chip(s.workflowStatus) },
-  { key: 'blockingStep', header: 'Blocking step', render: (s) => show(s.blockingStep) },
-  { key: 'account', header: 'Account', render: (s) => <StatusChip status={s.isActive ? 'Active' : 'Inactive'} /> },
+  {
+    key: 'student',
+    header: 'Student',
+    render: (s) => <TwoLines main={show(s.fullName)} sub={s.email} />,
+  },
+  { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
+  {
+    key: 'program',
+    header: 'Program',
+    render: (s) => (
+      <TwoLines
+        main={`${show(s.major)} · sem ${show(s.currentSemester)}`}
+        sub={ROLE_LABELS[s.studentType]}
+      />
+    ),
+  },
+  {
+    key: 'academicStanding',
+    header: 'Academic standing',
+    render: (s) => <StandingChip status={s.academicStanding} />,
+  },
+  { key: 'advisor', header: 'Advisor', render: (s) => <NoWrap>{s.advisor?.fullName}</NoWrap> },
+  {
+    key: 'workflow',
+    header: 'Workflow status',
+    render: (s) => <WorkflowCell status={s.workflowStatus} blockingStep={s.blockingStep} />,
+  },
+  {
+    key: 'account',
+    header: 'Account',
+    render: (s) => <StatusChip status={s.isActive ? 'Active' : 'Inactive'} />,
+  },
   {
     key: 'lastUpdated',
     header: 'Last updated',
-    render: (s) => (s.lastUpdated ? dayjs(s.lastUpdated).format('YYYY-MM-DD HH:mm') : '—'),
+    render: (s) => <DateTimeCell value={s.lastUpdated} />,
   },
 ];
 
@@ -91,14 +119,20 @@ export default function StudentsPage() {
     };
   }, []);
 
-  const requestKey = JSON.stringify({ params: { ...values, q: values.q.trim(), page, limit: PAGE_SIZE }, reloadKey });
+  const requestKey = JSON.stringify({
+    params: { ...values, q: values.q.trim(), page, limit: PAGE_SIZE },
+    reloadKey,
+  });
 
   useEffect(() => {
     let active = true;
     const key = requestKey;
     getStudents(JSON.parse(key).params)
       .then((res) => active && setResult({ key, items: res.items, meta: res.meta, error: '' }))
-      .catch((e) => active && setResult((prev) => ({ ...prev, key, items: [], error: getErrorMessage(e) })));
+      .catch(
+        (e) =>
+          active && setResult((prev) => ({ ...prev, key, items: [], error: getErrorMessage(e) })),
+      );
     return () => {
       active = false;
     };
@@ -115,11 +149,18 @@ export default function StudentsPage() {
     options,
   });
   const filters = [
-    filter(
-      'studentType',
-      'Student type',
-      [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT].map((value) => ({ value, label: ROLE_LABELS[value] })),
-    ),
+    // UI revamp: student type and workflow status stay visible; the rest are under "Filters".
+    {
+      ...filter(
+        'studentType',
+        'Student type',
+        [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT].map((value) => ({
+          value,
+          label: ROLE_LABELS[value],
+        })),
+      ),
+      primary: true,
+    },
     filter(
       'advisor',
       'Advisor',
@@ -128,8 +169,11 @@ export default function StudentsPage() {
     filter('major', 'Major', MAJORS),
     filter('currentSemester', 'Semester', SEMESTERS),
     filter('academicStanding', 'Academic standing', ACADEMIC_STANDINGS),
-    filter('workflowStatus', 'Workflow status', WORKFLOW_STATUSES),
-    filter('blockingStep', 'Blocking step', [{ value: BLOCKING_STEP_NONE, label: 'None' }, ...BLOCKING_STEPS]),
+    { ...filter('workflowStatus', 'Workflow status', WORKFLOW_STATUSES), primary: true },
+    filter('blockingStep', 'Blocking step', [
+      { value: BLOCKING_STEP_NONE, label: 'None' },
+      ...BLOCKING_STEPS,
+    ]),
     filter('accountStatus', 'Account status', [
       { value: ACCOUNT_STATUSES.ACTIVE, label: 'Active' },
       { value: ACCOUNT_STATUSES.INACTIVE, label: 'Inactive' },
@@ -142,41 +186,42 @@ export default function StudentsPage() {
   return (
     <PageContainer>
       <PageHeader
+        count={countText}
         title="Students"
         description="Every student with their workflow status. Open a row to see the student's details."
       />
-      <SectionCard title="All students" description={countText} flush>
-        <Stack spacing={2}>
-          <FilterBar
-            search={{
-              value: values.q,
-              onChange: (v) => setValue('q', v),
-              placeholder: 'Search by student ID, name or email',
-            }}
-            filters={filters}
-            showReset={hasFilters}
-            onReset={reset}
-          />
-          {advisorError && (
-            <InlineAlert severity="warning">
-              Could not load the advisors for the Advisor filter. {advisorError}
-            </InlineAlert>
-          )}
-          <DataTable
-            dense
-            columns={COLUMNS}
-            rows={loading ? [] : result.items}
-            loading={loading}
-            error={loading ? '' : result.error}
-            onRetry={() => setReloadKey((k) => k + 1)}
-            meta={meta}
-            onPageChange={setPage}
-            onRowClick={(s) => navigate(`/students/${s._id}`)}
-            emptyTitle={hasFilters ? 'No students match your search.' : 'No students yet'}
-            emptyDescription={hasFilters ? 'Try another search or clear the filters.' : ''}
-          />
-        </Stack>
-      </SectionCard>
+      {/* One section only, so no numbered section header (UI revamp): the filter row and the table follow the title. */}
+      <Stack spacing={2}>
+        <FilterBar
+          search={{
+            value: values.q,
+            onChange: (v) => setValue('q', v),
+            placeholder: 'Search by student ID, name or email',
+          }}
+          filters={filters}
+          showReset={hasFilters}
+          onReset={reset}
+        />
+        {advisorError && (
+          <InlineAlert severity="warning">
+            Could not load the advisors for the Advisor filter. {advisorError}
+          </InlineAlert>
+        )}
+        <DataTable
+          fill
+          dense
+          columns={COLUMNS}
+          rows={loading ? [] : result.items}
+          loading={loading}
+          error={loading ? '' : result.error}
+          onRetry={() => setReloadKey((k) => k + 1)}
+          meta={meta}
+          onPageChange={setPage}
+          onRowClick={(s) => navigate(`/students/${s._id}`)}
+          emptyTitle={hasFilters ? 'No students match your search.' : 'No students yet'}
+          emptyDescription={hasFilters ? 'Try another search or clear the filters.' : ''}
+        />
+      </Stack>
     </PageContainer>
   );
 }

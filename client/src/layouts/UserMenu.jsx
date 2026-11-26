@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Avatar, Box, ButtonBase, Chip, Divider, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material';
 import LogoutIcon from '@mui/icons-material/Logout';
-import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import { ROLE_LABELS } from '../utils/constants';
 
 const initials = (name = '') =>
@@ -14,10 +12,9 @@ const initials = (name = '') =>
     .join('');
 
 // The profile bubble in the top bar: avatar, name and role (always visible, rubric: Visibility). It opens the
-// account menu: who is logged in, the role, My profile and Log out.
+// account menu: who is logged in, the role and Log out. (UI revamp: the profile details are on the home page.)
 export default function UserMenu({ user, onLogout }) {
   const [anchor, setAnchor] = useState(null);
-  const navigate = useNavigate();
   const close = () => setAnchor(null);
   const role = ROLE_LABELS[user.role] ?? user.role;
 
@@ -52,17 +49,6 @@ export default function UserMenu({ user, onLogout }) {
           <Chip size="small" color="secondary" label={role} />
         </Box>
         <Divider />
-        <MenuItem
-          onClick={() => {
-            close();
-            navigate('/profile');
-          }}
-        >
-          <ListItemIcon>
-            <PersonOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          My profile
-        </MenuItem>
         <MenuItem
           onClick={() => {
             close();

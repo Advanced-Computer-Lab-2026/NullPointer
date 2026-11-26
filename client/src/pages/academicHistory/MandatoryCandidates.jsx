@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Alert, Chip, CircularProgress } from '@mui/material';
+import { Stack } from '@mui/material';
 import { getMandatoryCandidates } from '../../api/academicHistory';
 import { getErrorMessage } from '../../api/http';
 import { SITTING_LABELS } from '../../utils/constants';
 import HistoryTable from './HistoryTable';
+import { ErrorState, InlineAlert, LoadingState, StatusChip } from '../../ui';
 
-const REASONS = {
-  failed: { label: 'Failed', color: 'error' },
-  unattended: { label: 'Unattended', color: 'warning' },
-};
+const REASONS = { failed: 'Failed', unattended: 'Unattended' };
 
 const columns = [
   { label: 'Code', render: (c) => c.courseCode },
   { label: 'Course', render: (c) => c.courseName },
   { label: 'Credit hours', render: (c) => c.creditHours },
-  { label: 'Reason', render: (c) => <Chip size="small" {...REASONS[c.reason]} /> },
+  { label: 'Reason', render: (c) => <StatusChip status={REASONS[c.reason] ?? c.reason} /> },
   { label: 'Last attempt', render: (c) => `${c.season} ${c.academicYear}` },
   { label: 'Sitting', render: (c) => SITTING_LABELS[c.sitting] ?? c.sitting },
   { label: 'Grade', render: (c) => c.grade ?? '-' },
@@ -36,15 +34,16 @@ export default function MandatoryCandidates({ target }) {
   }, [target]);
 
   const isCurrent = loaded.key === target;
-  if (!isCurrent) return <CircularProgress aria-label="Loading mandatory candidates" />;
-  if (loaded.error) return <Alert severity="error">{loaded.error}</Alert>;
+  if (!isCurrent) return <LoadingState variant="list" rows={4} />;
+  if (loaded.error)
+    return <ErrorState title="Could not load the mandatory candidates" message={loaded.error} />;
 
   return (
-    <>
-      <Alert severity="info" sx={{ mb: 1 }}>
+    <Stack spacing={1.5}>
+      <InlineAlert severity="info">
         Courses the student failed or did not attend, and has not yet passed or started again. They
         are the mandatory candidates for the next schedule.
-      </Alert>
+      </InlineAlert>
       <HistoryTable
         label="Mandatory course candidates"
         columns={columns}
@@ -52,6 +51,6 @@ export default function MandatoryCandidates({ target }) {
         rowKey={(c) => c.courseCode}
         emptyText="This student has no failed or unattended courses."
       />
-    </>
+    </Stack>
   );
 }

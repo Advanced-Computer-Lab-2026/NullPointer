@@ -10,7 +10,6 @@ import {
   FilterBar,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useNotify,
   useUrlListState,
@@ -27,7 +26,11 @@ const STATUS_OPTIONS = [
 export default function UserAccountsPage() {
   const { user: me } = useAuth();
   const notify = useNotify();
-  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({ search: '', role: '', status: '' });
+  const { values, page, setValue, setPage, reset, hasFilters } = useUrlListState({
+    search: '',
+    role: '',
+    status: '',
+  });
   const [reloadKey, setReloadKey] = useState(0); // bump to fetch the list again
   // The result remembers which request it answers, so the table is "loading" until the current answer arrives.
   const [result, setResult] = useState({ key: null, items: [], meta: null, error: '' });
@@ -35,7 +38,13 @@ export default function UserAccountsPage() {
   const [savingId, setSavingId] = useState(null);
 
   const search = values.search.trim();
-  const requestKey = JSON.stringify({ search, role: values.role, status: values.status, page, reloadKey });
+  const requestKey = JSON.stringify({
+    search,
+    role: values.role,
+    status: values.status,
+    page,
+    reloadKey,
+  });
 
   useEffect(() => {
     let active = true;
@@ -56,7 +65,9 @@ export default function UserAccountsPage() {
     setSavingId(account.id);
     return setUserStatus(account.id, isActive)
       .then(() => {
-        notify.success(`${account.fullName}'s account was ${isActive ? 'activated' : 'deactivated'}.`);
+        notify.success(
+          `${account.fullName}'s account was ${isActive ? 'activated' : 'deactivated'}.`,
+        );
         setConfirmUser(null);
         reload();
       })
@@ -86,7 +97,12 @@ export default function UserAccountsPage() {
           );
         }
         return account.isActive ? (
-          <Button size="small" color="error" disabled={savingId !== null} onClick={() => setConfirmUser(account)}>
+          <Button
+            size="small"
+            color="error"
+            disabled={savingId !== null}
+            onClick={() => setConfirmUser(account)}
+          >
             Deactivate
           </Button>
         ) : (
@@ -106,48 +122,55 @@ export default function UserAccountsPage() {
   return (
     <PageContainer>
       <PageHeader
+        count={
+          loading || !result.meta
+            ? undefined
+            : `${result.meta.total} ${result.meta.total === 1 ? 'account' : 'accounts'}`
+        }
         title="User accounts"
         description="Every account in the system. Deactivate an account to stop the person from logging in."
       />
-      <SectionCard
-        title="Accounts"
-        description={loading || !result.meta ? undefined : `${result.meta.total} ${result.meta.total === 1 ? 'account' : 'accounts'}`}
-        flush
-      >
-        <Stack spacing={2}>
-          <FilterBar
-            search={{
-              value: values.search,
-              onChange: (v) => setValue('search', v),
-              placeholder: 'Search by name or email',
-            }}
-            filters={[
-              { name: 'role', label: 'Role', value: values.role, onChange: (v) => setValue('role', v), options: ROLE_OPTIONS },
-              {
-                name: 'status',
-                label: 'Status',
-                value: values.status,
-                onChange: (v) => setValue('status', v),
-                options: STATUS_OPTIONS,
-              },
-            ]}
-            showReset={hasFilters}
-            onReset={reset}
-          />
-          <DataTable
-            columns={columns}
-            rows={loading ? [] : result.items}
-            getRowId={(account) => account.id}
-            loading={loading}
-            error={loading ? '' : result.error}
-            onRetry={reload}
-            meta={result.meta}
-            onPageChange={setPage}
-            emptyTitle={hasFilters ? 'No accounts match your search' : 'No accounts yet'}
-            emptyDescription={hasFilters ? 'Try another name or email, or clear the filters.' : ''}
-          />
-        </Stack>
-      </SectionCard>
+      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      <Stack spacing={2}>
+        <FilterBar
+          search={{
+            value: values.search,
+            onChange: (v) => setValue('search', v),
+            placeholder: 'Search by name or email',
+          }}
+          filters={[
+            {
+              name: 'role',
+              label: 'Role',
+              value: values.role,
+              onChange: (v) => setValue('role', v),
+              options: ROLE_OPTIONS,
+            },
+            {
+              name: 'status',
+              label: 'Status',
+              value: values.status,
+              onChange: (v) => setValue('status', v),
+              options: STATUS_OPTIONS,
+            },
+          ]}
+          showReset={hasFilters}
+          onReset={reset}
+        />
+        <DataTable
+          fill
+          columns={columns}
+          rows={loading ? [] : result.items}
+          getRowId={(account) => account.id}
+          loading={loading}
+          error={loading ? '' : result.error}
+          onRetry={reload}
+          meta={result.meta}
+          onPageChange={setPage}
+          emptyTitle={hasFilters ? 'No accounts match your search' : 'No accounts yet'}
+          emptyDescription={hasFilters ? 'Try another name or email, or clear the filters.' : ''}
+        />
+      </Stack>
 
       <ConfirmDialog
         open={Boolean(confirmUser)}

@@ -69,7 +69,7 @@ export default function RequestExtraHoursDialog({ open, studentId, onClose, onRe
       onSubmit={submit}
       maxWidth="md"
     >
-      {options.loading && <LoadingState />}
+      {options.loading && <LoadingState variant="list" rows={3} />}
       {options.error && <ErrorState message={options.error} onRetry={options.reload} />}
       {!options.loading && !options.error && options.data && (
         <Stack spacing={2}>

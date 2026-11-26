@@ -13,7 +13,7 @@ export default function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(location.state?.email || ''); // filled in after a password reset
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +57,7 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="username"
-            autoFocus
+            autoFocus={!location.state?.email}
             placeholder="name@student.guc.edu.eg"
           />
           <TextField
@@ -67,6 +67,7 @@ export default function LoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
+            autoFocus={Boolean(location.state?.email)}
             slotProps={{
               input: {
                 endAdornment: (

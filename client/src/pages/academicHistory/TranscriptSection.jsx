@@ -1,19 +1,11 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  MenuItem,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { downloadTranscriptPdf, getTranscript } from '../../api/academicHistory';
 import { getErrorMessage } from '../../api/http';
 import { SITTING_LABELS } from '../../utils/constants';
 import HistoryTable from './HistoryTable';
+import { ErrorState, InlineAlert, LoadingState, SectionCard } from '../../ui';
 
 const RESULT_LABELS = {
   passed: 'Passed',
@@ -73,64 +65,67 @@ export default function TranscriptSection({ target, years }) {
     }
   };
 
+  // UI revamp: a kit section; the year picker and the download sit on the right of its header.
   return (
-    <Paper sx={{ p: 2, mt: 3 }}>
-      <Typography variant="h6" component="h2" gutterBottom>
-        Transcript
-      </Typography>
-      {years.length === 0 ? (
-        <Alert severity="info">No academic years recorded yet.</Alert>
-      ) : (
-        <Stack
-          direction="row"
-          spacing={2}
-          sx={{ mb: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}
-        >
-          <TextField
-            select
-            size="small"
-            label="Academic year"
-            value={year}
-            onChange={changeYear}
-            sx={{ minWidth: 200 }}
-          >
-            {years.map((y) => (
-              <MenuItem key={y} value={y}>
-                {y}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Button variant="outlined" disabled={!transcript || downloading} onClick={handleDownload}>
-            {downloading ? 'Preparing PDF...' : 'Download PDF'}
-          </Button>
-        </Stack>
-      )}
+    <SectionCard
+      title="Transcript"
+      actions={
+        years.length > 0 && (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <TextField
+              select
+              size="small"
+              label="Academic year"
+              value={year}
+              onChange={changeYear}
+              sx={{ minWidth: 200 }}
+            >
+              {years.map((y) => (
+                <MenuItem key={y} value={y}>
+                  {y}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button
+              variant="outlined"
+              startIcon={<DownloadOutlinedIcon />}
+              disabled={!transcript || downloading}
+              loading={downloading}
+              onClick={handleDownload}
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              Download PDF
+            </Button>
+          </Stack>
+        )
+      }
+    >
+      <Stack spacing={2}>
+        {years.length === 0 && (
+          <InlineAlert severity="info">No academic years recorded yet.</InlineAlert>
+        )}
+        {!year && years.length > 0 && (
+          <InlineAlert severity="info">Select an academic year to view its transcript.</InlineAlert>
+        )}
+        {loading && <LoadingState variant="list" rows={4} />}
+        {error && <ErrorState title="Could not load the transcript" message={error} />}
+        {downloadError && <InlineAlert severity="error">{downloadError}</InlineAlert>}
 
-      {!year && years.length > 0 && (
-        <Alert severity="info">Select an academic year to view its transcript.</Alert>
-      )}
-      {loading && <CircularProgress aria-label="Loading transcript" />}
-      {error && <Alert severity="error">{error}</Alert>}
-      {downloadError && (
-        <Alert severity="error" sx={{ mt: 1 }}>
-          {downloadError}
-        </Alert>
-      )}
-
-      {transcript?.terms.map((term) => (
-        <Box key={term.season} sx={{ mb: 2 }}>
-          <Typography variant="subtitle1" component="h3" fontWeight={600} gutterBottom>
-            {term.season} {transcript.academicYear}
-          </Typography>
-          <HistoryTable
-            label={`${term.season} results`}
-            columns={columns}
-            rows={term.results}
-            rowKey={(r) => `${r.courseCode}-${r.sitting}`}
-            emptyText="No results."
-          />
-        </Box>
-      ))}
-    </Paper>
+        {transcript?.terms.map((term) => (
+          <Box key={term.season}>
+            <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 1 }}>
+              {term.season} {transcript.academicYear}
+            </Typography>
+            <HistoryTable
+              label={`${term.season} results`}
+              columns={columns}
+              rows={term.results}
+              rowKey={(r) => `${r.courseCode}-${r.sitting}`}
+              emptyText="No results."
+            />
+          </Box>
+        ))}
+      </Stack>
+    </SectionCard>
   );
 }

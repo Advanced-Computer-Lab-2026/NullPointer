@@ -5,15 +5,17 @@ const typeLabel = (type) => SLOT_TYPE_LABELS[type] ?? type;
 
 /**
  * Saturday–Thursday weekly calendar (REQ-031). Drawn by the shared Timetable (src/ui/Timetable.jsx), so it looks
- * like every other schedule in the app. Today's column is marked; days off are hatched.
+ * like every other schedule in the app. Today's row is marked; days off are hatched.
+ * `onSessionClick(session)` (optional) makes every class a button; it receives the original session (REQ-033).
  * Props: days = [{ day, isDayOff, sessions: [{ courseCode, courseName, type, groupNumber, startTime, endTime, room,
  *          week, hasClash, instructors, slotId }] }]
  */
-export default function WeeklyCalendar({ days }) {
+export default function WeeklyCalendar({ days, onSessionClick }) {
   const timetableDays = days.map(({ day, isDayOff, sessions }) => ({
     day,
     isDayOff,
     sessions: sessions.map((s) => ({
+      source: s,
       key: s.slotId ?? `${s.courseCode}-${s.type}-${s.startTime}`,
       code: s.courseCode,
       detail: `${typeLabel(s.type)} ${s.groupNumber ?? ''} · ${s.room ?? ''}`.replace(/\s+·\s*$/, ''),
@@ -29,5 +31,11 @@ export default function WeeklyCalendar({ days }) {
       }`,
     })),
   }));
-  return <Timetable days={timetableDays} highlightToday />;
+  return (
+    <Timetable
+      days={timetableDays}
+      highlightToday
+      onSessionClick={onSessionClick ? (session) => onSessionClick(session.source) : undefined}
+    />
+  );
 }

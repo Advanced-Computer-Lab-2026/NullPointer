@@ -14,6 +14,7 @@ import {
   SectionCard,
   useNotify,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import CourseFormDialog from './CourseFormDialog';
 import CourseDetailsDialog from './CourseDetailsDialog';
@@ -159,6 +160,7 @@ export default function CoursesPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({ loading, meta, rows: courses, noun: 'course' })}
         title="Course catalogue"
         description="Add, edit or delete a course, or import many from a CSV file."
         actions={
@@ -183,6 +185,7 @@ export default function CoursesPage() {
 
       <SectionCard flush>
         <DataTable
+          fill
           columns={columns}
           rows={loading ? [] : courses}
           getRowId={(course) => course._id}

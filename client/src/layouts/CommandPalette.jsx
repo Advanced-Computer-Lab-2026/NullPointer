@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -19,6 +19,10 @@ export default function CommandPalette({ open, onClose, items }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  const inputRef = useRef(null);
+  // The dialog moves focus to itself while it opens, which beat `autoFocus` on the field; focus the field once the
+  // dialog has opened (and right away, for when the opening animation is skipped), so typing works at once.
+  const focusInput = () => inputRef.current?.focus();
 
   const all = useMemo(() => [{ label: 'Home', path: '/', group: 'Overview', icon: HomeOutlinedIcon }, ...items], [items]);
   const results = useMemo(() => {
@@ -46,10 +50,24 @@ export default function CommandPalette({ open, onClose, items }) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} onTransitionExited={() => { setQuery(''); setIndex(0); }} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { alignSelf: 'flex-start', mt: 10 } } }}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      onTransitionExited={() => {
+        setQuery('');
+        setIndex(0);
+      }}
+      fullWidth
+      maxWidth="sm"
+      slotProps={{
+        paper: { sx: { alignSelf: 'flex-start', mt: 10 } },
+        transition: { onEnter: focusInput, onEntered: focusInput },
+      }}
+    >
       <Box sx={{ p: 2 }}>
         <TextField
           autoFocus
+          inputRef={inputRef}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);

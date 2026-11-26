@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import {
   AppBar,
   Box,
@@ -12,12 +12,9 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  Stack,
   Toolbar,
-  Tooltip,
   Typography,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
@@ -27,55 +24,66 @@ import useAuth from '../hooks/useAuth';
 import ColorModeToggle from './ColorModeToggle';
 import CommandPalette from './CommandPalette';
 import UserMenu from './UserMenu';
-import navItems, { NAV_GROUPS } from './navItems';
+import { NAV_GROUPS, groupTabs, itemsForRole, sidebarEntries, sidebarPages } from './navItems';
 import BrandLockup from '../ui/BrandLockup';
 import { palette } from '../ui/themeVars';
-import { activeNavPath, backTarget, buildTrail, rememberSearch, withRememberedSearch } from './trail';
+import { PageTabsContext } from '../ui/pageTabsContext';
+import { activeNavPath, buildTrail, rememberSearch, withRememberedSearch } from './trail';
 
 const DRAWER_WIDTH = 256;
 const HOME = { label: 'Home', path: '/', icon: HomeOutlinedIcon };
 
 // The frame around every logged-in page: the ink sidebar (Wovn lockup, grouped links built from navItems.js and the
-// area files), the top bar (page search, notifications, light/dark, account), and a breadcrumb with an on-screen Back
-// button for pages that are not themselves in the sidebar. Then the page.
+// area files, one link per tab group), the top bar (page search, notifications, light/dark, account), and a breadcrumb
+// for pages that are not themselves in the sidebar (the breadcrumb is the way back; there is no separate Back button).
+// Then the page, with its tab group's tab strip when it is one of the tabs.
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // Only the links this role may see.
-  const visibleItems = useMemo(
-    () => navItems.filter((item) => !item.roles || item.roles.includes(user.role)),
-    [user.role],
-  );
+  // Every page this role may open (for the page search), and the ones that are sidebar pages (links and tabs).
+  const visibleItems = useMemo(() => itemsForRole(user.role), [user.role]);
+  const pageItems = useMemo(() => sidebarPages(visibleItems), [visibleItems]);
+  const entries = useMemo(() => sidebarEntries(visibleItems), [visibleItems]);
   const sections = useMemo(
     () =>
       NAV_GROUPS.map((group) => ({
         group,
-        items: visibleItems.filter((item) => item.group === group),
+        items: entries.filter((entry) => entry.group === group),
       })).filter((section) => section.items.length > 0),
-    [visibleItems],
+    [entries],
   );
-  const ungrouped = visibleItems.filter((item) => !NAV_GROUPS.includes(item.group));
+  // `top` links sit right under Home (Search by ID); other links without a known section go last.
+  const topLinks = entries.filter((entry) => entry.top);
+  const ungrouped = entries.filter((entry) => !entry.top && !NAV_GROUPS.includes(entry.group));
 
   // A page opened from another page may bring that page's trail in the navigation state (`trail`, `label`).
   const trail = useMemo(
-    () => buildTrail(location.pathname, visibleItems, location.state?.trail, location.state?.label),
-    [location.pathname, location.state, visibleItems],
+    () => buildTrail(location.pathname, pageItems, location.state?.trail, location.state?.label),
+    [location.pathname, location.state, pageItems],
   );
-  const back = backTarget(trail);
-  // Remember each page's query string, so Back and the breadcrumb return to a list with its search and filters.
+  // Remember each page's query string, so the breadcrumb and the tabs return to a list with its search and filters.
   useEffect(() => {
     rememberSearch(location.pathname, location.search);
   }, [location.pathname, location.search]);
-  // Exactly one sidebar link is active: the page itself, or the sidebar page it was opened from.
+  // Exactly one sidebar link is active: the page itself, a tab of its group, or the sidebar page it was opened from.
   const activePath = useMemo(
-    () =>
-      activeNavPath(location.pathname, visibleItems) ?? (location.pathname === '/' ? '/' : null),
-    [location.pathname, visibleItems],
+    () => activeNavPath(location.pathname, pageItems) ?? (location.pathname === '/' ? '/' : null),
+    [location.pathname, pageItems],
   );
+  const activeEntry = entries.find((entry) => entry.members.includes(activePath));
+  // The tab strip shows on the tab pages themselves (not on a details page opened from one).
+  const pageTabs = useMemo(() => {
+    const current = pageItems.find((item) => item.path === location.pathname.replace(/\/+$/, ''));
+    if (!current?.tabGroup) return null;
+    const tabs = groupTabs(current.tabGroup, visibleItems);
+    if (tabs.length < 2) return null;
+    return { value: current.path, tabs: tabs.map((tab) => ({ ...tab, to: withRememberedSearch(tab.path) })) };
+    // location.search is listed so a remembered query string is picked up after a filter change.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageItems, visibleItems, location.pathname, location.search]);
 
   // Ctrl+K / Cmd+K opens the page search.
   useEffect(() => {
@@ -115,14 +123,14 @@ export default function AppLayout() {
 
   const renderLink = (item) => {
     const Icon = item.icon;
-    const active = item.path === activePath;
+    const active = item === HOME ? activePath === '/' : item === activeEntry;
     return (
       <ListItemButton
         key={item.path}
-        component={NavLink}
-        to={item.path}
-        end
-        className={() => (active ? 'active' : '')}
+        component={RouterLink}
+        to={item === HOME ? item.path : withRememberedSearch(item.path)}
+        className={active ? 'active' : undefined}
+        aria-current={active ? 'page' : undefined}
         onClick={closeNavigation}
         sx={linkSx}
       >
@@ -162,17 +170,26 @@ export default function AppLayout() {
       </Box>
       <List disablePadding>
         {renderLink(HOME)}
+        {topLinks.map((item) => renderLink(item))}
         {sections.map(({ group, items }) => (
-          <Box key={group} sx={{ mt: 2 }}>
+          <Box key={group} sx={{ mt: 2.5 }}>
             <Typography
-              variant="overline"
-              sx={{
-                px: 3.5,
+              component="h2"
+              sx={(t) => ({
+                mx: 3,
+                mb: 0.75,
+                pt: 1.5,
+                px: 0.5,
                 display: 'block',
-                fontSize: 10.5,
-                color: (t) => palette(t).sidebar?.muted,
-                opacity: 0.85,
-              }}
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                lineHeight: 1.4,
+                color: palette(t).sidebar?.contrastText,
+                opacity: 0.72,
+                borderTop: `1.5px dashed ${palette(t).sidebar?.active}`,
+              })}
             >
               {group}
             </Typography>
@@ -269,33 +286,16 @@ export default function AppLayout() {
               </Box>
             </Button>
             <Box sx={{ flexGrow: 1 }} />
-            <Tooltip title="Notifications">
-              <Box>
-                <NotificationBell />
-              </Box>
-            </Tooltip>
+            {/* The bell's tooltip lives in NotificationBell, so it hides while the panel is open. */}
+            <NotificationBell />
             <ColorModeToggle />
             <UserMenu user={user} onLogout={logout} />
           </Toolbar>
         </AppBar>
 
-        <Box component="main" sx={{ px: { xs: 2, sm: 3, lg: 4 }, pt: { xs: 2.5, md: 3.5 }, pb: 6 }}>
-          {back && (
-            <Stack
-              direction="row"
-              spacing={1.5}
-              sx={{ alignItems: 'center', mb: 2.5, mx: 'auto', maxWidth: 1500 }}
-            >
-              <Button
-                size="small"
-                variant="outlined"
-                color="inherit"
-                startIcon={<ArrowBackIcon />}
-                onClick={() => navigate(withRememberedSearch(back.to))}
-                sx={{ flexShrink: 0 }}
-              >
-                Back
-              </Button>
+        <Box component="main" sx={{ px: { xs: 2, sm: 3, lg: 4 }, pt: { xs: 2.5, md: 3.5 }, pb: 4 }}>
+          {trail.length > 1 && (
+            <Box sx={{ mb: 2.5, mx: 'auto', maxWidth: 1500 }}>
               <Breadcrumbs
                 aria-label="Breadcrumb"
                 separator={<NavigateNextIcon fontSize="small" />}
@@ -324,9 +324,11 @@ export default function AppLayout() {
                   ),
                 )}
               </Breadcrumbs>
-            </Stack>
+            </Box>
           )}
-          <Outlet />
+          <PageTabsContext.Provider value={pageTabs}>
+            <Outlet />
+          </PageTabsContext.Provider>
         </Box>
       </Box>
 

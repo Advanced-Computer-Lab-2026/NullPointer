@@ -95,7 +95,8 @@ export default function ReceiptPage() {
   const [downloading, setDownloading] = useState(false);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (doc === undefined || (loading && String(doc?.id) !== recordId)) return <LoadingState />;
+  if (doc === undefined || (loading && String(doc?.id) !== recordId))
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
 
   // No document for this record: retrying cannot help, so offer the way back instead.
   if (doc === null) {

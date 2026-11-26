@@ -13,6 +13,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
@@ -27,7 +28,9 @@ export default function MyExitExamRequestsPage() {
     setState((s) => ({ ...s, loading: true, error: '' }));
     listMyExitExamRequests({ status: values.status, page })
       .then(({ items, meta }) => setState({ items, meta, loading: false, error: '' }))
-      .catch((err) => setState({ items: [], meta: null, loading: false, error: getErrorMessage(err) }));
+      .catch((err) =>
+        setState({ items: [], meta: null, loading: false, error: getErrorMessage(err) }),
+      );
   }, [values.status, page]);
 
   useEffect(() => {
@@ -44,13 +47,21 @@ export default function MyExitExamRequestsPage() {
       key: 'response',
       header: 'Coordinator response',
       render: (row) =>
-        row.decision ? row.decision.note || 'No comment was left.' : 'Waiting for the Coordinator’s decision.',
+        row.decision
+          ? row.decision.note || 'No comment was left.'
+          : 'Waiting for the Coordinator’s decision.',
     },
   ];
 
   return (
     <PageContainer>
       <PageHeader
+        count={recordCount({
+          loading: state.loading,
+          meta: state.meta,
+          rows: state.items,
+          noun: 'request',
+        })}
         title="My exit-exam requests"
         description="See whether your advisor's exit-exam request was approved or rejected, and what the Coordinator said."
       />
@@ -70,6 +81,7 @@ export default function MyExitExamRequestsPage() {
             onReset={reset}
           />
           <DataTable
+            fill
             columns={columns}
             rows={state.items}
             loading={state.loading}

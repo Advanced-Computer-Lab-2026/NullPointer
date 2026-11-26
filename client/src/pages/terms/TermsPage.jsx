@@ -1,8 +1,8 @@
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
-import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { createTerm, getTerms, updateTerm } from '../../api/terms';
 import TermStandingsSection from './TermStandingsSection';
 import { getErrorMessage } from '../../api/http';
@@ -21,8 +21,10 @@ import {
 import {
   DataTable,
   DetailsList,
+  ErrorState,
   FormActions,
   InlineAlert,
+  LoadingState,
   PageContainer,
   PageHeader,
   SectionCard,
@@ -32,12 +34,29 @@ import {
 const labelTerm = (term) => `${term.academicYear} — ${term.season}`;
 const formatDateTime = (value) => (value ? `${toTermDate(value)} · ${toTermTime(value)}` : '-');
 
+// UI revamp: each view has its own address, so the layout's breadcrumb is the way back (no own Back buttons):
+//   /terms              the list
+//   /terms/new          create a term                 (breadcrumb: Academic terms › New)
+//   /terms/:id          one term's details            (breadcrumb: Academic terms › Details)
+//   /terms/:id/edit     edit that term                (breadcrumb: Academic terms › Edit)
+function useTermsRoute() {
+  const { pathname } = useLocation();
+  const path = pathname.replace(/\/+$/, '');
+  if (path === '/terms/new') return { view: 'form', id: null };
+  const match = /^\/terms\/([^/]+)(\/edit)?$/.exec(path);
+  if (!match) return { view: 'list', id: null };
+  return { view: match[2] ? 'form' : 'details', id: match[1] };
+}
+
 export default function TermsPage() {
   const notify = useNotify();
+  const navigate = useNavigate();
+  const { view, id: routeId } = useTermsRoute();
   const [terms, setTerms] = useState([]);
   const [listState, setListState] = useState({ loading: true, error: '' });
-  const [view, setView] = useState('list');
-  const [selected, setSelected] = useState(null);
+  const selected = routeId ? (terms.find((term) => term._id === routeId) ?? null) : null;
+  // Which term the form was last filled for ('new' or an id); the form is filled again when that changes.
+  const [formFor, setFormFor] = useState(null);
   const [values, setValues] = useState(emptyTermValues);
   const [times, setTimes] = useState(emptyTermTimes);
   const [errors, setErrors] = useState({});
@@ -57,8 +76,8 @@ export default function TermsPage() {
     load();
   }, [load]);
 
-  function openForm(term = null) {
-    setSelected(term);
+  // Fills the form for a term (or empty for a new one). Called while rendering when the address changes to a form.
+  function fillForm(term = null) {
     setValues(
       term
         ? {
@@ -77,13 +96,17 @@ export default function TermsPage() {
     );
     setErrors({});
     setFormError('');
-    setView('form');
   }
 
-  function openDetails(term) {
-    setSelected(term);
-    setView('details');
+  const formKey = view === 'form' ? (routeId ?? 'new') : null;
+  if (formKey && formKey !== formFor && (formKey === 'new' || selected)) {
+    setFormFor(formKey);
+    fillForm(selected);
   }
+
+  const openForm = (term = null) => navigate(term ? `/terms/${term._id}/edit` : '/terms/new');
+  const openDetails = (term) => navigate(`/terms/${term._id}`);
+  const leaveForm = () => navigate(routeId ? `/terms/${routeId}` : '/terms');
 
   function changeValue(name, value) {
     setValues((current) => ({ ...current, [name]: value }));
@@ -113,8 +136,8 @@ export default function TermsPage() {
     try {
       const saved = selected ? await updateTerm(selected._id, payload) : await createTerm(payload);
       setTerms((current) => [saved, ...current.filter((term) => term._id !== saved._id)]);
-      setSelected(saved);
-      setView('details');
+      setFormFor(null);
+      navigate(`/terms/${saved._id}`);
       notify.success(selected ? 'Academic term updated' : 'Academic term created');
     } catch (error) {
       const fieldErrors = getFieldErrors(error);
@@ -165,6 +188,40 @@ export default function TermsPage() {
     },
   ];
 
+  // A details or edit address opened directly waits for the list, then says so when the term does not exist.
+  if (view !== 'list' && routeId && !selected) {
+    return (
+      <PageContainer>
+        {listState.loading ? (
+          <LoadingState
+            header={{ actions: 1 }}
+            sections={
+              view === 'details'
+                ? [
+                    { kind: 'details', rows: 2 },
+                    { kind: 'details', rows: 1 },
+                    { kind: 'text', rows: 2 },
+                  ]
+                : [
+                    { kind: 'form', fields: 2 },
+                    { kind: 'form', fields: 8 },
+                  ]
+            }
+          />
+        ) : (
+          <ErrorState
+            title="Term not found"
+            message={
+              listState.error ||
+              'This academic term does not exist. Open Academic terms to pick another one.'
+            }
+            onRetry={listState.error ? load : undefined}
+          />
+        )}
+      </PageContainer>
+    );
+  }
+
   if (view === 'details' && selected) {
     return (
       <PageContainer maxWidth="lg">
@@ -172,18 +229,13 @@ export default function TermsPage() {
           title={labelTerm(selected)}
           description="Review this term's calendar and deadline settings."
           actions={
-            <>
-              <Button startIcon={<ArrowBackOutlinedIcon />} onClick={() => setView('list')}>
-                All terms
-              </Button>
-              <Button
-                variant="contained"
-                startIcon={<EditOutlinedIcon />}
-                onClick={() => openForm(selected)}
-              >
-                Edit term
-              </Button>
-            </>
+            <Button
+              variant="contained"
+              startIcon={<EditOutlinedIcon />}
+              onClick={() => openForm(selected)}
+            >
+              Edit term
+            </Button>
           }
         />
         <SectionCard title="Term calendar">
@@ -221,14 +273,6 @@ export default function TermsPage() {
         <PageHeader
           title={selected ? `Edit ${labelTerm(selected)}` : 'Create academic term'}
           description="Choose each date and time from the picker. Times are saved to the minute, without seconds or timezone controls."
-          actions={
-            <Button
-              startIcon={<ArrowBackOutlinedIcon />}
-              onClick={() => setView(selected ? 'details' : 'list')}
-            >
-              Cancel
-            </Button>
-          }
         />
         <form onSubmit={submit} noValidate>
           <Stack spacing={4}>
@@ -306,7 +350,7 @@ export default function TermsPage() {
               </Stack>
             </SectionCard>
             <FormActions
-              onCancel={() => setView(selected ? 'details' : 'list')}
+              onCancel={leaveForm}
               submitLabel={selected ? 'Save changes' : 'Create term'}
               loading={saving}
             />

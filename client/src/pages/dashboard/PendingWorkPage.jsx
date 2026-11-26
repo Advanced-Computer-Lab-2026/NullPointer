@@ -2,7 +2,13 @@ import { useNavigate } from 'react-router-dom';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import { listPendingWorkStudents } from '../../api/dashboard';
-import { BLOCKING_STEPS, BLOCKING_STEP_NONE, ROLES, ROLE_LABELS, WORKFLOW_STATUSES } from '../../utils/constants';
+import {
+  BLOCKING_STEPS,
+  BLOCKING_STEP_NONE,
+  ROLES,
+  ROLE_LABELS,
+  WORKFLOW_STATUSES,
+} from '../../utils/constants';
 import {
   DataTable,
   EmptyState,
@@ -19,14 +25,21 @@ import PendingWorkStats from './PendingWorkStats';
 import useLoad from './useLoad';
 import usePendingWorkSummary from './usePendingWorkSummary';
 
-const EMPTY_FILTERS = { studentType: '', workflowStatus: '', blockingStep: '', requestType: '', advisor: '' };
+const EMPTY_FILTERS = {
+  studentType: '',
+  workflowStatus: '',
+  blockingStep: '',
+  requestType: '',
+  advisor: '',
+};
 const NO_ADVISOR = 'none';
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 const advisorKey = (advisorId) => advisorId ?? NO_ADVISOR;
 
 // A block per student type: its counts, then each workflow status as a chip with its count.
 function StudentTypeBlocks({ groups }) {
-  if (!groups?.length) return <EmptyState title="No students yet" description="Student counts by type appear here." />;
+  if (!groups?.length)
+    return <EmptyState title="No students yet" description="Student counts by type appear here." />;
   return (
     <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' } }}>
       {groups.map((group) => (
@@ -35,7 +48,8 @@ function StudentTypeBlocks({ groups }) {
             {group.label}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {group.students} students, {group.blocked} blocked, {group.awaitingAction} awaiting action
+            {group.students} students, {group.blocked} blocked, {group.awaitingAction} awaiting
+            action
           </Typography>
           {group.statuses?.length ? (
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1.5 }}>
@@ -94,8 +108,10 @@ export default function PendingWorkPage() {
   const advisors = data?.byAdvisor ?? [];
   const requestTypeLabel = Object.fromEntries(requestTypes.map((r) => [r.key, r.label]));
 
-  const summaryView = (render) => {
-    if (summary.loading) return <LoadingState variant="list" rows={3} />;
+  // `shape`: the skeleton of that section while the summary loads (stat tiles, blocks of chips, or a table).
+  const summaryView = (render, shape = { kind: 'table', rows: 4, columns: 3 }) => {
+    if (summary.loading)
+      return <LoadingState variant="sections" sections={[{ ...shape, title: false }]} />;
     if (summary.error) return <ErrorState message={summary.error} onRetry={summary.reload} />;
     return render();
   };
@@ -138,7 +154,11 @@ export default function PendingWorkPage() {
       ),
     },
     { key: 'fullName', header: 'Name' },
-    { key: 'studentType', header: 'Type', render: (row) => ROLE_LABELS[row.studentType] ?? row.studentType ?? '-' },
+    {
+      key: 'studentType',
+      header: 'Type',
+      render: (row) => ROLE_LABELS[row.studentType] ?? row.studentType ?? '-',
+    },
     {
       key: 'workflowStatus',
       header: 'Workflow status',
@@ -147,15 +167,21 @@ export default function PendingWorkPage() {
     {
       key: 'blockingStep',
       header: 'Blocking step',
-      render: (row) => (row.blockingStep && row.blockingStep !== BLOCKING_STEP_NONE ? row.blockingStep : '-'),
+      render: (row) =>
+        row.blockingStep && row.blockingStep !== BLOCKING_STEP_NONE ? row.blockingStep : '-',
     },
     {
       key: 'advisor',
       header: 'Advisor',
       // normal students have no advisor, so only advising students show "Unassigned"
-      render: (row) => row.advisor?.name ?? (row.studentType === ROLES.ADVISING_STUDENT ? 'Unassigned' : '-'),
+      render: (row) =>
+        row.advisor?.name ?? (row.studentType === ROLES.ADVISING_STUDENT ? 'Unassigned' : '-'),
     },
-    { key: 'requests', header: 'Awaiting requests', render: (row) => <AwaitingRequests requests={row.requests} /> },
+    {
+      key: 'requests',
+      header: 'Awaiting requests',
+      render: (row) => <AwaitingRequests requests={row.requests} />,
+    },
   ];
 
   const filters = [
@@ -192,14 +218,24 @@ export default function PendingWorkPage() {
       label: 'Advisor',
       value: values.advisor,
       onChange: (v) => setValue('advisor', v),
-      options: advisors.map((a) => ({ value: advisorKey(a.advisorId), label: a.advisorId ? a.name : 'Unassigned' })),
+      options: advisors.map((a) => ({
+        value: advisorKey(a.advisorId),
+        label: a.advisorId ? a.name : 'Unassigned',
+      })),
     },
   ];
   // keep a value from the URL selectable before the summary (and its options) has loaded
   for (const filter of filters) {
-    if (filter.value && !filter.options.some((o) => (typeof o === 'string' ? o : o.value) === filter.value)) {
+    if (
+      filter.value &&
+      !filter.options.some((o) => (typeof o === 'string' ? o : o.value) === filter.value)
+    ) {
       const label =
-        filter.name === 'requestType' ? (requestTypeLabel[filter.value] ?? filter.value) : filter.value === NO_ADVISOR ? 'Unassigned' : filter.value;
+        filter.name === 'requestType'
+          ? (requestTypeLabel[filter.value] ?? filter.value)
+          : filter.value === NO_ADVISOR
+            ? 'Unassigned'
+            : filter.value;
       filter.options = [...filter.options, { value: filter.value, label }];
     }
   }
@@ -210,11 +246,30 @@ export default function PendingWorkPage() {
         title="Pending work"
         description="Where students are blocked and which requests are waiting, by type and by advisor."
       />
-      <SectionCard title="Overview">{summaryView(() => <PendingWorkStats totals={data?.totals} />)}</SectionCard>
-      <SectionCard title="By student type" description="Each workflow status with the number of students in it.">
-        {summaryView(() => <StudentTypeBlocks groups={studentTypes} />)}
+      <SectionCard title="Overview">
+        {summaryView(
+          () => (
+            <PendingWorkStats totals={data?.totals} />
+          ),
+          { kind: 'stats', count: 4 },
+        )}
       </SectionCard>
-      <SectionCard title="By request type" description="Select a row to list the students waiting on it." flush>
+      <SectionCard
+        title="By student type"
+        description="Each workflow status with the number of students in it."
+      >
+        {summaryView(
+          () => (
+            <StudentTypeBlocks groups={studentTypes} />
+          ),
+          { kind: 'details', rows: 2 },
+        )}
+      </SectionCard>
+      <SectionCard
+        title="By request type"
+        description="Select a row to list the students waiting on it."
+        flush
+      >
         {summaryView(() => (
           <DataTable
             dense
@@ -227,7 +282,11 @@ export default function PendingWorkPage() {
           />
         ))}
       </SectionCard>
-      <SectionCard title="By advisor" description="Select a row to list that advisor's students." flush>
+      <SectionCard
+        title="By advisor"
+        description="Select a row to list that advisor's students."
+        flush
+      >
         {summaryView(() => (
           <DataTable
             dense

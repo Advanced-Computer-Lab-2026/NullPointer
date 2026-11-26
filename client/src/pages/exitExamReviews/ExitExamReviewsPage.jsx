@@ -11,6 +11,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import ExitExamReviewDialog from './ExitExamReviewDialog';
 
@@ -82,6 +83,12 @@ export default function ExitExamReviewsPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading: list.loading,
+          meta: list.data?.meta,
+          rows: list.data?.items,
+          noun: 'request',
+        })}
         title="Exit exam requests"
         description="Requests from advisors to cover a failed course with an exit exam. Approve or reject each one with a note."
       />
@@ -100,6 +107,7 @@ export default function ExitExamReviewsPage() {
           onReset={reset}
         />
         <DataTable
+          fill
           columns={columns}
           rows={list.loading ? [] : (list.data?.items ?? [])}
           loading={list.loading}

@@ -392,7 +392,7 @@ export default function OfferingDetails({
         }
         meta={<StatusChip status={offering.isPublished ? 'published' : 'unpublished'} />}
         actions={
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             {onUpdateOffering && (
               <Button variant="outlined" onClick={() => setEditing({ kind: 'offering' })}>
                 Edit offering
@@ -423,7 +423,7 @@ export default function OfferingDetails({
       />
 
       <SectionCard
-        title="1. Offering"
+        title="Offering"
         description="Who teaches it, who may take it, and the catalogue course."
       >
         <Stack spacing={2}>
@@ -460,7 +460,7 @@ export default function OfferingDetails({
         </Stack>
       </SectionCard>
 
-      <SectionCard title="2. Term dates" description="The academic term this offering belongs to.">
+      <SectionCard title="Term dates" description="The academic term this offering belongs to.">
         <DetailsList
           items={[
             { label: 'Term start', value: formatDate(term?.termStart) },
@@ -474,7 +474,7 @@ export default function OfferingDetails({
       </SectionCard>
 
       <SectionCard
-        title="3. Lecture, tutorial and lab groups"
+        title="Lecture, tutorial and lab groups"
         description="Remaining capacity is calculated by the system."
         actions={
           onAddSlot && (

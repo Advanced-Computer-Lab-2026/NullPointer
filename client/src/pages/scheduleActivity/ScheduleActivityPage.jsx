@@ -12,13 +12,19 @@ import {
   InlineAlert,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useNotify,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import useLoad from '../dashboard/useLoad';
-import { ACTION_OPTIONS, EXPORT_ROW_LIMIT, buildFilterParams, isRangeInvalid, saveBlob } from './scheduleActivityOptions';
+import {
+  ACTION_OPTIONS,
+  EXPORT_ROW_LIMIT,
+  buildFilterParams,
+  isRangeInvalid,
+  saveBlob,
+} from './scheduleActivityOptions';
 
 const EMPTY_FILTERS = { q: '', student: '', action: '', from: '', to: '' };
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
@@ -67,7 +73,11 @@ const columns = [
       </Box>
     ),
   },
-  { key: 'staffRole', header: 'Role', render: (row) => ROLE_LABELS[row.staffRole] ?? row.staffRole ?? '-' },
+  {
+    key: 'staffRole',
+    header: 'Role',
+    render: (row) => ROLE_LABELS[row.staffRole] ?? row.staffRole ?? '-',
+  },
   { key: 'reason', header: 'Reason', render: (row) => row.reason?.trim() || '-' },
 ];
 
@@ -93,9 +103,13 @@ export default function ScheduleActivityPage() {
   const filterParams = buildFilterParams(values);
   const params = { ...filterParams, page };
   // REQ-124: a range that ends before it starts is shown under "To" and never sent to the server
-  const { data, loading, error, reload } = useLoad(() => listScheduleActivity(params), JSON.stringify(params), {
-    skip: rangeInvalid,
-  });
+  const { data, loading, error, reload } = useLoad(
+    () => listScheduleActivity(params),
+    JSON.stringify(params),
+    {
+      skip: rangeInvalid,
+    },
+  );
 
   const handleExport = async () => {
     setExporting(true);
@@ -104,7 +118,9 @@ export default function ScheduleActivityPage() {
       saveBlob(blob, fileName);
       const total = data?.meta?.total ?? 0;
       if (total > EXPORT_ROW_LIMIT) {
-        notify.warning(`Exported the newest ${EXPORT_ROW_LIMIT.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries. Narrow the filters to export the rest.`);
+        notify.warning(
+          `Exported the newest ${EXPORT_ROW_LIMIT.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries. Narrow the filters to export the rest.`,
+        );
       } else {
         notify.success('Schedule activity exported');
       }
@@ -114,7 +130,8 @@ export default function ScheduleActivityPage() {
       setExporting(false);
     }
   };
-  const nothingToExport = !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
+  const nothingToExport =
+    !rangeInvalid && !loading && !error && (data?.meta?.total ?? data?.items?.length ?? 0) === 0;
   const exportButton = (
     <Button
       variant="contained"
@@ -154,6 +171,12 @@ export default function ScheduleActivityPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading,
+          meta: data?.meta,
+          rows: data?.items,
+          noun: 'change',
+        })}
         title="Schedule activity"
         description="Every time an advising schedule was processed or reopened, recorded automatically."
         actions={
@@ -166,67 +189,67 @@ export default function ScheduleActivityPage() {
           )
         }
       />
-      <SectionCard title="History" description="Newest first. Filter by action or date range.">
-        <Stack spacing={2}>
-          {values.student && (
-            <InlineAlert
-              severity="info"
-              action={
-                <Button color="inherit" size="small" onClick={() => setValue('student', '')}>
-                  Show all students
-                </Button>
-              }
-            >
-              {student
-                ? `Showing the history of ${student.fullName} (${student.studentId})`
-                : 'Showing the history of one student'}
-            </InlineAlert>
-          )}
-          <FilterBar
-            search={{
-              value: values.q,
-              onChange: (v) => setValue('q', v),
-              placeholder: 'Search by student ID, staff name or email',
-            }}
-            filters={[
-              {
-                name: 'action',
-                label: 'Action',
-                value: values.action,
-                onChange: (v) => setValue('action', v),
-                options: ACTION_OPTIONS,
-              },
-            ]}
-            showReset={hasFilters}
-            onReset={reset}
-            actions={dateFields}
-          />
-          <DataTable
-            columns={columns}
-            rows={data?.items ?? []}
-            loading={loading}
-            error={error}
-            onRetry={reload}
-            meta={data?.meta}
-            onPageChange={setPage}
-            emptyTitle={hasFilters ? 'No activity matches these filters' : 'No schedule activity yet'}
-            emptyDescription={
-              hasFilters
-                ? rangeInvalid
-                  ? 'The To date is before the From date. Change one of them to see activity.'
-                  : 'Try another search, action or date range, or clear the filters.'
-                : 'Entries appear here when an advisor processes or reopens an advising schedule.'
+      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      <Stack spacing={2}>
+        {values.student && (
+          <InlineAlert
+            severity="info"
+            action={
+              <Button color="inherit" size="small" onClick={() => setValue('student', '')}>
+                Show all students
+              </Button>
             }
-            emptyAction={
-              hasFilters ? (
-                <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={reset}>
-                  Clear filters
-                </Button>
-              ) : undefined
-            }
-          />
-        </Stack>
-      </SectionCard>
+          >
+            {student
+              ? `Showing the history of ${student.fullName} (${student.studentId})`
+              : 'Showing the history of one student'}
+          </InlineAlert>
+        )}
+        <FilterBar
+          search={{
+            value: values.q,
+            onChange: (v) => setValue('q', v),
+            placeholder: 'Search by student ID, staff name or email',
+          }}
+          filters={[
+            {
+              name: 'action',
+              label: 'Action',
+              value: values.action,
+              onChange: (v) => setValue('action', v),
+              options: ACTION_OPTIONS,
+            },
+          ]}
+          showReset={hasFilters}
+          onReset={reset}
+          actions={dateFields}
+        />
+        <DataTable
+          fill
+          columns={columns}
+          rows={data?.items ?? []}
+          loading={loading}
+          error={error}
+          onRetry={reload}
+          meta={data?.meta}
+          onPageChange={setPage}
+          emptyTitle={hasFilters ? 'No activity matches these filters' : 'No schedule activity yet'}
+          emptyDescription={
+            hasFilters
+              ? rangeInvalid
+                ? 'The To date is before the From date. Change one of them to see activity.'
+                : 'Try another search, action or date range, or clear the filters.'
+              : 'Entries appear here when an advisor processes or reopens an advising schedule.'
+          }
+          emptyAction={
+            hasFilters ? (
+              <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={reset}>
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        />
+      </Stack>
     </PageContainer>
   );
 }

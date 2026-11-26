@@ -14,7 +14,6 @@ import {
   LoadingState,
   PageContainer,
   PageHeader,
-  SectionCard,
   StatusChip,
   useUrlListState,
 } from '../../ui';
@@ -140,7 +139,15 @@ export default function ScheduleTemplatesPage() {
         }
       />
 
-      {termsLoading && <LoadingState variant="page" />}
+      {termsLoading && (
+        <LoadingState
+          variant="sections"
+          sections={[
+            { kind: 'form', fields: 1, columns: 1, title: false },
+            { kind: 'table', title: false },
+          ]}
+        />
+      )}
 
       {!termsLoading && termsResult.error && (
         <ErrorState
@@ -157,42 +164,38 @@ export default function ScheduleTemplatesPage() {
         />
       )}
 
+      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
       {term && (
-        <SectionCard
-          title="Templates"
-          description="Select a template to edit it. A template already assigned to students can only be viewed."
-        >
-          <Stack spacing={2}>
-            <TextField
-              select
-              label="Term"
-              value={term}
-              onChange={(e) => setValue('term', e.target.value)}
-              sx={{ minWidth: 220, maxWidth: '100%', alignSelf: 'flex-start' }}
-            >
-              {terms.map((t) => (
-                <MenuItem key={t._id} value={t._id}>
-                  {termLabel(t)}
-                </MenuItem>
-              ))}
-            </TextField>
-            <DataTable
-              columns={columns}
-              rows={templates}
-              loading={listLoading}
-              error={listLoading ? '' : listResult.error}
-              onRetry={() => setListVersion((v) => v + 1)}
-              onRowClick={(t) => navigate(`/schedule-templates/${t._id}/edit`)}
-              emptyTitle="No templates for this term yet"
-              emptyDescription="Create a template for each group so its students can be given a schedule."
-              emptyAction={
-                <Button variant="outlined" component={RouterLink} to={newTemplatePath(term)}>
-                  Create template
-                </Button>
-              }
-            />
-          </Stack>
-        </SectionCard>
+        <Stack spacing={2}>
+          <TextField
+            select
+            label="Term"
+            value={term}
+            onChange={(e) => setValue('term', e.target.value)}
+            sx={{ minWidth: 220, maxWidth: '100%', alignSelf: 'flex-start' }}
+          >
+            {terms.map((t) => (
+              <MenuItem key={t._id} value={t._id}>
+                {termLabel(t)}
+              </MenuItem>
+            ))}
+          </TextField>
+          <DataTable
+            columns={columns}
+            rows={templates}
+            loading={listLoading}
+            error={listLoading ? '' : listResult.error}
+            onRetry={() => setListVersion((v) => v + 1)}
+            onRowClick={(t) => navigate(`/schedule-templates/${t._id}/edit`)}
+            emptyTitle="No templates for this term yet"
+            emptyDescription="Create a template for each group so its students can be given a schedule."
+            emptyAction={
+              <Button variant="outlined" component={RouterLink} to={newTemplatePath(term)}>
+                Create template
+              </Button>
+            }
+          />
+        </Stack>
       )}
     </PageContainer>
   );

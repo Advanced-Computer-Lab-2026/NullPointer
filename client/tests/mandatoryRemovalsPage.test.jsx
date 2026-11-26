@@ -226,8 +226,8 @@ describe('the page in the app', () => {
       ['/mandatory-removals', ['coordinator']],
       ['/mandatory-removals/:id', ['coordinator']],
     ]);
-    expect(navItems.map((nav) => [nav.path, nav.roles, nav.group])).toEqual([
-      ['/mandatory-removals', ['coordinator'], 'Scheduling'],
+    expect(navItems.map((nav) => [nav.path, nav.roles, nav.group, nav.tabGroup])).toEqual([
+      ['/mandatory-removals', ['coordinator'], 'Requests', 'requests'],
     ]);
     // the menu item and the page title use the same name
     expect(navItems[0].label).toBe('Mandatory course removals');

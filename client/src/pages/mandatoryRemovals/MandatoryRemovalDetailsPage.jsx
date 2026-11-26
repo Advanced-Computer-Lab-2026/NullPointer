@@ -46,7 +46,9 @@ const historyColumns = [
     key: 'by',
     header: 'By',
     render: (step) =>
-      step.by ? `${step.by.fullName}${ROLE_LABELS[step.by.role] ? ` (${ROLE_LABELS[step.by.role]})` : ''}` : '-',
+      step.by
+        ? `${step.by.fullName}${ROLE_LABELS[step.by.role] ? ` (${ROLE_LABELS[step.by.role]})` : ''}`
+        : '-',
   },
   { key: 'note', header: 'Note', render: (step) => step.note || '-' },
 ];
@@ -80,7 +82,8 @@ export default function MandatoryRemovalDetailsPage() {
   const answered = result.key === key;
   if (answered && result.error) return <ErrorState message={result.error} onRetry={reload} />;
   const request = result.data;
-  if (!request || request.id !== id) return <LoadingState />;
+  if (!request || request.id !== id)
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
 
   const { checks } = request;
   const decided = !request.canDecide;
@@ -93,10 +96,19 @@ export default function MandatoryRemovalDetailsPage() {
         actions={
           request.canDecide && (
             <>
-              <Button color="error" variant="outlined" startIcon={<CloseIcon />} onClick={() => setDeciding('rejected')}>
+              <Button
+                color="error"
+                variant="outlined"
+                startIcon={<CloseIcon />}
+                onClick={() => setDeciding('rejected')}
+              >
                 Reject
               </Button>
-              <Button variant="contained" startIcon={<CheckIcon />} onClick={() => setDeciding('approved')}>
+              <Button
+                variant="contained"
+                startIcon={<CheckIcon />}
+                onClick={() => setDeciding('approved')}
+              >
                 Approve
               </Button>
             </>
@@ -104,38 +116,39 @@ export default function MandatoryRemovalDetailsPage() {
         }
       />
 
-      <SectionCard title="Progress and history" description="Where the request is and everything that happened to it, oldest first.">
-        <Stack spacing={3}>
-          <WorkflowStepper
-            steps={STEPS}
-            activeStep={decided ? STEPS.length : 1}
-            failed={request.status === 'rejected'}
-          />
-          <DataTable
-            dense
-            columns={historyColumns}
-            rows={request.history.map((step, index) => ({ ...step, id: `${step.action}-${index}` }))}
-            emptyTitle="No history yet"
-          />
-        </Stack>
-      </SectionCard>
-
+      {/* UI revamp: the request and the student's record come first; progress and history move to the end. */}
       <SectionCard title="Request">
         <Stack spacing={2.5}>
           <DetailsList
             columns={2}
             items={[
-              { label: 'Student', value: `${request.student.fullName} (${request.student.studentId})` },
+              {
+                label: 'Student',
+                value: `${request.student.fullName} (${request.student.studentId})`,
+              },
               {
                 label: 'Major and semester',
-                value: [request.student.major, request.student.currentSemester && `semester ${request.student.currentSemester}`]
+                value: [
+                  request.student.major,
+                  request.student.currentSemester && `semester ${request.student.currentSemester}`,
+                ]
                   .filter(Boolean)
                   .join(', '),
               },
-              { label: 'Course', value: request.courseName ? `${request.courseCode} - ${request.courseName}` : request.courseCode },
+              {
+                label: 'Course',
+                value: request.courseName
+                  ? `${request.courseCode} - ${request.courseName}`
+                  : request.courseCode,
+              },
               { label: 'Term', value: request.term?.label },
               { label: 'Reason', value: reasonLabel(request.reason) },
-              { label: 'Requesting advisor', value: request.advisor ? `${request.advisor.fullName} (${request.advisor.email})` : null },
+              {
+                label: 'Requesting advisor',
+                value: request.advisor
+                  ? `${request.advisor.fullName} (${request.advisor.email})`
+                  : null,
+              },
               { label: 'Submitted', value: formatDate(request.createdAt) },
             ]}
           />
@@ -154,7 +167,10 @@ export default function MandatoryRemovalDetailsPage() {
               label: 'Completed hours',
               value: `${checks.completedHours} (a deferral needs more than ${checks.deferralHoursThreshold})`,
             },
-            { label: 'Failed courses', value: `${checks.failedCourses} (a second makeup needs one or two)` },
+            {
+              label: 'Failed courses',
+              value: `${checks.failedCourses} (a second makeup needs one or two)`,
+            },
             { label: `${request.courseCode} in the record`, value: courseInRecord(checks) },
           ]}
         />
@@ -173,6 +189,28 @@ export default function MandatoryRemovalDetailsPage() {
           />
         </SectionCard>
       )}
+
+      <SectionCard
+        title="Progress and history"
+        description="Where the request is and everything that happened to it, oldest first."
+      >
+        <Stack spacing={3}>
+          <WorkflowStepper
+            steps={STEPS}
+            activeStep={decided ? STEPS.length : 1}
+            failed={request.status === 'rejected'}
+          />
+          <DataTable
+            dense
+            columns={historyColumns}
+            rows={request.history.map((step, index) => ({
+              ...step,
+              id: `${step.action}-${index}`,
+            }))}
+            emptyTitle="No history yet"
+          />
+        </Stack>
+      </SectionCard>
 
       <MandatoryRemovalDecisionDialog
         request={request}

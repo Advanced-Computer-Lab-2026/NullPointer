@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Button, Stack, TextField, Typography } from '@mui/material';
+import { Button, Stack, Typography } from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
@@ -15,6 +15,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 
 const STATUS_OPTIONS = [
@@ -37,7 +38,9 @@ export default function GraduationReviewsPage() {
   const [state, setState] = useState({ items: [], meta: null, loading: true, error: '' });
   const [advisors, setAdvisors] = useState([]);
   const latestRequest = useRef(0);
-  const invalidRange = Boolean(values.submittedFrom && values.submittedTo && values.submittedTo < values.submittedFrom);
+  const invalidRange = Boolean(
+    values.submittedFrom && values.submittedTo && values.submittedTo < values.submittedFrom,
+  );
 
   // Only the Coordinator filters by advisor (an advisor sees only their own plans).
   useEffect(() => {
@@ -56,23 +59,40 @@ export default function GraduationReviewsPage() {
     if (values.status) params.status = values.status;
     if (values.advisor) params.advisor = values.advisor;
     // The whole first and last day, in the user's time zone.
-    if (values.submittedFrom) params.submittedFrom = dayjs(values.submittedFrom).startOf('day').toISOString();
-    if (values.submittedTo) params.submittedTo = dayjs(values.submittedTo).endOf('day').toISOString();
+    if (values.submittedFrom)
+      params.submittedFrom = dayjs(values.submittedFrom).startOf('day').toISOString();
+    if (values.submittedTo)
+      params.submittedTo = dayjs(values.submittedTo).endOf('day').toISOString();
     getGraduationReviews(params)
       .then(({ items, meta }) => {
         if (request === latestRequest.current) setState({ items, meta, loading: false, error: '' });
       })
       .catch((err) => {
-        if (request === latestRequest.current) setState((s) => ({ ...s, loading: false, error: getErrorMessage(err) }));
+        if (request === latestRequest.current)
+          setState((s) => ({ ...s, loading: false, error: getErrorMessage(err) }));
       });
-  }, [invalidRange, page, values.q, values.status, values.advisor, values.submittedFrom, values.submittedTo]);
+  }, [
+    invalidRange,
+    page,
+    values.q,
+    values.status,
+    values.advisor,
+    values.submittedFrom,
+    values.submittedTo,
+  ]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const filters = [
-    { name: 'status', label: 'Status', value: values.status, onChange: (v) => setValue('status', v), options: STATUS_OPTIONS },
+    {
+      name: 'status',
+      label: 'Status',
+      value: values.status,
+      onChange: (v) => setValue('status', v),
+      options: STATUS_OPTIONS,
+    },
     ...(advisors.length
       ? [
           {
@@ -87,7 +107,11 @@ export default function GraduationReviewsPage() {
   ];
 
   const columns = [
-    { key: 'student', header: 'Student', render: (row) => row.student?.user?.fullName ?? 'Unknown' },
+    {
+      key: 'student',
+      header: 'Student',
+      render: (row) => row.student?.user?.fullName ?? 'Unknown',
+    },
     { key: 'studentId', header: 'Student ID', render: (row) => row.student?.studentId ?? '—' },
     {
       key: 'advisor',
@@ -106,13 +130,27 @@ export default function GraduationReviewsPage() {
     },
     { key: 'terms', header: 'Terms planned', render: (row) => row.terms?.length ?? 0 },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
-    { key: 'submittedAt', header: 'Submitted', render: (row) => (row.submittedAt ? dayjs(row.submittedAt).format('D MMM YYYY') : '-') },
-    { key: 'updatedAt', header: 'Last updated', render: (row) => dayjs(row.updatedAt).format('D MMM YYYY') },
+    {
+      key: 'submittedAt',
+      header: 'Submitted',
+      render: (row) => (row.submittedAt ? dayjs(row.submittedAt).format('D MMM YYYY') : '-'),
+    },
+    {
+      key: 'updatedAt',
+      header: 'Last updated',
+      render: (row) => dayjs(row.updatedAt).format('D MMM YYYY'),
+    },
   ];
 
   return (
     <PageContainer>
       <PageHeader
+        count={recordCount({
+          loading: state.loading,
+          meta: state.meta,
+          rows: state.items,
+          noun: 'plan',
+        })}
         title="Graduation plans"
         description="Submitted graduation plans and their statuses."
         actions={
@@ -122,7 +160,10 @@ export default function GraduationReviewsPage() {
               onClick={() =>
                 // The plan page asks for the Student ID; its breadcrumb and Back return to this list.
                 navigate('/graduation-plans/new', {
-                  state: { label: 'New graduation plan', trail: [{ label: 'Graduation plans', to: '/graduation-reviews' }] },
+                  state: {
+                    label: 'New graduation plan',
+                    trail: [{ label: 'Graduation plans', to: '/graduation-reviews' }],
+                  },
                 })
               }
             >
@@ -138,39 +179,40 @@ export default function GraduationReviewsPage() {
             search={
               isAdvisor
                 ? undefined
-                : { value: values.q, onChange: (v) => setValue('q', v), placeholder: 'Search by student ID, advisor name or email' }
+                : {
+                    value: values.q,
+                    onChange: (v) => setValue('q', v),
+                    placeholder: 'Search by student ID, advisor name or email',
+                  }
             }
             filters={filters}
             onReset={reset}
             showReset={hasFilters}
+            // UI revamp: the submission dates share a full-width second row, like the other list pages.
+            dateRange={
+              isAdvisor
+                ? undefined
+                : {
+                    from: {
+                      label: 'Submitted from',
+                      value: values.submittedFrom,
+                      onChange: (v) => setValue('submittedFrom', v),
+                    },
+                    to: {
+                      label: 'Submitted to',
+                      value: values.submittedTo,
+                      onChange: (v) => setValue('submittedTo', v),
+                    },
+                  }
+            }
           />
-          {!isAdvisor && (
-            // The theme makes every TextField full width; the cap keeps the two dates on one row, sized like the filters.
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
-              <TextField
-                label="Submitted from"
-                type="date"
-                value={values.submittedFrom}
-                onChange={(event) => setValue('submittedFrom', event.target.value)}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: values.submittedTo || undefined } }}
-                sx={{ minWidth: 170, maxWidth: { md: 220 } }}
-              />
-              <TextField
-                label="Submitted to"
-                type="date"
-                value={values.submittedTo}
-                onChange={(event) => setValue('submittedTo', event.target.value)}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: values.submittedFrom || undefined } }}
-                sx={{ minWidth: 170, maxWidth: { md: 220 } }}
-              />
-            </Stack>
-          )}
           {invalidRange ? (
             <InlineAlert severity="warning">
               The end date is before the start date. Change one of them to see the plans.
             </InlineAlert>
           ) : (
             <DataTable
+              fill
               columns={columns}
               rows={state.items}
               loading={state.loading}

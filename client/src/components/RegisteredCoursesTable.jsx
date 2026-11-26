@@ -8,7 +8,7 @@ const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 
 
 function Components({ types }) {
   return (
-    <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+    <Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
       {types.map((type) => (
         <Stack key={type} direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
           <Box

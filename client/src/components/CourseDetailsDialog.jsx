@@ -118,7 +118,7 @@ export default function CourseDetailsDialog({ offeringId, onClose }) {
           </IconButton>
         </Stack>
         {course && (
-          <Stack direction="row" spacing={4} sx={{ mt: 2, flexWrap: 'wrap', rowGap: 1.5 }}>
+          <Stack direction="row" useFlexGap spacing={4} sx={{ mt: 2, flexWrap: 'wrap', rowGap: 1.5 }}>
             <Fact label="Credit hours" value={course.creditHours} />
             <Fact label="Hours per week" value={course.weeklyHours} />
             <Fact label="Classes per week" value={course.totalSessions} />
