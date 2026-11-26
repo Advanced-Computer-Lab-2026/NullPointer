@@ -57,13 +57,20 @@ export default function ExtraHoursRequestDetailsPage() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [deciding, setDeciding] = useState(null); // 'approved' | 'rejected' while the dialog is open
-  const { data: request, loading, error, reload } = useRemoteData(() => getExtraHoursRequest(id), id);
+  const {
+    data: request,
+    loading,
+    error,
+    reload,
+  } = useRemoteData(() => getExtraHoursRequest(id), id);
 
   const withdraw = async () => {
     setWithdrawing(true);
     try {
       await withdrawExtraHoursRequest(id);
-      notify.success('Request withdrawn. Its hours no longer count, so you can make a new request.');
+      notify.success(
+        'Request withdrawn. Its hours no longer count, so you can make a new request.',
+      );
       setWithdrawOpen(false);
       reload();
     } catch (err) {
@@ -74,7 +81,8 @@ export default function ExtraHoursRequestDetailsPage() {
   };
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!request || (loading && request.id !== id)) return <LoadingState />;
+  if (!request || (loading && request.id !== id))
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
 
   const e = request.eligibility;
   const { activeStep, failed } = progress(request);
@@ -98,16 +106,30 @@ export default function ExtraHoursRequestDetailsPage() {
         meta={<StatusChip status={request.status} />}
         actions={
           request.canWithdraw ? (
-            <Button color="error" variant="outlined" startIcon={<UndoIcon />} onClick={() => setWithdrawOpen(true)}>
+            <Button
+              color="error"
+              variant="outlined"
+              startIcon={<UndoIcon />}
+              onClick={() => setWithdrawOpen(true)}
+            >
               Withdraw request
             </Button>
           ) : (
             request.canDecide && (
               <>
-                <Button color="error" variant="outlined" startIcon={<CloseIcon />} onClick={() => setDeciding('rejected')}>
+                <Button
+                  color="error"
+                  variant="outlined"
+                  startIcon={<CloseIcon />}
+                  onClick={() => setDeciding('rejected')}
+                >
                   Reject
                 </Button>
-                <Button variant="contained" startIcon={<CheckIcon />} onClick={() => setDeciding('approved')}>
+                <Button
+                  variant="contained"
+                  startIcon={<CheckIcon />}
+                  onClick={() => setDeciding('approved')}
+                >
                   Approve
                 </Button>
               </>
@@ -131,18 +153,27 @@ export default function ExtraHoursRequestDetailsPage() {
         <DetailsList
           columns={2}
           items={[
-            { label: 'Student', value: `${request.student?.fullName} (${request.student?.studentId})` },
+            {
+              label: 'Student',
+              value: `${request.student?.fullName} (${request.student?.studentId})`,
+            },
             { label: 'Major', value: request.student?.major },
             { label: 'Requesting advisor', value: request.advisor?.fullName },
             { label: 'Term', value: request.term?.label },
             { label: 'Requested extra hours', value: request.totalHours },
             { label: 'Submitted', value: dayjs(request.createdAt).format('D MMM YYYY HH:mm') },
-            { label: 'Settlement option', value: settlementOptionLabel(request.settlement?.option) },
+            {
+              label: 'Settlement option',
+              value: settlementOptionLabel(request.settlement?.option),
+            },
           ]}
         />
       </SectionCard>
 
-      <SectionCard title="Courses and itemized cost" description={`Total: ${formatEgp(request.totalCost)}`}>
+      <SectionCard
+        title="Courses and itemized cost"
+        description={`Total: ${formatEgp(request.totalCost)}`}
+      >
         <DataTable
           columns={courseColumns}
           rows={request.courses.map((c, i) => ({ ...c, id: `${c.courseId}-${i}` }))}
@@ -163,7 +194,10 @@ export default function ExtraHoursRequestDetailsPage() {
               { label: 'Credit-hour allowance', value: e.allowance ?? 'None for this semester' },
               { label: 'Hours already in the draft', value: e.scheduledHours },
               { label: 'Hours in other open requests', value: e.otherExtraHours },
-              { label: 'Projected total hours', value: `${e.projectedHours} of ${e.maximumHours} maximum` },
+              {
+                label: 'Projected total hours',
+                value: `${e.projectedHours} of ${e.maximumHours} maximum`,
+              },
               {
                 label: 'Hours above the allowance',
                 value:

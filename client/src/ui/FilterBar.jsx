@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
+  Box,
   Button,
+  Collapse,
   InputAdornment,
   MenuItem,
   Stack,
   TextField,
+  Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
+import { palette } from './themeVars';
 
 // Search box that waits until the user stops typing before it calls onChange, so a list is not reloaded per key.
 function SearchBox({ value, onChange, placeholder }) {
@@ -38,49 +43,215 @@ function SearchBox({ value, onChange, placeholder }) {
           ),
         },
       }}
-      sx={{ maxWidth: { md: 320 } }}
+      sx={{ flex: { md: '1 1 320px' }, minWidth: { md: 220 } }}
     />
   );
 }
 
-// The search and filter row above a list. Controlled: the page owns the values (usually via useUrlListState).
-//   <FilterBar search={{ value, onChange, placeholder }} filters={[{ name, label, value, onChange, options }]}
-//              onReset={reset} showReset={hasFilters} actions={<Button>Add</Button>} />
-// options = [{ value, label }] or plain strings. An empty value means "All".
-export default function FilterBar({ search, filters = [], onReset, showReset = false, actions }) {
+const isActive = (filter) =>
+  filter.value !== '' && filter.value !== null && filter.value !== undefined;
+
+// `inline`: a visible filter in the row (fixed width beside the search); otherwise it fills its panel cell.
+function FilterSelect({ filter, inline = false }) {
   return (
-    <Stack
-      direction={{ xs: 'column', md: 'row' }}
-      spacing={1.5}
-      sx={{ alignItems: { md: 'center' }, flexWrap: 'wrap', rowGap: 1.5 }}
+    <TextField
+      select
+      label={filter.label}
+      value={filter.value}
+      onChange={(event) => filter.onChange(event.target.value)}
+      fullWidth={!inline}
+      sx={inline ? { width: { xs: '100%', md: 180, xl: 210 }, flexShrink: 0 } : undefined}
     >
-      {search && <SearchBox value={search.value} onChange={search.onChange} placeholder={search.placeholder ?? 'Search'} />}
-      {filters.map((filter) => (
-        <TextField
-          key={filter.name}
-          select
-          label={filter.label}
-          value={filter.value}
-          onChange={(event) => filter.onChange(event.target.value)}
-          sx={{ minWidth: 170, maxWidth: { md: 220 } }}
+      <MenuItem value="">All</MenuItem>
+      {filter.options.map((option) => {
+        const { value, label } =
+          typeof option === 'string' ? { value: option, label: option } : option;
+        return (
+          <MenuItem key={value} value={value}>
+            {label}
+          </MenuItem>
+        );
+      })}
+    </TextField>
+  );
+}
+
+// The search and filter row above a list (UI revamp, PM feedback week): a wide search box, the two filters people
+// use most, and a "Filters" button that opens a panel with the rest. The button's badge counts the active filters in
+// the panel, and the panel starts open when one of them is already set (for example from a shared link), so an
+// applied filter is never hidden. Controlled: the page owns the values (usually via useUrlListState).
+//   <FilterBar search={{ value, onChange, placeholder }} filters={[{ name, label, value, onChange, options, primary? }]}
+//              onReset={reset} showReset={hasFilters} actions={<Button>Add</Button>}
+//              extra={<DateRangeFields />} extraActive={1} />
+// options = [{ value, label }] or plain strings. An empty value means "All".
+// Visible filters: the ones marked `primary: true`, otherwise the first `visibleCount` (2). `extra` holds custom
+// controls (date ranges, toggles) shown in the panel; `extraActive` says how many of them are set.
+// `count` (optional): the result count ("19 students"), shown at the right end of the row.
+// With `visibleCount` at least the number of filters, every filter is in the row and there is no "Filters" button.
+// `dateRange` (optional): a From / To pair shown as a full-width second row, the two fields sharing it equally:
+//   dateRange={{ from: { label, value, onChange }, to: { label, value, onChange }, error?: 'message under To' }}
+export default function FilterBar({
+  search,
+  filters = [],
+  onReset,
+  showReset = false,
+  actions,
+  extra,
+  extraActive = 0,
+  visibleCount = 2,
+  count,
+  dateRange,
+}) {
+  const marked = filters.filter((filter) => filter.primary);
+  const visible = marked.length > 0 ? marked : filters.slice(0, visibleCount);
+  const hidden = filters.filter((filter) => !visible.includes(filter));
+  const hasPanel = hidden.length > 0 || Boolean(extra);
+  const hiddenActive = hidden.filter(isActive).length + extraActive;
+  const [open, setOpen] = useState(hiddenActive > 0);
+  const [seenActive, setSeenActive] = useState(hiddenActive);
+  if (hiddenActive !== seenActive) {
+    setSeenActive(hiddenActive);
+    if (hiddenActive > seenActive && !open) setOpen(true); // a filter in the panel was set from outside: show it
+  }
+
+  return (
+    <Box>
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        useFlexGap
+        sx={{ gap: 1.5, alignItems: { md: 'center' }, flexWrap: 'wrap' }}
+      >
+        {search && (
+          <SearchBox
+            value={search.value}
+            onChange={search.onChange}
+            placeholder={search.placeholder ?? 'Search'}
+          />
+        )}
+        {visible.map((filter) => (
+          <FilterSelect key={filter.name} filter={filter} inline />
+        ))}
+        {hasPanel && (
+          <Button
+            variant={open ? 'contained' : 'outlined'}
+            color={open ? 'primary' : 'inherit'}
+            onClick={() => setOpen((current) => !current)}
+            aria-expanded={open}
+            aria-label={hiddenActive ? `More filters (${hiddenActive} active)` : 'More filters'}
+            startIcon={<FilterListIcon />}
+            sx={{ flexShrink: 0, borderColor: 'divider', height: 40 }}
+          >
+            Filters
+            {hiddenActive > 0 && (
+              // How many filters in the panel are set, as a pill after the label.
+              <Box
+                component="span"
+                aria-hidden="true"
+                sx={(t) => ({
+                  ml: 1,
+                  minWidth: 20,
+                  height: 20,
+                  px: 0.75,
+                  borderRadius: 10,
+                  display: 'inline-grid',
+                  placeItems: 'center',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  lineHeight: 1,
+                  bgcolor: open ? palette(t).background.paper : palette(t).secondary.main,
+                  color: open ? palette(t).primary.main : palette(t).secondary.contrastText,
+                })}
+              >
+                {hiddenActive}
+              </Box>
+            )}
+          </Button>
+        )}
+        {showReset && onReset && (
+          <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={onReset} sx={{ flexShrink: 0 }}>
+            Clear filters
+          </Button>
+        )}
+        {(count || actions) && (
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ ml: { md: 'auto' }, alignItems: 'center', flexShrink: 0 }}
+          >
+            {count && (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}
+              >
+                {count}
+              </Typography>
+            )}
+            {actions}
+          </Stack>
+        )}
+      </Stack>
+      {dateRange && (
+        <Box
+          sx={{
+            mt: 1.5,
+            display: 'grid',
+            gap: 1.5,
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+          }}
         >
-          <MenuItem value="">All</MenuItem>
-          {filter.options.map((option) => {
-            const { value, label } = typeof option === 'string' ? { value: option, label: option } : option;
+          {['from', 'to'].map((end) => {
+            const field = dateRange[end];
+            const other = dateRange[end === 'from' ? 'to' : 'from'];
             return (
-              <MenuItem key={value} value={value}>
-                {label}
-              </MenuItem>
+              <TextField
+                key={end}
+                type="date"
+                fullWidth
+                label={field.label}
+                value={field.value}
+                onChange={(event) => field.onChange(event.target.value)}
+                error={end === 'to' && Boolean(dateRange.error)}
+                helperText={end === 'to' ? dateRange.error || undefined : undefined}
+                slotProps={{
+                  inputLabel: { shrink: true },
+                  htmlInput:
+                    end === 'from'
+                      ? { max: other.value || undefined }
+                      : { min: other.value || undefined },
+                }}
+              />
             );
           })}
-        </TextField>
-      ))}
-      {showReset && onReset && (
-        <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={onReset}>
-          Clear filters
-        </Button>
+        </Box>
       )}
-      {actions && <Stack direction="row" spacing={1} sx={{ ml: { md: 'auto' } }}>{actions}</Stack>}
-    </Stack>
+      {hasPanel && (
+        <Collapse in={open}>
+          <Box
+            sx={(t) => ({
+              mt: 1.5,
+              p: 2,
+              borderRadius: 1,
+              border: '1.5px dashed',
+              borderColor: palette(t).seam ?? palette(t).divider,
+              bgcolor: 'background.paper',
+              display: 'grid',
+              gap: 1.5,
+              gridTemplateColumns: {
+                xs: '1fr',
+                sm: 'repeat(2, minmax(0, 1fr))',
+                lg: 'repeat(3, minmax(0, 1fr))',
+              },
+              alignItems: 'start',
+            })}
+          >
+            {hidden.map((filter) => (
+              <FilterSelect key={filter.name} filter={filter} />
+            ))}
+            {extra}
+          </Box>
+        </Collapse>
+      )}
+    </Box>
   );
 }

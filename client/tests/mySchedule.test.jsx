@@ -95,11 +95,11 @@ describe('MySchedulePage (UI kit)', () => {
     expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
   });
 
-  it('shows the header, the week and the registered courses in cards', async () => {
+  it('shows the header, the week and the registered courses', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'My schedule' })).toBeTruthy();
-    expect(screen.getByText('This week')).toBeTruthy();
-    expect(screen.getByText('Registered courses')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Weekly schedule' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Registered courses' })).toBeTruthy();
     expect(screen.getAllByText(/CSEN 102/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Download PDF/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Print/ })).toBeTruthy();
@@ -119,7 +119,38 @@ describe('MySchedulePage (UI kit)', () => {
     expect(await screen.findByText('Could not load your schedule')).toBeTruthy();
     expect(screen.getByText('Something broke on the server')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
-    await waitFor(() => expect(screen.getByText('This week')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Weekly schedule' })).toBeTruthy());
     expect(getMySchedule).toHaveBeenCalledTimes(2);
+  });
+
+  // UI revamp: no summary card and no courses table; REQ-032 and REQ-033 live in the timetable and the course strip.
+  it('shows the total credit hours in the header and each course with its credit hours (REQ-032)', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'My schedule' });
+    expect(screen.getAllByText('4 credit hours').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /CSEN 102 Introduction to Computer Science, 4 credit hours/ })).toBeTruthy();
+  });
+
+  it('lists a registered course that has no weekly class in the course strip', async () => {
+    getMyCourses.mockResolvedValue({
+      ...COURSES,
+      courses: [
+        ...COURSES.courses,
+        { offeringId: 'off9', code: 'CSEN 999', name: 'Bachelor Thesis', creditHours: 12, courseType: 'core', components: [] },
+      ],
+      totalCreditHours: 16,
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: /CSEN 999 Bachelor Thesis, 12 credit hours/ })).toBeTruthy();
+    expect(screen.getAllByText('16 credit hours').length).toBeGreaterThan(0);
+  });
+
+  it('opens the course details from a class in the timetable (REQ-033)', async () => {
+    const { getMyCourse } = await import('../src/api/schedules');
+    getMyCourse.mockResolvedValue({ course: { code: 'CSEN 102', name: 'Introduction to Computer Science', creditHours: 4, instructors: [], lectures: [], tutorials: [], labs: [] } });
+    renderPage();
+    const grid = await screen.findByRole('region', { name: 'Weekly schedule' });
+    fireEvent.click(grid.querySelector('button'));
+    await waitFor(() => expect(getMyCourse).toHaveBeenCalledWith('off1'));
   });
 });

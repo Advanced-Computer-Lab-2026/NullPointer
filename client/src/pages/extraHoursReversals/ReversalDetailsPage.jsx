@@ -142,7 +142,9 @@ export default function ReversalDetailsPage() {
   );
 
   if (error || data === null || data === undefined || (loading && data.id !== id)) {
-    let body = <LoadingState />;
+    let body = (
+      <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />
+    );
     if (error) body = <ErrorState message={error} onRetry={reload} />;
     else if (data === null && !loading) {
       body = (

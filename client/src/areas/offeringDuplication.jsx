@@ -14,5 +14,8 @@ export const navItems = [
     roles: [ROLES.ADMINISTRATOR],
     group: 'Catalogue',
     icon: ContentCopyOutlinedIcon,
+    tabGroup: 'offerings',
+    tabLabel: 'Duplicate',
+    tabOrder: 3,
   },
 ];

@@ -2,13 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Button, Stack } from '@mui/material';
 import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
-import dayjs from 'dayjs';
 import {
   filterAdvisingStudents,
   getAdvisingStudents,
   searchAdvisingStudents,
 } from '../../api/advisingStudents';
 import { getErrorMessage } from '../../api/http';
+import {
+  DateTimeCell,
+  NoWrap,
+  StudentIdText,
+  TwoLines,
+  WorkflowCell,
+} from '../../components/StudentCells';
 import useAuth from '../../hooks/useAuth';
 import {
   ADVISING_BLOCKING_STEPS,
@@ -23,15 +29,23 @@ import {
   InlineAlert,
   PageContainer,
   PageHeader,
-  SectionCard,
-  StatusChip,
   useUrlListState,
 } from '../../ui';
 
 // 'none' = students with no blocking step; the other values are the steps an advising student can wait on.
-const BLOCKING_STEP_OPTIONS = [{ value: BLOCKING_STEP_NONE, label: 'No blocking step' }, ...ADVISING_BLOCKING_STEPS];
+const BLOCKING_STEP_OPTIONS = [
+  { value: BLOCKING_STEP_NONE, label: 'No blocking step' },
+  ...ADVISING_BLOCKING_STEPS,
+];
 
-const DEFAULTS = { search: '', advisor: '', major: '', advisingReason: '', scheduleStatus: '', blockingStep: '' };
+const DEFAULTS = {
+  search: '',
+  advisor: '',
+  major: '',
+  advisingReason: '',
+  scheduleStatus: '',
+  blockingStep: '',
+};
 const FILTER_KEYS = ['advisor', 'major', 'advisingReason', 'scheduleStatus', 'blockingStep'];
 
 // Picks the right endpoint for the search text and filters. Both used: the students matching the search AND the filters.
@@ -39,38 +53,52 @@ function loadStudents(term, filters) {
   const hasSearch = term.length > 0;
   const hasFilters = Object.keys(filters).length > 0;
   if (hasSearch && hasFilters) {
-    return Promise.all([searchAdvisingStudents(term), filterAdvisingStudents(filters)]).then(([found, filtered]) => {
-      const ids = new Set(filtered.map((s) => s._id));
-      return found.filter((s) => ids.has(s._id));
-    });
+    return Promise.all([searchAdvisingStudents(term), filterAdvisingStudents(filters)]).then(
+      ([found, filtered]) => {
+        const ids = new Set(filtered.map((s) => s._id));
+        return found.filter((s) => ids.has(s._id));
+      },
+    );
   }
   if (hasFilters) return filterAdvisingStudents(filters);
   if (hasSearch) return searchAdvisingStudents(term);
   return getAdvisingStudents();
 }
 
+// UI revamp: the same compact columns as the Students list (name over email, program over advising reasons, workflow
+// status over its blocking step), so every REQ-050 field fits without scrolling sideways.
 const COLUMNS = [
-  { key: 'studentId', header: 'Student ID' },
-  { key: 'name', header: 'Name', render: (s) => s.user?.fullName },
-  { key: 'email', header: 'Email', render: (s) => s.user?.email },
-  { key: 'major', header: 'Major', render: (s) => s.major ?? '—' },
-  { key: 'currentSemester', header: 'Semester' },
-  { key: 'advisor', header: 'Advisor', render: (s) => s.advisor?.fullName ?? 'Unassigned' },
   {
-    key: 'advisingReasons',
-    header: 'Advising reasons',
-    render: (s) => (s.advisingReasons?.length ? s.advisingReasons.join(', ') : '—'),
+    key: 'student',
+    header: 'Student',
+    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} />,
+  },
+  { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
+  {
+    key: 'program',
+    header: 'Program and advising reasons',
+    render: (s) => (
+      <TwoLines
+        main={`${s.major ?? '—'} · sem ${s.currentSemester ?? '—'}`}
+        sub={s.advisingReasons?.length ? s.advisingReasons.join(', ') : 'No advising reason'}
+        wrapSub
+      />
+    ),
   },
   {
-    key: 'workflowStatus',
+    key: 'advisor',
+    header: 'Advisor',
+    render: (s) => <NoWrap>{s.advisor?.fullName ?? 'Unassigned'}</NoWrap>,
+  },
+  {
+    key: 'workflow',
     header: 'Workflow status',
-    render: (s) => (s.workflowStatus ? <StatusChip status={s.workflowStatus} /> : '—'),
+    render: (s) => <WorkflowCell status={s.workflowStatus} blockingStep={s.blockingStep} />,
   },
-  { key: 'blockingStep', header: 'Blocking step', render: (s) => s.blockingStep ?? '—' },
   {
     key: 'lastUpdated',
     header: 'Last update',
-    render: (s) => (s.lastUpdated ? dayjs(s.lastUpdated).format('YYYY-MM-DD HH:mm') : '—'),
+    render: (s) => <DateTimeCell value={s.lastUpdated} />,
   },
   {
     key: 'history',
@@ -131,10 +159,14 @@ export default function AdvisingStudentsPage() {
       if (!byId.has(a._id)) byId.set(a._id, a.fullName);
     });
     if (values.advisor && !byId.has(values.advisor)) byId.set(values.advisor, 'Selected advisor');
-    return [...byId].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+    return [...byId]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
   }, [advisorsInList, myId, user?.fullName, values.advisor]);
 
-  const filters = Object.fromEntries(FILTER_KEYS.filter((key) => values[key]).map((key) => [key, values[key]]));
+  const filters = Object.fromEntries(
+    FILTER_KEYS.filter((key) => values[key]).map((key) => [key, values[key]]),
+  );
   const requestKey = JSON.stringify({ term: values.search.trim(), filters, reloadKey });
 
   // The search box already waits for the user to stop typing, so every change here loads at once.
@@ -167,6 +199,7 @@ export default function AdvisingStudentsPage() {
   return (
     <PageContainer>
       <PageHeader
+        count={countText}
         title="Advising students"
         description="Every advising student, including those of other advisors. Open a row to see the student's details."
         actions={
@@ -180,42 +213,53 @@ export default function AdvisingStudentsPage() {
           </Button>
         }
       />
-      <SectionCard title="All advising students" description={countText} flush>
-        <Stack spacing={2}>
-          <FilterBar
-            search={{
-              value: values.search,
-              onChange: (v) => setValue('search', v),
-              placeholder: 'Search by student ID, name or email',
-            }}
-            filters={[
-              filterFor('advisor', 'Advisor', advisorOptions),
-              filterFor('major', 'Major', MAJORS),
-              filterFor('advisingReason', 'Advising reason', ADVISING_REASONS),
-              filterFor('scheduleStatus', 'Schedule status', ADVISING_WORKFLOW_STATUSES),
-              filterFor('blockingStep', 'Pending request type (blocking step)', BLOCKING_STEP_OPTIONS),
-            ]}
-            showReset={hasFilters}
-            onReset={reset}
-          />
-          {advisorError && (
-            <InlineAlert severity="warning">
-              Could not load the advisors for the Advisor filter. {advisorError}
-            </InlineAlert>
-          )}
-          <DataTable
-            dense
-            columns={COLUMNS}
-            rows={loading ? [] : result.items}
-            loading={loading}
-            error={loading ? '' : result.error}
-            onRetry={() => setReloadKey((k) => k + 1)}
-            onRowClick={(s) => navigate(`/advising-students/${s._id}`)}
-            emptyTitle={hasFilters ? 'No advising students match your search or filters.' : 'No advising students found.'}
-            emptyDescription={hasFilters ? 'Try another search or clear the filters.' : ''}
-          />
-        </Stack>
-      </SectionCard>
+      {/* One section only, so no numbered section header (UI revamp): the filter row and the table follow the title. */}
+      <Stack spacing={2}>
+        <FilterBar
+          search={{
+            value: values.search,
+            onChange: (v) => setValue('search', v),
+            placeholder: 'Search by student ID, name or email',
+          }}
+          filters={[
+            filterFor('advisor', 'Advisor', advisorOptions),
+            filterFor('major', 'Major', MAJORS),
+            filterFor('advisingReason', 'Advising reason', ADVISING_REASONS),
+            // UI revamp: schedule status and pending request type stay visible; the rest are under "Filters".
+            {
+              ...filterFor('scheduleStatus', 'Schedule status', ADVISING_WORKFLOW_STATUSES),
+              primary: true,
+            },
+            {
+              ...filterFor('blockingStep', 'Pending request type', BLOCKING_STEP_OPTIONS),
+              primary: true,
+            },
+          ]}
+          showReset={hasFilters}
+          onReset={reset}
+        />
+        {advisorError && (
+          <InlineAlert severity="warning">
+            Could not load the advisors for the Advisor filter. {advisorError}
+          </InlineAlert>
+        )}
+        <DataTable
+          fill
+          dense
+          columns={COLUMNS}
+          rows={loading ? [] : result.items}
+          loading={loading}
+          error={loading ? '' : result.error}
+          onRetry={() => setReloadKey((k) => k + 1)}
+          onRowClick={(s) => navigate(`/advising-students/${s._id}`)}
+          emptyTitle={
+            hasFilters
+              ? 'No advising students match your search or filters.'
+              : 'No advising students found.'
+          }
+          emptyDescription={hasFilters ? 'Try another search or clear the filters.' : ''}
+        />
+      </Stack>
     </PageContainer>
   );
 }

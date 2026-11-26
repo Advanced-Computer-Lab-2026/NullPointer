@@ -15,7 +15,10 @@ export const navItems = [
     label: 'Slot-change requests',
     path: '/slot-change-requests',
     roles: [ROLES.ADVISING_STUDENT],
-    group: 'Scheduling',
+    group: 'Requests',
     icon: ChangeCircleOutlinedIcon,
+    tabGroup: 'my-requests',
+    tabLabel: 'Slot changes',
+    tabOrder: 1,
   },
 ];

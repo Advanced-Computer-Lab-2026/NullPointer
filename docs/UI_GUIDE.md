@@ -8,12 +8,12 @@ page by page. Rules for AI tools are in `AGENTS.md`; this file has the details a
 
 | Rubric line | Marks | What gets the marks | Who provides it |
 | --- | --- | --- | --- |
-| Information architecture | 20 | Sidebar grouped into sections (Scheduling, Students, Catalogue, Finance, Administration, Account); every page is header + flat sections, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page with quick links. | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
+| Information architecture | 20 | Sidebar grouped into sections (Scheduling, Students, Academics, Requests, Catalogue, Finance, Administration), 3 to 9 links per role: sibling pages share one link as tabs (`tabGroup`), lookup pages live in the student hub; every page is header + flat sections, no loose buttons, no big empty areas (`PageContainer` width, `SectionCard` blocks); a home page made for each role (see 2.1). | Layout and `PageContainer`, `PageHeader`, `SectionCard` |
 | Feedback and responsiveness | 5 | Success and error messages for every action (`useNotify`), button spinners (`loading`), skeleton loaders, inline field errors. | `useNotify`, `LoadingState`, `DataTable` |
-| Navigation is reversible | 5 | Breadcrumbs and an on-screen Back button on every page; Cancel in every form and dialog; filters and page numbers kept in the URL. 1 mark per page without it, so this is automatic in the layout. | `AppLayout`, `FormActions`, `useUrlListState` |
+| Navigation is reversible | 5 | Breadcrumbs on every page that is not a sidebar link (there is no separate Back button: the breadcrumb is the way back); tabs and filters change the URL; Cancel in every form and dialog; filters and page numbers kept in the URL. 1 mark per page without it, so this is automatic in the layout. | `AppLayout`, `FormActions`, `useUrlListState` |
 | Learnability | 5 | Same layout and recipes everywhere, a one-line description under every title, helper text on non-obvious fields, empty states that say what to do. | `PageHeader`, `EmptyState` |
 | Visibility | 5 | Status chips everywhere, a stepper on every request or schedule flow, the "blocking step" visible, the unread bell, the user and role always shown. | `StatusChip`, `WorkflowStepper` |
-| Efficiency | 5 | Ctrl+K page search, search and filters on every list, sensible defaults, row click opens details, quick-link home page. | `CommandPalette`, `FilterBar` |
+| Efficiency | 5 | Ctrl+K page search (also finds tabs and hub pages), search and filters on every list, sensible defaults, row click opens details, a home page that shows what needs the user today. | `CommandPalette`, `FilterBar` |
 | Design for errors | 10 | Confirm before destructive actions with consequences stated; validation before sending; plain-language errors with a way forward; retry on failed loads; expired session returns to login with a message; 404 page. | `ConfirmDialog`, `ErrorState`, `InlineAlert` |
 | Satisfaction | 5 | Polished theme, consistent spacing, dark mode, smooth states, no dead ends. | `theme.js` |
 | UI elements | 10 | Menus, buttons, tables, dialogs look and behave the same on every page. | the kit, enforced by `npm run check:ui` |
@@ -37,25 +37,67 @@ next deadline). Everything below comes from the theme and the kit; pages never r
 - Shape: 10px radius (8px buttons, 14px dialogs). Spacing is the 8px grid: `sx={{ p: 2 }}`, `gap: 2`, never pixel values.
 - Buttons: one `variant="contained"` per area (the main action). Secondary actions are `outlined` or text. Destructive ones use `color="error"`.
 - Icons: `@mui/icons-material`, outlined style, with a text label (icon-only buttons need `aria-label` and a tooltip).
-- Breadcrumbs: only on pages that are not themselves a sidebar link. The layout shows `Back` and
-  `<sidebar page> › <this page>` automatically (for example `Advising schedules › Draft`). Do not build your own.
+- Breadcrumbs: only on pages that are not themselves a sidebar link (or a tab of one). The layout shows
+  `<sidebar page> › <this page>` automatically (for example `Advising students › Details`). There is no Back button
+  (PM feedback: it repeated the breadcrumb). Do not build your own.
 - Schedules: every weekly schedule is drawn by `Timetable` (through `WeeklyCalendar` or `WeeklySchedule`): GUC days as
-  columns, the five GUC slots as rows, lecture / tutorial / lab colours from the theme. Never draw a timetable by hand.
+  rows on the left, the five GUC slots as columns across the top, lecture / tutorial / lab colours from the theme.
+  Pass `onSessionClick` to make the classes buttons (My schedule opens the course details). Never draw a timetable by hand.
+
+### 2.1 UI revamp rules (PM feedback week, November 2026)
+
+The PM's summary: "the theme is good but the structure isn't". Think through the eyes of the role on every page: what
+does this person need to decide or do in the next ten seconds? That goes at the top (a status, a number, a deadline or
+one main button); everything else moves lower, into a dialog or a tab.
+
+- Home: "About you" (the profile, REQ-004, one compact row) with up to three stat tiles beside it (`AboutYou stats`:
+  only numbers the role really checks; a tile links only where its page helps), then the role's main list beside
+  "Needs your attention" (`AttentionList`: one sentence per thing to act on, each opening its page already filtered;
+  items with nothing to do are left out) in a `SectionGrid`. No page index on Home.
+- Side by side sections go in a `SectionGrid`, so their dashed seams line up.
+- List pages: `FilterBar` shows a wide search and two filters; the rest go in its "Filters" panel. Mark the two a role
+  checks first with `primary: true`.
+- Pages that do one job together share one sidebar link as tabs (`tabGroup`, `tabLabel`, `tabOrder` on the nav item;
+  groups in `TAB_GROUPS`, `navItems.js`). Each tab keeps its own route.
+- A page reached only from another page (for example a lookup by student ID) gets `hidden: true`: it leaves the
+  sidebar, stays in the page search, and gets a breadcrumb.
+- Student details pages are the student hub (`StudentHub`): header with status, standing, what the workflow waits on
+  and one main button; tabs Overview, Schedule, Advising summary, Academic history.
+- Request details pages: status and the decision buttons in the header, the facts the decision rests on next
+  (for example the slot comparison), history last.
+- Notifications open from the bell (`NotificationsPanel`); there is no notifications page or sidebar link.
+- A page with ONE section shows its content right under the `PageHeader`, without a `SectionCard` title ("01 ...").
+  Numbered section headers are only for pages with two or more sections.
+- List counts ("24 students") go in `PageHeader count` (use `recordCount({ loading, meta, rows, noun })`): the far
+  right of the title's line. A list page's `DataTable` gets `fill`, so the table takes the rest of the window and
+  scrolls inside.
+- Tables must fit at 1440 px without sideways scrolling: combine related fields in one cell with `TwoLines` (main value
+  over a smaller secondary one) from `components/StudentCells.jsx`, rather than dropping a required field.
+- Loading: describe what is loading, so nothing jumps when the data arrives:
+  `<LoadingState header={{ meta: 1, actions: 2, tabs: 4 }} sections={['details', 'table']} />`. Section kinds:
+  `details`, `table`, `form`, `stats`, `timetable`, `list`, `text`, `alert`, `split` (or `{ kind, rows, columns,
+  fields, count, title }`). Presets: `page`, `sections`, `list`, `cards`.
+- A view that needs its own address (details, edit) gets a route, so the breadcrumb works; never add a Back button.
+- Lookups by student ID live in Search by ID (`pages/searchById/searchTabs.js`): a new page that starts from a
+  student ID adds a tab there (`key`, `label`, `roles`, `button`, `help`, `resolve(code, role)` returning the path)
+  and accepts the ID in its URL.
 
 ## 3. The kit (`src/ui`, shown live at `/ui-kit`)
 
 | Component | Use it for |
 | --- | --- |
-| `PageContainer` | Wraps every page. `maxWidth`: `md` forms, `lg` default, `xl` wide tables or calendars. |
-| `PageHeader` | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right). |
+| `PageContainer` | Wraps every page. Every page has the same width (1500 px); `maxWidth` is ignored. A form that should stay narrow limits its own fields. A `LoadingState` or `ErrorState` returned as the whole page wraps itself in one, so `if (loading) return <LoadingState />` keeps the width and tabs. |
+| `PageHeader` | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right), `count` (the record count at the far right of the title's line; actions then sit under it). |
+| `PageTabs` | The tab strip of a tab group, sticky under the top bar. Drawn by `PageContainer` automatically on a tab page; you do not place it. |
+| `SectionGrid` | Two `SectionCard`s side by side (wide + narrow, or `ratio="even"`), with aligned header seams. |
 | `SectionCard` | A flat titled block (numbered heading over a dashed seam, no box): `title`, `description`, `actions`, `flush` (content tight under the seam, for a table). |
 | `DetailsList` | Read-only label and value pairs: `items=[{ label, value }]`, `columns`. |
 | `StatCard` | A number on a dashboard (a stitched tile): `label`, `value`, `hint`, `icon`, `tone`, `to`. |
-| `Timetable` | The ONE weekly grid: `days=[{ day, isDayOff, sessions: [{ key, code, detail, type, week, startTime, endTime, hasClash, tooltip }] }]`, `highlightToday`. Usually through `WeeklyCalendar` (a student's week) or `WeeklySchedule` (previews). |
+| `Timetable` | The ONE weekly grid (it shrinks to its container; only phones scroll): `days=[{ day, isDayOff, sessions: [{ key, code, detail, type, week, startTime, endTime, hasClash, tooltip }] }]`, `highlightToday`, `onSessionClick`. Days are rows, slots are columns. Usually through `WeeklyCalendar` (a student's week) or `WeeklySchedule` (previews). |
 | `BrandLockup`, `WovnLogo` | The Wovn logo and name (`tone="dark"` on ink, `"light"` on paper). Use `APP_NAME` / `APP_TAGLINE` for the name in text. |
 | `WorkflowStepper` | Where a request is: `steps`, `activeStep`, `failed`. |
-| `DataTable` | The only table: `columns`, `rows`, `loading`, `error`, `onRetry`, `meta`, `onPageChange`, `onRowClick`, `emptyTitle`, `emptyDescription`, `emptyAction`. |
-| `FilterBar` | Search (waits while you type) and select filters: `search`, `filters`, `showReset`, `onReset`, `actions`. |
+| `DataTable` | The only table: `columns`, `rows`, `loading`, `error`, `onRetry`, `meta`, `onPageChange`, `onRowClick`, `emptyTitle`, `emptyDescription`, `emptyAction`, `dense`, `fill` (list pages: grows to the bottom of the window and scrolls inside). |
+| `FilterBar` | A wide search (waits while you type), two visible filters and a "Filters" panel for the rest: `search`, `filters` (`primary: true` picks the visible ones; default the first two), `showReset`, `onReset`, `actions`, `extra` (custom controls in the panel), `extraActive`. The panel opens by itself when a filter in it is set. `visibleCount` (how many filters sit beside the search; with three or fewer filters there is no Filters button), `count` (the result count at the right of the row), `dateRange={{ from: { label, value, onChange }, to: {...}, error }}` (a full-width from/to row). |
 | `useUrlListState` | Search, filters and page in the URL: `{ values, page, setValue, setPage, reset, hasFilters }`. |
 | `StatusChip` | Every status. Unknown statuses get a neutral chip; add new ones to `src/ui/statusTone.js` (Scrum Master). |
 | `useNotify` | `notify.success('...')`, `notify.error('...')`, `notify.info`, `notify.warning`. |
@@ -63,7 +105,7 @@ next deadline). Everything below comes from the theme and the kit; pages never r
 | `FormDialog` | A dialog with a form: `open`, `title`, `onSubmit`, `onClose`, `submitLabel`, `cancelLabel`, `startAction` (one extra button at the far left), `loading`, `error`. |
 | `FormActions` | Cancel and Save buttons, same place everywhere. |
 | `InlineAlert` | A message that stays on the page (`severity`, `title`). |
-| `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view. |
+| `EmptyState`, `ErrorState`, `LoadingState` | The three states of any data view. `LoadingState`: `header` (`{ meta, subtitle, actions, tabs, stepper }` or `false`) and `sections` (kinds `details`, `table`, `form`, `stats`, `timetable`, `list`, `text`, `alert`, `split`) draw the shape of the page; presets `variant="page" | "sections" | "list" | "cards"`. |
 
 Page-level text fields, selects and date pickers are plain MUI (`TextField`, `MenuItem`); the theme sets their size and radius.
 
@@ -386,8 +428,17 @@ export const navItems = [
 ];
 ```
 
-Groups: `Scheduling`, `Students`, `Catalogue`, `Finance`, `Administration`, `Account`. A sub-page such as `/swap-requests/new` needs no
-nav item; the layout builds its breadcrumb and Back button from the URL.
+Groups: `Scheduling`, `Students`, `Academics`, `Requests`, `Catalogue`, `Finance`, `Administration`. A sub-page such as
+`/swap-requests/:id` needs no nav item; the layout builds its breadcrumb from the URL.
+
+A list that belongs with sibling pages joins their tab group instead of adding a sidebar link:
+
+```jsx
+{ label: 'Slot-change requests', path: '/slot-change-reviews', roles: [ROLES.ADVISOR, ROLES.COORDINATOR],
+  group: 'Requests', icon: FactCheckOutlinedIcon, tabGroup: 'requests', tabLabel: 'Slot changes', tabOrder: 1 },
+```
+
+A page opened only from another page (a lookup by student ID, the full pending-work breakdown) gets `hidden: true`.
 
 ## 5. Copy and microcopy
 
@@ -406,7 +457,7 @@ nav item; the layout builds its breadcrumb and Back button from the URL.
 - [ ] Every status is a `StatusChip`; requests show a `WorkflowStepper`
 - [ ] Search and filters work and survive a refresh (list pages)
 - [ ] Field-level validation messages; server errors in plain words
-- [ ] Back and breadcrumb visible; Cancel on every form and dialog
+- [ ] Breadcrumb visible on pages that are not sidebar links or tabs; Cancel on every form and dialog
 - [ ] Looks right in light and dark mode, and at phone width
 - [ ] Screenshot attached to the PR
 

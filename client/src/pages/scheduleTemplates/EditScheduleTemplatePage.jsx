@@ -149,7 +149,15 @@ export default function EditScheduleTemplatePage() {
         }
       />
 
-      {loading && !error && <LoadingState variant="page" />}
+      {loading && !error && (
+        <LoadingState
+          variant="sections"
+          sections={[
+            { kind: 'details', columns: 4, rows: 1 },
+            { kind: 'list', rows: 4 },
+          ]}
+        />
+      )}
 
       {error && (
         <ErrorState

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Stack, Typography } from '@mui/material';
+import { Button, Chip, Stack, Typography } from '@mui/material';
+import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
 import dayjs from 'dayjs';
 import {
   getAdvisingStudentDetails,
@@ -11,6 +12,8 @@ import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import RequestExtraHoursDialog from '../extraHours/RequestExtraHoursDialog';
 import RequestExitExamDialog from './RequestExitExamDialog';
+import StudentHub from '../../components/StudentHub';
+import { draftAction } from '../../utils/studentHub';
 import {
   DetailsList,
   ErrorState,
@@ -51,6 +54,9 @@ function describeItem(item) {
 // REQ-058: the student's latest submitted scheduling preferences, in priority order.
 // REQ-059: advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility.
 // REQ-083: the student's assigned advisor can request extra credit hours for them.
+// UI revamp (student hub): the header answers "what is next for this student?" (status, standing, what the workflow
+// waits on, and one main button for the draft), and the tabs hold the schedule, advising summary and academic history
+// that used to be separate lookup pages.
 export default function AdvisingStudentDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -80,7 +86,16 @@ export default function AdvisingStudentDetailsPage() {
     loadPrefs();
   }, [loadStudent, loadPrefs]);
 
-  if (result.id !== id) return <LoadingState />;
+  if (result.id !== id)
+    return (
+      <LoadingState
+        header={{ meta: 3, actions: 4, tabs: 4 }}
+        sections={[
+          { kind: 'details', rows: 5 },
+          { kind: 'list', rows: 3 },
+        ]}
+      />
+    );
   if (result.error) return <ErrorState message={result.error} onRetry={loadStudent} />;
 
   const { student } = result;
@@ -92,54 +107,55 @@ export default function AdvisingStudentDetailsPage() {
   const advisorId = student.advisor?._id ?? student.advisor?.id;
   const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
 
-  return (
-    <PageContainer>
-      <PageHeader
-        title={student.user?.fullName}
-        description="Student details and scheduling preferences."
-        meta={<StatusChip status={student.workflowStatus} />}
-        actions={
-          <>
-            <Button variant="outlined" onClick={() => navigate(`/advising-summary/${id}`)}>
-              View advising summary
-            </Button>
-            {user?.role === ROLES.ADVISOR && (
-              <Button
-                variant="outlined"
-                onClick={() =>
-                  navigate(
-                    `/graduation-plans/new?studentId=${encodeURIComponent(student.studentId)}`,
-                    // The plan page shows "Advising Students › Details › Graduation plan", and its Back returns to
-                    // this page.
-                    {
-                      state: {
-                        label: 'Graduation plan',
-                        trail: [
-                          { label: 'Advising Students', to: '/advising-students' },
-                          { label: 'Details', to: `/advising-students/${id}` },
-                        ],
-                      },
-                    },
-                  )
-                }
-              >
-                Go to graduation plan
-              </Button>
-            )}
-            {user?.role === ROLES.ADVISOR && (
-              <Button variant="outlined" onClick={() => setExitExamOpen(true)}>
-                Request exit exam
-              </Button>
-            )}
-            {isAssignedAdvisor && (
-              <Button variant="contained" onClick={() => setExtraHoursOpen(true)}>
-                Request extra hours
-              </Button>
-            )}
-          </>
-        }
-      />
+  const preferencesSection = (
+    <SectionCard
+      title="Scheduling preferences"
+      description="The latest preferences the student submitted, in priority order."
+    >
+      {prefsLoading ? (
+        <LoadingState variant="list" rows={3} />
+      ) : prefsError ? (
+        <ErrorState title="Could not load preferences" message={prefsError} onRetry={loadPrefs} />
+      ) : !prefs.submitted ? (
+        <InlineAlert severity="info">
+          This student has not submitted scheduling preferences. They can still receive a schedule.
+        </InlineAlert>
+      ) : (
+        <Stack spacing={1.5}>
+          {prefs.term && (
+            <Typography variant="body2" color="text.secondary">
+              {prefs.term.season} {prefs.term.academicYear}
+            </Typography>
+          )}
+          {prefs.preferences.items.map((item) => (
+            <Typography key={item.priority} variant="body2">
+              {item.priority}. {describeItem(item)}
+            </Typography>
+          ))}
+          <DetailsList
+            items={[
+              { label: "Student's note", value: prefs.preferences.note || '—' },
+              { label: 'Last updated', value: formatDate(prefs.preferences.lastUpdated) },
+            ]}
+          />
+          <Typography variant="caption" color="text.secondary">
+            Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
+            published offerings, capacity, timetable-clash rules, credit-hour limits or approved
+            extra-hour rules.
+          </Typography>
+        </Stack>
+      )}
+    </SectionCard>
+  );
 
+  const trail = [
+    { label: 'Advising students', to: '/advising-students' },
+    { label: student.user?.fullName ?? 'Details', to: `/advising-students/${id}` },
+  ];
+  const draft = draftAction(student.workflowStatus, student.studentId);
+
+  const overview = (
+    <Stack spacing={3.5}>
       <SectionCard title="Student details">
         <DetailsList
           items={[
@@ -161,46 +177,84 @@ export default function AdvisingStudentDetailsPage() {
           ]}
         />
       </SectionCard>
+      {preferencesSection}
+    </Stack>
+  );
 
-      <SectionCard
-        title="Scheduling preferences"
-        description="The latest preferences the student submitted, in priority order."
-      >
-        {prefsLoading ? (
-          <LoadingState />
-        ) : prefsError ? (
-          <ErrorState title="Could not load preferences" message={prefsError} onRetry={loadPrefs} />
-        ) : !prefs.submitted ? (
-          <InlineAlert severity="info">
-            This student has not submitted scheduling preferences. They can still receive a
-            schedule.
-          </InlineAlert>
-        ) : (
-          <Stack spacing={1.5}>
-            {prefs.term && (
-              <Typography variant="body2" color="text.secondary">
-                {prefs.term.season} {prefs.term.academicYear}
-              </Typography>
+  return (
+    <PageContainer maxWidth="xl">
+      <PageHeader
+        title={student.user?.fullName}
+        description={`${student.studentId} · ${student.major ?? 'No major'} · semester ${student.currentSemester ?? '-'}`}
+        meta={
+          <>
+            <StatusChip status={student.workflowStatus} />
+            {student.academicStanding && <StatusChip status={student.academicStanding} />}
+            {student.blockingStep && (
+              <Chip
+                size="small"
+                color="warning"
+                variant="outlined"
+                label={`Waiting on: ${student.blockingStep}`}
+              />
             )}
-            {prefs.preferences.items.map((item) => (
-              <Typography key={item.priority} variant="body2">
-                {item.priority}. {describeItem(item)}
-              </Typography>
-            ))}
-            <DetailsList
-              items={[
-                { label: "Student's note", value: prefs.preferences.note || '—' },
-                { label: 'Last updated', value: formatDate(prefs.preferences.lastUpdated) },
-              ]}
-            />
-            <Typography variant="caption" color="text.secondary">
-              Preferences are not guaranteed. They cannot override mandatory courses, prerequisites,
-              published offerings, capacity, timetable-clash rules, credit-hour limits or approved
-              extra-hour rules.
-            </Typography>
-          </Stack>
-        )}
-      </SectionCard>
+          </>
+        }
+        actions={
+          <>
+            {draft && (
+              <Button
+                variant="contained"
+                startIcon={<EditCalendarOutlinedIcon />}
+                onClick={() => navigate(draft.to, { state: { label: draft.crumb, trail } })}
+              >
+                {draft.label}
+              </Button>
+            )}
+            {user?.role === ROLES.ADVISOR && (
+              <Button
+                variant="outlined"
+                onClick={() =>
+                  navigate(
+                    `/graduation-plans/new?studentId=${encodeURIComponent(student.studentId)}`,
+                    // The plan page shows "Advising Students › Details › Graduation plan", and its Back returns to
+                    // this page.
+                    { state: { label: 'Graduation plan', trail } },
+                  )
+                }
+              >
+                Go to graduation plan
+              </Button>
+            )}
+            {/* REQ-060: the bachelor project page checks the student's eligibility */}
+            <Button
+              variant="outlined"
+              onClick={() =>
+                navigate(`/bachelor-projects?studentId=${encodeURIComponent(student.studentId)}`, {
+                  state: { label: 'Bachelor project', trail },
+                })
+              }
+            >
+              Bachelor project
+            </Button>
+            {user?.role === ROLES.ADVISOR && (
+              <Button variant="outlined" onClick={() => setExitExamOpen(true)}>
+                Request exit exam
+              </Button>
+            )}
+            {isAssignedAdvisor && (
+              <Button variant="outlined" onClick={() => setExtraHoursOpen(true)}>
+                Request extra hours
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <StudentHub
+        student={{ id, studentId: student.studentId, advising: true }}
+        overview={overview}
+      />
 
       <RequestExtraHoursDialog
         open={extraHoursOpen}

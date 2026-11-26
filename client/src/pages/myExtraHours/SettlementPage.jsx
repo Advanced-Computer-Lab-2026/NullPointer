@@ -240,7 +240,8 @@ export default function SettlementPage() {
   }, [returned, sessionId, id, notify, reload, setSearchParams]);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!request || (loading && request.id !== id)) return <LoadingState />;
+  if (!request || (loading && request.id !== id))
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
 
   const { settlement, nextInstallment, record, payment } = request;
   const selected = picked ?? settlement.option ?? '';

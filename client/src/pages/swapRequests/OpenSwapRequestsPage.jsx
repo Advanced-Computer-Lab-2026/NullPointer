@@ -147,7 +147,7 @@ export default function OpenSwapRequestsPage() {
         description="Swap requests from students in other groups that you could complete. Requesters stay anonymous."
       />
 
-      {termsLoading && <LoadingState variant="page" />}
+      {termsLoading && <LoadingState variant="sections" sections={['table']} />}
 
       {!termsLoading && termsResult.error && (
         <ErrorState

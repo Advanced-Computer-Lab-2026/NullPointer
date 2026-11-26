@@ -1,162 +1,522 @@
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Box, Stack } from '@mui/material';
+import { Box, Button, Chip, Stack, Typography } from '@mui/material';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
+import ChangeCircleOutlinedIcon from '@mui/icons-material/ChangeCircleOutlined';
 import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
+import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined';
+import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
 import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
-import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
-import PersonOffOutlinedIcon from '@mui/icons-material/PersonOffOutlined';
+import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
+import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import MoreTimeOutlinedIcon from '@mui/icons-material/MoreTimeOutlined';
+import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined';
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import { getAdvisingStudents } from '../../api/advisingStudents';
 import { getCourses } from '../../api/courses';
-import { getUnreadCount } from '../../api/notifications';
+import { getUsers } from '../../api/users';
+import { getPendingWorkSummary, listPendingWorkStudents } from '../../api/dashboard';
+import { listCancellationRequests } from '../../api/extraHoursReversals';
+import { getGraduationReviews } from '../../api/graduationReviews';
+import { listOfferings } from '../../api/offerings';
+import { listSlotChangeReviews } from '../../api/slotChangeReviews';
 import { getStudents } from '../../api/students';
 import { getTerms } from '../../api/terms';
-import { getUsers } from '../../api/users';
-import { DataTable, SectionCard, StatusChip } from '../../ui';
+import useAuth from '../../hooks/useAuth';
+import { DataTable, SectionCard, SectionGrid, StatusChip } from '../../ui';
 import { ROLES } from '../../utils/constants';
-import { LatestNotifications, TileRow } from './HomeParts';
+import { AttentionList, CountdownChip, ListRow } from './HomeParts';
 import useHomeData from './useHomeData';
 
-const total = (promise) => promise.then((res) => res.meta?.total ?? 0);
-const loadUnread = () => getUnreadCount();
-const date = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
-const tile = (state, rest) => ({ ...rest, loading: state.loading, failed: !!state.error });
+// Staff homes (UI revamp, third pass). Each one answers "what needs me today?":
+//   header - the profile with three tiles: the numbers this role checks first (a tile links only where a page helps)
+//   left   - the role's main work list (rows open the student or request)
+//   right  - "Needs your attention": only the things with something to do, each opening the filtered page
+// Counts that only described the system (students by type, courses in the catalogue, ...) were removed.
 
-// Advisor: who is waiting on you, and the counts of your advising students by where they are.
+const totalOf = (res) =>
+  res?.meta?.total ?? res?.items?.length ?? (Array.isArray(res) ? res.length : 0);
+const longDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const viewAll = (to, label = 'View all') => (
+  <Button component={RouterLink} to={to} size="small" endIcon={<ArrowForwardIcon />}>
+    {label}
+  </Button>
+);
+const studentCell = (name, code) => (
+  <Box>
+    <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{name ?? '-'}</Typography>
+    <Typography
+      sx={(t) => ({
+        fontFamily: t.typography.fontFamilyMono,
+        fontSize: 12,
+        color: 'text.secondary',
+      })}
+    >
+      {code}
+    </Typography>
+  </Box>
+);
+
+// The term whose dates matter now: the first one that has not ended yet, else the latest.
+const currentTerm = (terms = []) => {
+  const now = dayjs();
+  const sorted = [...terms].sort((a, b) => dayjs(a.teachingStart).diff(dayjs(b.teachingStart)));
+  return sorted.find((t) => dayjs(t.teachingEnd).isAfter(now)) ?? sorted.at(-1) ?? null;
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Advisor: the advisor's OWN students whose next step is the advisor's, and the requests waiting for their decision.
 const loadAdvising = () => getAdvisingStudents();
-export function AdvisorHome() {
+const loadPendingSlotChanges = () =>
+  listSlotChangeReviews({ status: 'pending', page: 1, limit: 1 }).then(totalOf);
+const loadPlanDrafts = () =>
+  getGraduationReviews({ status: 'draft', page: 1, limit: 1 })
+    .then(totalOf)
+    .catch(() => 0);
+
+export function AdvisorHome({ header }) {
   const navigate = useNavigate();
+  const { user } = useAuth() ?? {};
   const students = useHomeData(loadAdvising);
-  const unread = useHomeData(loadUnread);
-  const list = students.data ?? [];
-  const waiting = list.filter((s) => (s.blockingStep ?? '').startsWith('Advisor'));
-  const count = (status) => list.filter((s) => s.workflowStatus === status).length;
+  const slotChanges = useHomeData(loadPendingSlotChanges);
+  const planDrafts = useHomeData(loadPlanDrafts);
+  const myId = String(user?.id ?? user?._id ?? '');
+  const mine = (students.data ?? []).filter(
+    (s) => String(s.advisor?._id ?? s.advisor?.id ?? s.advisor ?? '') === myId,
+  );
+  const isMyTurn = (s) => (s.blockingStep ?? '').startsWith('Advisor');
+  // The advisor's own students, the ones whose next step is the advisor's first.
+  const rows = [...mine].sort((a, b) => Number(isMyTurn(b)) - Number(isMyTurn(a)));
+  const processed = mine.filter((s) => s.workflowStatus === 'Processed').length;
+  // Tiles: how many students are the advisor's, how many wait on the advisor, and how far advising is.
+  const stats = [
+    {
+      label: 'Your students',
+      value: mine.length,
+      hint: 'Assigned to you for advising',
+      icon: GroupsOutlinedIcon,
+      tone: 'info',
+      to: '/advising-students',
+      loading: students.loading,
+      failed: Boolean(students.error),
+    },
+    {
+      label: 'Your turn',
+      value: mine.filter(isMyTurn).length,
+      hint: 'Drafts to create, finish or update',
+      icon: HourglassEmptyOutlinedIcon,
+      tone: 'warning',
+      loading: students.loading,
+      failed: Boolean(students.error),
+    },
+    {
+      label: 'Schedules final',
+      value: `${processed} of ${mine.length}`,
+      hint: 'Processed advising schedules',
+      icon: TaskAltOutlinedIcon,
+      tone: 'success',
+      loading: students.loading,
+      failed: Boolean(students.error),
+    },
+  ];
+
+  const items = [];
+  if (slotChanges.data > 0) {
+    items.push({
+      key: 'slot-changes',
+      icon: ChangeCircleOutlinedIcon,
+      title: `${plural(slotChanges.data, 'slot-change request')} to decide`,
+      detail: 'Compare the slots and approve or reject',
+      to: '/slot-change-reviews?status=pending',
+    });
+  }
+  if (planDrafts.data > 0) {
+    items.push({
+      key: 'plan-drafts',
+      icon: AssignmentReturnOutlinedIcon,
+      tone: 'info',
+      title: `${plural(planDrafts.data, 'graduation plan draft')} not submitted yet`,
+      detail: 'Finish and submit them to the Coordinator',
+      to: '/graduation-reviews?status=draft',
+    });
+  }
+
   return (
     <>
-      <TileRow
-        tiles={[
-          tile(students, { label: 'Advising students', value: list.length, hint: 'Assigned to advising', icon: GroupsOutlinedIcon, tone: 'info', to: '/advising-students' }),
-          tile(students, { label: 'Waiting on you', value: waiting.length, hint: 'Draft to create, finish or process', icon: HourglassEmptyOutlinedIcon, tone: 'warning', to: '/advising-schedules' }),
-          tile(students, { label: 'Drafts in progress', value: count('Draft'), hint: `${count('Not Started')} not started yet`, icon: EditCalendarOutlinedIcon, tone: 'secondary', to: '/advising-schedules' }),
-          tile(unread, { label: 'Notifications', value: `${unread.data ?? 0} unread`, hint: 'Requests and decisions', icon: NotificationsNoneIcon, tone: 'primary', to: '/notifications' }),
-        ]}
-      />
-      <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.6fr) minmax(0, 1fr)' }, alignItems: 'start' }}>
-        <SectionCard title="Waiting on you" description="Advising students whose next step is yours." flush>
+      {header(stats)}
+      <SectionGrid>
+        <SectionCard
+          title="Your advising students"
+          actions={viewAll('/advising-students', 'All advising students')}
+          flush
+        >
           <DataTable
             dense
             columns={[
-              { key: 'name', header: 'Student', render: (s) => s.user?.fullName ?? '-' },
-              { key: 'studentId', header: 'ID' },
-              { key: 'status', header: 'Status', render: (s) => <StatusChip status={s.workflowStatus} /> },
-              { key: 'step', header: 'Next step', render: (s) => s.blockingStep },
+              {
+                key: 'name',
+                header: 'Student',
+                render: (s) => studentCell(s.user?.fullName, s.studentId),
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (s) => <StatusChip status={s.workflowStatus} />,
+              },
+              {
+                key: 'step',
+                header: 'Next step',
+                render: (s) =>
+                  isMyTurn(s) ? (
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Chip size="small" color="warning" label="Your turn" />
+                      <span>{capitalize(s.blockingStep.replace(/^Advisor to /, ''))}</span>
+                    </Stack>
+                  ) : (
+                    (s.blockingStep ?? 'Nothing pending')
+                  ),
+              },
             ]}
-            rows={waiting.slice(0, 6)}
+            rows={rows}
+            getRowId={(s) => s._id}
             loading={students.loading}
             error={students.error ? 'Your advising students could not be loaded.' : undefined}
             onRowClick={(s) => navigate(`/advising-students/${s._id}`)}
-            emptyTitle="Nothing is waiting on you"
-            emptyDescription="New drafts to create or process appear here."
+            emptyTitle="No advising students yet"
+            emptyDescription="Students appear here when the Coordinator assigns them to you."
           />
         </SectionCard>
-        <LatestNotifications />
-      </Box>
+        <AttentionList items={items} loading={slotChanges.loading || planDrafts.loading} />
+      </SectionGrid>
     </>
   );
 }
 
-// Coordinator: the size of the cohort and the advising students who have not started.
-const loadAll = () => total(getStudents({ limit: 1 }));
-const loadAdvisingTotal = () => total(getStudents({ limit: 1, studentType: ROLES.ADVISING_STUDENT }));
-const loadNotStarted = () => getStudents({ limit: 6, studentType: ROLES.ADVISING_STUDENT, workflowStatus: 'Not Started' });
-const loadNormal = () => total(getStudents({ limit: 1, studentType: ROLES.NORMAL_STUDENT }));
-export function CoordinatorHome() {
+// ---------------------------------------------------------------------------------------------------------------
+// Coordinator: the requests waiting for the Coordinator's decision (REQ-122 data), and the students who are stuck.
+const loadSummary = () => getPendingWorkSummary();
+const loadStuck = () => listPendingWorkStudents({ page: 1, limit: 8 });
+const loadCancellations = () =>
+  listCancellationRequests({ page: 1, limit: 1, status: 'pending' }).then(totalOf);
+const loadNotStarted = () =>
+  getStudents({
+    limit: 1,
+    studentType: ROLES.ADVISING_STUDENT,
+    workflowStatus: 'Not Started',
+  }).then(totalOf);
+
+const COORDINATOR_DECISIONS = [
+  {
+    key: 'exitExam',
+    word: 'exit-exam request',
+    to: '/exit-exam-reviews?status=pending',
+    icon: SchoolOutlinedIcon,
+  },
+  {
+    key: 'mandatoryRemoval',
+    word: 'mandatory-course removal',
+    to: '/mandatory-removals?status=pending',
+    icon: FactCheckOutlinedIcon,
+  },
+  {
+    key: 'graduationPlan',
+    word: 'graduation plan',
+    to: '/graduation-reviews?status=submitted',
+    icon: AssignmentReturnOutlinedIcon,
+  },
+  {
+    key: 'extraHours',
+    word: 'extra-hours request',
+    to: '/extra-hours-requests?status=pending',
+    icon: MoreTimeOutlinedIcon,
+  },
+  {
+    key: 'slotChange',
+    word: 'slot-change request',
+    to: '/slot-change-reviews?status=pending',
+    icon: ChangeCircleOutlinedIcon,
+  },
+];
+
+export function CoordinatorHome({ header }) {
   const navigate = useNavigate();
-  const all = useHomeData(loadAll);
-  const advising = useHomeData(loadAdvisingTotal);
-  const normal = useHomeData(loadNormal);
+  const summary = useHomeData(loadSummary);
+  const stuck = useHomeData(loadStuck);
+  const cancellations = useHomeData(loadCancellations);
   const notStarted = useHomeData(loadNotStarted);
+  const awaiting = (key) =>
+    summary.data?.byRequestType?.find((r) => r.key === key)?.awaitingAction ?? 0;
+
+  const items = COORDINATOR_DECISIONS.filter(({ key }) => awaiting(key) > 0).map(
+    ({ key, word, to, icon }) => ({
+      key,
+      icon,
+      title: `${plural(awaiting(key), word)} to decide`,
+      to,
+    }),
+  );
+  if (cancellations.data > 0) {
+    items.push({
+      key: 'cancellations',
+      icon: AssignmentReturnOutlinedIcon,
+      title: `${plural(cancellations.data, 'extra-hours cancellation')} to decide`,
+      to: '/extra-hours-refunds?status=pending',
+    });
+  }
+  if (notStarted.data > 0) {
+    items.push({
+      key: 'not-started',
+      icon: EditCalendarOutlinedIcon,
+      tone: 'info',
+      title: `${plural(notStarted.data, 'advising student')} without a draft`,
+      detail: 'Their advisor has not started the schedule',
+      to: '/students?studentType=advising_student&workflowStatus=Not%20Started',
+    });
+  }
+
+  const rows = (stuck.data?.items ?? []).filter((s) => s.blockingStep || s.awaitingAction > 0);
+  // Tiles: decisions waiting for the Coordinator, students stuck in their workflow, and how far advising is.
+  const decisions =
+    COORDINATOR_DECISIONS.reduce((sum, { key }) => sum + awaiting(key), 0) +
+    (cancellations.data ?? 0);
+  const advising = summary.data?.byStudentType?.find((t) => t.key === ROLES.ADVISING_STUDENT);
+  const processed = advising?.statuses?.find((row) => row.status === 'Processed')?.count ?? 0;
+  const stats = [
+    {
+      label: 'Decisions waiting',
+      value: decisions,
+      hint: 'Requests only you can decide',
+      icon: GavelOutlinedIcon,
+      tone: 'warning',
+      loading: summary.loading || cancellations.loading,
+      failed: Boolean(summary.error),
+    },
+    {
+      label: 'Blocked students',
+      value: summary.data?.totals?.blocked ?? 0,
+      hint: 'Waiting on a step to continue',
+      icon: HourglassEmptyOutlinedIcon,
+      tone: 'error',
+      to: '/pending-work',
+      loading: summary.loading,
+      failed: Boolean(summary.error),
+    },
+    {
+      label: 'Advising done',
+      value: `${processed} of ${advising?.students ?? 0}`,
+      hint: 'Advising schedules processed',
+      icon: TaskAltOutlinedIcon,
+      tone: 'success',
+      to: '/students?studentType=advising_student&workflowStatus=Processed',
+      loading: summary.loading,
+      failed: Boolean(summary.error),
+    },
+  ];
   return (
     <>
-      <TileRow
-        tiles={[
-          tile(all, { label: 'Students', value: all.data ?? 0, hint: 'Normal and advising', icon: SchoolOutlinedIcon, tone: 'info', to: '/students' }),
-          tile(normal, { label: 'Normal students', value: normal.data ?? 0, hint: 'Assigned to groups', icon: GroupsOutlinedIcon, tone: 'primary', to: '/schedule-assignments' }),
-          tile(advising, { label: 'Advising students', value: advising.data ?? 0, hint: 'Built by advisors', icon: EditCalendarOutlinedIcon, tone: 'secondary', to: '/advising-schedules' }),
-          tile(notStarted, { label: 'Advising not started', value: notStarted.data?.meta?.total ?? 0, hint: 'No draft yet', icon: HourglassEmptyOutlinedIcon, tone: 'warning', to: '/students?studentType=advising_student&workflowStatus=Not%20Started' }),
-        ]}
-      />
-      <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.6fr) minmax(0, 1fr)' }, alignItems: 'start' }}>
-        <SectionCard title="Advising not started" description="Advising students who still have no draft schedule." flush>
+      {header(stats)}
+      <SectionGrid>
+        <SectionCard
+          title="Students waiting on someone"
+          actions={viewAll('/pending-work', 'Full breakdown')}
+          flush
+        >
           <DataTable
             dense
             columns={[
-              { key: 'fullName', header: 'Student' },
-              { key: 'studentId', header: 'ID' },
-              { key: 'advisor', header: 'Advisor', render: (s) => s.advisor?.fullName ?? s.advisor ?? 'Not assigned' },
-              { key: 'status', header: 'Status', render: (s) => <StatusChip status={s.workflowStatus ?? 'Not Started'} /> },
+              {
+                key: 'name',
+                header: 'Student',
+                render: (s) => studentCell(s.fullName, s.studentId),
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (s) => <StatusChip status={s.workflowStatus} />,
+              },
+              {
+                key: 'waiting',
+                header: 'Waiting on',
+                render: (s) =>
+                  s.blockingStep ??
+                  s.requests
+                    ?.filter((r) => r.awaitingAction)
+                    .map((r) => r.label)
+                    .join(', '),
+              },
+              {
+                key: 'advisor',
+                header: 'Advisor',
+                render: (s) =>
+                  s.advisor?.name ??
+                  (s.studentType === ROLES.ADVISING_STUDENT ? 'Unassigned' : '-'),
+              },
             ]}
-            rows={notStarted.data?.items ?? []}
-            loading={notStarted.loading}
-            error={notStarted.error ? 'The students could not be loaded.' : undefined}
-            onRowClick={(s) => navigate(`/students/${s._id ?? s.id}`)}
-            emptyTitle="Every advising student has a draft"
-            emptyDescription="Students without a draft appear here."
+            rows={rows}
+            getRowId={(s) => s.id}
+            loading={stuck.loading}
+            error={stuck.error ? 'The students could not be loaded.' : undefined}
+            onRowClick={(s) => navigate(`/students/${s.id}`)}
+            emptyTitle="No student is waiting"
+            emptyDescription="Students blocked in their workflow or with an open request appear here."
           />
         </SectionCard>
-        <LatestNotifications />
-      </Box>
+        <AttentionList
+          items={items}
+          loading={summary.loading || cancellations.loading || notStarted.loading}
+        />
+      </SectionGrid>
     </>
   );
 }
 
-// Administrator: the catalogue and accounts at a glance, and the terms with their deadlines.
-const loadCourses = () => getCourses({ page: 1, limit: 1 }).then((res) => res.meta?.total ?? 0);
-const loadUsers = () => total(getUsers({ page: 1, limit: 1 }));
-const loadInactive = () => total(getUsers({ page: 1, limit: 1, status: 'inactive' }));
+// ---------------------------------------------------------------------------------------------------------------
+// Administrator: the current term (dates, deadlines, offerings) and the decisions waiting for the Administrator.
 const loadTerms = () => getTerms();
-export function AdminHome() {
-  const navigate = useNavigate();
-  const students = useHomeData(loadAll);
-  const courses = useHomeData(loadCourses);
+const loadPendingCancellations = () =>
+  listCancellationRequests({ page: 1, limit: 1, status: 'pending' }).then(totalOf);
+
+function CurrentTerm({ term, loading }) {
+  const name = term ? `${term.season} ${term.academicYear}` : '';
+  const dates = term
+    ? [
+        {
+          label: 'Teaching',
+          value: `${dayjs(term.teachingStart).format('D MMM')} – ${dayjs(term.teachingEnd).format('D MMM YYYY')}`,
+          date: term.teachingEnd,
+        },
+        {
+          label: 'Advising closes',
+          value: longDate(term.advisingDeadline),
+          date: term.advisingDeadline,
+        },
+        { label: 'Swaps close', value: longDate(term.swapDeadline), date: term.swapDeadline },
+      ]
+    : [];
+  return (
+    <SectionCard
+      title={term ? `Current term · ${name}` : 'Current term'}
+      actions={viewAll('/terms', 'Academic terms')}
+      flush
+    >
+      {!loading && !term && (
+        <Typography color="text.secondary" sx={{ py: 2 }}>
+          No academic term yet. Create one on Academic terms to start scheduling.
+        </Typography>
+      )}
+      {dates.map((row) => (
+        <ListRow
+          key={row.label}
+          title={row.label}
+          detail={row.value}
+          trail={<CountdownChip date={row.date} />}
+        />
+      ))}
+    </SectionCard>
+  );
+}
+
+const loadUsers = () => getUsers({ page: 1, limit: 1 }).then(totalOf);
+const loadInactive = () => getUsers({ page: 1, limit: 1, status: 'inactive' }).then(totalOf);
+const loadCourseCount = () => getCourses({ page: 1, limit: 1 }).then(totalOf);
+
+export function AdminHome({ header }) {
+  const terms = useHomeData(loadTerms);
+  const term = currentTerm(terms.data ?? []);
+  // The term is known only after the terms load; the body (which counts the term's offerings) starts then.
+  if (terms.loading) {
+    return <AdminBody key="loading" header={header} terms={terms} term={null} />;
+  }
+  return <AdminBody key={term?._id ?? 'none'} header={header} terms={terms} term={term} />;
+}
+
+function AdminBody({ header, terms, term }) {
+  const cancellations = useHomeData(loadPendingCancellations);
   const users = useHomeData(loadUsers);
   const inactive = useHomeData(loadInactive);
-  const terms = useHomeData(loadTerms);
+  const courses = useHomeData(loadCourseCount);
+  const offerings = useHomeData(() =>
+    term
+      ? listOfferings({ term: term._id, page: 1, limit: 1 }).then(totalOf)
+      : Promise.resolve(null),
+  );
+  const termName = term ? `${term.season} ${term.academicYear}` : 'No term yet';
+
+  // Tiles: is the current term ready (its offerings), the catalogue, and the accounts.
+  const stats = [
+    {
+      label: 'Term offerings',
+      value: term ? (offerings.data ?? 0) : '—',
+      hint: termName,
+      icon: ViewListOutlinedIcon,
+      tone: 'info',
+      to: term ? `/offerings/view?term=${term._id}` : '/offerings/view',
+      loading: terms.loading || offerings.loading,
+      failed: Boolean(offerings.error),
+    },
+    {
+      label: 'Courses',
+      value: courses.data ?? 0,
+      hint: 'In the catalogue',
+      icon: LibraryBooksOutlinedIcon,
+      tone: 'primary',
+      to: '/courses',
+      loading: courses.loading,
+      failed: Boolean(courses.error),
+    },
+    {
+      label: 'User accounts',
+      value: users.data ?? 0,
+      hint: inactive.data ? `${inactive.data} deactivated` : 'All active',
+      icon: ManageAccountsOutlinedIcon,
+      tone: 'secondary',
+      to: '/users',
+      loading: users.loading || inactive.loading,
+      failed: Boolean(users.error),
+    },
+  ];
+  const items = [];
+  if (cancellations.data > 0) {
+    items.push({
+      key: 'cancellations',
+      icon: AssignmentReturnOutlinedIcon,
+      title: `${plural(cancellations.data, 'extra-hours cancellation')} to decide`,
+      detail: 'Approve to refund or remove the charge, or reject with a note',
+      to: '/extra-hours-refunds?status=pending',
+    });
+  }
+  if (term && (!term.advisingDeadline || !term.swapDeadline)) {
+    items.push({
+      key: 'deadlines',
+      icon: EventBusyOutlinedIcon,
+      title: `Set the deadlines of ${term.season} ${term.academicYear}`,
+      detail: 'Advising and swaps cannot close without them',
+      to: '/terms',
+    });
+  }
+  if (!terms.loading && !term) {
+    items.push({
+      key: 'no-term',
+      icon: PlaylistAddOutlinedIcon,
+      title: 'Create the first academic term',
+      to: '/terms',
+    });
+  }
+
   return (
     <>
-      <TileRow
-        tiles={[
-          tile(students, { label: 'Students', value: students.data ?? 0, hint: 'Normal and advising', icon: SchoolOutlinedIcon, tone: 'info', to: '/students' }),
-          tile(courses, { label: 'Courses', value: courses.data ?? 0, hint: 'In the catalogue', icon: LibraryBooksOutlinedIcon, tone: 'primary', to: '/courses' }),
-          tile(users, { label: 'User accounts', value: users.data ?? 0, hint: 'All five roles', icon: ManageAccountsOutlinedIcon, tone: 'secondary', to: '/users' }),
-          tile(inactive, { label: 'Deactivated accounts', value: inactive.data ?? 0, hint: 'Cannot sign in', icon: PersonOffOutlinedIcon, tone: 'error', to: '/users?status=inactive' }),
-        ]}
-      />
-      <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.6fr) minmax(0, 1fr)' }, alignItems: 'start' }}>
-        <SectionCard title="Academic terms" description="Each term's teaching dates and deadlines." flush>
-          <DataTable
-            dense
-            columns={[
-              { key: 'term', header: 'Term', render: (t) => `${t.season} ${t.academicYear}` },
-              { key: 'teaching', header: 'Teaching', render: (t) => `${dayjs(t.teachingStart).format('D MMM')} – ${dayjs(t.teachingEnd).format('D MMM YYYY')}` },
-              { key: 'advising', header: 'Advising closes', render: (t) => date(t.advisingDeadline) },
-              { key: 'swap', header: 'Swaps close', render: (t) => date(t.swapDeadline) },
-            ]}
-            rows={(terms.data ?? []).slice(0, 4)}
-            loading={terms.loading}
-            error={terms.error ? 'The terms could not be loaded.' : undefined}
-            onRowClick={() => navigate('/terms')}
-            emptyTitle="No terms yet"
-            emptyDescription="Create the first academic term to start scheduling."
-          />
-        </SectionCard>
-        <Stack spacing={4}>
-          <LatestNotifications />
-        </Stack>
-      </Box>
+      {header(stats)}
+      <SectionGrid>
+        <CurrentTerm term={term} loading={terms.loading} />
+        <AttentionList items={items} loading={terms.loading || cancellations.loading} />
+      </SectionGrid>
     </>
   );
 }

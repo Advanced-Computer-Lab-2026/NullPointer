@@ -12,7 +12,10 @@ export const navItems = [
     label: 'Exit exam requests',
     path: '/exit-exam-reviews',
     roles: [ROLES.COORDINATOR],
-    group: 'Students',
+    group: 'Requests',
     icon: SchoolOutlinedIcon,
+    tabGroup: 'requests',
+    tabLabel: 'Exit exams',
+    tabOrder: 2,
   },
 ];

@@ -10,6 +10,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDateTime, formatMoney, termLabel } from '../myExtraHours/format';
@@ -76,6 +77,12 @@ export default function ReversalsPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading,
+          meta: data?.meta,
+          rows: data?.items,
+          noun: 'request',
+        })}
         title="Extra-hours cancellations"
         description="Students' requests to cancel paid or deferred extra hours. Open one to approve or reject it."
       />
@@ -106,6 +113,7 @@ export default function ReversalsPage() {
             </InlineAlert>
           )}
           <DataTable
+            fill
             columns={columns}
             rows={loading ? [] : (data?.items ?? [])}
             loading={loading}

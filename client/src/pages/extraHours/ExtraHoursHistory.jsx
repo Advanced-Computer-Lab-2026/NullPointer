@@ -34,7 +34,7 @@ const columns = [
     key: 'status',
     header: 'Status',
     render: (h) => (
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <StatusChip status={h.status} />
         {h.next && (
           <>

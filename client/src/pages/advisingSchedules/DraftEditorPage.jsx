@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Box, Button, Chip, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
@@ -70,7 +79,10 @@ const ISSUE_GROUPS = [
   ['Capacity', ['CAPACITY']],
   ['Credit hours', ['CREDIT_HOURS_OVER', 'EXTRA_HOURS_PENDING', 'EXTRA_HOURS_PAYMENT']],
 ];
-const codeKey = (code) => String(code ?? '').trim().toLowerCase();
+const codeKey = (code) =>
+  String(code ?? '')
+    .trim()
+    .toLowerCase();
 function groupIssues(issues) {
   const known = new Set(ISSUE_GROUPS.flatMap(([, codes]) => codes));
   const groups = ISSUE_GROUPS.map(([title, codes]) => ({
@@ -259,7 +271,10 @@ export default function DraftEditorPage() {
   if (loading) {
     return (
       <PageContainer maxWidth="xl">
-        <LoadingState />
+        <LoadingState
+          header={{ meta: 1, actions: 1, stepper: true }}
+          sections={[{ kind: 'stats', count: 4, title: true }, 'table']}
+        />
       </PageContainer>
     );
   }
@@ -287,7 +302,9 @@ export default function DraftEditorPage() {
 
   // REQ-063: a mandatory course left the draft, so its picked slots go too (their seats are given back on save)
   function handleSlotsRemoved(courseCode) {
-    const ids = new Set(offerings.filter((o) => codeKey(o.code) === codeKey(courseCode)).map((o) => o.id));
+    const ids = new Set(
+      offerings.filter((o) => codeKey(o.code) === codeKey(courseCode)).map((o) => o.id),
+    );
     setPicks((p) => p.filter((x) => !ids.has(x.offeringId)));
   }
 
@@ -690,7 +707,6 @@ export default function DraftEditorPage() {
           </Typography>
         </SectionCard>
       )}
-
     </PageContainer>
   );
 }

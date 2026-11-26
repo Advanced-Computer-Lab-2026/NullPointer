@@ -72,3 +72,31 @@ describe('REQ-062/082 create-draft page: the existing schedule', () => {
     expect(screen.getByText('Processed')).toBeTruthy();
   });
 });
+
+// UI revamp: the student hub's "Create draft" button opens this page with the student already looked up.
+describe('create-draft page opened from the student hub', () => {
+  it('looks the student up at once from ?studentId=', async () => {
+    getDraftSetup.mockResolvedValue(setup(null));
+    render(
+      <NotifyProvider>
+        <MemoryRouter initialEntries={['/advising-schedules?studentId=64-10001']}>
+          <CreateDraftPage />
+        </MemoryRouter>
+      </NotifyProvider>,
+    );
+    expect(await screen.findByText('Ahmed Hassan')).toBeTruthy();
+    expect(getDraftSetup).toHaveBeenCalledWith('64-10001');
+    expect(screen.getByLabelText(/Student ID/).value).toBe('64-10001');
+  });
+
+  it('ignores a malformed ?studentId= and waits for the user', () => {
+    render(
+      <NotifyProvider>
+        <MemoryRouter initialEntries={['/advising-schedules?studentId=nope']}>
+          <CreateDraftPage />
+        </MemoryRouter>
+      </NotifyProvider>,
+    );
+    expect(getDraftSetup).not.toHaveBeenCalled();
+  });
+});

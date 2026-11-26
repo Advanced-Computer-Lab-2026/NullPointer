@@ -6,7 +6,7 @@ import navItems from '../src/layouts/navItems';
 import { buildTrail } from '../src/layouts/trail';
 import { ROLES } from '../src/utils/constants';
 
-// Sidebar highlighting: sibling pages under /offerings must not light up the "Create course offering" link.
+// Sidebar highlighting (UI revamp): the three offering pages are tabs of one "Course offerings" link.
 
 vi.mock('../src/hooks/useAuth', () => ({
   default: () => ({ user: { role: 'administrator', fullName: 'Admin' }, logout: vi.fn() }),
@@ -46,11 +46,21 @@ describe('AppLayout sidebar', () => {
     expect(ROLES.ADMINISTRATOR).toBe('administrator');
   });
 
-  it.each([
-    ['/offerings', 'Create course offering'],
-    ['/offerings/view', 'View course offerings'],
-    ['/offerings/duplicate', 'Duplicate offerings'],
-  ])('highlights only one link on %s', (path, label) => {
-    expect(activeLinks(path)).toEqual([label]);
+  it.each([['/offerings'], ['/offerings/view'], ['/offerings/duplicate']])(
+    'highlights only the Course offerings link on %s',
+    (path) => {
+      expect(activeLinks(path)).toEqual(['Course offerings']);
+    },
+  );
+
+  it('shows the three offering pages as tabs, opening on Offerings', () => {
+    render(
+      <MemoryRouter initialEntries={['/offerings/duplicate']}>
+        <AppLayout />
+      </MemoryRouter>,
+    );
+    const sidebarLink = screen.getAllByRole('link').find((link) => link.textContent === 'Course offerings');
+    expect(sidebarLink.getAttribute('href')).toBe('/offerings/view');
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 });

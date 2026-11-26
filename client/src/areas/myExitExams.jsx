@@ -15,7 +15,10 @@ export const navItems = [
     label: 'My exit-exam requests',
     path: '/my-exit-exam-requests',
     roles: STUDENT,
-    group: 'Students',
+    group: 'Requests',
     icon: AssignmentTurnedInOutlinedIcon,
+    tabGroup: 'my-requests',
+    tabLabel: 'Exit exams',
+    tabOrder: 2,
   },
 ];

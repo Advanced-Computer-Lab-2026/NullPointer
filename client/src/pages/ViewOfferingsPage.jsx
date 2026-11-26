@@ -15,6 +15,7 @@ import {
   StatusChip,
   useDebouncedValue,
   useUrlListState,
+  recordCount,
 } from '../ui';
 import useRemoteData from './extraHours/useRemoteData';
 
@@ -120,6 +121,12 @@ export default function ViewOfferingsPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading: list.loading || !selectedTerm,
+          meta: meta,
+          rows: offerings,
+          noun: 'offering',
+        })}
         title="Course offerings"
         description="Choose an academic term to see its offerings, then open one to edit, publish or delete it."
         actions={
@@ -134,7 +141,7 @@ export default function ViewOfferingsPage() {
       />
 
       <SectionCard
-        title="1. Academic term"
+        title="Academic term"
         description="Published and unpublished offerings are both listed."
       >
         <Stack spacing={2}>
@@ -176,7 +183,7 @@ export default function ViewOfferingsPage() {
       </SectionCard>
 
       <SectionCard
-        title={selectedTerm ? `2. Offerings in ${termName(selectedTerm)}` : '2. Offerings'}
+        title={selectedTerm ? `Offerings in ${termName(selectedTerm)}` : 'Offerings'}
         description={
           meta && !list.loading
             ? `${meta.total} offering${meta.total === 1 ? '' : 's'} ${search ? 'match your search' : 'in this term'}. Open one to manage it.`
@@ -207,6 +214,7 @@ export default function ViewOfferingsPage() {
               />
             </Stack>
             <DataTable
+              fill
               columns={columns}
               rows={list.loading ? [] : offerings}
               loading={list.loading}

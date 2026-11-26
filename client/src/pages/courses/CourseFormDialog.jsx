@@ -322,7 +322,7 @@ export default function CourseFormDialog({ courseId, onClose, onSaved }) {
         </InlineAlert>
       )}
       {loading ? (
-        <LoadingState />
+        <LoadingState variant="list" rows={4} />
       ) : (
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField

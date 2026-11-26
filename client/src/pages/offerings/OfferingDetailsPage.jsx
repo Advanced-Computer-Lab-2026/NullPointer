@@ -44,7 +44,16 @@ export default function OfferingDetailsPage() {
   const [changed, setChanged] = useState({ id: null, offering: null });
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (data === undefined || (loading && data?._id !== id)) return <LoadingState />;
+  if (data === undefined || (loading && data?._id !== id))
+    return (
+      <LoadingState
+        header={{ meta: 1, actions: 3 }}
+        sections={[
+          { kind: 'details', rows: 5 },
+          { kind: 'details', rows: 3 },
+        ]}
+      />
+    );
 
   if (data === null) {
     return (

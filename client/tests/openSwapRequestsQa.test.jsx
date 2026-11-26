@@ -110,8 +110,9 @@ describe('OpenSwapRequestsPage QA extras', () => {
   });
 });
 
-describe('NewSwapRequestPage button (QA)', () => {
-  it('offers "See groups you can swap into" linking to the destinations page', async () => {
+describe('Swap groups page (QA)', () => {
+  // UI revamp: the destinations are on this page, so there is no link to a separate destinations page any more.
+  it('shows the groups on the same page and has no link to a separate destinations page', async () => {
     getSwapDestinations.mockResolvedValue({
       term: TERM,
       currentGroup: { templateId: 'g1', groupNumber: 1, courseCodes: [], sessions: [] },
@@ -130,7 +131,7 @@ describe('NewSwapRequestPage button (QA)', () => {
         </NotifyProvider>
       </MemoryRouter>,
     );
-    const link = await screen.findByRole('link', { name: 'See groups you can swap into' });
-    expect(link.getAttribute('href')).toBe('/swap-destinations');
+    expect(await screen.findByText('Groups you can swap into')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'See groups you can swap into' })).toBeNull();
   });
 });

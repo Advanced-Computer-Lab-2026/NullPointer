@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
-import { Button } from '@mui/material';
+import { Button, Chip, Stack } from '@mui/material';
+import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
 import HistoryIcon from '@mui/icons-material/History';
+import StudentHub from '../../components/StudentHub';
+import useAuth from '../../hooks/useAuth';
+import { draftAction } from '../../utils/studentHub';
 import dayjs from 'dayjs';
 import { getStudent } from '../../api/students';
 import { getErrorMessage } from '../../api/http';
@@ -21,8 +25,11 @@ const formatDate = (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') :
 
 // REQ-009: a coordinator or administrator opens a student from the Students list to see their details.
 // REQ-118: an advising student's details also show the probation counter and the warning email.
+// UI revamp (student hub): the header shows where the student stands and the next step; tabs hold the schedule
+// (REQ-031), and for advising students the advising summary (REQ-059) and academic history (REQ-054 to 056).
 export default function StudentDetailsPage() {
   const { id } = useParams();
+  const { user } = useAuth() ?? {};
   // The result remembers which student it belongs to, so a different student's data is never shown by mistake.
   const [result, setResult] = useState({ id: null, student: null, error: '' });
 
@@ -47,38 +54,32 @@ export default function StudentDetailsPage() {
     load();
   };
 
-  if (result.id === id && result.error) return <ErrorState message={result.error} onRetry={retry} />;
-  if (result.id !== id || !result.student) return <LoadingState />;
+  if (result.id === id && result.error)
+    return <ErrorState message={result.error} onRetry={retry} />;
+  if (result.id !== id || !result.student)
+    return (
+      <LoadingState
+        header={{ meta: 3, actions: 2, tabs: 4 }}
+        sections={[
+          { kind: 'details', rows: 3 },
+          { kind: 'details', rows: 2 },
+        ]}
+      />
+    );
 
   const student = result.student;
   const advising = student.studentType === ROLES.ADVISING_STUDENT;
+  const coordinator = user?.role === ROLES.COORDINATOR;
+  const trail = [
+    { label: 'Students', to: '/students' },
+    { label: student.fullName ?? 'Details', to: `/students/${id}` },
+  ];
+  // REQ-062: the Coordinator can also create and edit an advising student's draft.
+  const draft =
+    advising && coordinator ? draftAction(student.workflowStatus, student.studentId) : null;
 
-  return (
-    <PageContainer>
-      <PageHeader
-        title={student.fullName}
-        description={`${ROLE_LABELS[student.studentType] ?? 'Student'} ${student.studentId}. Academic profile and scheduling status.`}
-        meta={
-          <>
-            {student.workflowStatus && <StatusChip status={student.workflowStatus} />}
-            <StatusChip status={student.isActive ? 'active' : 'inactive'} />
-          </>
-        }
-        actions={
-          // REQ-123: from an advising student's details, open that student's processing and reopening history
-          advising && (
-            <Button
-              component={RouterLink}
-              to={`/schedule-activity?student=${encodeURIComponent(id)}`}
-              variant="outlined"
-              startIcon={<HistoryIcon />}
-            >
-              View schedule history
-            </Button>
-          )
-        }
-      />
-
+  const overview = (
+    <Stack spacing={3.5}>
       <SectionCard title="Student">
         <DetailsList
           items={[
@@ -116,7 +117,10 @@ export default function StudentDetailsPage() {
         >
           <DetailsList
             items={[
-              { label: 'Probation semesters in a row', value: probationStreakText(student.probationStreak) },
+              {
+                label: 'Probation semesters in a row',
+                value: probationStreakText(student.probationStreak),
+              },
               { label: 'Probation warning email', value: probationWarningText(student) },
             ]}
           />
@@ -128,7 +132,9 @@ export default function StudentDetailsPage() {
           items={[
             {
               label: 'Assigned advisor',
-              value: student.advisor ? `${student.advisor.fullName} (${student.advisor.email})` : 'Unassigned',
+              value: student.advisor
+                ? `${student.advisor.fullName} (${student.advisor.email})`
+                : 'Unassigned',
             },
             { label: 'Group number', value: student.groupNumber },
             {
@@ -143,12 +149,77 @@ export default function StudentDetailsPage() {
       <SectionCard title="Account">
         <DetailsList
           items={[
-            { label: 'Account status', value: <StatusChip status={student.isActive ? 'active' : 'inactive'} /> },
+            {
+              label: 'Account status',
+              value: <StatusChip status={student.isActive ? 'active' : 'inactive'} />,
+            },
             { label: 'Created', value: formatDate(student.createdAt) },
             { label: 'Last update', value: formatDate(student.lastUpdated) },
           ]}
         />
       </SectionCard>
+    </Stack>
+  );
+
+  return (
+    <PageContainer maxWidth="xl">
+      <PageHeader
+        title={student.fullName}
+        description={`${ROLE_LABELS[student.studentType] ?? 'Student'} ${student.studentId} · ${student.major ?? 'No major'} · semester ${student.currentSemester ?? '-'}`}
+        meta={
+          <>
+            {student.workflowStatus && <StatusChip status={student.workflowStatus} />}
+            {student.academicStanding && <StatusChip status={student.academicStanding} />}
+            <StatusChip status={student.isActive ? 'active' : 'inactive'} />
+            {student.blockingStep && (
+              <Chip
+                size="small"
+                color="warning"
+                variant="outlined"
+                label={`Waiting on: ${student.blockingStep}`}
+              />
+            )}
+          </>
+        }
+        actions={
+          <>
+            {draft && (
+              <Button
+                component={RouterLink}
+                to={draft.to}
+                state={{ label: draft.crumb, trail }}
+                variant="contained"
+                startIcon={<EditCalendarOutlinedIcon />}
+              >
+                {draft.label}
+              </Button>
+            )}
+            {advising && coordinator && (
+              // REQ-060: the bachelor project page checks the student's eligibility
+              <Button
+                component={RouterLink}
+                to={`/bachelor-projects?studentId=${encodeURIComponent(student.studentId)}`}
+                state={{ label: 'Bachelor project', trail }}
+                variant="outlined"
+              >
+                Bachelor project
+              </Button>
+            )}
+            {/* REQ-123: from an advising student's details, open that student's processing and reopening history */}
+            {advising && (
+              <Button
+                component={RouterLink}
+                to={`/schedule-activity?student=${encodeURIComponent(id)}`}
+                variant="outlined"
+                startIcon={<HistoryIcon />}
+              >
+                View schedule history
+              </Button>
+            )}
+          </>
+        }
+      />
+      <StudentHub student={{ id, studentId: student.studentId, advising }} overview={overview} />
     </PageContainer>
   );
 }

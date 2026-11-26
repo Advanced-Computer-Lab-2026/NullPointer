@@ -15,6 +15,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 
 const EMPTY_FILTERS = { q: '', advisor: '', status: '', from: '', to: '' };
@@ -90,10 +91,18 @@ export default function MandatoryRemovalsPage() {
   const answered = result.key === requestKey;
   const shown = invalidRange
     ? { loading: false, data: { items: [] }, error: '' }
-    : { loading: !answered, data: answered ? result.data : null, error: answered ? result.error : '' };
+    : {
+        loading: !answered,
+        data: answered ? result.data : null,
+        error: answered ? result.error : '',
+      };
 
   const columns = [
-    { key: 'student', header: 'Student', render: (r) => `${r.student.fullName} (${r.student.studentId})` },
+    {
+      key: 'student',
+      header: 'Student',
+      render: (r) => `${r.student.fullName} (${r.student.studentId})`,
+    },
     {
       key: 'course',
       header: 'Course',
@@ -126,7 +135,11 @@ export default function MandatoryRemovalsPage() {
       ),
     },
     { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status} /> },
-    { key: 'createdAt', header: 'Submitted', render: (r) => dayjs(r.createdAt).format('D MMM YYYY') },
+    {
+      key: 'createdAt',
+      header: 'Submitted',
+      render: (r) => dayjs(r.createdAt).format('D MMM YYYY'),
+    },
     {
       key: 'open',
       header: '',
@@ -145,13 +158,33 @@ export default function MandatoryRemovalsPage() {
   ];
 
   const filters = [
-    { name: 'advisor', label: 'Advisor', value: advisor, onChange: (v) => setValue('advisor', v), options: advisorOptions },
-    { name: 'status', label: 'Status', value: status, onChange: (v) => setValue('status', v), options: STATUS_OPTIONS },
+    {
+      name: 'advisor',
+      label: 'Advisor',
+      value: advisor,
+      onChange: (v) => setValue('advisor', v),
+      options: advisorOptions,
+      primary: true,
+    },
+    {
+      name: 'status',
+      label: 'Status',
+      value: status,
+      onChange: (v) => setValue('status', v),
+      options: STATUS_OPTIONS,
+      primary: true,
+    },
   ];
 
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({
+          loading: shown.loading,
+          meta: shown.data?.meta,
+          rows: shown.data?.items,
+          noun: 'request',
+        })}
         title="Mandatory course removals"
         description="Requests from advisors to remove a mandatory course from an advising student's schedule."
       />
@@ -191,6 +224,7 @@ export default function MandatoryRemovalsPage() {
             </InlineAlert>
           )}
           <DataTable
+            fill
             columns={columns}
             rows={shown.loading ? [] : (shown.data?.items ?? [])}
             loading={shown.loading}

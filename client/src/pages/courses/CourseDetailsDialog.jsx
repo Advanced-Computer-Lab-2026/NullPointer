@@ -90,7 +90,7 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
         if (course) onEdit(courseId);
       }}
     >
-      {!course && !error && <LoadingState />}
+      {!course && !error && <LoadingState variant="list" rows={4} />}
       {course && <DetailsList items={items} columns={1} />}
     </FormDialog>
   );

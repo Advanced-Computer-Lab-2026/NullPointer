@@ -11,8 +11,9 @@ import {
   withdrawSwapRequest,
 } from '../src/api/swapRequests';
 
-// REQ-035 and REQ-039: the New swap request page (submit, and withdraw the open request). The server rules are
-// tested in server/tests/swap-requests.test.js.
+// REQ-034, REQ-035 and REQ-039: the Swap groups page (UI revamp: the old Swap destinations page and the New swap
+// request page are one page): browse the eligible groups, submit, and withdraw the open request. The server rules are
+// tested in server/tests/swap-requests.test.js and server/tests/swap-destinations.test.js.
 
 vi.mock('../src/api/swapDestinations', () => ({
   getSwapTerms: vi.fn(),
@@ -50,14 +51,55 @@ beforeEach(() => {
   getCurrentSwapRequest.mockResolvedValue(openWindow);
 });
 
-const renderPage = () =>
+const renderPage = (entry = '/swap-requests/new') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <NotifyProvider>
         <NewSwapRequestPage />
       </NotifyProvider>
     </MemoryRouter>,
   );
+
+describe('Swap groups: browsing the destinations (REQ-034)', () => {
+  it('lists every eligible group number and shows the week of the group the student selects', async () => {
+    getSwapDestinations.mockResolvedValue({
+      term: TERM,
+      currentGroup: group(1),
+      destinations: [
+        { ...group(2), sessions: [{ slotId: 'a', courseCode: 'CSEN 501', slotType: 'lecture', day: 'Sunday', startTime: '08:15', endTime: '09:45', room: 'H1' }] },
+        group(3),
+      ],
+    });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Swap groups' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Your group 1 (current)' })).toBeTruthy();
+    expect(getSwapDestinations).toHaveBeenCalledWith('t1');
+    expect(screen.getByRole('button', { name: 'View the week of Group 2 (CS, semester 5)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View the week of Group 3 (CS, semester 5)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View the week of Group 2 (CS, semester 5)' }));
+    expect(screen.getByRole('heading', { name: 'Group 2 (CS, semester 5)' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Weekly schedule' })).getByText('CSEN 501')).toBeTruthy();
+  });
+
+  it('reads the term from the URL (old /swap-destinations?term= links keep working)', async () => {
+    const SPRING = { _id: 't2', academicYear: '2025/2026', season: 'Spring', groupNumber: 4 };
+    getSwapTerms.mockResolvedValue([TERM, SPRING]);
+    renderPage('/swap-requests/new?term=t2');
+    await screen.findByRole('combobox', { name: 'Term' });
+    await waitFor(() => expect(getSwapDestinations).toHaveBeenCalledWith('t2'));
+  });
+
+  it('still shows the groups, without checkboxes, while a request is open', async () => {
+    getCurrentSwapRequest.mockResolvedValue({
+      ...openWindow,
+      request: { _id: 'r1', status: 'open', fromGroup: 1, desiredGroups: [2], term: TERM, createdAt: '2026-11-01T10:00:00.000Z' },
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'View the week of Group 2 (CS, semester 5)' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText('Requested')).toBeTruthy();
+  });
+});
 
 describe('NewSwapRequestPage (REQ-035)', () => {
   it('shows the read-only current group and submits the chosen groups after confirmation', async () => {

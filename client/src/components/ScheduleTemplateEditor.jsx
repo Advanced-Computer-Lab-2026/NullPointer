@@ -180,7 +180,7 @@ function CourseBlock({ course, groupNumber, picks, placed, onPick, onFindPartner
         )}
 
         {course.plan && (
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             {typesNeeded.map((type) => (
               <StatusChip
                 key={type}
@@ -474,7 +474,7 @@ export default function ScheduleTemplateEditor({
                 )}
 
                 <Stack
-                  direction="row"
+                  direction="row" useFlexGap
                   spacing={1}
                   sx={{ justifyContent: 'flex-end', flexWrap: 'wrap', rowGap: 1 }}
                 >

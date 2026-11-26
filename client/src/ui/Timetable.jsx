@@ -6,21 +6,27 @@ import { palette } from './themeVars';
 
 // THE weekly timetable of Wovn. Every schedule in the app (my schedule, a student's schedule, the draft editor,
 // schedule templates, swap groups) renders through this one component, so they all look the same:
-// the six GUC days (Saturday to Thursday) as columns and the five GUC slots as rows.
+// the six GUC days (Saturday to Thursday) as rows on the left and the five GUC slots as columns across the top.
 //
 //   days = [{ day: 'Sunday', isDayOff, sessions: [session] }]   (every day you pass is shown, in WEEK_DAYS order)
 //   session = { key, code, detail, type: 'lecture' | 'tutorial' | 'lab', week: 'A' | 'B' | null,
 //               startTime, endTime, hasClash, tooltip }
-//   highlightToday  marks today's column (use it for a person's own week, not for previews)
+//   highlightToday  marks today's row (use it for a person's own week, not for previews)
 //   label           accessible name of the timetable
+//   onSessionClick  optional (session) => void: every session becomes a button (for example to open course details)
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const slotIndexOf = (session) =>
   TIME_SLOTS.findIndex((slot) => overlaps(slot, { start: session.startTime, end: session.endTime }));
 const SHORT_DAYS = { Saturday: 'Sat', Sunday: 'Sun', Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu' };
 
-function SessionBlock({ session, compact }) {
+function SessionBlock({ session, compact, onClick }) {
+  const clickable = Boolean(onClick);
   const block = (
     <Box
+      component={clickable ? 'button' : 'div'}
+      type={clickable ? 'button' : undefined}
+      onClick={clickable ? () => onClick(session) : undefined}
+      aria-label={clickable ? session.ariaLabel ?? session.tooltip ?? `${session.code}${session.detail ? `, ${session.detail}` : ''}` : undefined}
       sx={(theme) => {
         const tone = slotTone(theme, session.type);
         const p = palette(theme);
@@ -34,6 +40,15 @@ function SessionBlock({ session, compact }) {
           boxShadow: session.hasClash ? `0 0 0 1px ${p.error.main}` : 'none',
           minWidth: 0,
           overflow: 'hidden',
+          width: '100%',
+          textAlign: 'left',
+          font: 'inherit',
+          cursor: clickable ? 'pointer' : 'default',
+          transition: 'transform 120ms ease, box-shadow 120ms ease',
+          ...(clickable && {
+            '&:hover': { transform: 'translateY(-1px)', boxShadow: `0 0 0 1px ${tone.border}` },
+            '&:focus-visible': { outline: `2px solid ${p.primary.main}`, outlineOffset: 1 },
+          }),
         };
       }}
     >
@@ -135,11 +150,17 @@ export function TimetableLegend({ hasAlternating = false, hasClash = false, note
   );
 }
 
-export default function Timetable({ days, highlightToday = false, label = 'Weekly schedule', legend = true }) {
+export default function Timetable({
+  days,
+  highlightToday = false,
+  label = 'Weekly schedule',
+  legend = true,
+  onSessionClick,
+}) {
   const today = highlightToday ? dayjs().format('dddd') : null;
   const ordered = WEEK_DAYS.map((name) => days.find((d) => d.day === name)).filter(Boolean);
   const unplaced = [];
-  const columns = ordered.map(({ day, isDayOff, sessions = [] }) => {
+  const rows = ordered.map(({ day, isDayOff, sessions = [] }) => {
     const cells = TIME_SLOTS.map(() => []);
     for (const s of sessions) {
       const index = slotIndexOf(s);
@@ -151,36 +172,74 @@ export default function Timetable({ days, highlightToday = false, label = 'Weekl
   const all = ordered.flatMap((d) => d.sessions ?? []);
   const hasAlternating = all.some((s) => s.week);
   const hasClash = all.some((s) => s.hasClash);
+  const DAY_COL = 104;
 
   return (
     <Box>
-      <Box sx={{ overflowX: 'auto', pb: 0.5 }}>
+      {/* The grid shrinks to its container (UI revamp): columns go down to 96px and the day names shorten
+          below 760px of available width, so the week fits in narrow panes such as the draft editor without
+          a horizontal scrollbar. Only phones (under ~560px) still scroll. */}
+      <Box sx={{ overflowX: 'auto', pb: 0.5, containerType: 'inline-size' }}>
         <Box
           role="region"
           aria-label={label}
           sx={{
             display: 'grid',
-            gridTemplateColumns: `76px repeat(${columns.length}, minmax(118px, 1fr))`,
+            gridTemplateColumns: `minmax(52px, ${DAY_COL}px) repeat(${TIME_SLOTS.length}, minmax(96px, 1fr))`,
             gap: 0.5,
-            minWidth: 76 + columns.length * 122,
+            minWidth: 52 + TIME_SLOTS.length * 100,
+            '& .tt-day-short': { display: 'none' },
+            '@container (max-width: 760px)': {
+              '& .tt-day-short': { display: 'inline' },
+              '& .tt-day-long': { display: 'none' },
+            },
           }}
         >
-          {/* Header row: the days */}
-          <Box />
-          {columns.map(({ day }, dayIndex) => {
+          {/* Header row: the slots and their times */}
+          <Box sx={{ gridColumn: 1, gridRow: 1, position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.default' }} />
+          {TIME_SLOTS.map((slot, slotIndex) => (
+            <Box
+              key={slot.label}
+              sx={{
+                gridColumn: slotIndex + 2,
+                gridRow: 1,
+                px: 1,
+                py: 0.75,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'baseline',
+                columnGap: 1,
+              }}
+            >
+              <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{slot.label}</Typography>
+              <Typography
+                sx={(t) => ({ fontFamily: t.typography.fontFamilyMono, fontSize: 10.5, color: 'text.secondary' })}
+              >
+                {slot.start}–{slot.end}
+              </Typography>
+            </Box>
+          ))}
+
+          {rows.map(({ day, isDayOff, cells }, dayIndex) => {
             const isToday = day === today;
-            return (
+            const gridRow = dayIndex + 2;
+            return [
+              /* Day label, sticky on narrow screens */
               <Box
-                key={day}
+                key={`${day}-label`}
                 sx={(t) => ({
-                  gridColumn: dayIndex + 2,
-                  gridRow: 1,
-                  px: 1,
-                  py: 0.75,
+                  gridColumn: 1,
+                  gridRow,
+                  position: 'sticky',
+                  left: 0,
+                  zIndex: 1,
+                  bgcolor: 'background.default',
+                  pr: 1,
+                  pl: 0.5,
                   display: 'flex',
-                  alignItems: 'baseline',
-                  gap: 0.75,
-                  borderBottom: '2px solid',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  borderLeft: '3px solid',
                   borderColor: isToday ? palette(t).thread?.main ?? palette(t).primary.main : 'transparent',
                 })}
               >
@@ -189,10 +248,10 @@ export default function Timetable({ days, highlightToday = false, label = 'Weekl
                   sx={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}
                   color={isToday ? 'text.primary' : 'text.secondary'}
                 >
-                  <Box component="span" sx={{ display: { xs: 'inline', md: 'none' } }}>
+                  <Box component="span" className="tt-day-short">
                     {SHORT_DAYS[day] ?? day}
                   </Box>
-                  <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
+                  <Box component="span" className="tt-day-long">
                     {day}
                   </Box>
                 </Typography>
@@ -205,37 +264,14 @@ export default function Timetable({ days, highlightToday = false, label = 'Weekl
                     Today
                   </Typography>
                 )}
-              </Box>
-            );
-          })}
-
-          {/* Slot labels */}
-          {TIME_SLOTS.map((slot, slotIndex) => (
-            <Box
-              key={slot.label}
-              sx={{ gridColumn: 1, gridRow: slotIndex + 2, py: 1, pr: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
-            >
-              <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{slot.label}</Typography>
-              <Typography
-                sx={(t) => ({ fontFamily: t.typography.fontFamilyMono, fontSize: 10.5, color: 'text.secondary', lineHeight: 1.4 })}
-              >
-                {slot.start}
-                <br />
-                {slot.end}
-              </Typography>
-            </Box>
-          ))}
-
-          {/* Cells */}
-          {columns.map(({ day, isDayOff, cells }, dayIndex) => {
-            const isToday = day === today;
-            if (isDayOff) {
-              return (
+              </Box>,
+              isDayOff ? (
                 <Box
                   key={`${day}-off`}
                   sx={(t) => ({
-                    gridColumn: dayIndex + 2,
-                    gridRow: `2 / span ${TIME_SLOTS.length}`,
+                    gridColumn: `2 / span ${TIME_SLOTS.length}`,
+                    gridRow,
+                    minHeight: 52,
                     borderRadius: 0.75,
                     display: 'grid',
                     placeItems: 'center',
@@ -251,31 +287,37 @@ export default function Timetable({ days, highlightToday = false, label = 'Weekl
                     Day off
                   </Typography>
                 </Box>
-              );
-            }
-            return cells.map((cell, slotIndex) => (
-              <Box
-                key={`${day}-${TIME_SLOTS[slotIndex].label}`}
-                sx={(t) => ({
-                  gridColumn: dayIndex + 2,
-                  gridRow: slotIndex + 2,
-                  minHeight: 76,
-                  p: 0.5,
-                  borderRadius: 0.75,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 0.5,
-                  bgcolor: 'background.paper',
-                  boxShadow: isToday
-                    ? `inset 0 0 0 1px ${palette(t).thread?.main ?? palette(t).primary.main}`
-                    : `inset 0 0 0 1px ${palette(t).divider}`,
-                })}
-              >
-                {cell.map((s, i) => (
-                  <SessionBlock key={s.key ?? `${s.code}-${i}`} session={s} compact={cell.length > 1} />
-                ))}
-              </Box>
-            ));
+              ) : (
+                cells.map((cell, slotIndex) => (
+                  <Box
+                    key={`${day}-${TIME_SLOTS[slotIndex].label}`}
+                    sx={(t) => ({
+                      gridColumn: slotIndex + 2,
+                      gridRow,
+                      minHeight: 72,
+                      p: 0.5,
+                      borderRadius: 0.75,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 0.5,
+                      bgcolor: 'background.paper',
+                      boxShadow: isToday
+                        ? `inset 0 0 0 1px ${palette(t).thread?.main ?? palette(t).primary.main}`
+                        : `inset 0 0 0 1px ${palette(t).divider}`,
+                    })}
+                  >
+                    {cell.map((s, i) => (
+                      <SessionBlock
+                        key={s.key ?? `${s.code}-${i}`}
+                        session={s}
+                        compact={cell.length > 1}
+                        onClick={onSessionClick}
+                      />
+                    ))}
+                  </Box>
+                ))
+              ),
+            ];
           })}
         </Box>
       </Box>

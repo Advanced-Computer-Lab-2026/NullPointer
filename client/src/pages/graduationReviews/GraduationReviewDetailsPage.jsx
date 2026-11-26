@@ -54,7 +54,7 @@ export default function GraduationReviewDetailsPage() {
   if (state.loading) {
     return (
       <PageContainer>
-        <LoadingState />
+        <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />
       </PageContainer>
     );
   }

@@ -119,7 +119,24 @@ export default function OfferingsPage() {
     }
   }
 
-  if (lookup.loading) return <LoadingState variant="page" />;
+  // The title stays on screen while the catalogue and terms load, so switching tabs does not look like a page reload.
+  if (lookup.loading) {
+    return (
+      <PageContainer>
+        <PageHeader
+          title="Create course offering"
+          description="Choose a catalogue course and term, then add the teaching groups students can be assigned to."
+        />
+        <LoadingState
+          variant="sections"
+          sections={[
+            { kind: 'form', fields: 2, columns: 1 },
+            { kind: 'form', fields: 3 },
+          ]}
+        />
+      </PageContainer>
+    );
+  }
   if (lookup.error)
     return (
       <ErrorState

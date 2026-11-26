@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { Box, Button, InputAdornment, Stack, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -132,8 +132,27 @@ function PreferencesSection({ preferences, disclaimer }) {
 export default function CreateDraftPage() {
   const { user } = useAuth();
   const notify = useNotify();
-  const [studentId, setStudentId] = useState('');
-  const [state, setState] = useState({ loading: false, setup: null, error: '' });
+  // UI revamp: the student hub opens this page with ?studentId=64-10001, which looks the student up at once.
+  const [searchParams] = useSearchParams();
+  const [initialId] = useState(() => {
+    const value = searchParams.get('studentId')?.trim() ?? '';
+    return STUDENT_ID_PATTERN.test(value) ? value : '';
+  });
+  const [studentId, setStudentId] = useState(initialId);
+  const [state, setState] = useState({ loading: Boolean(initialId), setup: null, error: '' });
+
+  useEffect(() => {
+    if (!initialId) return undefined;
+    let active = true;
+    getDraftSetup(initialId)
+      .then((setup) => active && setState({ loading: false, setup, error: '' }))
+      .catch(
+        (err) => active && setState({ loading: false, setup: null, error: getErrorMessage(err) }),
+      );
+    return () => {
+      active = false;
+    };
+  }, [initialId]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
@@ -223,7 +242,9 @@ export default function CreateDraftPage() {
         </Stack>
       </SectionCard>
 
-      {loading && <LoadingState variant="cards" rows={2} />}
+      {loading && (
+        <LoadingState variant="sections" sections={['details', { kind: 'list', rows: 3 }]} />
+      )}
 
       {error && (
         <InlineAlert severity="warning" title="Could not find the student">
@@ -276,7 +297,12 @@ export default function CreateDraftPage() {
               </InlineAlert>
             )}
             {schedule ? (
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Stack
+                direction="row"
+                useFlexGap
+                spacing={1.5}
+                sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+              >
                 {/* REQ-082: a reopened draft is labelled like in the draft editor */}
                 <StatusChip
                   status={schedule.reopened ? 'reopened' : schedule.status}
