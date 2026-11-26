@@ -88,7 +88,11 @@ const theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: (t) => ({
-        body: { fontFeatureSettings: '"cv11", "ss01"' },
+        // Always reserve the page scrollbar's space, so opening a panel (it makes the page taller) never shifts the layout.
+        html: { scrollbarGutter: 'stable' },
+        // MUI adds padding-right to <body> while a menu or dialog is open, to make up for the scrollbar it hides. The
+        // gutter above already keeps that space, so the padding would shift the page left a second time.
+        body: { fontFeatureSettings: '"cv11", "ss01"', paddingRight: '0 !important' },
         '::selection': { backgroundColor: t.vars.palette.thread.soft },
         // Scrollbars: thin, a seam-coloured thumb on no track, so they sit quietly on the paper in both modes.
         // Firefox and current Chrome/Edge read scrollbar-color; Safari reads the ::-webkit-scrollbar rules.

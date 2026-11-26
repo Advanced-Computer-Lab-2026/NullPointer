@@ -71,6 +71,7 @@ const COLUMNS = [
   {
     key: 'student',
     header: 'Student',
+    width: 250, // room for a full email on one line, so rows stay two lines tall
     render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },

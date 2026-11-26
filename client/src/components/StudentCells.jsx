@@ -16,7 +16,9 @@ export function TwoLines({ main, sub, wrapSub = false }) {
           color="text.secondary"
           sx={{
             fontSize: 12.5,
-            whiteSpace: wrapSub ? 'normal' : 'nowrap',
+            // The second line (an email, advising reasons) may wrap, so the table fits the window without a sideways scroll.
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
             maxWidth: wrapSub ? 260 : undefined,
           }}
         >

@@ -88,7 +88,12 @@ export default function DataTable({
     <Box>
       <TableContainer
         ref={fillRef}
-        sx={{ maxHeight: fill && fillHeight ? fillHeight : { md: '65vh' } }}
+        sx={{
+          maxHeight: fill && fillHeight ? fillHeight : { md: '65vh' },
+          // List pages (`fill`) never scroll sideways on a desktop window: cells wrap instead. Narrow windows keep the
+          // sideways scroll so no column is ever cut off.
+          ...(fill && { overflowX: { xs: 'auto', lg: 'hidden' } }),
+        }}
       >
         <Table
           stickyHeader
