@@ -53,8 +53,10 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
     });
     renderReviews();
 
-    expect(await screen.findByText('- (-)')).toBeTruthy();
+    expect(await screen.findByText('Failed once.')).toBeTruthy();
     const row = screen.getAllByRole('row')[1];
+    // The student cell shows a dash for the name and another for the student ID.
+    expect(within(row).getAllByText('—')).toHaveLength(2);
     // The advisor and the requested date are both dashes.
     expect(within(row).getAllByText('-').length).toBeGreaterThanOrEqual(2);
   });
@@ -90,7 +92,9 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
     });
     renderReviews();
 
-    const cell = await screen.findByText('No note (-, -)');
+    // The decision cell shows "who · date" on the first line and the note under it.
+    const cell = await screen.findByText('- · -');
+    expect(within(cell.closest('tr')).getByText('No note')).toBeTruthy();
     expect(within(cell.closest('tr')).queryByRole('button')).toBeNull();
   });
 
@@ -116,7 +120,10 @@ describe('requests with missing data on the Coordinator page (REQ-109)', () => {
       meta: { page: 1, limit: 20, total: 1, pages: 1 },
     });
     renderReviews();
-    expect(await screen.findByText('- (64-10001)')).toBeTruthy();
+
+    // The student ID sits under the name, and the missing name is a dash.
+    const id = await screen.findByText('64-10001');
+    expect(within(id.closest('tr')).getByText('—')).toBeTruthy();
   });
 });
 
