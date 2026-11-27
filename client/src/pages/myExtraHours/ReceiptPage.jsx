@@ -19,6 +19,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatDateTime, formatMoney, methodLabel, termLabel } from './format';
+import { CourseCell } from './CourseCells';
 
 const RECEIPT = 'payment_receipt';
 
@@ -31,7 +32,7 @@ const fetchDocument = (recordId) =>
   });
 
 const courseColumns = [
-  { key: 'courseCode', header: 'Course' },
+  { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
   { key: 'hours', header: 'Credit hours', align: 'right' },
   { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },

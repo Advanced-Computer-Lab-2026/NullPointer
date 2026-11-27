@@ -53,7 +53,14 @@ const populatedRequest = {
   _id: REQUEST_ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'HUMA 201', hours: 2, isRepeat: false, rate: 800, subtotal: 1600 },
+    {
+      course: { name: 'Humanities II' },
+      courseCode: 'HUMA 201',
+      hours: 2,
+      isRepeat: false,
+      rate: 800,
+      subtotal: 1600,
+    },
     { courseCode: 'CSEN 601', hours: 1, isRepeat: true, rate: 800, subtotal: 800 },
   ],
   totalHours: 3,
@@ -154,8 +161,15 @@ describe('GET /api/my-extra-hours/records/:id (REQ-094)', () => {
       term: { academicYear: '2026/2027', season: 'Winter' },
       totalHours: 3,
       courses: [
-        { courseCode: 'HUMA 201', hours: 2, isRepeat: false, subtotal: 1600 },
-        { courseCode: 'CSEN 601', hours: 1, isRepeat: true, subtotal: 800 },
+        // the course name from the catalogue, or null when it was not loaded
+        {
+          courseCode: 'HUMA 201',
+          courseName: 'Humanities II',
+          hours: 2,
+          isRepeat: false,
+          subtotal: 1600,
+        },
+        { courseCode: 'CSEN 601', courseName: null, hours: 1, isRepeat: true, subtotal: 800 },
       ],
     });
   });
@@ -355,6 +369,29 @@ describe('REQ-094 receipt PDF', () => {
       spy.mockRestore();
     }
   };
+
+  it('prints each course with its name, shortens a long one, and shows the code alone without a name', async () => {
+    const text = await writtenText({
+      ...receipt,
+      request: {
+        ...receipt.request,
+        courses: [
+          { courseCode: 'HUMA 201', courseName: 'Humanities II', hours: 2, subtotal: 1600 },
+          {
+            courseCode: 'CSEN 703',
+            courseName: 'Introduction to Communication Engineering and Signal Processing Systems',
+            hours: 4,
+            subtotal: 3200,
+          },
+          { courseCode: 'CSEN 601', courseName: null, hours: 1, subtotal: 800 },
+        ],
+      },
+    });
+    expect(text).toContain('HUMA 201 Humanities II');
+    expect(text).toMatch(/^CSEN 703 Introduction to Communication.*\.\.\.$/m);
+    expect(text).not.toContain('Signal Processing Systems');
+    expect(text).toMatch(/^CSEN 601$/m);
+  });
 
   it('prints the payment method and transaction reference on a receipt', async () => {
     const text = await writtenText(receipt);

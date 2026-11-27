@@ -196,10 +196,20 @@ export function buildReceiptPdf(document, { now = new Date() } = {}) {
         .lineTo(left + width, doc.y - 3)
         .strokeColor(COLORS.border)
         .stroke();
+      // "CSEN 701 Embedded Systems", shortened with "..." when it is wider than the Course column
+      const courseLabel = (course) => {
+        const full = [course.courseCode, course.courseName].filter(Boolean).join(' ');
+        doc.font('Helvetica').fontSize(10);
+        const fits = (text) => doc.widthOfString(text) <= cols[0].w - 6;
+        if (fits(full)) return full;
+        let cut = full;
+        while (cut.length > course.courseCode.length && !fits(`${cut}...`)) cut = cut.slice(0, -1);
+        return `${cut.trimEnd()}...`;
+      };
       for (const course of courses) {
         row(
           [
-            course.courseCode,
+            courseLabel(course),
             course.hours,
             course.isRepeat ? 'Repeated' : 'New',
             formatAmount(course.subtotal),

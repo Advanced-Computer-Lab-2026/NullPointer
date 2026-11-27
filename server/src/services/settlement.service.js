@@ -84,6 +84,7 @@ function present(request, extra = {}) {
       : null,
     courses: (request.courses ?? []).map((c) => ({
       courseCode: c.courseCode,
+      courseName: c.course?.name ?? null, // read from the catalogue (VIEW_POPULATE); null when not loaded
       hours: c.hours,
       isRepeat: Boolean(c.isRepeat),
       rate: c.rate,
@@ -121,7 +122,9 @@ const presentRecord = (record) =>
           : null,
         createdAt: record.createdAt ?? null,
         // REQ-102: a refund to the wallet or a cancelled deferred charge, with when and why
-        reversal: record.reversal ? { at: record.reversal.at, reason: record.reversal.reason } : null,
+        reversal: record.reversal
+          ? { at: record.reversal.at, reason: record.reversal.reason }
+          : null,
       }
     : null;
 
@@ -137,20 +140,32 @@ export async function listMyApprovedRequests(userId, { page, limit }) {
       limit,
       sort: { decidedAt: -1, createdAt: -1 },
       select: 'term courses totalHours totalCost decidedAt responseNote settlement',
-      populate: { path: 'term', select: 'academicYear season' },
+      populate: VIEW_POPULATE,
     },
   );
   return { items: items.map((request) => present(request)), meta };
 }
 
+// What the settlement pages show besides the request itself: the term and each course's catalogue name. One populate
+// call with both paths. Only the read-only views use it; the payment code keeps findMyApprovedRequest unchanged.
+const VIEW_POPULATE = [
+  { path: 'term', select: 'academicYear season' },
+  { path: 'courses.course', select: 'name' },
+];
+
 // Loads one approved request of this student, or 404 (another student's request is "not found" too).
-export async function findMyApprovedRequest(student, id, { session } = {}) {
+// `withCourseNames` also reads each course's catalogue name, for the settlement page only.
+export async function findMyApprovedRequest(
+  student,
+  id,
+  { session, withCourseNames = false } = {},
+) {
   const request = await ExtraHoursRequest.findOne(
     { _id: id, student: student._id, status: APPROVED },
     'term courses totalHours totalCost decidedAt responseNote settlement',
     { session },
   )
-    .populate({ path: 'term', select: 'academicYear season' })
+    .populate(withCourseNames ? VIEW_POPULATE : { path: 'term', select: 'academicYear season' })
     .lean();
   if (!request) throw ApiError.notFound('This approved extra-hours request was not found');
   return request;
@@ -187,7 +202,7 @@ const presentCancellation = (item) =>
 // (`canRequestCancellation`: paid or deferred, not reversed, and no request waiting for a decision).
 export async function getMySettlement(userId, id) {
   const student = await findStudent(userId);
-  const request = await findMyApprovedRequest(student, id);
+  const request = await findMyApprovedRequest(student, id, { withCourseNames: true });
   const awaiting = request.settlement?.status === AWAITING_PAYMENT_CHOICE;
   const canPay = awaiting && request.settlement?.option === SETTLEMENT_OPTIONS.PAY_NOW;
   const [installment, record, wallet, attempt, cancellation] = await Promise.all([

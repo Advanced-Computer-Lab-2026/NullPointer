@@ -53,8 +53,23 @@ const settlementView = (overrides = {}) => ({
   id: ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'CSEN 601', hours: 4, isRepeat: false, rate: 800, subtotal: 3200 },
-    { courseCode: 'DMET 502', hours: 2, isRepeat: true, rate: 1000, subtotal: 2000 },
+    {
+      courseCode: 'CSEN 601',
+      courseName: 'Operating Systems',
+      hours: 4,
+      isRepeat: false,
+      rate: 800,
+      subtotal: 3200,
+    },
+    // no catalogue name: only the code shows
+    {
+      courseCode: 'DMET 502',
+      courseName: null,
+      hours: 2,
+      isRepeat: true,
+      rate: 1000,
+      subtotal: 2000,
+    },
   ],
   totalHours: 6,
   totalCost: 5200,
@@ -116,11 +131,14 @@ describe('Settle extra hours list (REQ-090)', () => {
     getMySettlement.mockResolvedValue(settlementView());
     renderAt('/extra-hours-settlement');
 
-    expect(await screen.findByText('CSEN 601, DMET 502')).toBeTruthy();
+    // each course on its own line, with its name under the code when the catalogue has one
+    expect(await screen.findByText('CSEN 601')).toBeTruthy();
+    expect(screen.getByText('Operating Systems')).toBeTruthy();
+    expect(screen.getByText('DMET 502')).toBeTruthy();
     expect(screen.getByText('EGP 5,200.00')).toBeTruthy();
     expect(screen.getByText('Awaiting payment choice')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('CSEN 601, DMET 502'));
+    fireEvent.click(screen.getByText('CSEN 601'));
     expect(await screen.findByText('How do you want to pay?')).toBeTruthy();
     expect(getMySettlement).toHaveBeenCalledWith(ID);
   });
@@ -155,6 +173,7 @@ describe('Settlement page (REQ-090, 092)', () => {
     renderAt(`/extra-hours-settlement/${ID}`);
     expect(await screen.findByText('Approved request')).toBeTruthy();
     expect(screen.getByText('DMET 502')).toBeTruthy();
+    expect(screen.getByText('Operating Systems')).toBeTruthy();
     expect(screen.getByText('Repeated')).toBeTruthy();
     expect(screen.getByText('EGP 3,200.00')).toBeTruthy();
     // the totals are in the header, not repeated in the section

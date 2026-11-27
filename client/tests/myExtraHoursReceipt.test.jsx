@@ -46,8 +46,14 @@ const request = {
   id: REQUEST_ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'HUMA 201', hours: 2, isRepeat: false, subtotal: 1600 },
-    { courseCode: 'CSEN 601', hours: 1, isRepeat: true, subtotal: 800 },
+    {
+      courseCode: 'HUMA 201',
+      courseName: 'Humanities II',
+      hours: 2,
+      isRepeat: false,
+      subtotal: 1600,
+    },
+    { courseCode: 'CSEN 601', courseName: null, hours: 1, isRepeat: true, subtotal: 800 },
   ],
   totalHours: 3,
 };
@@ -116,6 +122,7 @@ describe('Receipt page (REQ-094)', () => {
     expect(screen.getByText('Amount paid')).toBeTruthy();
     expect(screen.getByText('Tarek Wael (52-1234)')).toBeTruthy();
     expect(screen.getByText('HUMA 201')).toBeTruthy();
+    expect(screen.getByText('Humanities II')).toBeTruthy();
     expect(screen.queryByText(/not a payment receipt/i)).toBeNull();
   });
 
@@ -249,6 +256,34 @@ describe('Opening a receipt or confirmation (REQ-094)', () => {
       await screen.findByRole('heading', { name: 'Deferred-payment confirmation' }),
     ).toBeTruthy();
     expect(getMyRecordDocument).toHaveBeenCalledWith(DEFERRED_ID);
+  });
+
+  it('shows each course with its name, and the codes alone from an older reply', async () => {
+    listMyPaymentHistory.mockResolvedValue({
+      items: [
+        row({
+          _id: PAID_ID,
+          status: 'paid',
+          request: {
+            _id: REQUEST_ID,
+            courseCodes: ['HUMA 201', 'CSEN 601'],
+            courses: [
+              { courseCode: 'HUMA 201', courseName: 'Humanities II' },
+              { courseCode: 'CSEN 601', courseName: null },
+            ],
+            term: request.term,
+          },
+        }),
+        row({ _id: DEFERRED_ID, status: 'deferred', option: 'next_installment', method: null }),
+      ],
+      meta: { page: 1, limit: 20, total: 2, pages: 1 },
+    });
+    renderAt('/extra-hours-payments');
+
+    expect(await screen.findByText('Humanities II')).toBeTruthy();
+    expect(screen.getByText('CSEN 601')).toBeTruthy();
+    // the second row has only courseCodes: its code still shows
+    expect(screen.getAllByText('HUMA 201')).toHaveLength(2);
   });
 
   it('opens the receipt from the settled card of the settlement page', async () => {

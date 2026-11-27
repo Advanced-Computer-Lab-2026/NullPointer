@@ -49,6 +49,7 @@ import {
   optionLabel,
   termLabel,
 } from './format';
+import { CourseCell } from './CourseCells';
 
 const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';
@@ -309,7 +310,7 @@ export default function SettlementPage() {
   };
 
   const courseColumns = [
-    { key: 'courseCode', header: 'Course' },
+    { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
     { key: 'hours', header: 'Credit hours', align: 'right' },
     { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
     { key: 'rate', header: 'Price per hour', align: 'right', render: (c) => formatMoney(c.rate) },
