@@ -419,8 +419,12 @@ describe('REQ-094 receipt PDF', () => {
       reversal: { at: new Date('2026-11-20T10:00:00Z'), reason: '' },
     });
     expect(cancelled).toContain('Cancelled: this deferred charge was removed from the installment');
-    expect(cancelled).toContain('Nothing is due.');
+    expect(cancelled).toContain('Nothing is due');
     expect(cancelled).toContain('not a payment receipt');
     expect(cancelled).not.toContain('Reason:');
+    // the "amount below is due" notice of an open deferral is not printed once the charge is cancelled
+    expect(cancelled).not.toContain('Nothing has been paid yet');
+    expect(cancelled).toContain('Amount (no longer due)');
+    expect(cancelled).not.toMatch(/Amount due/);
   });
 });

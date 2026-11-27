@@ -118,42 +118,39 @@ export default function CancellationSection({ request, onChanged }) {
         )
       }
     >
-      <Stack spacing={2}>
-        {pending && (
-          <InlineAlert severity="info" title="Cancellation requested">
-            {`You asked on ${formatDateTime(cancellation.createdAt)}. If it is approved: ${effect ?? ''}`}
-          </InlineAlert>
-        )}
-        {cancellation?.status === 'rejected' && (
-          <InlineAlert severity="warning" title="Your cancellation request was rejected">
-            {`${cancellation.decisionNote || 'No note was given.'} Your extra hours stay as they are. You can ask again.`}
-          </InlineAlert>
-        )}
-        {cancellation?.status === 'withdrawn' && (
-          <InlineAlert severity="info">
-            {`You withdrew your cancellation request on ${formatDateTime(cancellation.decidedAt)}.`}
-          </InlineAlert>
-        )}
-        {cancellation && (
-          <DetailsList
-            items={[
-              { label: 'Request status', value: <StatusChip status={cancellation.status} /> },
-              { label: 'Your reason', value: cancellation.reason },
-              { label: 'Asked on', value: formatDateTime(cancellation.createdAt) },
-              {
-                label: 'Decided on',
-                value: cancellation.decidedAt ? formatDateTime(cancellation.decidedAt) : '-',
-              },
-            ]}
-          />
-        )}
-        {!cancellation && (
-          <Typography variant="body2" color="text.secondary">
-            {effect} Your extra hours are revoked and the courses leave a schedule that is not final
-            yet.
-          </Typography>
-        )}
-      </Stack>
+      {/* Before asking, the header and the button are enough: the dialog says what approving would do. */}
+      {cancellation && (
+        <Stack spacing={2}>
+          {pending && (
+            <InlineAlert severity="info" title="Cancellation requested">
+              {`You asked on ${formatDateTime(cancellation.createdAt)}. If it is approved: ${effect ?? ''}`}
+            </InlineAlert>
+          )}
+          {cancellation?.status === 'rejected' && (
+            <InlineAlert severity="warning" title="Your cancellation request was rejected">
+              {`${cancellation.decisionNote || 'No note was given.'} Your extra hours stay as they are. You can ask again.`}
+            </InlineAlert>
+          )}
+          {cancellation?.status === 'withdrawn' && (
+            <InlineAlert severity="info">
+              {`You withdrew your cancellation request on ${formatDateTime(cancellation.decidedAt)}.`}
+            </InlineAlert>
+          )}
+          {cancellation && (
+            <DetailsList
+              items={[
+                { label: 'Request status', value: <StatusChip status={cancellation.status} /> },
+                { label: 'Your reason', value: cancellation.reason },
+                { label: 'Asked on', value: formatDateTime(cancellation.createdAt) },
+                {
+                  label: 'Decided on',
+                  value: cancellation.decidedAt ? formatDateTime(cancellation.decidedAt) : '-',
+                },
+              ]}
+            />
+          )}
+        </Stack>
+      )}
 
       <FormDialog
         open={asking}

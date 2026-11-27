@@ -157,8 +157,17 @@ describe('Settlement page (REQ-090, 092)', () => {
     expect(screen.getByText('DMET 502')).toBeTruthy();
     expect(screen.getByText('Repeated')).toBeTruthy();
     expect(screen.getByText('EGP 3,200.00')).toBeTruthy();
-    expect(screen.getAllByText('EGP 5,200.00').length).toBeGreaterThan(0);
+    // the totals are in the header, not repeated in the section
+    expect(
+      screen.getByText(
+        '6 approved extra hours for 2026/2027 Winter, EGP 5,200.00. Choose how to pay for them.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Total extra hours')).toBeNull();
+    expect(screen.queryByText('Total cost')).toBeNull();
     expect(screen.getByText('Approved for graduation')).toBeTruthy();
+    // the stepper sits under the header, without a "Progress" section title
+    expect(screen.queryByText('Progress')).toBeNull();
   });
 
   it('saves the chosen option and keeps the request awaiting a choice (REQ-090)', async () => {

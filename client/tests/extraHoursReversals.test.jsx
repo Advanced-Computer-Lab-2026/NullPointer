@@ -378,7 +378,10 @@ describe('The student asks to cancel (REQ-102)', () => {
     requestCancellation.mockResolvedValue({});
     renderAt(`/extra-hours-settlement/${REQUEST_ID}`);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Request cancellation' }));
+    const ask = await screen.findByRole('button', { name: 'Request cancellation' });
+    // what approving would do is said only in the dialog, not on the page before asking
+    expect(screen.queryByText(/goes back to your wallet/)).toBeNull();
+    fireEvent.click(ask);
     const dialog = await screen.findByRole('dialog', { name: 'Request cancellation' });
     expect(within(dialog).getByText(/EGP 2,400.00 goes back to your wallet/)).toBeTruthy();
 

@@ -126,7 +126,9 @@ describe('Receipt page (REQ-094)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Deferred-payment confirmation' }),
     ).toBeTruthy();
-    expect(screen.getByText('This is not a payment receipt')).toBeTruthy();
+    // said once, in the header line (no separate info box repeating it)
+    expect(screen.getByText(/so this is not a payment receipt\.$/)).toBeTruthy();
+    expect(screen.queryByText('This is not a payment receipt')).toBeNull();
     expect(screen.getByText('Spring 2027 installment')).toBeTruthy();
     expect(screen.getByText('Amount due')).toBeTruthy();
     expect(screen.getByText('Confirmed on')).toBeTruthy();

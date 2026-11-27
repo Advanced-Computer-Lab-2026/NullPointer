@@ -79,7 +79,10 @@ function detailRows(document) {
   }
   return [
     ...rows,
-    ['Amount due', formatAmount(document.deferral.amountDue)],
+    [
+      document.reversal ? 'Amount (no longer due)' : 'Amount due',
+      formatAmount(document.deferral.amountDue),
+    ],
     ['Installment', document.deferral.installment.label ?? '-'],
     ['Installment due date', formatDate(document.deferral.installment.dueDate)],
     ['Deferred-charge reference', document.deferral.deferredChargeRef ?? '-'],
@@ -93,7 +96,8 @@ function reversalText(document) {
   const why = document.reversal.reason ? ` Reason: ${document.reversal.reason}` : '';
   return document.kind === DOCUMENT_KINDS.RECEIPT
     ? `Refunded: this payment was refunded to the student's wallet on ${when}.${why}`
-    : `Cancelled: this deferred charge was removed from the installment on ${when}. Nothing is due.${why}`;
+    : `Cancelled: this deferred charge was removed from the installment on ${when}. Nothing is due, and ` +
+        `nothing was paid: this is not a payment receipt.${why}`;
 }
 
 export function buildReceiptPdf(document, { now = new Date() } = {}) {
@@ -135,8 +139,9 @@ export function buildReceiptPdf(document, { now = new Date() } = {}) {
     // REQ-102: a reversed record says so first, so it is never mistaken for money paid or owed now.
     if (document.reversal) notice(reversalText(document), COLORS.reversal);
 
-    // A deferred-payment confirmation must never read as a paid receipt.
-    if (!isReceipt) {
+    // A deferred-payment confirmation must never read as a paid receipt. A cancelled one says so in the notice above
+    // instead, because "the amount below is due" is no longer true.
+    if (!isReceipt && !document.reversal) {
       notice(
         'This is a deferred-payment confirmation, not a payment receipt. Nothing has been paid yet: the amount ' +
           'below is due with the installment shown.',
