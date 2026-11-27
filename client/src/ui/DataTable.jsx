@@ -22,6 +22,9 @@ import ErrorState from './ErrorState';
 //              emptyTitle="No students" emptyDescription="..." emptyAction={<Button>...</Button>} />
 // `fill` (list pages): the table grows to the bottom of the window and scrolls inside (header row stays put), so the
 // page itself does not scroll. Everything below the table (pagination, the page's bottom space) stays visible.
+// `flow` (long lists): the opposite. The table is as tall as its rows and the page scrolls normally, so every row can
+// use the whole screen; the header row stays pinned just under the top bar while you scroll.
+const APP_BAR_HEIGHT = 64; // the layout's sticky top bar (a 60 px bar on phones, where the header does not pin)
 const FILL_MIN = 280; // never shorter than this; on short windows the page scrolls instead
 
 // Keeps the table's max height at "what is left of the window below its top edge", measured against the page at rest
@@ -78,8 +81,9 @@ export default function DataTable({
   dense = false,
   caption,
   fill = false,
+  flow = false,
 }) {
-  const [fillRef, fillHeight] = useFillHeight(fill);
+  const [fillRef, fillHeight] = useFillHeight(fill && !flow);
   if (error)
     return <ErrorState message={typeof error === 'string' ? error : undefined} onRetry={onRetry} />;
 
@@ -88,7 +92,23 @@ export default function DataTable({
     <Box>
       <TableContainer
         ref={fillRef}
-        sx={{ maxHeight: fill && fillHeight ? fillHeight : { md: '65vh' } }}
+        sx={{
+          maxHeight: fill && fillHeight ? fillHeight : { md: '65vh' },
+          // `flow`: no inner scrolling at all. `clip` (not `hidden`) keeps this from becoming a scroll container,
+          // which is what lets the header pin to the window instead of to the table.
+          ...(flow && {
+            maxHeight: 'none',
+            overflowX: { xs: 'auto', lg: 'clip' },
+            overflowY: 'visible',
+            '& .MuiTableCell-stickyHeader': {
+              top: { lg: APP_BAR_HEIGHT },
+              // The usual divider colour, a little thicker (2 px). An inset shadow rather than a border: a border
+              // does not travel with a pinned header cell in a collapsed-border table, a shadow does.
+              borderBottom: 'none',
+              boxShadow: (t) => `inset 0 -2px 0 ${(t.vars ?? t).palette.divider}`,
+            },
+          }),
+        }}
       >
         <Table
           stickyHeader
@@ -125,7 +145,7 @@ export default function DataTable({
             {/* Skeleton rows as tall as real ones (the first cell has two lines, like the name over email cells); a
                 table that fills the window shows enough of them to reach its bottom. */}
             {loading &&
-              Array.from({ length: fill ? 10 : 5 }, (_, index) => (
+              Array.from({ length: fill || flow ? 10 : 5 }, (_, index) => (
                 <TableRow key={`skeleton-${index}`}>
                   {columns.map((column, columnIndex) => (
                     <TableCell key={column.key}>

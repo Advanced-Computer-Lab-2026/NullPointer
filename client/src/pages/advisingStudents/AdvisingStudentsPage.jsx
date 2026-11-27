@@ -71,7 +71,7 @@ const COLUMNS = [
   {
     key: 'student',
     header: 'Student',
-    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} />,
+    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} breakSub />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
   {
@@ -82,6 +82,7 @@ const COLUMNS = [
         main={`${s.major ?? '—'} · sem ${s.currentSemester ?? '—'}`}
         sub={s.advisingReasons?.length ? s.advisingReasons.join(', ') : 'No advising reason'}
         wrapSub
+        breakSub
       />
     ),
   },

@@ -14,6 +14,26 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import { palette } from './themeVars';
 
+// Every control in the bar (search, selects, buttons) shares this compact height, in px.
+const CONTROL_HEIGHT = 34;
+
+// Makes a TextField CONTROL_HEIGHT tall: the box, the text inside it, and where its label sits while it is empty.
+const COMPACT_FIELD_SX = {
+  '& .MuiOutlinedInput-root': { height: CONTROL_HEIGHT },
+  // The input (or a select's display) fills the whole height: with no vertical padding a select only covered its middle
+  // 23 px, so near its top and bottom edges the pointer showed a text cursor and a click did not open the list.
+  '& .MuiOutlinedInput-input': { paddingBlock: 'calc((34px - 1.4375em) / 2)' },
+  '& .MuiSelect-select': { cursor: 'pointer' },
+  // While resting inside the box the label stops before the select's arrow, with "..." when it is too long.
+  '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': {
+    transform: 'translate(14px, 6px)',
+    maxWidth: 'calc(100% - 46px)',
+  },
+  // The label sits over the box (inside it while empty, on its top edge once moved up); clicks go through it to the
+  // field, so the whole box opens a select.
+  '& .MuiInputLabel-root': { pointerEvents: 'none' },
+};
+
 // Search box that waits until the user stops typing before it calls onChange, so a list is not reloaded per key.
 function SearchBox({ value, onChange, placeholder }) {
   const [text, setText] = useState(value);
@@ -43,10 +63,29 @@ function SearchBox({ value, onChange, placeholder }) {
           ),
         },
       }}
-      sx={{ flex: { md: '1 1 320px' }, minWidth: { md: 220 } }}
+      // Looks different from the filter selects on purpose: a pill with a tinted fill and no outline until it is
+      // focused. Its flex-basis is 0 so it shrinks to make room for the buttons instead of pushing one onto a new row.
+      sx={{
+        ...COMPACT_FIELD_SX,
+        flex: { md: '1 1 0' },
+        minWidth: { md: 220 },
+        '& .MuiOutlinedInput-root': {
+          height: CONTROL_HEIGHT,
+          borderRadius: CONTROL_HEIGHT / 2,
+          paddingLeft: 2,
+          bgcolor: 'action.hover',
+          '&.Mui-focused': { bgcolor: 'background.paper' },
+        },
+        '& .MuiOutlinedInput-root:not(.Mui-focused) .MuiOutlinedInput-notchedOutline': {
+          borderColor: 'transparent',
+        },
+      }}
     />
   );
 }
+
+// Short on purpose: the table below re-measures on every frame of the panel's animation, so a long one feels laggy.
+const PANEL_ANIMATION_MS = 120;
 
 const isActive = (filter) =>
   filter.value !== '' && filter.value !== null && filter.value !== undefined;
@@ -60,7 +99,12 @@ function FilterSelect({ filter, inline = false }) {
       value={filter.value}
       onChange={(event) => filter.onChange(event.target.value)}
       fullWidth={!inline}
-      sx={inline ? { width: { xs: '100%', md: 180, xl: 210 }, flexShrink: 0 } : undefined}
+      sx={{
+        ...COMPACT_FIELD_SX,
+        // 150 px that grow to 210 px when there is room: a wrapping row breaks lines at the starting width, so a narrow
+        // start is what keeps four filters next to the search at 1280 px instead of pushing one onto a new row.
+        ...(inline && { width: { xs: '100%', md: 'auto' }, flex: { md: '1 1 150px' }, maxWidth: { md: 210 } }),
+      }}
     >
       <MenuItem value="">All</MenuItem>
       {filter.options.map((option) => {
@@ -119,7 +163,7 @@ export default function FilterBar({
       <Stack
         direction={{ xs: 'column', md: 'row' }}
         useFlexGap
-        sx={{ gap: 1.5, alignItems: { md: 'center' }, flexWrap: 'wrap' }}
+        sx={{ gap: 1, alignItems: { md: 'center' }, flexWrap: 'wrap' }}
       >
         {search && (
           <SearchBox
@@ -139,7 +183,7 @@ export default function FilterBar({
             aria-expanded={open}
             aria-label={hiddenActive ? `More filters (${hiddenActive} active)` : 'More filters'}
             startIcon={<FilterListIcon />}
-            sx={{ flexShrink: 0, borderColor: 'divider', height: 40 }}
+            sx={{ flexShrink: 0, borderColor: 'divider', height: CONTROL_HEIGHT, minHeight: CONTROL_HEIGHT }}
           >
             Filters
             {hiddenActive > 0 && (
@@ -168,7 +212,11 @@ export default function FilterBar({
           </Button>
         )}
         {showReset && onReset && (
-          <Button startIcon={<FilterAltOffOutlinedIcon />} onClick={onReset} sx={{ flexShrink: 0 }}>
+          <Button
+            startIcon={<FilterAltOffOutlinedIcon />}
+            onClick={onReset}
+            sx={{ flexShrink: 0, height: CONTROL_HEIGHT, minHeight: CONTROL_HEIGHT }}
+          >
             Clear filters
           </Button>
         )}
@@ -208,6 +256,7 @@ export default function FilterBar({
                 key={end}
                 type="date"
                 fullWidth
+                sx={COMPACT_FIELD_SX}
                 label={field.label}
                 value={field.value}
                 onChange={(event) => field.onChange(event.target.value)}
@@ -226,17 +275,20 @@ export default function FilterBar({
         </Box>
       )}
       {hasPanel && (
-        <Collapse in={open}>
+        <Collapse in={open} timeout={PANEL_ANIMATION_MS}>
           <Box
             sx={(t) => ({
-              mt: 1.5,
-              p: 2,
+              mt: 1,
+              // Room above each field for its label once it moves up onto the outline (a value is picked).
+              px: 1,
+              pb: 1,
+              pt: 1.5,
               borderRadius: 1,
               border: '1.5px dashed',
               borderColor: palette(t).seam ?? palette(t).divider,
               bgcolor: 'background.paper',
               display: 'grid',
-              gap: 1.5,
+              gap: 1,
               gridTemplateColumns: {
                 xs: '1fr',
                 sm: 'repeat(2, minmax(0, 1fr))',

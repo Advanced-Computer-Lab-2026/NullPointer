@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { StatusChip } from '../ui';
@@ -6,7 +7,9 @@ import { StatusChip } from '../ui';
 // column so every field fits without scrolling sideways.
 
 // The main value, and a smaller line under it. `wrapSub` lets a long second line wrap (for example advising reasons).
-export function TwoLines({ main, sub, wrapSub = false }) {
+// `breakSub` lets the second line wrap so a table can shrink to fit instead of scrolling. An email only breaks before
+// its "@" or a dot of its domain (never inside a word), and other long words only break when nothing else fits.
+export function TwoLines({ main, sub, wrapSub = false, breakSub = false }) {
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography sx={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap' }}>{main}</Typography>
@@ -16,11 +19,20 @@ export function TwoLines({ main, sub, wrapSub = false }) {
           color="text.secondary"
           sx={{
             fontSize: 12.5,
-            whiteSpace: wrapSub ? 'normal' : 'nowrap',
+            whiteSpace: wrapSub || breakSub ? 'normal' : 'nowrap',
+            overflowWrap: breakSub ? 'break-word' : undefined,
             maxWidth: wrapSub ? 260 : undefined,
           }}
         >
-          {sub}
+          {breakSub && typeof sub === 'string' && sub.includes('@')
+            ? // Break points before the "@" and before each dot of the domain only: name / @student / .guc.edu.eg
+              sub.split(/(?=@)|(?=\.)(?<=@.*)/).map((part, index) => (
+                <Fragment key={index}>
+                  {index > 0 && <wbr />}
+                  {part}
+                </Fragment>
+              ))
+            : sub}
         </Typography>
       )}
     </Box>
