@@ -52,7 +52,7 @@ const COLUMNS = [
   {
     key: 'student',
     header: 'Student',
-    render: (s) => <TwoLines main={show(s.fullName)} sub={s.email} />,
+    render: (s) => <TwoLines main={show(s.fullName)} sub={s.email} breakSub />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
   {

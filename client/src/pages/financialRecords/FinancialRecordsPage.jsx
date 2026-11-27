@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Box, Button, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Stack, Tooltip, Typography } from '@mui/material';
 import FilterAltOffOutlinedIcon from '@mui/icons-material/FilterAltOffOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import { exportFinancialRecords, listFinancialRecords } from '../../api/financialRecords';
@@ -97,20 +97,6 @@ const columns = [
   { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
 ];
 
-// REQ-098: every payment and deferred charge of an approved extra-hours request. REQ-099: search by student ID, request
-// ID or reference. REQ-100: filter by date range, settlement option and status. REQ-101: a row opens the record's
-// details. REQ-127: export what is displayed (all pages) as CSV.
-// From and To side by side. FilterBar keeps its actions on one line, so on a phone the two dates share the full
-// width as two equal columns instead of pushing past the edge; from the sm breakpoint they keep their natural width.
-const DATE_FIELDS_SX = {
-  display: 'grid',
-  gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(2, minmax(150px, auto))' },
-  gap: 1,
-  width: { xs: '100%', sm: 'auto' },
-  minWidth: 0,
-};
-const DATE_FIELD_SX = { minWidth: 0, '& input': { minWidth: 0 } };
-
 export default function FinancialRecordsPage() {
   const notify = useNotify();
   const navigate = useNavigate();
@@ -168,29 +154,6 @@ export default function FinancialRecordsPage() {
   // REQ-101: the search and filters stay in this page's URL, so Back (browser history) returns to the same results
   const openRecord = (row) => navigate(`/financial-records/${row.id}`);
 
-  const dateFields = (
-    <Box sx={DATE_FIELDS_SX}>
-      <TextField
-        type="date"
-        label="From"
-        value={values.from}
-        onChange={(event) => setValue('from', event.target.value)}
-        slotProps={{ inputLabel: { shrink: true } }}
-        sx={DATE_FIELD_SX}
-      />
-      <TextField
-        type="date"
-        label="To"
-        value={values.to}
-        onChange={(event) => setValue('to', event.target.value)}
-        error={rangeInvalid}
-        helperText={rangeInvalid ? 'Pick a date on or after the From date.' : undefined}
-        slotProps={{ inputLabel: { shrink: true } }}
-        sx={DATE_FIELD_SX}
-      />
-    </Box>
-  );
-
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
@@ -238,7 +201,12 @@ export default function FinancialRecordsPage() {
           ]}
           showReset={hasFilters}
           onReset={reset}
-          actions={dateFields}
+          // The From/To dates fill the second row, the same as on the other list pages (UI revamp).
+          dateRange={{
+            from: { label: 'From', value: values.from, onChange: (v) => setValue('from', v) },
+            to: { label: 'To', value: values.to, onChange: (v) => setValue('to', v) },
+            error: rangeInvalid ? 'Pick a date on or after the From date.' : undefined,
+          }}
         />
         <DataTable
           fill

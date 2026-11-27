@@ -71,7 +71,6 @@ const COLUMNS = [
   {
     key: 'student',
     header: 'Student',
-    width: 250, // room for a full email on one line, so rows stay two lines tall
     render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} breakSub />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
@@ -246,7 +245,7 @@ export default function AdvisingStudentsPage() {
           </InlineAlert>
         )}
         <DataTable
-          flow
+          fill
           dense
           columns={COLUMNS}
           rows={loading ? [] : result.items}

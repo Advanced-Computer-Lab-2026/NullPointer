@@ -20,8 +20,18 @@ const CONTROL_HEIGHT = 34;
 // Makes a TextField CONTROL_HEIGHT tall: the box, the text inside it, and where its label sits while it is empty.
 const COMPACT_FIELD_SX = {
   '& .MuiOutlinedInput-root': { height: CONTROL_HEIGHT },
-  '& .MuiOutlinedInput-input': { paddingBlock: 0, boxSizing: 'border-box' },
-  '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 6px)' },
+  // The input (or a select's display) fills the whole height: with no vertical padding a select only covered its middle
+  // 23 px, so near its top and bottom edges the pointer showed a text cursor and a click did not open the list.
+  '& .MuiOutlinedInput-input': { paddingBlock: 'calc((34px - 1.4375em) / 2)' },
+  '& .MuiSelect-select': { cursor: 'pointer' },
+  // While resting inside the box the label stops before the select's arrow, with "..." when it is too long.
+  '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': {
+    transform: 'translate(14px, 6px)',
+    maxWidth: 'calc(100% - 46px)',
+  },
+  // The label sits over the box (inside it while empty, on its top edge once moved up); clicks go through it to the
+  // field, so the whole box opens a select.
+  '& .MuiInputLabel-root': { pointerEvents: 'none' },
 };
 
 // Search box that waits until the user stops typing before it calls onChange, so a list is not reloaded per key.
@@ -91,7 +101,9 @@ function FilterSelect({ filter, inline = false }) {
       fullWidth={!inline}
       sx={{
         ...COMPACT_FIELD_SX,
-        ...(inline && { width: { xs: '100%', md: 180, xl: 210 }, flexShrink: 0 }),
+        // 150 px that grow to 210 px when there is room: a wrapping row breaks lines at the starting width, so a narrow
+        // start is what keeps four filters next to the search at 1280 px instead of pushing one onto a new row.
+        ...(inline && { width: { xs: '100%', md: 'auto' }, flex: { md: '1 1 150px' }, maxWidth: { md: 210 } }),
       }}
     >
       <MenuItem value="">All</MenuItem>
@@ -244,6 +256,7 @@ export default function FilterBar({
                 key={end}
                 type="date"
                 fullWidth
+                sx={COMPACT_FIELD_SX}
                 label={field.label}
                 value={field.value}
                 onChange={(event) => field.onChange(event.target.value)}
@@ -266,7 +279,10 @@ export default function FilterBar({
           <Box
             sx={(t) => ({
               mt: 1,
-              p: 0.75,
+              // Room above each field for its label once it moves up onto the outline (a value is picked).
+              px: 1,
+              pb: 1,
+              pt: 1.5,
               borderRadius: 1,
               border: '1.5px dashed',
               borderColor: palette(t).seam ?? palette(t).divider,

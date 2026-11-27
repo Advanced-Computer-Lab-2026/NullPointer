@@ -197,6 +197,8 @@ export default function ExtraHoursRequestsPage() {
                 : undefined
             }
             filters={filters}
+            // Every filter sits next to the search, so there is no "Filters" button (UI revamp).
+            visibleCount={filters.length}
             showReset={hasFilters}
             onReset={reset}
           />
