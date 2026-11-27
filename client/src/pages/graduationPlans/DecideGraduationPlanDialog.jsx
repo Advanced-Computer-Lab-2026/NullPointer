@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, TextField, Typography } from '@mui/material';
+import { Box, Button, TextField, Typography } from '@mui/material';
 import { friendlyError } from '../../utils/friendlyError';
 import { decideGraduationPlan } from '../../api/graduationPlans';
 import { getAcademicHistory } from '../../api/academicHistory';
@@ -132,7 +132,10 @@ export default function DecideGraduationPlanDialog({
       <Typography variant="body2" color="text.secondary">
         {consequence(decision, advisorName)}
       </Typography>
-      <StatusChip status="submitted" />
+      {/* A Box, so the chip keeps its own width instead of stretching across the dialog. */}
+      <Box>
+        <StatusChip status="submitted" />
+      </Box>
       <DetailsList
         columns={2}
         items={[

@@ -49,8 +49,15 @@ export function buildTrail(pathname, items, from, currentLabel) {
     : { label: 'Home', to: '/' };
 
   // The current page is named by its last URL segment; an id at the end becomes "Details" (".../65f0.../draft" -> "Draft").
-  const last = path.split('/').filter(Boolean).pop() ?? '';
-  const label = isId(last) ? 'Details' : labelFor(last);
+  // A page with no sidebar parent (opened by its address, without a trail) uses the label it is given, and a ".../new"
+  // page is named after the segment before it: /graduation-plans/new -> "Home › Graduation plan", not "Home › New".
+  const segments = path.split('/').filter(Boolean);
+  const last = segments.at(-1) ?? '';
+  let label = isId(last) ? 'Details' : labelFor(last);
+  if (!ancestor && currentLabel) label = currentLabel;
+  else if (!ancestor && last === 'new' && segments.length > 1) {
+    label = labelFor(segments.at(-2)).replace(/s$/, '');
+  }
   return [parent, { label, to: path }];
 }
 

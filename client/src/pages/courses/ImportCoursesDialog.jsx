@@ -7,7 +7,7 @@ import { DataTable, FormDialog, InlineAlert, useNotify } from '../../ui';
 
 // The rows the server refuses, one line each (the table is captioned "Import errors").
 const ERROR_COLUMNS = [
-  { key: 'path', header: 'Row' },
+  { key: 'path', header: 'Row / field' },
   { key: 'message', header: 'Message' },
 ];
 

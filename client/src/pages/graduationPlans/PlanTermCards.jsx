@@ -24,7 +24,8 @@ const COLUMNS = {
     width: 130,
     render: (course) => (course.status ? <StatusChip status={course.status} /> : '-'),
   },
-  creditHours: { key: 'creditHours', header: 'Credit hours', align: 'right', width: 120 },
+  // 140 px keeps the "Credit hours" header on one line in the dense tables.
+  creditHours: { key: 'creditHours', header: 'Credit hours', align: 'right', width: 140 },
 };
 const COLUMN_SETS = {
   compact: [COLUMNS.code, COLUMNS.name, COLUMNS.creditHours],

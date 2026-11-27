@@ -95,12 +95,19 @@ describe('breadcrumb with the trail of the page the user came from', () => {
     ['an empty trail', []],
     ['no trail', undefined],
     ['a trail that is not a list', 'Advising Students'],
-  ])('falls back to Home for %s', (_name, brokenTrail) => {
+  ])('falls back to Home for %s, keeping the label it is given', (_name, brokenTrail) => {
     expect(
       buildTrail('/graduation-plans/new', items, brokenTrail, 'Graduation plan').map(
         (c) => c.label,
       ),
-    ).toEqual(['Home', 'New']);
+    ).toEqual(['Home', 'Graduation plan']);
+  });
+
+  it('names a ".../new" page with no sidebar parent after the segment before it', () => {
+    expect(buildTrail('/graduation-plans/new', items).map((c) => c.label)).toEqual([
+      'Home',
+      'Graduation plan',
+    ]);
   });
 });
 
