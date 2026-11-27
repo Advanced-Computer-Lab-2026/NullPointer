@@ -309,11 +309,12 @@ export default function OfferingsPage() {
               />
             </Stack>
           </SectionCard>
-          <SectionCard
-            title="Lecture, tutorial and lab groups"
-            description="Use 24-hour HH:mm times. Assigned students and remaining capacity are calculated after creation."
-          >
+          <SectionCard title="Lecture, tutorial and lab groups">
             <Stack spacing={3}>
+              <InlineAlert severity="info" title="Teaching group times and capacity">
+                Choose start and end times in 24-hour format. Assigned students and remaining
+                capacity are calculated after creation.
+              </InlineAlert>
               {draft.slots.map((slot, index) => (
                 <SlotFields
                   key={slot.key}
@@ -387,11 +388,11 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
   const field = (name) => `slots.${index}.${name}`;
   return (
     <SectionCard
-      title={`Group ${index + 1}`}
+      title={`${slot.type.charAt(0).toUpperCase() + slot.type.slice(1)} entry ${index + 1}`}
       actions={
         <Button
           type="button"
-          aria-label={`Remove group ${index + 1}`}
+          aria-label={`Remove ${slot.type} entry ${index + 1}`}
           startIcon={<DeleteOutlinedIcon />}
           onClick={onRemove}
           disabled={!canRemove}
@@ -450,23 +451,23 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
           <TextField
             label="Start time"
             required
+            type="time"
             value={slot.startTime}
-            placeholder="HH:mm"
             onChange={(event) => onChange('startTime', event.target.value)}
             error={!!errors[field('startTime')]}
             helperText={errors[field('startTime')] ?? '24-hour time.'}
-            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 60 } }}
             fullWidth
           />
           <TextField
             label="End time"
             required
+            type="time"
             value={slot.endTime}
-            placeholder="HH:mm"
             onChange={(event) => onChange('endTime', event.target.value)}
             error={!!errors[field('endTime')]}
             helperText={errors[field('endTime')]}
-            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 60 } }}
             fullWidth
           />
           <TextField
