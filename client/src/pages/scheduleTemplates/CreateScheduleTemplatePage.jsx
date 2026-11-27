@@ -146,7 +146,7 @@ export default function CreateScheduleTemplatePage() {
       )}
 
       {terms.length > 0 && (
-        <SectionCard
+        <SectionCard step
           title="Group"
           description="Which group is this template for? The courses below follow the term, major and semester."
         >

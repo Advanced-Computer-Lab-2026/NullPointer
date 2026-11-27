@@ -56,7 +56,7 @@ export default function SearchByIdPage() {
         description="Enter a student ID to go straight to the page you need."
       />
 
-      {/* One section only, so no numbered section header (UI revamp). key: a new tab starts with an empty form. */}
+      {/* One section only, so no section heading (UI revamp). key: a new tab starts with an empty form. */}
       <Stack key={tab.key} spacing={2} sx={{ maxWidth: 720 }}>
         <Typography color="text.secondary">{help}</Typography>
         <Stack

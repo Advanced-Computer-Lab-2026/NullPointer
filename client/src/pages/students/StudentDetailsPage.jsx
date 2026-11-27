@@ -20,6 +20,11 @@ import {
   SectionCard,
   StatusChip,
 } from '../../ui';
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
+import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
+import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 
 const formatDate = (value) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : null);
 
@@ -80,7 +85,7 @@ export default function StudentDetailsPage() {
 
   const overview = (
     <Stack spacing={3.5}>
-      <SectionCard title="Student">
+      <SectionCard icon={PersonOutlinedIcon} title="Student">
         <DetailsList
           items={[
             { label: 'Student ID', value: student.studentId },
@@ -93,7 +98,7 @@ export default function StudentDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard title="Academic record">
+      <SectionCard icon={HistoryEduOutlinedIcon} title="Academic record">
         <DetailsList
           items={[
             { label: 'GPA', value: student.gpa },
@@ -111,7 +116,7 @@ export default function StudentDetailsPage() {
       </SectionCard>
 
       {advising && (
-        <SectionCard
+        <SectionCard icon={ReportProblemOutlinedIcon}
           title="Probation"
           description="Counted when an administrator records a semester's standings. A warning email goes to the student after a second semester on probation in a row."
         >
@@ -127,7 +132,7 @@ export default function StudentDetailsPage() {
         </SectionCard>
       )}
 
-      <SectionCard title="Scheduling">
+      <SectionCard icon={EventNoteOutlinedIcon} title="Scheduling">
         <DetailsList
           items={[
             {
@@ -146,7 +151,7 @@ export default function StudentDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard title="Account">
+      <SectionCard icon={ManageAccountsOutlinedIcon} title="Account">
         <DetailsList
           items={[
             {

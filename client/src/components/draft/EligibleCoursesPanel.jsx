@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../../api/http';
 import { getEligibleCourses } from '../../api/eligibleCourses';
 import { DataTable, InlineAlert, SectionCard } from '../../ui';
+import PlaylistAddCheckOutlinedIcon from '@mui/icons-material/PlaylistAddCheckOutlined';
 
 const TYPE_LABELS = { core: 'Core', elective: 'Elective', huma: 'Humanities' };
 
@@ -94,7 +95,7 @@ export default function EligibleCoursesPanel({ studentId, termId }) {
     : 'Courses offered in the term that the student has not completed and meets the prerequisites for.';
 
   return (
-    <SectionCard title="Eligible courses" description={description} flush>
+    <SectionCard icon={PlaylistAddCheckOutlinedIcon} title="Eligible courses" description={description} flush>
       {!loading && result.bachelorTerm && (
         <InlineAlert severity="info" title="Bachelor term">
           {result.bachelorTerm.message}

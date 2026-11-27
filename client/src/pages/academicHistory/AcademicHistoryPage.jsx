@@ -19,6 +19,8 @@ import {
   PageHeader,
   SectionCard,
 } from '../../ui';
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 
 const REMAINING_STATUS = { failed: 'Failed', unattended: 'Unattended', not_taken: 'Not taken yet' };
 
@@ -89,7 +91,7 @@ function StudentLookup({ initial }) {
 
 // REQ-054 / 055 / 056: an advising student sees their own academic history; advisors and coordinators any advising
 // student's. REQ-061: advisors and coordinators also see the mandatory candidates.
-// UI revamp: built from the UI kit (page header, numbered sections, kit tables, loading, empty and error states).
+// UI revamp: built from the UI kit (page header, titled sections, kit tables, loading, empty and error states).
 // `studentRef` + `embedded` show one student's history inside the Academic history tab of the student hub (no page
 // frame and no student lookup there).
 export default function AcademicHistoryPage({ studentRef, embedded = false }) {
@@ -148,7 +150,7 @@ export default function AcademicHistoryPage({ studentRef, embedded = false }) {
 
       {history && (
         <>
-          <SectionCard title={isStudent ? 'Your record' : 'Student record'}>
+          <SectionCard icon={BadgeOutlinedIcon} title={isStudent ? 'Your record' : 'Student record'}>
             <DetailsList
               columns={3}
               items={[
@@ -167,7 +169,7 @@ export default function AcademicHistoryPage({ studentRef, embedded = false }) {
             />
           </SectionCard>
 
-          <SectionCard title="Courses" flush>
+          <SectionCard icon={LibraryBooksOutlinedIcon} title="Courses" flush>
             <Tabs
               value={tab}
               onChange={(_e, value) => setTab(value)}
@@ -251,7 +253,7 @@ export default function AcademicHistoryPage({ studentRef, embedded = false }) {
         }
       />
       {!isStudent && (
-        <SectionCard title="Find a student">
+        <SectionCard icon={PersonSearchOutlinedIcon} title="Find a student">
           <StudentLookup key={ref ?? ''} initial={ref} />
         </SectionCard>
       )}

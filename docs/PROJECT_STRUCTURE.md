@@ -274,9 +274,9 @@ Marking ready (REQ-080) and processing (REQ-081) are blocked by `creditHourBlock
 `CREDIT_HOURS_OVER`) while the schedule's hours are above the allowance plus the student's approved extra hours (REQ-063);
 the draft's validation list (REQ-079) shows it from the draft stage. Demo data:
 `seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
-seed (`npm run seed:eval`, `mandatoryRemovals` in `seeds/eval/data.js`) has one in every state: pending for Nour Ibrahim (DMET 603,
-chosen as mandatory in her draft, the one to approve) and Farida Samir (MATH 203, the one to reject), rejected for Ahmed Hassan, approved
-for Tarek Wael.
+seed (`npm run seed:eval`, `removalPlan` in `seeds/eval/data.js`) has one in every state: pending for Khalid Khedr (CSEN 501,
+chosen as mandatory in his draft, the one to decide live), rejected for Ahmed Hassan (CSEN 602) and Mostafa Adel (COMM 401),
+approved for Tarek Wael (ENGD 301).
 Mandatory courses come first (REQ-061/063): a draft save that adds a non-mandatory course is refused while a mandatory course
 offered in the term is not chosen, and the draft cannot be marked ready while one is left out (`MANDATORY_LEFT_OUT`) or has
 no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved
@@ -568,7 +568,7 @@ Models: `Wallet` and `WalletTransaction` (see `docs/schema.md`, "Implemented Wal
 | `server/src/services/wallet.service.js` | Finds the student's wallet and history; never creates a wallet when reading. |
 | `server/seeds/06-wallets.seed.js` | Demo wallets for 3 advising students; resulting balances are calculated, not typed. Safe to run twice. |
 | `client/src/api/wallets.js` | The API call. |
-| `client/src/pages/wallet/WalletPage.jsx` | The My Wallet page (`/wallet`): balance card and transaction table, amounts in EGP. |
+| `client/src/pages/wallet/WalletPage.jsx` | The My wallet page (`/wallet`): balance card and transaction table, amounts in EGP. |
 
 ## Extra hours: student settlement, current implementation (REQ-088, REQ-090 to REQ-094, REQ-097, REQ-102)
 **REQ-088 (view a Coordinator-approved extra-hours request).** Covered by Eslam's REQ-095 student view, with no separate

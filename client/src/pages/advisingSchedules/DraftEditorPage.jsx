@@ -50,6 +50,9 @@ import {
   WorkflowStepper,
 } from '../../ui';
 import SlotPickerDialog from './SlotPickerDialog';
+import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
 
 const DATE_TIME = 'D MMM YYYY, HH:mm';
 const AUTO_SAVE_MS = 2000; // wait this long after the last change, then save by itself
@@ -109,7 +112,7 @@ function ValidationCard({ status, readiness, dirty, editable, busy, checking, on
           ? 'No issues. Marking it ready lets the student see it (read-only).'
           : 'No issues. Processing makes the schedule final. The student can then download and print it.';
   return (
-    <SectionCard
+    <SectionCard icon={ReportProblemOutlinedIcon}
       title="Validation issues"
       description={description}
       actions={
@@ -567,7 +570,7 @@ export default function DraftEditorPage() {
           alignItems: 'start',
         }}
       >
-        <SectionCard
+        <SectionCard icon={EventNoteOutlinedIcon}
           title="Assigned slots"
           description="Change a slot, set an every-other-week slot to week A or B, or remove it."
         >
@@ -665,7 +668,7 @@ export default function DraftEditorPage() {
           )}
         </SectionCard>
 
-        <SectionCard title="Week preview">
+        <SectionCard icon={CalendarViewWeekOutlinedIcon} title="Week preview">
           <WeeklyCalendar days={days} />
         </SectionCard>
       </Box>
@@ -684,7 +687,7 @@ export default function DraftEditorPage() {
         />
       )}
       {schedule.status === 'processed' && (
-        <SectionCard
+        <SectionCard icon={LockOpenOutlinedIcon}
           title="Reopen schedule"
           description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
           actions={

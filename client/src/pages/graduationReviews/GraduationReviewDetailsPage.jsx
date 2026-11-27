@@ -17,6 +17,9 @@ import {
   SectionCard,
   StatusChip,
 } from '../../ui';
+import DateRangeOutlinedIcon from '@mui/icons-material/DateRangeOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import MapOutlinedIcon from '@mui/icons-material/MapOutlined';
 
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
 
@@ -105,7 +108,7 @@ export default function GraduationReviewDetailsPage() {
           )
         }
       />
-      <SectionCard title="Plan details">
+      <SectionCard icon={MapOutlinedIcon} title="Plan details">
         <DetailsList
           items={[
             { label: 'Student', value: plan.student?.user?.fullName },
@@ -124,7 +127,7 @@ export default function GraduationReviewDetailsPage() {
           ]}
         />
       </SectionCard>
-      <SectionCard title="Planned terms">
+      <SectionCard icon={DateRangeOutlinedIcon} title="Planned terms">
         <DataTable
           columns={TERM_COLUMNS}
           rows={plan.terms}
@@ -133,7 +136,7 @@ export default function GraduationReviewDetailsPage() {
           emptyDescription="This plan has no courses placed in a term."
         />
       </SectionCard>
-      <SectionCard title="History">
+      <SectionCard icon={HistoryOutlinedIcon} title="History">
         <DataTable
           columns={HISTORY_COLUMNS}
           rows={plan.history}

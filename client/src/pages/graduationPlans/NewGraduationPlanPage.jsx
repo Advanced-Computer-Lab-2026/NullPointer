@@ -32,6 +32,10 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import DateRangeOutlinedIcon from '@mui/icons-material/DateRangeOutlined';
+import MapOutlinedIcon from '@mui/icons-material/MapOutlined';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined';
 
 // Cancel leaves the page for Home: it is the one page that always makes sense, whatever the advisor was doing.
 const HOME = '/';
@@ -494,7 +498,7 @@ export default function NewGraduationPlanPage() {
           )}
         </>
       ) : (
-        <SectionCard
+        <SectionCard icon={PersonOutlinedIcon}
           title="Student"
           description="Enter the student's ID to see the courses that still need a term, the next 3 terms, and the draft plan you saved for them, if any."
         >
@@ -523,7 +527,7 @@ export default function NewGraduationPlanPage() {
           then the messages, then the courses to assign while editing, then the other notes. */}
       {/* Another advisor's accepted plan is private: the student is closed, but its terms are not shown. */}
       {draft && !draft.hidden && (
-        <SectionCard
+        <SectionCard icon={MapOutlinedIcon}
           title={isAccepted ? 'Accepted plan' : isSubmitted ? 'Submitted plan' : 'Draft plan'}
           description={
             isAccepted
@@ -612,7 +616,7 @@ export default function NewGraduationPlanPage() {
           <Stack spacing={3}>
             {showPanel && (
               <>
-                <SectionCard
+                <SectionCard icon={PlaylistAddOutlinedIcon}
                   title="Assign the remaining courses"
                   actions={
                     <Stack direction="row" spacing={1.5}>
@@ -648,7 +652,7 @@ export default function NewGraduationPlanPage() {
                   />
                 </SectionCard>
 
-                <SectionCard
+                <SectionCard icon={DateRangeOutlinedIcon}
                   title="Terms"
                   description="The credit hours chosen for each remaining term, and its limit."
                 >

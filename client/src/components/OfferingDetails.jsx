@@ -14,6 +14,9 @@ import {
   useNotify,
 } from '../ui';
 import { MAJORS, SLOT_DAYS, SLOT_TYPES } from '../utils/constants';
+import EventOutlinedIcon from '@mui/icons-material/EventOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 
 // Show a term instant with its timezone, without treating it as a timetable time.
 function formatDate(value) {
@@ -275,7 +278,7 @@ const groupsText = (groups) =>
   (groups ?? []).map((group) => `${group.major} / semester ${group.semester}`).join(', ');
 
 // The body of the offering details page (recipe 4.2, details): the page header (course, status chip and actions), then
-// the offering, its term dates and every teaching group's capacity, in numbered sections.
+// the offering, its term dates and every teaching group's capacity, in titled sections.
 // REQ-026: when onDeleteOffering / onDeleteSlot are given, shows delete buttons with a confirmation dialog.
 // REQ-027: when onSetPublication is given, shows Publish / Unpublish (unpublishing is confirmed first).
 // REQ-025: when onUpdateOffering / onUpdateSlot / onAddSlot are given, shows Edit and Add slot buttons.
@@ -422,7 +425,7 @@ export default function OfferingDetails({
         }
       />
 
-      <SectionCard
+      <SectionCard icon={MenuBookOutlinedIcon}
         title="Offering"
         description="Who teaches it, who may take it, and the catalogue course."
       >
@@ -462,7 +465,7 @@ export default function OfferingDetails({
         </Stack>
       </SectionCard>
 
-      <SectionCard title="Term dates" description="The academic term this offering belongs to.">
+      <SectionCard icon={EventOutlinedIcon} title="Term dates" description="The academic term this offering belongs to.">
         <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
           <DetailsList
             items={[
@@ -477,7 +480,7 @@ export default function OfferingDetails({
         </Box>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={GroupsOutlinedIcon}
         title="Lecture, tutorial and lab groups"
         description="Remaining capacity is calculated by the system."
         actions={

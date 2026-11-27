@@ -189,7 +189,7 @@ export default function ScheduleActivityPage() {
           )
         }
       />
-      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      {/* One section only, so no section heading (UI revamp): the content follows the page title. */}
       <Stack spacing={2}>
         {values.student && (
           <InlineAlert

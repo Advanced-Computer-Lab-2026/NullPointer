@@ -58,8 +58,8 @@ the UI-kit check, client tests and the production build.
 
 | Check | Result on `dev` |
 | --- | --- |
-| Backend tests (`npm test`) | 3,212 passing in 126 files (8 more are skipped: they need a live database) |
-| Client tests (`npm --prefix client test`) | 943 passing in 69 files |
+| Backend tests (`npm test`) | 3,252 passing in 126 files (8 more are skipped: they need a live database) |
+| Client tests (`npm --prefix client test`) | 1,008 passing in 76 files |
 | Client lint (`npm --prefix client run lint`) | 0 errors, 7 warnings |
 | UI-kit check (`npm --prefix client run check:ui`) | passing |
 | Production build (`npm run build`) | passing |
@@ -88,11 +88,12 @@ The project is not perfect. These are the problems we know about, most important
 
 6. The password-reset code is 6 digits, stored unhashed and not rate limited (the login endpoint is).
 7. The login token is kept in `localStorage`, so it is readable by any script running on the page.
-8. `npm audit` reports 4 high-severity advisories in the server's dependencies (`body-parser`, `joi`); all are
-    fixed by `npm audit fix`.
-9. The client is one JavaScript bundle of about 1.2 MB (358 kB gzipped); the pages are not code-split.
-10. Sidebar labels mix Title Case ("Assign Students") and sentence case ("Advising schedules").
-11. The interface is in English only and laid out for a laptop screen; it has not been tested on phones.
+8. `npm audit` (27 November 2026) reports advisories in the packages the app runs on: 4 high and 3 moderate on the
+    server (`body-parser`, `joi`, `mongoose`, `multer`, `ip-address`, `nodemailer`, `qs`) and 1 high on the client
+    (`follow-redirects`, used by axios). The rest are in development tools (Vite, Vitest, nodemon). `npm audit fix`
+    fixes all of them without breaking changes; we have not run it yet so the evaluation build stays the tested one.
+9. The client is one JavaScript bundle of about 1.25 MB (383 kB gzipped); the pages are not code-split.
+10. The interface is in English only and laid out for a laptop screen; it has not been tested on phones.
 
 ## Code Style
 
@@ -204,6 +205,7 @@ There are five roles. Nobody signs up: accounts already exist, staff with `@guc.
 - View approved extra-hours requests with the itemised cost, choose to pay now or add the amount to the next
   installment, pay from the wallet or by card, retry a failed card payment, and download the receipt or the
   deferred-payment confirmation.
+- Ask to cancel settled extra hours with a reason, follow the request and withdraw it while it is pending.
 - View the wallet balance and history, and the history of payments and deferred charges.
 - View the accepted graduation plan and the status of an exit-exam request.
 - Notifications about every decision, and a warning email after two consecutive semesters on probation.
@@ -232,7 +234,8 @@ There are five roles. Nobody signs up: accounts already exist, staff with `@guc.
   search and filters.
 - Pending-work dashboard grouped by student type, request type and advisor.
 - Schedule activity history and extra-hours financial records: search, filter, open, export to CSV.
-- Refund a paid extra-hours charge to the wallet or cancel an unpaid deferred charge.
+- Decide a student's request to cancel settled extra hours: refund the payment to the wallet or cancel the
+  deferred charge (the Administrator can too).
 - Notifications when a request needs a decision, and a reminder before the advising deadline.
 
 ### Administrator
@@ -469,7 +472,7 @@ Base URL `http://localhost:5000/api`. Every endpoint except login and the passwo
 { "success": false, "message": "The swap deadline for 2026/2027 Winter has passed", "details": [] }
 ```
 
-The server has 157 endpoints; the most used are below. Roles: **NS** normal student, **AS** advising student,
+The server has 160 endpoints; the most used are below. Roles: **NS** normal student, **AS** advising student,
 **ADV** advisor, **CO** coordinator, **AD** administrator.
 
 **Account**
@@ -548,7 +551,9 @@ The server has 157 endpoints; the most used are below. Roles: **NS** normal stud
 | POST | `/my-extra-hours/requests/:id/pay/card` | AS | Start a Stripe Checkout payment |
 | POST | `/my-extra-hours/requests/:id/defer` | AS | Confirm the deferral to the next installment |
 | GET | `/my-extra-hours/records/:id/pdf` | AS | Receipt or deferred-payment confirmation |
-| POST | `/extra-hours-reversals/:id/reverse` | CO, AD | Refund a payment or cancel a deferred charge |
+| POST | `/my-extra-hours/requests/:id/cancellation` | AS | Ask to cancel settled extra hours, with a `{ reason }` |
+| POST | `/extra-hours-reversals/:id/approve` | CO, AD | Approve a cancellation: refund to the wallet or cancel the deferred charge |
+| POST | `/extra-hours-reversals/:id/reject` | CO, AD | Reject a cancellation with a `{ note }` |
 | GET | `/financial-records/export` | CO, AD | Filtered financial records as CSV |
 
 **Graduation, reports and calendar**
@@ -570,7 +575,7 @@ The server has 157 endpoints; the most used are below. Roles: **NS** normal stud
 ```bash
 curl -X POST http://localhost:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"coordinator@guc.edu.eg","password":"Password123!"}'
+  -d '{"email":"karim.lotfy@guc.edu.eg","password":"Password123!"}'
 # { "success": true, "data": { "token": "eyJhbGciOi...", "user": { "fullName": "Karim Lotfy", "role": "coordinator", ... } } }
 
 curl "http://localhost:5000/api/students?q=58-10231" -H "Authorization: Bearer <token>"
@@ -587,8 +592,8 @@ uses Supertest to call the real Express app and mocks the Mongoose models, so th
 uses React Testing Library on jsdom.
 
 ```bash
-npm test                               # backend: 3,212 tests in 126 files
-npm --prefix client test               # client: 943 tests in 69 files
+npm test                               # backend: 3,252 tests in 126 files
+npm --prefix client test               # client: 1,008 tests in 76 files
 npm --prefix server test -- terms      # one file
 npm --prefix client run test:coverage  # client coverage report
 ```
@@ -695,37 +700,43 @@ After `npm run seed:eval` and `npm run dev`, open <http://localhost:5173>. Every
 
 | Role | Email | Use it to |
 | --- | --- | --- |
-| Administrator | `admin@guc.edu.eg` | manage accounts, terms, courses and offerings |
-| Coordinator | `coordinator@guc.edu.eg` | see every student, decide requests, open the dashboard and reports |
-| Advisor | `advisor1@guc.edu.eg` ... `advisor5@guc.edu.eg` | build schedules and send requests |
+| Administrator | `amira.mansour@guc.edu.eg` | manage accounts, terms, courses and offerings |
+| Coordinator | `karim.lotfy@guc.edu.eg` | see every student, decide requests, open the dashboard and reports |
+| Advisor | `hana.adel@guc.edu.eg` (also `omar.fathy`, `salma.nabil`, `youssef.ramy`, `mona.sherif`) | build schedules and send requests |
 | Normal student | `nour.hossam@student.guc.edu.eg` | view the schedule and swap groups |
 | Advising student | `ahmed.hassan@student.guc.edu.eg` | review the schedule and ask for a slot change |
+
+Every email is the person's name: `first.last@guc.edu.eg` for staff and `first.last@student.guc.edu.eg` for students.
 
 **A typical term**
 
 1. **Administrator.** *Academic terms* → create the term and its deadlines. *Courses* → create or import the
-   catalogue. *Create course offering* → add offerings with their slots, then publish them.
-2. **Coordinator.** *Advisor Management* → add advisors and assign advising students. *Schedule Templates* → build
-   and publish a standard schedule for each group. *Assign Students* → put normal students in groups.
-3. **Normal student.** *My schedule* → view, download, sync to Google Calendar. *Request a swap* → choose the groups
-   you would accept. Another student opens *Open swap requests* and completes it; both move at once.
+   catalogue. *Course offerings* → *Create* tab: add offerings with their slots, then publish them on the
+   *Offerings* tab (*Duplicate* copies last term's offerings).
+2. **Coordinator.** *Advisor management* → add advisors and assign advising students. *Schedule templates* → build
+   and publish a standard schedule for each group. *Assign students* → put normal students in groups.
+3. **Normal student.** *My schedule* → view, download, sync to Google Calendar. *Swap groups* → choose the groups
+   you would accept and send the request. Another student opens *Swap requests* → *Open for you* and completes it;
+   both move at once.
 4. **Advising student.** *Scheduling preferences* → submit what you prefer before the advising deadline.
-5. **Advisor.** *Advising Students* → open a student → *Advising schedules* → create the draft, choose the mandatory
-   courses, add other courses, pick slots, check the validation list, then **Mark ready for review**.
-   If the student needs more hours than allowed, request extra hours from the student's page.
-6. **Coordinator.** *Extra-hours requests*, *Mandatory course removals* → approve or reject, with a note.
-7. **Advising student.** *My schedule* → review it; *Slot-change requests* → ask to change a slot.
+5. **Advisor.** *Advising students* → open a student → **Create draft**: choose the mandatory courses, add other
+   courses, pick slots, check the validation list, then **Mark ready for review**. If the student needs more hours
+   than allowed, use **Request extra hours** on the student's page.
+6. **Coordinator.** *Extra-hours requests*, and *Requests* → *Mandatory removals* → approve or reject, with a note.
+7. **Advising student.** *My schedule* → review it; *My requests* → *Slot changes* → ask to change a slot.
    *Settle extra hours* → pay now (wallet or card) or add the amount to the next installment.
-8. **Advisor.** *Slot-change requests* → approve with a replacement slot or reject, then **Process schedule**.
-   A processed schedule can be reopened with a reason.
-9. **Advisor and Coordinator.** *Graduation plans* → the advisor plans the remaining courses and submits; the
-   Coordinator accepts or rejects; the student sees the accepted plan.
-10. **Coordinator and Administrator.** *Pending work*, *Schedule activity* and *Financial records* → follow the
-    term and export the reports.
+8. **Advisor.** *Requests* → *Slot changes* → approve with a replacement slot or reject, then open the draft and
+   **Process schedule**. A processed schedule can be reopened with a reason.
+9. **Advisor and Coordinator.** The advisor opens **Go to graduation plan** on a student's page, plans the remaining
+   courses and submits; the Coordinator accepts or rejects it under *Requests* → *Graduation plans*; the student
+   sees the accepted plan in *My graduation plan*.
+10. **Coordinator and Administrator.** The pending-work breakdown on the Coordinator's home, *Schedule activity* and
+    *Financial records* → follow the term and export the reports. A student can ask to cancel settled extra hours;
+    *Extra-hours cancellations* → approve (refund to the wallet or cancel the deferred charge) or reject.
 
 ## Contribute
 
-Contributions are welcome. The [Known issues](#known-issues) list is the best place to start: issues 8 (run `npm audit fix` and re-run the tests), 9 (split the client bundle by page) and 10 (make the sidebar labels consistent) are small and well defined. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) first. In short:
+Contributions are welcome. The [Known issues](#known-issues) list is the best place to start: issues 8 (run `npm audit fix` and re-run the tests) and 9 (split the client bundle by page) are small and well defined. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) first. In short:
 
 1. Fork the repository (or, inside the team, branch from `dev`):
    `git checkout dev && git pull && git checkout -b fix/code-splitting`.

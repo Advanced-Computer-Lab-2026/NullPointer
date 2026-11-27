@@ -42,8 +42,8 @@ Restart the server (`npm run dev` in `server/`). The redirect URI here and in Go
 ## 5. Try it (and the evaluation demo)
 The evaluation laptop needs internet access. Accounts come from `npm run seed:eval` (password: `SEED_PASSWORD`).
 
-1. Log in as the normal student `khalid.khedr@student.guc.edu.eg` (processed standard schedule) or the advising student
-   `mariam.khaled@student.guc.edu.eg` (processed advising schedule) and open **My schedule**.
+1. Log in as the normal student `omar.sherif@student.guc.edu.eg` (standard group schedule) or the advising student
+   `layla.magdy@student.guc.edu.eg` (processed advising schedule) and open **My schedule**.
 2. Click **Sync to Google Calendar -> Connect Google Calendar**. Sign in with a test-user Google account. Google shows
    "Google hasn't verified this app" because the app is in Testing mode: click **Continue**, tick the calendar box, and
    **Continue** again.

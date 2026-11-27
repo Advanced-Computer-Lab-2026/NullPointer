@@ -130,7 +130,7 @@ export default function UserAccountsPage() {
         title="User accounts"
         description="Every account in the system. Deactivate an account to stop the person from logging in."
       />
-      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      {/* One section only, so no section heading (UI revamp): the content follows the page title. */}
       <Stack spacing={2}>
         <FilterBar
           search={{

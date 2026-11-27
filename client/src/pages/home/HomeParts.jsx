@@ -5,6 +5,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlin
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { getMyProfile } from '../../api/profile';
 import { ROLE_LABELS } from '../../utils/constants';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import { SectionCard, StatCard, StatusChip } from '../../ui';
 import { palette } from '../../ui/themeVars';
 import useHomeData from './useHomeData';
@@ -200,7 +201,7 @@ export function AttentionList({
   emptyText = 'You are all caught up.',
 }) {
   return (
-    <SectionCard title={title} flush>
+    <SectionCard icon={NotificationsActiveOutlinedIcon} title={title} flush>
       {loading &&
         // Attention rows: an icon and two lines each, like the loaded list.
         [0, 1, 2].map((i) => (

@@ -57,7 +57,7 @@ const coreItems = [
   { label: 'Courses', path: '/courses', roles: [ROLES.ADMINISTRATOR], group: 'Catalogue', icon: LibraryBooksOutlinedIcon },
   { label: 'View course offerings', path: '/offerings/view', roles: [ROLES.ADMINISTRATOR], group: 'Catalogue', icon: ViewListOutlinedIcon, tabGroup: 'offerings', tabLabel: 'Offerings', tabOrder: 1 },
   { label: 'Create course offering', path: '/offerings', roles: [ROLES.ADMINISTRATOR], group: 'Catalogue', icon: PlaylistAddOutlinedIcon, tabGroup: 'offerings', tabLabel: 'Create', tabOrder: 2 },
-  { label: 'My Wallet', path: '/wallet', roles: [ROLES.ADVISING_STUDENT], group: 'Finance', icon: AccountBalanceWalletOutlinedIcon },
+  { label: 'My wallet', path: '/wallet', roles: [ROLES.ADVISING_STUDENT], group: 'Finance', icon: AccountBalanceWalletOutlinedIcon },
   { label: 'User accounts', path: '/users', roles: [ROLES.ADMINISTRATOR], group: 'Administration', icon: ManageAccountsOutlinedIcon },
   { label: 'Advisor management', path: '/advisor-management', roles: [ROLES.COORDINATOR], group: 'Administration', icon: AdminPanelSettingsOutlinedIcon },
 ];

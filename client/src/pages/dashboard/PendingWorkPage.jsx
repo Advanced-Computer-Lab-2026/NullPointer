@@ -39,6 +39,8 @@ import { TwoLines, WorkflowCell } from '../../components/StudentCells';
 import PendingWorkStats from './PendingWorkStats';
 import useLoad from './useLoad';
 import usePendingWorkSummary from './usePendingWorkSummary';
+import DonutSmallOutlinedIcon from '@mui/icons-material/DonutSmallOutlined';
+import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 
 const EMPTY_FILTERS = {
   q: '',
@@ -425,7 +427,7 @@ export default function PendingWorkPage() {
           { kind: 'stats', count: 4 },
         )}
         <Sections sideBySide={sideBySide}>
-          <SectionCard title="Students" description="Select a student to open their details.">
+          <SectionCard icon={PeopleAltOutlinedIcon} title="Students" description="Select a student to open their details.">
             <Stack spacing={2}>
               <FilterBar
                 search={{
@@ -464,7 +466,7 @@ export default function PendingWorkPage() {
               />
             </Stack>
           </SectionCard>
-          <SectionCard title="Breakdown" description={breakdownHint[group]}>
+          <SectionCard icon={DonutSmallOutlinedIcon} title="Breakdown" description={breakdownHint[group]}>
             <Stack spacing={2}>
               <ToggleButtonGroup
                 size="small"

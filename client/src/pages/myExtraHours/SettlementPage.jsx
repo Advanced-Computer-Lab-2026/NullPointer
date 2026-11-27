@@ -50,6 +50,10 @@ import {
   termLabel,
 } from './format';
 import { CourseCell } from '../../components/CourseCells';
+import EventRepeatOutlinedIcon from '@mui/icons-material/EventRepeatOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
 
 const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';
@@ -335,7 +339,7 @@ export default function SettlementPage() {
       )}
 
       {/* The totals are in the header; this section explains the cost course by course. */}
-      <SectionCard
+      <SectionCard icon={TaskAltOutlinedIcon}
         title="Approved request"
         description={`Approved on ${formatDate(request.decidedAt)}. Each course with its price per hour.`}
       >
@@ -353,7 +357,7 @@ export default function SettlementPage() {
       </SectionCard>
 
       {request.canChooseOption && (
-        <SectionCard
+        <SectionCard icon={PaymentsOutlinedIcon}
           title="How do you want to pay?"
           description="Your request stays awaiting payment choice until you confirm. You can change your choice until then."
         >
@@ -402,7 +406,7 @@ export default function SettlementPage() {
       )}
 
       {request.canConfirmDeferral && !changed && nextInstallment && (
-        <SectionCard
+        <SectionCard icon={EventRepeatOutlinedIcon}
           title="Next installment"
           description="Check where the amount goes, then confirm."
           actions={
@@ -433,7 +437,7 @@ export default function SettlementPage() {
       )}
 
       {request.canPay && !changed && payment && !confirmingCard && (
-        <SectionCard
+        <SectionCard icon={CreditCardOutlinedIcon}
           title="Pay now"
           description="Pay the whole amount in one payment. Your extra hours are activated as soon as it succeeds."
         >
@@ -497,7 +501,7 @@ export default function SettlementPage() {
       )}
 
       {record && (
-        <SectionCard
+        <SectionCard icon={ReceiptLongOutlinedIcon}
           title={recordView.title}
           description={recordView.description}
           actions={

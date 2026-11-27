@@ -315,7 +315,7 @@ function PartnerDialog({ course, options, picks, onApply, onClose }) {
 }
 
 // REQ-028 / REQ-029: slot picker, weekly preview, checklist and save buttons for one template. It renders flat
-// numbered sections (SectionCard), so it must sit inside a PageContainer.
+// numbered step sections (SectionCard step), so it must sit inside a PageContainer.
 // Mount it with a `key` per cohort so `initialPicks` is read once and never copied in an effect.
 // onSave(publish, courses) returns a promise; a rejection is shown with the server's details.
 // `options` must already be limited to the slots of `groupNumber` (see keepGroupSlots).
@@ -381,7 +381,7 @@ export default function ScheduleTemplateEditor({
 
   if (options.length === 0) {
     return (
-      <SectionCard title="Courses and slots">
+      <SectionCard step={!readOnly} title="Courses and slots">
         <EmptyState
           title="No published offerings"
           description="There are no published offerings for this term, major and semester. The Administrator has to create and publish them first."
@@ -408,7 +408,7 @@ export default function ScheduleTemplateEditor({
     // Stacked on every screen up to xl; on very wide screens the preview and checklist sit beside the courses.
     <Box sx={{ display: 'flex', gap: 4, flexDirection: { xs: 'column', xl: 'row' } }}>
       <Box sx={{ flex: 3, minWidth: 0 }}>
-        <SectionCard
+        <SectionCard step={!readOnly}
           title="Courses and slots"
           description={
             readOnly
@@ -433,7 +433,7 @@ export default function ScheduleTemplateEditor({
 
       <Box sx={{ flex: 2, minWidth: 0 }}>
         <Box sx={{ position: { xl: 'sticky' }, top: { xl: 80 } }}>
-          <SectionCard
+          <SectionCard step={!readOnly}
             title="Weekly preview"
             description="The week students in this group get, with the sessions picked so far."
           >
@@ -441,7 +441,7 @@ export default function ScheduleTemplateEditor({
           </SectionCard>
 
           {!readOnly && (
-            <SectionCard
+            <SectionCard step={!readOnly}
               title="Before publishing"
               description="Every course must be fully covered with no clashes."
             >

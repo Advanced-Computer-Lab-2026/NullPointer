@@ -34,6 +34,8 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
+import FormatListNumberedOutlinedIcon from '@mui/icons-material/FormatListNumberedOutlined';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono, fontWeight: 600 });
 
@@ -380,7 +382,7 @@ function WeekPreview({ rows }) {
     .filter(({ row }) => row.type === 'preferredGroup');
 
   return (
-    <SectionCard
+    <SectionCard icon={CalendarViewWeekOutlinedIcon}
       title="Your week, as you asked for it"
       description="Updates as you edit. Your advisor sees the same priorities."
     >
@@ -590,7 +592,7 @@ export default function PreferencesPage() {
         }}
       >
         {/* Ranked list */}
-        <SectionCard
+        <SectionCard icon={FormatListNumberedOutlinedIcon}
           title="Ranked preferences"
           description="Number 1 matters most. Use the arrows to change the order."
         >

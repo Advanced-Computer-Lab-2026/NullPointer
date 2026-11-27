@@ -13,6 +13,8 @@ import {
   SectionCard,
   StatusChip,
 } from '../../ui';
+import DateRangeOutlinedIcon from '@mui/icons-material/DateRangeOutlined';
+import MapOutlinedIcon from '@mui/icons-material/MapOutlined';
 
 const date = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
 
@@ -63,7 +65,7 @@ export default function MyGraduationPlanPage() {
       )}
       {!loading && !error && plan && (
         <>
-          <SectionCard title="Plan">
+          <SectionCard icon={MapOutlinedIcon} title="Plan">
             <DetailsList
               items={[
                 { label: 'Status', value: <StatusChip status="accepted" /> },
@@ -78,7 +80,7 @@ export default function MyGraduationPlanPage() {
               ]}
             />
           </SectionCard>
-          <SectionCard title="Planned terms" flush>
+          <SectionCard icon={DateRangeOutlinedIcon} title="Planned terms" flush>
             <DataTable
               columns={termColumns}
               rows={plan.terms}

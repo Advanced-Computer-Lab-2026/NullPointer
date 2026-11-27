@@ -164,7 +164,7 @@ export default function ScheduleTemplatesPage() {
         />
       )}
 
-      {/* One section only, so no numbered section header (UI revamp): the content follows the page title. */}
+      {/* One section only, so no section heading (UI revamp): the content follows the page title. */}
       {term && (
         <Stack spacing={2}>
           <TextField

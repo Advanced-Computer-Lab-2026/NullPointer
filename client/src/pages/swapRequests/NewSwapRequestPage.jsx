@@ -39,6 +39,9 @@ import {
 } from '../../ui';
 import { palette } from '../../ui/themeVars';
 import { WEEK_DAYS } from '../../utils/scheduleConstants';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 // Formats a term as "YYYY/YYYY Season".
 const termLabel = (term) => `${term.academicYear} ${term.season}`;
@@ -347,7 +350,7 @@ export default function NewSwapRequestPage() {
           )}
 
           {data && openRequest && (
-            <SectionCard
+            <SectionCard icon={SwapHorizOutlinedIcon}
               title="Your open swap request"
               actions={
                 <Button color="error" variant="outlined" onClick={() => setWithdrawOpen(true)}>
@@ -391,7 +394,7 @@ export default function NewSwapRequestPage() {
           )}
 
           {data && currentGroup && (
-            <SectionCard
+            <SectionCard icon={GroupOutlinedIcon}
               title="Your current group"
               description="Read from your processed schedule. You cannot change it here."
             >
@@ -415,7 +418,7 @@ export default function NewSwapRequestPage() {
           )}
 
           {data && currentGroup && (
-            <SectionCard
+            <SectionCard icon={GroupsOutlinedIcon}
               title="Groups you can swap into"
               description={
                 canSubmit

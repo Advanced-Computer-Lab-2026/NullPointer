@@ -18,6 +18,8 @@ import {
   recordCount,
 } from '../ui';
 import useRemoteData from './extraHours/useRemoteData';
+import EventOutlinedIcon from '@mui/icons-material/EventOutlined';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 
 const PAGE_SIZE = 10;
 const termName = (term) => (term ? `${term.academicYear} — ${term.season}` : '');
@@ -140,7 +142,7 @@ export default function ViewOfferingsPage() {
         }
       />
 
-      <SectionCard
+      <SectionCard icon={EventOutlinedIcon}
         title="Academic term"
         description="Published and unpublished offerings are both listed."
       >
@@ -182,7 +184,7 @@ export default function ViewOfferingsPage() {
         </Stack>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={MenuBookOutlinedIcon}
         title={selectedTerm ? `Offerings in ${termName(selectedTerm)}` : 'Offerings'}
         description={
           meta && !list.loading

@@ -16,6 +16,10 @@ import {
   StatusChip,
   WorkflowStepper,
 } from '../../ui';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import QuestionAnswerOutlinedIcon from '@mui/icons-material/QuestionAnswerOutlined';
+import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 
 const STEPS = ['Requested', 'Under review', 'Decided'];
 // WorkflowStepper: activeStep = the current step; steps.length = all done. A rejection stops on "Decided" (failed).
@@ -62,14 +66,14 @@ export default function MyExitExamRequestDetailsPage() {
         description="Your advisor asked the Coordinator to cover this course with an exit exam."
         meta={<StatusChip status={request.status} />}
       />
-      <SectionCard title="Progress">
+      <SectionCard icon={TimelineOutlinedIcon} title="Progress">
         <WorkflowStepper
           steps={STEPS}
           activeStep={stepOf(request.status)}
           failed={request.status === EXIT_EXAM_STATUS.REJECTED}
         />
       </SectionCard>
-      <SectionCard title="Request">
+      <SectionCard icon={AssignmentOutlinedIcon} title="Request">
         <DetailsList
           items={[
             { label: 'Course', value: request.courseCode },
@@ -79,7 +83,7 @@ export default function MyExitExamRequestDetailsPage() {
           ]}
         />
       </SectionCard>
-      <SectionCard title="Coordinator response">
+      <SectionCard icon={QuestionAnswerOutlinedIcon} title="Coordinator response">
         {request.decision ? (
           <DetailsList
             items={[
@@ -95,7 +99,7 @@ export default function MyExitExamRequestDetailsPage() {
           </InlineAlert>
         )}
       </SectionCard>
-      <SectionCard title="History">
+      <SectionCard icon={HistoryOutlinedIcon} title="History">
         <DataTable
           columns={historyColumns}
           rows={request.history.map((entry, index) => ({ id: String(index), ...entry }))}

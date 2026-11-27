@@ -13,6 +13,7 @@ import {
   useNotify,
 } from '../../ui';
 import { formatDateTime, formatMoney } from './format';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 
 const REASON_MAX = 500;
 
@@ -96,7 +97,7 @@ export default function CancellationSection({ request, onChanged }) {
   };
 
   return (
-    <SectionCard
+    <SectionCard icon={CancelOutlinedIcon}
       title={approved ? 'Cancellation' : 'Cancel these extra hours'}
       description={
         (pending && 'Your request waits for the Coordinator or Administrator.') ||

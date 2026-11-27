@@ -24,6 +24,7 @@ import {
 } from '../../ui';
 import CreditHoursSummary from './CreditHoursSummary';
 import RemovalRequestForm from './RemovalRequestForm';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 
 const keyOf = (code) => String(code ?? '').trim().toLowerCase();
 const TYPE_LABELS = { core: 'Core', elective: 'Elective', huma: 'Humanities' };
@@ -165,14 +166,14 @@ export default function DraftCoursesPanel({
 
   if ((mandatory.loading && !mandatory.data) || (other.loading && !other.data)) {
     return (
-      <SectionCard title="Courses">
+      <SectionCard icon={LibraryBooksOutlinedIcon} title="Courses">
         <LoadingState variant="list" rows={4} />
       </SectionCard>
     );
   }
   if ((mandatory.error && !mandatory.data) || (other.error && !other.data)) {
     return (
-      <SectionCard title="Courses">
+      <SectionCard icon={LibraryBooksOutlinedIcon} title="Courses">
         <Stack spacing={3}>
           {/* the hours of the picked slots are still shown; only the allowance and the courses are missing */}
           <CreditHoursSummary summary={summary} allowance="unavailable" />
@@ -420,7 +421,7 @@ export default function DraftCoursesPanel({
     : '';
 
   return (
-    <SectionCard
+    <SectionCard icon={LibraryBooksOutlinedIcon}
       title="Courses"
       description={`${inDraftCount} in this draft. Add the mandatory courses first, then other eligible courses, and pick the slots of each.`}
     >

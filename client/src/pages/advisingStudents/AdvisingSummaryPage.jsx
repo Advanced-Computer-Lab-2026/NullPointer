@@ -13,6 +13,8 @@ import {
   SectionCard,
   StatusChip,
 } from '../../ui';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined';
 
 function describeAllowance(allowance) {
   if (!allowance || allowance.hours == null) return 'Not defined for this semester';
@@ -116,7 +118,7 @@ function SummaryView({ id, embedded = false }) {
       )}
 
       {!embedded && (
-        <SectionCard title="Student">
+        <SectionCard icon={PersonOutlinedIcon} title="Student">
           <DetailsList
             items={[
               { label: 'Student ID', value: student?.studentId },
@@ -128,7 +130,7 @@ function SummaryView({ id, embedded = false }) {
         </SectionCard>
       )}
 
-      <SectionCard
+      <SectionCard icon={SummarizeOutlinedIcon}
         title="Advising summary"
         description="Calculated by the system from the student's records."
       >

@@ -16,6 +16,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDateTime, formatMoney } from '../myExtraHours/format';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 
 const PAGE_SIZE = 10;
 
@@ -126,7 +127,7 @@ export default function WalletPage() {
         />
       </Box>
 
-      <SectionCard
+      <SectionCard icon={ReceiptLongOutlinedIcon}
         title="Transaction history"
         description="Refund credits and payment debits, with the balance after each one."
         flush

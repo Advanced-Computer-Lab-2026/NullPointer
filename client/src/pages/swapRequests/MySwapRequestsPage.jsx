@@ -14,6 +14,8 @@ import {
   StatusChip,
   useUrlListState,
 } from '../../ui';
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 // Formats a date as "6 Nov 2026, 14:00" (UI_GUIDE copy rules).
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
@@ -140,7 +142,7 @@ export default function MySwapRequestsPage() {
         }
       />
 
-      <SectionCard
+      <SectionCard icon={ListAltOutlinedIcon}
         title="Requests"
         description="Click a request, or View details, to see its group details and status history."
       >
@@ -174,7 +176,7 @@ export default function MySwapRequestsPage() {
 
       {selected && (
         <Box ref={detailsRef} sx={{ scrollMarginTop: 2 }}>
-          <SectionCard
+          <SectionCard icon={SwapHorizOutlinedIcon}
             title={`${termLabel(selected.term)} swap request`}
             description={outcomeText(selected)}
             actions={<Button onClick={() => setSelectedId('')}>Close</Button>}

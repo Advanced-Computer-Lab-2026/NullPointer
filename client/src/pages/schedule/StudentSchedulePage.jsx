@@ -7,6 +7,7 @@ import StudentScheduleView from '../../components/StudentScheduleView';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
 import { EmptyState, PageContainer, PageHeader, SectionCard } from '../../ui';
+import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
 
 const STUDENT_ID_PATTERN = /^\d{2}-\d{4,5}$/; // same rule as the server, for example 64-10001
 
@@ -41,7 +42,7 @@ export default function StudentSchedulePage() {
         }
       />
 
-      <SectionCard title="Find a student">
+      <SectionCard icon={PersonSearchOutlinedIcon} title="Find a student">
         <Stack
           component="form"
           onSubmit={handleSearch}
@@ -80,7 +81,7 @@ export default function StudentSchedulePage() {
       </SectionCard>
 
       {STUDENT_ID_PATTERN.test(shown) ? (
-        <SectionCard title="Week">
+        <SectionCard icon={CalendarViewWeekOutlinedIcon} title="Week">
           <StudentScheduleView key={shown} studentId={shown} />
         </SectionCard>
       ) : (

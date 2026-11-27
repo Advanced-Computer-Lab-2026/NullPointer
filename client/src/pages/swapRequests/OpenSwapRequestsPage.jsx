@@ -19,6 +19,8 @@ import {
   useNotify,
   useUrlListState,
 } from '../../ui';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 // Formats a term as "YYYY/YYYY Season".
 const termLabel = (term) => `${term.academicYear} ${term.season}`;
@@ -166,7 +168,7 @@ export default function OpenSwapRequestsPage() {
 
       {term && (
         <>
-          <SectionCard
+          <SectionCard icon={InboxOutlinedIcon}
             title="Requests you can take"
             description={`Your group: ${term.groupNumber} (${termLabel(term)}). Click a request, or View schedule, to see its group's complete schedule. You can take it from there.`}
           >
@@ -203,7 +205,7 @@ export default function OpenSwapRequestsPage() {
           </SectionCard>
 
           {selected && (
-            <SectionCard
+            <SectionCard icon={SwapHorizOutlinedIcon}
               title={`Group ${selected.requesterGroup.groupNumber} schedule`}
               description="The requester's current group and its complete weekly schedule. If you take this request, you move into this group."
               actions={

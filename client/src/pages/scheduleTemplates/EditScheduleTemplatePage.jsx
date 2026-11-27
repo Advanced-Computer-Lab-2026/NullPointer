@@ -168,7 +168,7 @@ export default function EditScheduleTemplatePage() {
       )}
 
       {template && !error && (
-        <SectionCard title="Group" description="The group of a template cannot be changed.">
+        <SectionCard step={!readOnly} title="Group" description="The group of a template cannot be changed.">
           <DetailsList
             columns={4}
             items={[

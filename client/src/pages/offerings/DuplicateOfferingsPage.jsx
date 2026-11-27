@@ -20,6 +20,10 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import DateRangeOutlinedIcon from '@mui/icons-material/DateRangeOutlined';
+import SkipNextOutlinedIcon from '@mui/icons-material/SkipNextOutlined';
+import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined';
+import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 
 const termLabel = (term) => `${term.academicYear} ${term.season}`;
 
@@ -156,7 +160,7 @@ export default function DuplicateOfferingsPage() {
       )}
 
       {!termsState.loading && !termsState.error && termsState.terms.length > 0 && (
-        <SectionCard
+        <SectionCard icon={DateRangeOutlinedIcon}
           title="Select terms"
           description="Existing target offerings are left unchanged. Only offerings missing from the target term are copied."
         >
@@ -242,7 +246,7 @@ export default function DuplicateOfferingsPage() {
 
       {result && (
         <>
-          <SectionCard
+          <SectionCard icon={SummarizeOutlinedIcon}
             title="Copy summary"
             description="Review all copied drafts and resolve any conflicts before publishing."
           >
@@ -265,7 +269,7 @@ export default function DuplicateOfferingsPage() {
             />
           </SectionCard>
 
-          <SectionCard
+          <SectionCard icon={ContentCopyOutlinedIcon}
             title="Copied drafts"
             description="These offerings remain unpublished until an administrator reviews and publishes them."
             flush
@@ -292,7 +296,7 @@ export default function DuplicateOfferingsPage() {
           </SectionCard>
 
           {skipped.length > 0 && (
-            <SectionCard
+            <SectionCard icon={SkipNextOutlinedIcon}
               title="Skipped offerings"
               description="These offerings already exist in the target term and were not overwritten."
               flush
@@ -310,7 +314,7 @@ export default function DuplicateOfferingsPage() {
           )}
 
           {conflicts.length > 0 && (
-            <SectionCard
+            <SectionCard icon={WarningAmberOutlinedIcon}
               title="Conflicts to resolve"
               description="Room or instructor conflicts were flagged for review; copied drafts remain unpublished."
               flush
