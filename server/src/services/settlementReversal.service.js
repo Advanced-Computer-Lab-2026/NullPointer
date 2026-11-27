@@ -418,6 +418,12 @@ const REQUEST_POPULATE = {
   populate: TERM_POPULATE,
 };
 
+// The details page also names each course (from the catalogue); the list keeps the codes only.
+const REQUEST_DETAILS_POPULATE = {
+  ...REQUEST_POPULATE,
+  populate: [TERM_POPULATE, { path: 'courses.course', select: 'name' }],
+};
+
 // GET /api/extra-hours-reversals?page=&limit=&status=&studentId=: the students' cancellation requests, newest first.
 // `status` narrows to one status; `studentId` matches the start of a student ID ("64-1" finds 64-10001).
 export async function listCancellationRequests({ status, studentId }, { page, limit }) {
@@ -463,7 +469,7 @@ export async function getCancellationRequest(id) {
   const item = await CancellationRequest.findById(id)
     .populate([
       STUDENT_POPULATE,
-      REQUEST_POPULATE,
+      REQUEST_DETAILS_POPULATE,
       { path: 'decidedBy', select: 'fullName' },
       { path: 'history.by', select: 'fullName' },
     ])
@@ -505,6 +511,7 @@ export async function getCancellationRequest(id) {
           term: termView(request.term),
           courses: (request.courses ?? []).map((c) => ({
             courseCode: c.courseCode,
+            courseName: c.course?.name ?? null,
             hours: c.hours,
             isRepeat: Boolean(c.isRepeat),
             subtotal: c.subtotal,

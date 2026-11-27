@@ -176,6 +176,52 @@ describe('GET /api/extra-hours/:id (REQ-095)', () => {
     expect(res.body.data.settlement).toEqual({ status: 'paid', option: 'pay_now', method: 'wallet' });
   });
 
+  it('names each course from the catalogue on the details page only', async () => {
+    const query = chain(
+      storedRequest({
+        courses: [
+          {
+            course: { _id: IDS.newCourse, name: 'Computer Graphics' },
+            courseCode: 'CSEN 601',
+            hours: 3,
+            isRepeat: false,
+            rate: 800,
+            subtotal: 2400,
+          },
+        ],
+      }),
+    );
+    ExtraHoursRequest.findOne.mockReturnValue(query);
+    const res = await request(app)
+      .get(`${LIST}/${IDS.request}`)
+      .set('Authorization', asCoordinator());
+
+    expect(res.body.data.courses).toEqual([
+      {
+        courseId: IDS.newCourse,
+        courseCode: 'CSEN 601',
+        courseName: 'Computer Graphics',
+        hours: 3,
+        isRepeat: false,
+        rate: 800,
+        subtotal: 2400,
+      },
+    ]);
+    expect(query.populate).toHaveBeenCalledWith(
+      expect.arrayContaining([{ path: 'courses.course', select: 'name' }]),
+    );
+  });
+
+  it('keeps the list light: no catalogue names on list rows', async () => {
+    const res = await request(app).get(LIST).set('Authorization', asCoordinator());
+    expect(res.body.data.items[0].courses[0].courseName).toBeNull();
+    const query = ExtraHoursRequest.find.mock.results.at(-1).value;
+    expect(query.populate.mock.calls.flat(2)).not.toContainEqual({
+      path: 'courses.course',
+      select: 'name',
+    });
+  });
+
   it('looks the request up inside the viewer scope, so others get 404', async () => {
     ExtraHoursRequest.findOne.mockReturnValue(chain(null));
     const res = await request(app).get(`${LIST}/${IDS.request}`).set('Authorization', asStudent());

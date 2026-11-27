@@ -53,8 +53,23 @@ const settlementView = (overrides = {}) => ({
   id: ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'CSEN 601', hours: 4, isRepeat: false, rate: 800, subtotal: 3200 },
-    { courseCode: 'DMET 502', hours: 2, isRepeat: true, rate: 1000, subtotal: 2000 },
+    {
+      courseCode: 'CSEN 601',
+      courseName: 'Operating Systems',
+      hours: 4,
+      isRepeat: false,
+      rate: 800,
+      subtotal: 3200,
+    },
+    // no catalogue name: only the code shows
+    {
+      courseCode: 'DMET 502',
+      courseName: null,
+      hours: 2,
+      isRepeat: true,
+      rate: 1000,
+      subtotal: 2000,
+    },
   ],
   totalHours: 6,
   totalCost: 5200,
@@ -116,12 +131,15 @@ describe('Settle extra hours list (REQ-090)', () => {
     getMySettlement.mockResolvedValue(settlementView());
     renderAt('/extra-hours-settlement');
 
+    // the codes only, to keep the rows one line tall; the settlement page names each course
     expect(await screen.findByText('CSEN 601, DMET 502')).toBeTruthy();
+    expect(screen.queryByText('Operating Systems')).toBeNull();
     expect(screen.getByText('EGP 5,200.00')).toBeTruthy();
     expect(screen.getByText('Awaiting payment choice')).toBeTruthy();
 
     fireEvent.click(screen.getByText('CSEN 601, DMET 502'));
     expect(await screen.findByText('How do you want to pay?')).toBeTruthy();
+    expect(screen.getByText('Operating Systems')).toBeTruthy();
     expect(getMySettlement).toHaveBeenCalledWith(ID);
   });
 
@@ -155,10 +173,20 @@ describe('Settlement page (REQ-090, 092)', () => {
     renderAt(`/extra-hours-settlement/${ID}`);
     expect(await screen.findByText('Approved request')).toBeTruthy();
     expect(screen.getByText('DMET 502')).toBeTruthy();
+    expect(screen.getByText('Operating Systems')).toBeTruthy();
     expect(screen.getByText('Repeated')).toBeTruthy();
     expect(screen.getByText('EGP 3,200.00')).toBeTruthy();
-    expect(screen.getAllByText('EGP 5,200.00').length).toBeGreaterThan(0);
+    // the totals are in the header, not repeated in the section
+    expect(
+      screen.getByText(
+        '6 approved extra hours for 2026/2027 Winter, EGP 5,200.00. Choose how to pay for them.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Total extra hours')).toBeNull();
+    expect(screen.queryByText('Total cost')).toBeNull();
     expect(screen.getByText('Approved for graduation')).toBeTruthy();
+    // the stepper sits under the header, without a "Progress" section title
+    expect(screen.queryByText('Progress')).toBeNull();
   });
 
   it('saves the chosen option and keeps the request awaiting a choice (REQ-090)', async () => {

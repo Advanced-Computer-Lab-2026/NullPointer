@@ -506,6 +506,24 @@ describe('GET /api/extra-hours-reversals/:id', () => {
     });
   });
 
+  it('names each course from the catalogue, and gives null for a course that is not loaded', async () => {
+    const withNames = settledRequest(SETTLEMENT_STATUS.PAID);
+    withNames.courses = [
+      { ...withNames.courses[0], course: { name: 'Humanities II' } },
+      withNames.courses[1],
+    ];
+    CancellationRequest.findById.mockReturnValueOnce(
+      chain(cancellation('pending', { student: populatedStudent, request: withNames })),
+    );
+    FinancialRecord.findOne.mockReturnValueOnce(chain(paidRecord()));
+    AdvisingSchedule.findOne.mockReturnValueOnce(chain(draftSchedule()));
+    const res = await request(app).get(URL).set('Authorization', asCoordinator());
+    expect(res.body.data.request.courses.map((c) => [c.courseCode, c.courseName])).toEqual([
+      ['HUMA 201', 'Humanities II'],
+      ['CSEN 601', null],
+    ]);
+  });
+
   it('says a processed schedule is applied and left alone', async () => {
     detailsAfter(
       'pending',

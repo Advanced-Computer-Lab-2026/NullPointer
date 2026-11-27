@@ -49,6 +49,7 @@ import {
   optionLabel,
   termLabel,
 } from './format';
+import { CourseCell } from '../../components/CourseCells';
 
 const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';
@@ -309,7 +310,7 @@ export default function SettlementPage() {
   };
 
   const courseColumns = [
-    { key: 'courseCode', header: 'Course' },
+    { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
     { key: 'hours', header: 'Credit hours', align: 'right' },
     { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
     { key: 'rate', header: 'Price per hour', align: 'right', render: (c) => formatMoney(c.rate) },
@@ -320,9 +321,12 @@ export default function SettlementPage() {
     <PageContainer>
       <PageHeader
         title="Settle extra hours"
-        description={`${request.totalHours} approved extra hours for ${termLabel(request.term)}. Choose how to pay for them.`}
+        description={`${request.totalHours} approved extra hours for ${termLabel(request.term)}, ${formatMoney(request.totalCost)}.${request.canChooseOption ? ' Choose how to pay for them.' : ''}`}
         meta={<StatusChip status={settlement.status ?? AWAITING} />}
       />
+
+      {/* Where the request stands, right under the header (no section of its own, UI_GUIDE 2.1) */}
+      <WorkflowStepper steps={STEPS} activeStep={progress(settlement)} />
 
       {confirmingCard && (
         <InlineAlert severity="info" title="Checking your card payment">
@@ -330,13 +334,10 @@ export default function SettlementPage() {
         </InlineAlert>
       )}
 
-      <SectionCard title="Progress">
-        <WorkflowStepper steps={STEPS} activeStep={progress(settlement)} />
-      </SectionCard>
-
+      {/* The totals are in the header; this section explains the cost course by course. */}
       <SectionCard
         title="Approved request"
-        description="The courses, credit hours and cost the Coordinator approved."
+        description={`Approved on ${formatDate(request.decidedAt)}. Each course with its price per hour.`}
       >
         <Stack spacing={2}>
           <DataTable
@@ -345,14 +346,9 @@ export default function SettlementPage() {
             emptyTitle="No courses"
             emptyDescription="This request has no courses."
           />
-          <DetailsList
-            items={[
-              { label: 'Total extra hours', value: request.totalHours },
-              { label: 'Total cost', value: formatMoney(request.totalCost) },
-              { label: 'Approved on', value: formatDate(request.decidedAt) },
-              { label: 'Coordinator note', value: request.responseNote || '-' },
-            ]}
-          />
+          {request.responseNote && (
+            <DetailsList items={[{ label: 'Coordinator note', value: request.responseNote }]} />
+          )}
         </Stack>
       </SectionCard>
 

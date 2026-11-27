@@ -19,6 +19,7 @@ import {
   optionLabel,
   termLabel,
 } from './format';
+import { courseCodesText } from '../../utils/courseCodes';
 
 // REQ-097 (recipe 4.1, list page): the advising student's extra-hours payments and deferred charges, newest first,
 // each with its settlement option and status, and the term and courses of the request it settles. REQ-094: a paid row
@@ -56,7 +57,8 @@ export default function PaymentHistoryPage() {
     {
       key: 'courses',
       header: 'Courses',
-      render: (row) => row.request?.courseCodes?.join(', ') || '-',
+      // codes only, to keep the rows short; the receipt names each course
+      render: (row) => courseCodesText(row.request?.courseCodes),
     },
     { key: 'option', header: 'Settlement option', render: (row) => optionLabel(row.option) },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },

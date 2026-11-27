@@ -383,6 +383,8 @@ const person = (user) => (user?.fullName ? { fullName: user.fullName, role: user
 const presentCourse = (c) => ({
   courseId: idOf(c.course),
   courseCode: c.courseCode,
+  // the catalogue name, read only for the details page (DETAILS_POPULATE); null elsewhere or when the course is gone
+  courseName: c.course?.name ?? null,
   hours: c.hours,
   isRepeat: Boolean(c.isRepeat),
   rate: c.rate,
@@ -463,11 +465,14 @@ export async function listRequests(viewer, query, { page, limit }) {
   return { items: items.map((r) => present(r, viewer)), meta };
 }
 
+// The details page also names each course (from the catalogue); the list keeps the codes only.
+const DETAILS_POPULATE = [...POPULATE, { path: 'courses.course', select: 'name' }];
+
 // GET one request with its history (REQ-095). A request the viewer may not see answers 404.
 export async function getRequest(viewer, id) {
   const scope = await scopeFor(viewer);
   const request = scope
-    ? await ExtraHoursRequest.findOne({ ...scope, _id: id }).populate(POPULATE).lean()
+    ? await ExtraHoursRequest.findOne({ ...scope, _id: id }).populate(DETAILS_POPULATE).lean()
     : null;
   if (!request) throw ApiError.notFound('This extra-hours request was not found');
   return present(request, viewer);

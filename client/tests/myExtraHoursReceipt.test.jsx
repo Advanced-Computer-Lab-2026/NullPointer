@@ -46,8 +46,14 @@ const request = {
   id: REQUEST_ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'HUMA 201', hours: 2, isRepeat: false, subtotal: 1600 },
-    { courseCode: 'CSEN 601', hours: 1, isRepeat: true, subtotal: 800 },
+    {
+      courseCode: 'HUMA 201',
+      courseName: 'Humanities II',
+      hours: 2,
+      isRepeat: false,
+      subtotal: 1600,
+    },
+    { courseCode: 'CSEN 601', courseName: null, hours: 1, isRepeat: true, subtotal: 800 },
   ],
   totalHours: 3,
 };
@@ -116,6 +122,7 @@ describe('Receipt page (REQ-094)', () => {
     expect(screen.getByText('Amount paid')).toBeTruthy();
     expect(screen.getByText('Tarek Wael (52-1234)')).toBeTruthy();
     expect(screen.getByText('HUMA 201')).toBeTruthy();
+    expect(screen.getByText('Humanities II')).toBeTruthy();
     expect(screen.queryByText(/not a payment receipt/i)).toBeNull();
   });
 
@@ -126,7 +133,9 @@ describe('Receipt page (REQ-094)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Deferred-payment confirmation' }),
     ).toBeTruthy();
-    expect(screen.getByText('This is not a payment receipt')).toBeTruthy();
+    // said once, in the header line (no separate info box repeating it)
+    expect(screen.getByText(/so this is not a payment receipt\.$/)).toBeTruthy();
+    expect(screen.queryByText('This is not a payment receipt')).toBeNull();
     expect(screen.getByText('Spring 2027 installment')).toBeTruthy();
     expect(screen.getByText('Amount due')).toBeTruthy();
     expect(screen.getByText('Confirmed on')).toBeTruthy();
@@ -247,6 +256,34 @@ describe('Opening a receipt or confirmation (REQ-094)', () => {
       await screen.findByRole('heading', { name: 'Deferred-payment confirmation' }),
     ).toBeTruthy();
     expect(getMyRecordDocument).toHaveBeenCalledWith(DEFERRED_ID);
+  });
+
+  it('lists the course codes only; the receipt is where each course is named', async () => {
+    listMyPaymentHistory.mockResolvedValue({
+      items: [
+        row({
+          _id: PAID_ID,
+          status: 'paid',
+          request: {
+            _id: REQUEST_ID,
+            courseCodes: ['HUMA 201', 'CSEN 601'],
+            courses: [
+              { courseCode: 'HUMA 201', courseName: 'Humanities II' },
+              { courseCode: 'CSEN 601', courseName: null },
+            ],
+            term: request.term,
+          },
+        }),
+        row({ _id: DEFERRED_ID, status: 'deferred', option: 'next_installment', method: null }),
+      ],
+      meta: { page: 1, limit: 20, total: 2, pages: 1 },
+    });
+    renderAt('/extra-hours-payments');
+
+    expect(await screen.findByText('HUMA 201, CSEN 601')).toBeTruthy();
+    expect(screen.getByText('HUMA 201')).toBeTruthy();
+    // names would make every row two lines tall
+    expect(screen.queryByText('Humanities II')).toBeNull();
   });
 
   it('opens the receipt from the settled card of the settlement page', async () => {

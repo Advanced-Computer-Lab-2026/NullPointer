@@ -19,6 +19,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatDateTime, formatMoney, methodLabel, termLabel } from './format';
+import { CourseCell } from '../../components/CourseCells';
 
 const RECEIPT = 'payment_receipt';
 
@@ -31,7 +32,7 @@ const fetchDocument = (recordId) =>
   });
 
 const courseColumns = [
-  { key: 'courseCode', header: 'Course' },
+  { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
   { key: 'hours', header: 'Credit hours', align: 'right' },
   { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
@@ -41,7 +42,6 @@ const courseColumns = [
 // confirmation shows the installment, the amount due and the confirmation date (REQ-094).
 function documentItems(doc) {
   const common = [
-    { label: 'Status', value: <StatusChip status={doc.status} /> },
     {
       label: 'Student',
       value: `${doc.student?.fullName ?? '-'} (${doc.student?.studentId ?? '-'})`,
@@ -59,7 +59,10 @@ function documentItems(doc) {
   }
   return [
     ...common,
-    { label: 'Amount due', value: formatMoney(doc.deferral?.amountDue) },
+    {
+      label: doc.reversal ? 'Amount (no longer due)' : 'Amount due',
+      value: formatMoney(doc.deferral?.amountDue),
+    },
     { label: 'Installment', value: doc.deferral?.installment?.label ?? '-' },
     { label: 'Installment due date', value: formatDate(doc.deferral?.installment?.dueDate) },
     { label: 'Deferred-charge reference', value: doc.deferral?.deferredChargeRef ?? '-' },
@@ -67,17 +70,14 @@ function documentItems(doc) {
   ];
 }
 
-// The one-line page description; REQ-102: a refunded payment or a cancelled deferred charge says so.
+// The one-line page description: what the document is. A deferred-payment confirmation says it is not a receipt
+// (REQ-094). REQ-102: a refund or a cancelled charge is told once, by the alert under the header.
 function description(doc, isReceipt) {
   const amount = formatMoney(doc.amount);
-  if (isReceipt) {
-    return doc.reversal
-      ? `Proof of your ${amount} payment for approved extra hours, since refunded to your wallet.`
-      : `Proof of your ${amount} payment for approved extra hours.`;
-  }
+  if (isReceipt) return `Proof of your ${amount} payment for approved extra hours.`;
   return doc.reversal
-    ? `This ${amount} deferred charge was cancelled. Nothing is due.`
-    : `Confirms that ${amount} was added to your next installment. Nothing has been paid yet.`;
+    ? `Confirmed that ${amount} was added to your next installment.`
+    : `Confirms that ${amount} was added to your next installment. Nothing has been paid yet, so this is not a payment receipt.`;
 }
 
 // REQ-094 (recipe 4.2, details page): the advising student views a payment receipt or a deferred-payment confirmation
@@ -140,6 +140,7 @@ export default function ReceiptPage() {
       <PageHeader
         title={doc.title}
         description={description(doc, isReceipt)}
+        meta={<StatusChip status={doc.status} />}
         actions={
           <Button
             variant="contained"
@@ -164,13 +165,6 @@ export default function ReceiptPage() {
         </InlineAlert>
       )}
 
-      {!isReceipt && (
-        <InlineAlert severity="info" title="This is not a payment receipt">
-          The amount is due with the installment below. You get a payment receipt only for a
-          payment.
-        </InlineAlert>
-      )}
-
       <SectionCard
         title={isReceipt ? 'Payment' : 'Deferred payment'}
         description={
@@ -185,7 +179,7 @@ export default function ReceiptPage() {
       {doc.request && (
         <SectionCard
           title="Extra hours"
-          description={`${doc.request.totalHours ?? '-'} extra hours for ${termLabel(doc.request.term)}.`}
+          description={`The ${doc.request.totalHours ?? '-'} extra hours this covers, course by course.`}
           actions={
             <Button
               variant="outlined"

@@ -18,6 +18,7 @@ import {
 import useLoad from '../dashboard/useLoad';
 import { formatDate, formatDateTime, formatMoney } from '../myExtraHours/format';
 import { methodLabel, optionLabel, referenceTypeLabel, shortId } from './financialRecordsOptions';
+import { CourseCell } from '../../components/CourseCells';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 const Mono = ({ children }) => (
@@ -27,7 +28,7 @@ const Mono = ({ children }) => (
 );
 
 const courseColumns = [
-  { key: 'courseCode', header: 'Course', render: (c) => <Mono>{c.courseCode}</Mono> },
+  { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
   { key: 'hours', header: 'Hours' },
   { key: 'isRepeat', header: 'Repeat', render: (c) => (c.isRepeat ? 'Yes' : 'No') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },

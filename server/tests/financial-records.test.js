@@ -488,7 +488,17 @@ const extraRequest = {
   totalCost: 3000,
   status: 'approved',
   settlement: { status: 'paid' },
-  courses: [{ courseCode: 'CSEN 501', hours: 3, isRepeat: false, rate: 1000, subtotal: 3000 }],
+  // the catalogue course is populated on the details page, so its name is shown next to the code
+  courses: [
+    {
+      course: { name: 'Operating Systems' },
+      courseCode: 'CSEN 501',
+      hours: 3,
+      isRepeat: false,
+      rate: 1000,
+      subtotal: 3000,
+    },
+  ],
   term: { _id: TERM_ID, academicYear: '2026/2027', season: 'Winter' },
 };
 const others = [
@@ -566,7 +576,15 @@ describe('GET /api/financial-records/:id (REQ-101)', () => {
             totalCost: 3000,
             decision: 'approved',
             settlementStatus: 'paid',
-            courses: [{ courseCode: 'CSEN 501', hours: 3, isRepeat: false, subtotal: 3000 }],
+            courses: [
+              {
+                courseCode: 'CSEN 501',
+                courseName: 'Operating Systems',
+                hours: 3,
+                isRepeat: false,
+                subtotal: 3000,
+              },
+            ],
             term: { id: TERM_ID, label: '2026/2027 Winter' },
           },
           otherAttempts: [

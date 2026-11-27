@@ -67,14 +67,29 @@ const loginAs = (role) => {
   return `Bearer ${signToken({ _id: USER_ID, email: 'x@student.guc.edu.eg', fullName: 'X', role })}`;
 };
 
-// An approved request as the database returns it after the term populate.
+// An approved request as the database returns it after the term and course-name populate. DMET 502's course is not
+// loaded (an id only, as when the catalogue course is gone), so its name falls back to null.
 const approvedRequest = (settlement = { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE }) => ({
   _id: REQUEST_ID,
   student: STUDENT_ID,
   term: TERM,
   courses: [
-    { courseCode: 'CSEN 601', hours: 4, isRepeat: false, rate: 800, subtotal: 3200 },
-    { courseCode: 'DMET 502', hours: 2, isRepeat: true, rate: 1000, subtotal: 2000 },
+    {
+      course: { _id: id(0x201), name: 'Operating Systems' },
+      courseCode: 'CSEN 601',
+      hours: 4,
+      isRepeat: false,
+      rate: 800,
+      subtotal: 3200,
+    },
+    {
+      course: id(0x202),
+      courseCode: 'DMET 502',
+      hours: 2,
+      isRepeat: true,
+      rate: 1000,
+      subtotal: 2000,
+    },
   ],
   totalHours: 6,
   totalCost: 5200,
@@ -209,11 +224,32 @@ describe('GET /api/my-extra-hours/requests (REQ-090)', () => {
     });
     expect(item.courses[1]).toEqual({
       courseCode: 'DMET 502',
+      courseName: null,
       hours: 2,
       isRepeat: true,
       rate: 1000,
       subtotal: 2000,
     });
+    expect(item.courses[0].courseName).toBe('Operating Systems');
+  });
+});
+
+describe('Course names on the settlement pages', () => {
+  it('reads each course name from the catalogue for one request, and null when it is missing', async () => {
+    const auth = loginAs(ROLES.ADVISING_STUDENT);
+    const query = chain(approvedRequest());
+    ExtraHoursRequest.findOne.mockReturnValue(query);
+
+    const res = await request(app).get(`${BASE}/${REQUEST_ID}`).set('Authorization', auth);
+
+    expect(res.status).toBe(200);
+    expect(query.populate).toHaveBeenCalledWith(
+      expect.arrayContaining([{ path: 'courses.course', select: 'name' }]),
+    );
+    expect(res.body.data.courses.map((c) => [c.courseCode, c.courseName])).toEqual([
+      ['CSEN 601', 'Operating Systems'],
+      ['DMET 502', null],
+    ]);
   });
 });
 

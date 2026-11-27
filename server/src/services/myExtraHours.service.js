@@ -39,6 +39,11 @@ const toHistoryItem = (record) => ({
     ? {
         _id: record.request._id,
         courseCodes: (record.request.courses ?? []).map((course) => course.courseCode),
+        // each course with its catalogue name (null when not loaded), for "CSEN 701 Embedded Systems"
+        courses: (record.request.courses ?? []).map((course) => ({
+          courseCode: course.courseCode,
+          courseName: course.course?.name ?? null,
+        })),
         term: record.request.term
           ? { academicYear: record.request.term.academicYear, season: record.request.term.season }
           : null,
@@ -58,8 +63,11 @@ export const listMyPaymentHistory = async (userId, { page, limit }) => {
       sort: { createdAt: -1 },
       populate: {
         path: 'request',
-        select: 'term courses.courseCode',
-        populate: { path: 'term', select: 'academicYear season' },
+        select: 'term courses.courseCode courses.course',
+        populate: [
+          { path: 'term', select: 'academicYear season' },
+          { path: 'courses.course', select: 'name' },
+        ],
       },
     },
   );
@@ -111,6 +119,7 @@ const toDocument = (record, student) => {
             : null,
           courses: (request.courses ?? []).map((course) => ({
             courseCode: course.courseCode,
+            courseName: course.course?.name ?? null,
             hours: course.hours,
             isRepeat: Boolean(course.isRepeat),
             subtotal: course.subtotal,
@@ -157,7 +166,10 @@ export const getMyRecordDocument = async (userId, recordId) => {
     .populate({
       path: 'request',
       select: 'term courses totalHours',
-      populate: { path: 'term', select: 'academicYear season' },
+      populate: [
+        { path: 'term', select: 'academicYear season' },
+        { path: 'courses.course', select: 'name' },
+      ],
     })
     .lean();
   if (!record) {
