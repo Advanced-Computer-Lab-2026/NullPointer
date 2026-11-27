@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import CheckIcon from '@mui/icons-material/Check';
 import EventSeatOutlinedIcon from '@mui/icons-material/EventSeatOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
-import { Button, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, Stack, TextField, Typography } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { decideSlotChangeRequest, getSlotChangeReview } from '../../api/slotChangeReviews';
@@ -214,24 +214,29 @@ export default function SlotChangeReviewDetailsPage() {
       />
       <Stack spacing={3}>
         <SectionCard title="Request">
-          <DetailsList
-            columns={2}
-            items={[
-              {
-                label: 'Student',
-                value: request.student
-                  ? request.student.fullName + ' (' + request.student.studentId + ')'
-                  : '-',
-              },
-              { label: 'Student email', value: request.student?.email },
-              { label: 'Assigned advisor', value: request.advisor?.fullName },
-              { label: 'Advisor email', value: request.advisor?.email },
-              { label: 'Component', value: SLOT_TYPE_LABELS[request.slotType] ?? request.slotType },
-              { label: 'Submitted', value: formatDate(request.createdAt) },
-              { label: 'Current slot', value: slotText(request.currentSlot) },
-              { label: 'Student preference', value: request.preferenceNote || '-' },
-            ]}
-          />
+          <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+            <DetailsList
+              columns={2}
+              items={[
+                {
+                  label: 'Student',
+                  value: request.student
+                    ? request.student.fullName + ' (' + request.student.studentId + ')'
+                    : '-',
+                },
+                { label: 'Student email', value: request.student?.email },
+                { label: 'Assigned advisor', value: request.advisor?.fullName },
+                { label: 'Advisor email', value: request.advisor?.email },
+                {
+                  label: 'Component',
+                  value: SLOT_TYPE_LABELS[request.slotType] ?? request.slotType,
+                },
+                { label: 'Submitted', value: formatDate(request.createdAt) },
+                { label: 'Current slot', value: slotText(request.currentSlot) },
+                { label: 'Student preference', value: request.preferenceNote || '-' },
+              ]}
+            />
+          </Box>
         </SectionCard>
 
         {/* UI revamp: the comparison (REQ-047) comes right after the request, before the response and history, because
@@ -250,7 +255,7 @@ export default function SlotChangeReviewDetailsPage() {
               }
             >
               {availableAlternatives.length
-                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? '' : 's'} have seats and no timetable clash.`
+                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? ' has' : 's have'} seats and no timetable clash.`
                 : 'Every other slot is full or clashes with the timetable. See the unavailable alternatives below.'}
             </InlineAlert>
 
@@ -315,23 +320,25 @@ export default function SlotChangeReviewDetailsPage() {
         </SectionCard>
 
         <SectionCard title="Response">
-          <DetailsList
-            columns={2}
-            items={[
-              { label: 'Response', value: response.note || '-' },
-              { label: 'Responded', value: formatDate(response.decidedAt) },
-              {
-                label: 'Responded by',
-                value: response.decidedBy
-                  ? response.decidedBy.fullName +
-                    ' (' +
-                    (ROLE_LABELS[response.decidedBy.role] ?? response.decidedBy.role) +
-                    ')'
-                  : '-',
-              },
-              { label: 'Replacement slot', value: slotText(response.replacementSlot) },
-            ]}
-          />
+          <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+            <DetailsList
+              columns={2}
+              items={[
+                { label: 'Response', value: response.note || '-' },
+                { label: 'Responded', value: formatDate(response.decidedAt) },
+                {
+                  label: 'Responded by',
+                  value: response.decidedBy
+                    ? response.decidedBy.fullName +
+                      ' (' +
+                      (ROLE_LABELS[response.decidedBy.role] ?? response.decidedBy.role) +
+                      ')'
+                    : '-',
+                },
+                { label: 'Replacement slot', value: slotText(response.replacementSlot) },
+              ]}
+            />
+          </Box>
         </SectionCard>
 
         <SectionCard title="Request history">

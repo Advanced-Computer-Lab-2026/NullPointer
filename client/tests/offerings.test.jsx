@@ -51,9 +51,11 @@ function choose(label, value, scope = screen) {
   fireEvent.mouseDown(scope.getByRole('combobox', { name: new RegExp(label) }));
   fireEvent.click(screen.getByRole('option', { name: value, exact: true }));
 }
-// The card that holds teaching group N.
+// The card of teaching slot N, titled by its type: "Lecture entry 1", "Tutorial entry 2", ...
 const groupCard = (number) =>
-  screen.getByRole('heading', { name: `Group ${number}` }).closest('section');
+  screen
+    .getByRole('heading', { name: new RegExp(`^(Lecture|Tutorial|Lab) entry ${number}$`) })
+    .closest('section');
 const COURSE = 'CSEN 102 — Introduction to Computer Science';
 const TERM = '2026/2027 — Winter';
 // Wait until both existing reference APIs have populated the form.
@@ -130,14 +132,14 @@ describe('real offering DOM interaction with mocked HTTP boundary', () => {
     enter('Instructor 1', 'First instructor');
     enter('Instructor 2', 'Second instructor');
     expect(screen.getByLabelText(/Instructor 1/).value).toBe('First instructor');
-    expect(screen.getByRole('heading', { name: 'Group 4' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Lecture entry 4' })).toBeTruthy();
     submitForm();
     expect(within(groupCard(2)).getByLabelText(/Room/).getAttribute('aria-invalid')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Remove instructor 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove eligible group 2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove group 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tutorial entry 2' }));
     expect(screen.queryByLabelText(/Instructor 2/)).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Group 4' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Lecture entry 4' })).toBeNull();
     expect(screen.getByRole('combobox', { name: /Catalogue course/ }).textContent).toContain(COURSE);
     expect(screen.getByRole('button', { name: 'Remove instructor 1' }).disabled).toBe(true);
     expect(within(groupCard(2)).getByLabelText(/Room/).getAttribute('aria-invalid')).toBe('false');

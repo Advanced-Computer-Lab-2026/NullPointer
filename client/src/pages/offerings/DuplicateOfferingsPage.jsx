@@ -324,6 +324,19 @@ export default function DuplicateOfferingsPage() {
                     render: (item) => (item.type === 'room' ? 'Room' : 'Instructor'),
                   },
                   { key: 'details', header: 'Details', render: conflictDetails },
+                  {
+                    key: 'action',
+                    header: 'Action',
+                    render: (item) => (
+                      <Button
+                        variant="outlined"
+                        size="small"
+                        onClick={() => navigate(`/offerings/view/${item.offeringId}`)}
+                      >
+                        View and edit offering
+                      </Button>
+                    ),
+                  },
                 ]}
                 getRowId={(item) =>
                   `${item.offeringId}-${item.type}-${item.againstCourse.id}-${item.day}-${item.startTime}-${item.room ?? item.instructors.join()}`
