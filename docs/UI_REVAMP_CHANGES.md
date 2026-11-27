@@ -4,8 +4,8 @@ Branch: `ui-ux-revamp` (based on dev at `1c63425`, REQ-102 merged). Frontend onl
 seed changed. The PM's summary was "the theme is good but the structure isn't", so the Wovn look stays and the
 structure changes: fewer sidebar links, role-made home pages, and the most important thing first on every page.
 
-Verify run on the finished branch: client lint passes with no new warnings, `check:ui` passes, client tests 73 files /
-985 tests pass (after the fifth pass), `npm run build` passes, server tests 126 files / 3236 tests pass (unchanged).
+Verify run on the finished branch: client lint passes with no new warnings, `check:ui` passes, client tests 74 files /
+988 tests pass (after the sixth pass), `npm run build` passes, server tests 126 files / 3236 tests pass (unchanged).
 
 Read `docs/UI_GUIDE.md` section 2.1 for the new rules before you change a page.
 
@@ -41,6 +41,19 @@ Every home now has the same three parts:
 
 Removed from the homes: tiles that only described the system (for example "Students" and "Completed swaps"), "Students by stage", "Students by type", the Academic terms table and the Deadlines block (deadlines now sit next to what they close).
 New test file: `client/tests/homeParts.test.jsx` (REQ-004 fields on Home, attention links). `students.test.jsx`: the Home heading is now the user's full name.
+
+## 0e. Sixth pass (27 Nov, on `fix/advising-students-ui`: review of that PR, filters, staff homes)
+
+| Feedback | Change | Files |
+| --- | --- | --- |
+| Review of the advising-students PR | Advising students uses `fill` like every list page (the PR's `flow` stays available, unused). Students fits again at 1366 and 1440 px (the PR's reserved scrollbar space took 10 px). Emails wrap only before the "@" or a dot of the domain, never inside a word. The Filters panel has room for a label once it moves onto the field's edge. The date fields match the 34 px controls | `ui/FilterBar.jsx`, `components/StudentCells.jsx`, `pages/students/StudentsPage.jsx`, `pages/advisingStudents/AdvisingStudentsPage.jsx` |
+| Near the edges of a filter select the pointer was a text cursor and a click did not open it | The select fills the whole 34 px box, and labels let clicks through, so any point of the box opens the list | `ui/FilterBar.jsx` |
+| Filters wrapped onto a second row | Inline selects start at 150 px and grow to 210 px when there is room, so up to four sit next to the search at 1280 px. Long labels end in "..." before the arrow | `ui/FilterBar.jsx` |
+| Extra-hours requests: no Filters button | Every filter sits next to the search (advisor: Decision, Settlement option, Settlement status; Coordinator: also Requesting advisor) | `pages/extraHours/ExtraHoursRequestsPage.jsx` |
+| Schedule activity and Financial records: dates like the other pages | From and To fill the second row (`FilterBar dateRange`); the "To before From" message stays under To | `pages/scheduleActivity/ScheduleActivityPage.jsx`, `pages/financialRecords/FinancialRecordsPage.jsx` |
+| Staff homes felt empty | Under "Needs your attention": **Advisor** sees "Your advising this term", the advising deadline with a countdown (from the draft setup of one of their students; advisors cannot read the terms list) and their students in four stages (Not started, Drafting, In review, Processed) as one bar. **Coordinator and Administrator** see "Recent schedule activity", the last three schedules processed or reopened, each opening the student. **Administrator** also sees "Offerings published: N of M" in the current term, and two new attention items when they apply: offerings not published yet (opens the term's offerings) and failed payments (opens Financial records filtered to Failed). Only existing endpoints are used | `pages/home/StaffHome.jsx` |
+
+Tests: new `tests/staffHome.test.jsx` (3). Client: 74 files / 988 tests pass.
 
 ## 0d. Fifth pass (26 Nov, table height bug and a skeleton pass)
 

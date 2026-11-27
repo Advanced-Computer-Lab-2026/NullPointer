@@ -2,6 +2,8 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import CreditCardOffOutlinedIcon from '@mui/icons-material/CreditCardOffOutlined';
+import UnpublishedOutlinedIcon from '@mui/icons-material/UnpublishedOutlined';
 import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
 import ChangeCircleOutlinedIcon from '@mui/icons-material/ChangeCircleOutlined';
 import EditCalendarOutlinedIcon from '@mui/icons-material/EditCalendarOutlined';
@@ -17,8 +19,11 @@ import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import MoreTimeOutlinedIcon from '@mui/icons-material/MoreTimeOutlined';
 import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined';
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
+import { getDraftSetup } from '../../api/advisingSchedules';
 import { getAdvisingStudents } from '../../api/advisingStudents';
 import { getCourses } from '../../api/courses';
+import { listFinancialRecords } from '../../api/financialRecords';
+import { listScheduleActivity } from '../../api/scheduleActivity';
 import { getUsers } from '../../api/users';
 import { getPendingWorkSummary, listPendingWorkStudents } from '../../api/dashboard';
 import { listCancellationRequests } from '../../api/extraHoursReversals';
@@ -28,15 +33,18 @@ import { listSlotChangeReviews } from '../../api/slotChangeReviews';
 import { getStudents } from '../../api/students';
 import { getTerms } from '../../api/terms';
 import useAuth from '../../hooks/useAuth';
-import { DataTable, SectionCard, SectionGrid, StatusChip } from '../../ui';
+import { DataTable, LoadingState, SectionCard, SectionGrid, StatusChip } from '../../ui';
 import { ROLES } from '../../utils/constants';
+import { palette } from '../../ui/themeVars';
 import { AttentionList, CountdownChip, ListRow } from './HomeParts';
 import useHomeData from './useHomeData';
 
 // Staff homes (UI revamp, third pass). Each one answers "what needs me today?":
 //   header - the profile with three tiles: the numbers this role checks first (a tile links only where a page helps)
 //   left   - the role's main work list (rows open the student or request)
-//   right  - "Needs your attention": only the things with something to do, each opening the filtered page
+//   right  - "Needs your attention": only the things with something to do, each opening the filtered page; under it
+//            one piece of context for the role (sixth pass): the advisor's advising progress and deadline, and the
+//            Coordinator's and Administrator's recent schedule activity
 // Counts that only described the system (students by type, courses in the catalogue, ...) were removed.
 
 const totalOf = (res) =>
@@ -70,6 +78,150 @@ const currentTerm = (terms = []) => {
   const sorted = [...terms].sort((a, b) => dayjs(a.teachingStart).diff(dayjs(b.teachingStart)));
   return sorted.find((t) => dayjs(t.teachingEnd).isAfter(now)) ?? sorted.at(-1) ?? null;
 };
+
+// Recent schedule activity (Coordinator, Administrator; REQ-123 data): the last three schedules processed or reopened,
+// so the home shows work moving and not only what is stuck. A row opens the student.
+const loadRecentActivity = () => listScheduleActivity({ page: 1, limit: 3 });
+
+function RecentActivity() {
+  const activity = useHomeData(loadRecentActivity);
+  const rows = activity.data?.items ?? [];
+  return (
+    <SectionCard title="Recent schedule activity" actions={viewAll('/schedule-activity')} flush>
+      {activity.loading && <LoadingState variant="list" rows={3} />}
+      {activity.error && (
+        <Typography color="text.secondary" sx={{ py: 2 }}>
+          The schedule activity could not be loaded.
+        </Typography>
+      )}
+      {!activity.loading && !activity.error && rows.length === 0 && (
+        <Typography color="text.secondary" sx={{ py: 2 }}>
+          No advising schedule was processed or reopened yet.
+        </Typography>
+      )}
+      {rows.map((row) => (
+        <ListRow
+          key={row.id}
+          title={`${row.student?.fullName ?? 'A student'} · ${row.student?.studentId ?? ''}`}
+          detail={`By ${row.staffName || 'staff'} · ${dayjs(row.createdAt).format('D MMM, HH:mm')}`}
+          trail={<StatusChip status={row.action} />}
+          to={row.student?.id ? `/students/${row.student.id}` : undefined}
+        />
+      ))}
+    </SectionCard>
+  );
+}
+
+// The advisor's students in four stages of advising, from "not started" to "processed". The ten workflow statuses are
+// grouped so the bar reads at a glance; "In review" is everything between a finished draft and processing.
+const ADVISING_STAGES = [
+  { key: 'notStarted', label: 'Not started', statuses: ['Not Started'], tone: 'error' },
+  { key: 'drafting', label: 'Drafting', statuses: ['Draft', 'Reopened'], tone: 'warning' },
+  { key: 'review', label: 'In review', statuses: null, tone: 'info' },
+  { key: 'processed', label: 'Processed', statuses: ['Processed'], tone: 'success' },
+];
+const stageOf = (status) =>
+  ADVISING_STAGES.find((stage) => stage.statuses?.includes(status)) ?? ADVISING_STAGES[2];
+
+// The advising deadline of the term the advisor's students are advised in. Advisors cannot read the terms list, so it
+// comes from the draft setup of one of their students (the same call the advising schedule page makes).
+function AdvisingDeadline({ studentCode }) {
+  const setup = useHomeData(() => getDraftSetup(studentCode));
+  const term = setup.data?.term;
+  if (!term?.advisingDeadline) return null;
+  return (
+    <Stack
+      direction="row"
+      spacing={1.5}
+      sx={{
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        py: 1.25,
+        borderBottom: 1,
+        borderColor: 'divider',
+      }}
+    >
+      <Box sx={{ minWidth: 0 }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+          Advising closes · {term.season} {term.academicYear}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {longDate(term.advisingDeadline)}
+        </Typography>
+      </Box>
+      <CountdownChip date={term.advisingDeadline} />
+    </Stack>
+  );
+}
+
+function AdvisingProgress({ students, loading }) {
+  const counts = ADVISING_STAGES.map((stage) => ({
+    ...stage,
+    count: students.filter((s) => stageOf(s.workflowStatus).key === stage.key).length,
+  }));
+  const total = students.length;
+  return (
+    <SectionCard title="Your advising this term" flush>
+      {students[0]?.studentId && (
+        <AdvisingDeadline key={students[0].studentId} studentCode={students[0].studentId} />
+      )}
+      {loading && <LoadingState variant="list" rows={2} />}
+      {!loading && total === 0 && (
+        <Typography color="text.secondary" sx={{ py: 2 }}>
+          Progress shows here once students are assigned to you.
+        </Typography>
+      )}
+      {!loading && total > 0 && (
+        <Box sx={{ py: 1.75 }}>
+          {/* One bar split by stage, then the stages with their counts. */}
+          <Box
+            role="img"
+            aria-label={counts.map((c) => `${c.label}: ${c.count}`).join(', ')}
+            sx={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', gap: '2px' }}
+          >
+            {counts
+              .filter((c) => c.count > 0)
+              .map((c) => (
+                <Box
+                  key={c.key}
+                  sx={(t) => ({ flex: c.count, bgcolor: palette(t)[c.tone]?.main })}
+                />
+              ))}
+          </Box>
+          <Box
+            sx={{
+              mt: 1.5,
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              columnGap: 2,
+              rowGap: 1,
+            }}
+          >
+            {counts.map((c) => (
+              <Stack key={c.key} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <Box
+                  sx={(t) => ({
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    bgcolor: palette(t)[c.tone]?.main,
+                  })}
+                />
+                <Typography variant="body2" sx={{ flex: 1 }}>
+                  {c.label}
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {c.count}
+                </Typography>
+              </Stack>
+            ))}
+          </Box>
+        </Box>
+      )}
+    </SectionCard>
+  );
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Advisor: the advisor's OWN students whose next step is the advisor's, and the requests waiting for their decision.
@@ -193,7 +345,10 @@ export function AdvisorHome({ header }) {
             emptyDescription="Students appear here when the Coordinator assigns them to you."
           />
         </SectionCard>
-        <AttentionList items={items} loading={slotChanges.loading || planDrafts.loading} />
+        <Stack spacing={4}>
+          <AttentionList items={items} loading={slotChanges.loading || planDrafts.loading} />
+          <AdvisingProgress students={mine} loading={students.loading} />
+        </Stack>
       </SectionGrid>
     </>
   );
@@ -368,10 +523,13 @@ export function CoordinatorHome({ header }) {
             emptyDescription="Students blocked in their workflow or with an open request appear here."
           />
         </SectionCard>
-        <AttentionList
-          items={items}
-          loading={summary.loading || cancellations.loading || notStarted.loading}
-        />
+        <Stack spacing={4}>
+          <AttentionList
+            items={items}
+            loading={summary.loading || cancellations.loading || notStarted.loading}
+          />
+          <RecentActivity />
+        </Stack>
       </SectionGrid>
     </>
   );
@@ -383,7 +541,22 @@ const loadTerms = () => getTerms();
 const loadPendingCancellations = () =>
   listCancellationRequests({ page: 1, limit: 1, status: 'pending' }).then(totalOf);
 
-function CurrentTerm({ term, loading }) {
+// The current term's offerings, all pages: how many there are and how many are published (term readiness).
+async function loadTermOfferings(termId) {
+  let page = 1;
+  let all = [];
+  for (;;) {
+    const { offerings = [], meta } = await listOfferings({ term: termId, page, limit: 100 });
+    all = all.concat(offerings);
+    if (!meta || page >= (meta.pages ?? 1) || page >= 10) break;
+    page += 1;
+  }
+  return { total: all.length, published: all.filter((o) => o.isPublished).length };
+}
+const loadFailedPayments = () =>
+  listFinancialRecords({ status: 'failed', page: 1, limit: 1 }).then(totalOf);
+
+function CurrentTerm({ term, loading, offerings }) {
   const name = term ? `${term.season} ${term.academicYear}` : '';
   const dates = term
     ? [
@@ -419,6 +592,25 @@ function CurrentTerm({ term, loading }) {
           trail={<CountdownChip date={row.date} />}
         />
       ))}
+      {term && offerings?.data && (
+        // Term readiness: students can only be scheduled into published offerings.
+        <ListRow
+          title="Offerings published"
+          detail={`${offerings.data.published} of ${offerings.data.total} in this term`}
+          to={`/offerings/view?term=${term._id}`}
+          trail={
+            offerings.data.total > 0 && offerings.data.published === offerings.data.total ? (
+              <Chip size="small" color="success" label="All published" />
+            ) : (
+              <Chip
+                size="small"
+                color="warning"
+                label={`${offerings.data.total - offerings.data.published} unpublished`}
+              />
+            )
+          }
+        />
+      )}
     </SectionCard>
   );
 }
@@ -442,18 +634,15 @@ function AdminBody({ header, terms, term }) {
   const users = useHomeData(loadUsers);
   const inactive = useHomeData(loadInactive);
   const courses = useHomeData(loadCourseCount);
-  const offerings = useHomeData(() =>
-    term
-      ? listOfferings({ term: term._id, page: 1, limit: 1 }).then(totalOf)
-      : Promise.resolve(null),
-  );
+  const offerings = useHomeData(() => (term ? loadTermOfferings(term._id) : Promise.resolve(null)));
+  const failedPayments = useHomeData(loadFailedPayments);
   const termName = term ? `${term.season} ${term.academicYear}` : 'No term yet';
 
   // Tiles: is the current term ready (its offerings), the catalogue, and the accounts.
   const stats = [
     {
       label: 'Term offerings',
-      value: term ? (offerings.data ?? 0) : '—',
+      value: term ? (offerings.data?.total ?? 0) : '—',
       hint: termName,
       icon: ViewListOutlinedIcon,
       tone: 'info',
@@ -501,6 +690,26 @@ function AdminBody({ header, terms, term }) {
       to: '/terms',
     });
   }
+  const unpublished = offerings.data ? offerings.data.total - offerings.data.published : 0;
+  if (term && unpublished > 0) {
+    items.push({
+      key: 'unpublished',
+      icon: UnpublishedOutlinedIcon,
+      title: `${plural(unpublished, 'offering')} not published yet`,
+      detail: `Students cannot be scheduled into them in ${term.season} ${term.academicYear}`,
+      to: `/offerings/view?term=${term._id}`,
+    });
+  }
+  if (failedPayments.data > 0) {
+    items.push({
+      key: 'failed-payments',
+      icon: CreditCardOffOutlinedIcon,
+      tone: 'error',
+      title: `${plural(failedPayments.data, 'failed payment')} to follow up`,
+      detail: 'The student was not charged; open the record to see why',
+      to: '/financial-records?status=failed',
+    });
+  }
   if (!terms.loading && !term) {
     items.push({
       key: 'no-term',
@@ -514,8 +723,16 @@ function AdminBody({ header, terms, term }) {
     <>
       {header(stats)}
       <SectionGrid>
-        <CurrentTerm term={term} loading={terms.loading} />
-        <AttentionList items={items} loading={terms.loading || cancellations.loading} />
+        <CurrentTerm term={term} loading={terms.loading} offerings={offerings} />
+        <Stack spacing={4}>
+          <AttentionList
+            items={items}
+            loading={
+              terms.loading || cancellations.loading || offerings.loading || failedPayments.loading
+            }
+          />
+          <RecentActivity />
+        </Stack>
       </SectionGrid>
     </>
   );
