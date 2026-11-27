@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Box, Button } from '@mui/material';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
-import CallReceivedOutlinedIcon from '@mui/icons-material/CallReceivedOutlined';
-import CallMadeOutlinedIcon from '@mui/icons-material/CallMadeOutlined';
 import { getMyWallet } from '../../api/wallets';
 import {
   DataTable,
@@ -26,20 +24,16 @@ const RELATED = {
   ExtraHoursRequest: { label: 'View request', path: (id) => `/extra-hours-settlement/${id}` },
 };
 
-const sumOf = (transactions, type) =>
-  transactions
-    .filter((t) => t.type === type)
-    .reduce((total, t) => total + Number(t.amount || 0), 0);
-
 // REQ-089 (recipe 4.5 dashboard + 4.1 list): the advising student's wallet balance and its history of refund credits
 // and payment debits, each with the amount, the date, the related request or payment and the resulting balance.
+// One tile only: the balance is the number a student checks here (UI_GUIDE 2.1); the table shows every amount.
 export default function WalletPage() {
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const { data: wallet, loading, error, reload } = useRemoteData(getMyWallet, 'wallet');
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!wallet) return <LoadingState sections={[{ kind: 'stats', count: 3 }, 'table']} />;
+  if (!wallet) return <LoadingState sections={[{ kind: 'stats', count: 1 }, 'table']} />;
 
   const transactions = wallet.transactions ?? [];
   const pages = Math.ceil(transactions.length / PAGE_SIZE);
@@ -109,20 +103,6 @@ export default function WalletPage() {
           hint="Available to pay approved extra hours"
           icon={AccountBalanceWalletOutlinedIcon}
           tone="primary"
-        />
-        <StatCard
-          label="Refunded to you"
-          value={formatMoney(sumOf(transactions, 'credit'))}
-          hint="All refund credits"
-          icon={CallReceivedOutlinedIcon}
-          tone="success"
-        />
-        <StatCard
-          label="Paid from wallet"
-          value={formatMoney(sumOf(transactions, 'debit'))}
-          hint="All payment debits"
-          icon={CallMadeOutlinedIcon}
-          tone="secondary"
         />
       </Box>
 

@@ -68,7 +68,9 @@ it('shows the balance, the totals and each transaction with its resulting balanc
   expect(await screen.findByRole('heading', { name: 'My wallet' })).toBeTruthy();
   expect(screen.getByText('Current balance')).toBeTruthy();
   expect(screen.getAllByText('EGP 800.00').length).toBeGreaterThan(0);
-  expect(screen.getByText('Refunded to you')).toBeTruthy();
+  // only the balance is a tile: the lifetime totals are not shown (the table has every amount)
+  expect(screen.queryByText('Refunded to you')).toBeNull();
+  expect(screen.queryByText('Paid from wallet')).toBeNull();
   expect(screen.getAllByText('EGP 3,200.00').length).toBeGreaterThan(0);
 
   const rows = screen.getAllByRole('row');
