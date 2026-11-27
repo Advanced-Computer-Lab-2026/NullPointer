@@ -107,7 +107,7 @@ export async function submitGraduationPlan(
           },
           $push: { history: historyEntry },
         },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       if (!submitted) throw ApiError.conflict(NOT_A_DRAFT);
       await tellCoordinators(viewer, student, submitted);

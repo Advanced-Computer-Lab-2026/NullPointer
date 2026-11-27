@@ -22,6 +22,9 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined';
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 
 const SEASONS = ['Winter', 'Spring']; // the first two entries of TERM_SEASONS (server/src/config/constants.js)
 const MAX = { core: 2, humanities: 2 };
@@ -157,7 +160,7 @@ export default function BachelorProjectPage() {
       {loadError && <ErrorState message={loadError} onRetry={retry} />}
 
       {view && (
-        <SectionCard title={view.student.fullName}>
+        <SectionCard icon={PersonOutlinedIcon} title={view.student.fullName}>
           <Stack spacing={2}>
             <DetailsList
               items={[
@@ -186,7 +189,7 @@ export default function BachelorProjectPage() {
       )}
 
       {project && (
-        <SectionCard
+        <SectionCard icon={ScienceOutlinedIcon}
           title="Bachelor project"
           description="This student already has a bachelor project."
         >
@@ -221,7 +224,7 @@ export default function BachelorProjectPage() {
       )}
 
       {view && !project && view.eligibility.eligible && (
-        <SectionCard
+        <SectionCard icon={PlaylistAddOutlinedIcon}
           title="Add the bachelor project"
           description="The courses you pick are requested as extra hours and follow the extra-hours approval and payment flow."
         >

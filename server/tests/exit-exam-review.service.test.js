@@ -71,7 +71,7 @@ describe('decideExitExamReview', () => {
     expect(change.$push.history.at).toBeInstanceOf(Date);
     // The history is only appended to, never replaced.
     expect(change.$set).not.toHaveProperty('history');
-    expect(options).toMatchObject({ new: true });
+    expect(options).toMatchObject({ returnDocument: 'after' });
     expect(decided.status).toBe('approved');
   });
 

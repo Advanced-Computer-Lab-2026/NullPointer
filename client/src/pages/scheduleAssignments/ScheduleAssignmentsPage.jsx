@@ -36,6 +36,8 @@ import {
   useNotify,
   useUrlListState,
 } from '../../ui';
+import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
+import PublishedWithChangesOutlinedIcon from '@mui/icons-material/PublishedWithChangesOutlined';
 
 // Semesters offered in the selectors, matching the rest of the app (1 to 10).
 const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
@@ -385,7 +387,7 @@ export default function ScheduleAssignmentsPage() {
       )}
 
       {terms.length > 0 && (
-        <SectionCard title="Cohort" description="Choose the term, major and semester to assign.">
+        <SectionCard icon={GroupsOutlinedIcon} title="Cohort" description="Choose the term, major and semester to assign.">
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               select
@@ -448,7 +450,7 @@ export default function ScheduleAssignmentsPage() {
 
       {cohort && (
         <>
-          <SectionCard
+          <SectionCard icon={PublishedWithChangesOutlinedIcon}
             title="Published groups"
             description="Students can only join a group whose template is published."
           >
@@ -484,7 +486,7 @@ export default function ScheduleAssignmentsPage() {
             )}
           </SectionCard>
 
-          <SectionCard
+          <SectionCard icon={PeopleAltOutlinedIcon}
             title="Students"
             description={`${plural(students.length, 'student')}, ${unassignedCount} not assigned. Pick a group in a row to assign or move that student.`}
             actions={

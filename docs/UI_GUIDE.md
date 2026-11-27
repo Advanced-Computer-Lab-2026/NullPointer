@@ -31,8 +31,12 @@ next deadline). Everything below comes from the theme and the kit; pages never r
 - Palette: `primary` is ink (light) and thread orange (dark); `secondary` is the thread; `thread.main` / `thread.ink` /
   `thread.soft`, `seam` (the dashed line colour), `sidebar.*`, and `slot.lecture|tutorial|lab` for timetables. Success,
   warning, error and info chips are soft tints. Light and dark mode are both defined.
-- Flat sections: a page is a header and `SectionCard`s, and a `SectionCard` is a **numbered heading over a dashed seam**
-  with the content straight on the page background. No box around it. Boxes are only for things that need one: stat
+- Flat sections: a page is a header and `SectionCard`s, and a `SectionCard` is a **heading over a dashed seam**
+  with the content straight on the page background. The heading starts with an icon, vertically centred on the title
+  and description, that says what the section shows (`icon={ReceiptLongOutlinedIcon}`: outlined `@mui/icons-material`,
+  in a small thread-tinted square). Only pages whose sections are steps done in order (the create forms for terms,
+  offerings and schedule templates) number them instead with `step` (01, 02 ...). `npm run check:ui` fails on a titled
+  `SectionCard` with neither. No box around it. Boxes are only for things that need one: stat
   tiles (`StatCard`, a stitched tile), dialogs, alerts and menus.
 - Shape: 10px radius (8px buttons, 14px dialogs). Spacing is the 8px grid: `sx={{ p: 2 }}`, `gap: 2`, never pixel values.
 - Buttons: one `variant="contained"` per area (the main action). Secondary actions are `outlined` or text. Destructive ones use `color="error"`.
@@ -66,8 +70,8 @@ one main button); everything else moves lower, into a dialog or a tab.
 - Request details pages: status and the decision buttons in the header, the facts the decision rests on next
   (for example the slot comparison), history last.
 - Notifications open from the bell (`NotificationsPanel`); there is no notifications page or sidebar link.
-- A page with ONE section shows its content right under the `PageHeader`, without a `SectionCard` title ("01 ...").
-  Numbered section headers are only for pages with two or more sections.
+- A page with ONE section shows its content right under the `PageHeader`, without a `SectionCard` title.
+  Section headings (icon and title) are only for pages with two or more sections.
 - List counts ("24 students") go in `PageHeader count` (use `recordCount({ loading, meta, rows, noun })`): the far
   right of the title's line. A list page's `DataTable` gets `fill`, so the table takes the rest of the window and
   scrolls inside.
@@ -90,7 +94,7 @@ one main button); everything else moves lower, into a dialog or a tab.
 | `PageHeader` | `title`, `description`, `meta` (status chips beside the title), `actions` (buttons on the right), `count` (the record count at the far right of the title's line; actions then sit under it). |
 | `PageTabs` | The tab strip of a tab group, sticky under the top bar. Drawn by `PageContainer` automatically on a tab page; you do not place it. |
 | `SectionGrid` | Two `SectionCard`s side by side (wide + narrow, or `ratio="even"`), with aligned header seams. |
-| `SectionCard` | A flat titled block (numbered heading over a dashed seam, no box): `title`, `description`, `actions`, `flush` (content tight under the seam, for a table). |
+| `SectionCard` | A flat titled block (heading over a dashed seam, no box): `title`, `description`, `icon` (what the section shows, required with a title), `step` (a number instead, for ordered steps), `actions`, `flush` (content tight under the seam, for a table). |
 | `DetailsList` | Read-only label and value pairs: `items=[{ label, value }]`, `columns`. |
 | `StatCard` | A number on a dashboard (a stitched tile): `label`, `value`, `hint`, `icon`, `tone`, `to`. |
 | `Timetable` | The ONE weekly grid (it shrinks to its container; only phones scroll): `days=[{ day, isDayOff, sessions: [{ key, code, detail, type, week, startTime, endTime, hasClash, tooltip }] }]`, `highlightToday`, `onSessionClick`. Days are rows, slots are columns. Usually through `WeeklyCalendar` (a student's week) or `WeeklySchedule` (previews). |
@@ -188,6 +192,7 @@ export default function ThingsPage() {
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button } from '@mui/material';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { getErrorMessage } from '../../api/http';
 import { getThing, deleteThing } from '../../api/things';
 import { ConfirmDialog, DetailsList, ErrorState, LoadingState, PageContainer, PageHeader, SectionCard, StatusChip, useNotify } from '../../ui';
@@ -234,7 +239,7 @@ export default function ThingDetailsPage() {
         meta={<StatusChip status={thing.status} />}
         actions={<Button color="error" variant="outlined" onClick={() => setConfirmOpen(true)}>Delete</Button>}
       />
-      <SectionCard title="Details">
+      <SectionCard icon={InfoOutlinedIcon} title="Details">
         <DetailsList items={[{ label: 'Term', value: thing.term }, { label: 'Created', value: thing.createdAt }]} />
       </SectionCard>
       <ConfirmDialog
@@ -324,6 +329,8 @@ export default function NewThingPage() {
 ```jsx
 import { useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 import { getErrorMessage } from '../../api/http';
 import { decideRequest } from '../../api/things';
 import { ConfirmDialog, DetailsList, FormDialog, PageContainer, PageHeader, SectionCard, StatusChip, WorkflowStepper, useNotify } from '../../ui';
@@ -370,10 +377,10 @@ export default function RequestDecisionPage({ request, onChanged }) {
           )
         }
       />
-      <SectionCard title="Progress">
+      <SectionCard icon={TimelineOutlinedIcon} title="Progress">
         <WorkflowStepper steps={STEPS} activeStep={activeStep} failed={request.status === 'rejected'} />
       </SectionCard>
-      <SectionCard title="Request">
+      <SectionCard icon={AssignmentOutlinedIcon} title="Request">
         <DetailsList items={[{ label: 'Student', value: request.studentName }, { label: 'Reason', value: request.reason }]} />
       </SectionCard>
       <ConfirmDialog

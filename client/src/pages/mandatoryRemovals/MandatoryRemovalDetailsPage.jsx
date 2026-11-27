@@ -19,6 +19,10 @@ import {
   WorkflowStepper,
 } from '../../ui';
 import MandatoryRemovalDecisionDialog from './MandatoryRemovalDecisionDialog';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
+import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
+import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 
 const STEPS = ['Submitted', 'Coordinator decision', 'Decided'];
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY HH:mm') : '-');
@@ -117,7 +121,7 @@ export default function MandatoryRemovalDetailsPage() {
       />
 
       {/* UI revamp: the request and the student's record come first; progress and history move to the end. */}
-      <SectionCard title="Request">
+      <SectionCard icon={AssignmentOutlinedIcon} title="Request">
         <Stack spacing={2.5}>
           <DetailsList
             columns={2}
@@ -156,7 +160,7 @@ export default function MandatoryRemovalDetailsPage() {
         </Stack>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={HistoryEduOutlinedIcon}
         title="What the student's record shows"
         description="To check the advisor's reason. Every failed course counts, including one already taken out of the mandatory courses."
       >
@@ -177,7 +181,7 @@ export default function MandatoryRemovalDetailsPage() {
       </SectionCard>
 
       {decided && (
-        <SectionCard title="Decision">
+        <SectionCard icon={GavelOutlinedIcon} title="Decision">
           <DetailsList
             columns={2}
             items={[
@@ -190,7 +194,7 @@ export default function MandatoryRemovalDetailsPage() {
         </SectionCard>
       )}
 
-      <SectionCard
+      <SectionCard icon={TimelineOutlinedIcon}
         title="Progress and history"
         description="Where the request is and everything that happened to it, oldest first."
       >

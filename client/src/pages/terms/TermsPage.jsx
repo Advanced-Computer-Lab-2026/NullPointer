@@ -30,6 +30,9 @@ import {
   SectionCard,
   useNotify,
 } from '../../ui';
+import AlarmOutlinedIcon from '@mui/icons-material/AlarmOutlined';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined';
 
 const labelTerm = (term) => `${term.academicYear} — ${term.season}`;
 const formatDateTime = (value) => (value ? `${toTermDate(value)} · ${toTermTime(value)}` : '-');
@@ -238,7 +241,7 @@ export default function TermsPage() {
             </Button>
           }
         />
-        <SectionCard title="Term calendar">
+        <SectionCard icon={CalendarMonthOutlinedIcon} title="Term calendar">
           <DetailsList
             items={[
               { label: 'Term start', value: formatDateTime(selected.termStart) },
@@ -248,7 +251,7 @@ export default function TermsPage() {
             ]}
           />
         </SectionCard>
-        <SectionCard
+        <SectionCard icon={AlarmOutlinedIcon}
           title="Action deadlines"
           description="Affected actions are blocked after their applicable deadline."
         >
@@ -281,7 +284,7 @@ export default function TermsPage() {
                 {formError}
               </InlineAlert>
             )}
-            <SectionCard title="Term identity">
+            <SectionCard step title="Term identity">
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
                   label="Academic year"
@@ -310,7 +313,7 @@ export default function TermsPage() {
                 </TextField>
               </Stack>
             </SectionCard>
-            <SectionCard title="Term and teaching dates">
+            <SectionCard step title="Term and teaching dates">
               <Stack spacing={2}>
                 {TERM_DATE_FIELDS.slice(0, 4).map(({ name, label }) => (
                   <DateTimeField
@@ -328,7 +331,7 @@ export default function TermsPage() {
                 ))}
               </Stack>
             </SectionCard>
-            <SectionCard
+            <SectionCard step
               title="Action deadlines"
               description="Affected actions are blocked after their applicable deadline."
             >
@@ -371,7 +374,7 @@ export default function TermsPage() {
           </Button>
         }
       />
-      <SectionCard
+      <SectionCard icon={ListAltOutlinedIcon}
         title="Existing terms"
         description="Select a term to review it, then choose Edit term to change its dates."
         flush

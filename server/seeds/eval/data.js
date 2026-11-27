@@ -76,15 +76,16 @@ export const pastTerm = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Staff
+// Staff. Every account's email is the person's name (first.last@guc.edu.eg), like the students'.
 // ---------------------------------------------------------------------------------------------
+const staffEmail = (fullName) => `${fullName.toLowerCase().replace(/\s+/g, '.')}@guc.edu.eg`;
 export const administrator = {
-  email: 'admin@guc.edu.eg',
+  email: 'amira.mansour@guc.edu.eg',
   fullName: 'Amira Mansour',
   role: ROLES.ADMINISTRATOR,
 };
 export const coordinator = {
-  email: 'coordinator@guc.edu.eg',
+  email: 'karim.lotfy@guc.edu.eg',
   fullName: 'Karim Lotfy',
   role: ROLES.COORDINATOR,
 };
@@ -96,7 +97,7 @@ export const advisors = [
   'Salma Nabil',
   'Youssef Ramy',
   'Mona Sherif',
-].map((fullName, i) => ({ email: `advisor${i + 1}@guc.edu.eg`, fullName, role: ROLES.ADVISOR }));
+].map((fullName) => ({ email: staffEmail(fullName), fullName, role: ROLES.ADVISOR }));
 const [HANA, OMAR, SALMA, YOUSSEF, MONA] = [0, 1, 2, 3, 4];
 // An advisor account that is not in the advising system yet (see the top of this file). A real inbox.
 export const pendingAdvisor = {

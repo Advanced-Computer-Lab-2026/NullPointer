@@ -42,6 +42,16 @@ Every home now has the same three parts:
 Removed from the homes: tiles that only described the system (for example "Students" and "Completed swaps"), "Students by stage", "Students by type", the Academic terms table and the Deadlines block (deadlines now sit next to what they close).
 New test file: `client/tests/homeParts.test.jsx` (REQ-004 fields on Home, attention links). `students.test.jsx`: the Home heading is now the user's full name.
 
+## 0f. Seventh pass (27 Nov, section icons and the evaluation seed)
+
+| Feedback | Change | Files |
+| --- | --- | --- |
+| Sections numbered 01, 02 ... on every page | Every titled section starts with an icon that says what it shows (outlined `@mui/icons-material` in a small thread-tinted square), vertically centred on the title and description. Numbers stay only where the sections are steps done in order: the create/edit forms for academic terms, course offerings and schedule templates (`SectionCard step`). `check:ui` fails on a titled section with neither. The loading skeletons draw the same heading | `ui/SectionCard.jsx`, `ui/LoadingState.jsx`, `scripts/check-ui.mjs`, the 47 pages and components with sections |
+| Sidebar label "My Wallet" | "My wallet", like every other label | `layouts/navItems.js` |
+| Evaluation logins were `role@guc.edu.eg` | Staff in the evaluation seed log in with their names: `amira.mansour@`, `karim.lotfy@`, `hana.adel@`, `omar.fathy@`, `salma.nabil@`, `youssef.ramy@`, `mona.sherif@guc.edu.eg` (`hadwa.hassan@` was already a name). The development seed (`npm run seed`) is unchanged | `server/seeds/eval/data.js`, README |
+
+Tests: new `tests/sectionCard.test.jsx` (3).
+
 ## 0e. Sixth pass (27 Nov, on `fix/advising-students-ui`: review of that PR, filters, staff homes)
 
 | Feedback | Change | Files |

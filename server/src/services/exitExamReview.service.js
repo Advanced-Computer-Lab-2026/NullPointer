@@ -120,7 +120,7 @@ export async function decideExitExamReview(viewer, requestId, { decision, respon
         $set: { status: decision, decidedBy: viewer._id, decidedAt: now, responseNote },
         $push: { history: { status: decision, by: viewer._id, at: now, note: responseNote } },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
   } catch (error) {
     // The unique index (one approved exit exam per student) refused it: another request of the student was approved a

@@ -30,6 +30,8 @@ import {
   StatusChip,
   useNotify,
 } from '../ui';
+import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
+import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
 
 // Server-calculated seats for each group of the offering that was just created.
 const CREATED_SLOT_COLUMNS = [
@@ -153,7 +155,7 @@ export default function OfferingsPage() {
         description="Choose a catalogue course and term, then add the teaching groups students can be assigned to."
       />
       {saved && (
-        <SectionCard
+        <SectionCard icon={CheckCircleOutlinedIcon}
           title="Offering created"
           description="The system calculates assigned students and remaining capacity."
         >
@@ -190,7 +192,7 @@ export default function OfferingsPage() {
               {formError}
             </InlineAlert>
           )}
-          <SectionCard
+          <SectionCard step
             title="Course and term"
             description="A course must be published in its selected term before it can be scheduled."
           >
@@ -238,7 +240,7 @@ export default function OfferingsPage() {
               />
             </Stack>
           </SectionCard>
-          <SectionCard
+          <SectionCard step
             title="Teaching team and eligible students"
             description="Add every instructor and major/semester group allowed to take this offering."
           >
@@ -309,7 +311,7 @@ export default function OfferingsPage() {
               />
             </Stack>
           </SectionCard>
-          <SectionCard title="Lecture, tutorial and lab groups">
+          <SectionCard step title="Lecture, tutorial and lab groups">
             <Stack spacing={3}>
               <InlineAlert severity="info" title="Teaching group times and capacity">
                 Pick each start and end time with the time picker. Assigned students and remaining
@@ -387,7 +389,7 @@ function RowList({ rows, label, canRemove, onAdd, onRemove, render }) {
 function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
   const field = (name) => `slots.${index}.${name}`;
   return (
-    <SectionCard
+    <SectionCard icon={ScheduleOutlinedIcon}
       title={`${slot.type.charAt(0).toUpperCase() + slot.type.slice(1)} entry ${index + 1}`}
       actions={
         <Button

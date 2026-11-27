@@ -92,7 +92,7 @@ export async function updateGraduationPlan(
         },
       },
     },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
   if (!updated) throw ApiError.conflict(NOT_A_DRAFT);
 

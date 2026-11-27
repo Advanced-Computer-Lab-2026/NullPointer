@@ -38,6 +38,10 @@ import { ROLES } from '../../utils/constants';
 import { palette } from '../../ui/themeVars';
 import { AttentionList, CountdownChip, ListRow } from './HomeParts';
 import useHomeData from './useHomeData';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 
 // Staff homes (UI revamp, third pass). Each one answers "what needs me today?":
 //   header - the profile with three tiles: the numbers this role checks first (a tile links only where a page helps)
@@ -87,7 +91,7 @@ function RecentActivity() {
   const activity = useHomeData(loadRecentActivity);
   const rows = activity.data?.items ?? [];
   return (
-    <SectionCard title="Recent schedule activity" actions={viewAll('/schedule-activity')} flush>
+    <SectionCard icon={HistoryOutlinedIcon} title="Recent schedule activity" actions={viewAll('/schedule-activity')} flush>
       {activity.loading && <LoadingState variant="list" rows={3} />}
       {activity.error && (
         <Typography color="text.secondary" sx={{ py: 2 }}>
@@ -161,7 +165,7 @@ function AdvisingProgress({ students, loading }) {
   }));
   const total = students.length;
   return (
-    <SectionCard title="Your advising this term" flush>
+    <SectionCard icon={EventAvailableOutlinedIcon} title="Your advising this term" flush>
       {students[0]?.studentId && (
         <AdvisingDeadline key={students[0].studentId} studentCode={students[0].studentId} />
       )}
@@ -304,7 +308,7 @@ export function AdvisorHome({ header }) {
     <>
       {header(stats)}
       <SectionGrid>
-        <SectionCard
+        <SectionCard icon={PeopleAltOutlinedIcon}
           title="Your advising students"
           actions={viewAll('/advising-students', 'All advising students')}
           flush
@@ -478,7 +482,7 @@ export function CoordinatorHome({ header }) {
     <>
       {header(stats)}
       <SectionGrid>
-        <SectionCard
+        <SectionCard icon={HourglassEmptyOutlinedIcon}
           title="Students waiting on someone"
           actions={viewAll('/pending-work', 'Full breakdown')}
           flush
@@ -574,7 +578,7 @@ function CurrentTerm({ term, loading, offerings }) {
       ]
     : [];
   return (
-    <SectionCard
+    <SectionCard icon={CalendarMonthOutlinedIcon}
       title={term ? `Current term · ${name}` : 'Current term'}
       actions={viewAll('/terms', 'Academic terms')}
       flush

@@ -22,6 +22,11 @@ import {
   useNotify,
 } from '../ui';
 import { palette } from '../ui/themeVars';
+import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 
 const DEMO_DAYS = [
   {
@@ -138,7 +143,7 @@ export default function UiKitPage() {
           </Button>
         }
       />
-      <SectionCard
+      <SectionCard icon={PaletteOutlinedIcon}
         title="Brand"
         description="The Wovn lockup on ink (sidebar, login) and on paper."
       >
@@ -174,7 +179,7 @@ export default function UiKitPage() {
         <StatCard label="Processed schedules" value="148" tone="success" />
         <StatCard label="Open swaps" value="5" tone="info" />
       </Box>
-      <SectionCard title="Table with filters" description="DataTable, FilterBar and StatusChip">
+      <SectionCard icon={TableChartOutlinedIcon} title="Table with filters" description="DataTable, FilterBar and StatusChip">
         <Stack spacing={2}>
           <FilterBar
             search={{ value: search, onChange: setSearch, placeholder: 'Search students' }}
@@ -196,7 +201,7 @@ export default function UiKitPage() {
           <DataTable columns={COLUMNS} rows={ROWS} />
         </Stack>
       </SectionCard>
-      <SectionCard title="Details and workflow">
+      <SectionCard icon={ListAltOutlinedIcon} title="Details and workflow">
         <Stack spacing={3}>
           <DetailsList
             items={[
@@ -208,13 +213,13 @@ export default function UiKitPage() {
           <WorkflowStepper steps={['Submitted', 'Under review', 'Decided']} activeStep={1} />
         </Stack>
       </SectionCard>
-      <SectionCard
+      <SectionCard icon={CalendarViewWeekOutlinedIcon}
         title="Timetable"
         description="The one weekly grid. WeeklyCalendar and WeeklySchedule both draw through it; never build another."
       >
         <Timetable days={DEMO_DAYS} highlightToday />
       </SectionCard>
-      <SectionCard title="Messages, dialogs and states">
+      <SectionCard icon={ForumOutlinedIcon} title="Messages, dialogs and states">
         <Stack spacing={2}>
           <InlineAlert severity="warning" title="Read-only">
             This schedule was processed and can no longer be edited.

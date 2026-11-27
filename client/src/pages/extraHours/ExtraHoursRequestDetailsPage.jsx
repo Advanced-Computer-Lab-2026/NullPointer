@@ -28,6 +28,10 @@ import ExtraHoursDecisionDialog from './ExtraHoursDecisionDialog';
 import ExtraHoursHistory from './ExtraHoursHistory';
 import useRemoteData from './useRemoteData';
 import { CourseCell } from '../../components/CourseCells';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 
 const STEPS = ['Submitted', 'Coordinator decision', 'Student settlement', 'Settled'];
 const SETTLED = ['paid', 'deferred_to_next_installment'];
@@ -140,7 +144,7 @@ export default function ExtraHoursRequestDetailsPage() {
       />
 
       {/* REQ-095: one place for where the request is and everything that happened to it */}
-      <SectionCard
+      <SectionCard icon={TimelineOutlinedIcon}
         title="Request progress and history"
         description="The Coordinator decision and every payment step of this request, oldest first."
       >
@@ -150,7 +154,7 @@ export default function ExtraHoursRequestDetailsPage() {
         </Stack>
       </SectionCard>
 
-      <SectionCard title="Request">
+      <SectionCard icon={AssignmentOutlinedIcon} title="Request">
         <DetailsList
           columns={2}
           items={[
@@ -171,7 +175,7 @@ export default function ExtraHoursRequestDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={ReceiptLongOutlinedIcon}
         title="Courses and itemized cost"
         description={`Total: ${formatEgp(request.totalCost)}`}
       >
@@ -183,7 +187,7 @@ export default function ExtraHoursRequestDetailsPage() {
       </SectionCard>
 
       {e && (
-        <SectionCard
+        <SectionCard icon={FactCheckOutlinedIcon}
           title="Eligibility checks"
           description="Each rule as it was checked when the request was made. Approval checks them again."
         >

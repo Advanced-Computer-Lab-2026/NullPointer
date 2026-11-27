@@ -190,7 +190,7 @@ export default function StudentsPage() {
         title="Students"
         description="Every student with their workflow status. Open a row to see the student's details."
       />
-      {/* One section only, so no numbered section header (UI revamp): the filter row and the table follow the title. */}
+      {/* One section only, so no section heading (UI revamp): the filter row and the table follow the title. */}
       <Stack spacing={2}>
         <FilterBar
           search={{

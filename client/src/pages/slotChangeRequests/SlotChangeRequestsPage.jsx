@@ -29,6 +29,8 @@ import {
   useNotify,
   useUrlListState,
 } from '../../ui';
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 // Formats a date as "6 Nov 2026, 14:00" (UI_GUIDE copy rules).
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
@@ -230,7 +232,7 @@ export default function SlotChangeRequestsPage() {
         </InlineAlert>
       )}
 
-      <SectionCard
+      <SectionCard icon={ListAltOutlinedIcon}
         title="My requests"
         description="Select a request to see its details and the response."
       >
@@ -259,7 +261,7 @@ export default function SlotChangeRequestsPage() {
 
       {selected && (
         <Box ref={detailsRef} sx={{ scrollMarginTop: 2 }}>
-          <SectionCard
+          <SectionCard icon={SwapHorizOutlinedIcon}
             title={`${selected.courseCode} ${typeText(selected.slotType)}`}
             description="The slot you asked to change and the Advisor or Coordinator response."
             actions={

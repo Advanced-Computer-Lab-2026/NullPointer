@@ -25,6 +25,11 @@ import {
 } from '../myExtraHours/format';
 import CancellationDecisionDialog from './CancellationDecisionDialog';
 import { CourseCell } from '../../components/CourseCells';
+import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import MoreTimeOutlinedIcon from '@mui/icons-material/MoreTimeOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 
 const LIST_PATH = '/extra-hours-refunds';
 const APPROVE_LABELS = { refund: 'Approve and refund', cancel_charge: 'Approve and remove charge' };
@@ -203,7 +208,7 @@ export default function ReversalDetailsPage() {
         </InlineAlert>
       )}
 
-      <SectionCard title="The student's request">
+      <SectionCard icon={AssignmentReturnOutlinedIcon} title="The student's request">
         <DetailsList
           items={[
             {
@@ -217,7 +222,7 @@ export default function ReversalDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={MoreTimeOutlinedIcon}
         title="Extra hours"
         description={`Approved on ${formatDate(request.decidedAt)}.`}
       >
@@ -229,21 +234,21 @@ export default function ReversalDetailsPage() {
         />
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={PaymentsOutlinedIcon}
         title={data.record?.deferredChargeRef ? 'Deferred charge' : 'Payment'}
         description="The record that settled this request."
       >
         <DetailsList items={recordItems(data.record)} />
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={EventNoteOutlinedIcon}
         title="Advising schedule"
         description="Courses of this request that approving removes."
       >
         <DetailsList items={scheduleItems(data.schedule)} />
       </SectionCard>
 
-      <SectionCard title="History" description="Every step of this request, oldest first." flush>
+      <SectionCard icon={HistoryOutlinedIcon} title="History" description="Every step of this request, oldest first." flush>
         <DataTable
           columns={historyColumns}
           rows={(data.history ?? []).map((step, index) => ({ ...step, id: String(index) }))}

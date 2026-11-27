@@ -22,6 +22,8 @@ import { palette } from '../../ui/themeVars';
 import { SLOT_TYPE_LABELS, TIME_SLOTS } from '../../utils/scheduleConstants';
 import { AttentionList, CountdownChip, ListRow } from './HomeParts';
 import useHomeData from './useHomeData';
+import PersonPinOutlinedIcon from '@mui/icons-material/PersonPinOutlined';
+import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined';
 
 // Home for normal and advising students (UI revamp, third pass):
 //   header - the profile (no stat tiles: today's list and the attention list already say what matters)
@@ -73,7 +75,7 @@ function TodaySection({ schedule }) {
   );
   if (loading) {
     return (
-      <SectionCard title={title} actions={action} flush>
+      <SectionCard icon={TodayOutlinedIcon} title={title} actions={action} flush>
         {/* The day's five slots: time on the left, two lines beside it, like the loaded rows. */}
         {[0, 1, 2, 3, 4].map((i) => (
           <Stack
@@ -94,7 +96,7 @@ function TodaySection({ schedule }) {
   }
   if (!data) {
     return (
-      <SectionCard title={title} flush>
+      <SectionCard icon={TodayOutlinedIcon} title={title} flush>
         <EmptyState
           title={status === 404 ? 'No schedule yet' : 'Your schedule could not be loaded'}
           description={
@@ -115,7 +117,7 @@ function TodaySection({ schedule }) {
     const first =
       next && [...next.sessions].sort((a, b) => a.startTime.localeCompare(b.startTime))[0];
     return (
-      <SectionCard title={title} actions={action} flush>
+      <SectionCard icon={TodayOutlinedIcon} title={title} actions={action} flush>
         <EmptyState
           title={todayName === 'Friday' ? 'It is the weekend' : 'No classes today'}
           description={
@@ -137,7 +139,7 @@ function TodaySection({ schedule }) {
   });
   const nextIndex = rows.findIndex((row) => row.inSlot.length && row.state === 'later');
   return (
-    <SectionCard title={title} actions={action} flush>
+    <SectionCard icon={TodayOutlinedIcon} title={title} actions={action} flush>
       {rows.map(({ slot, inSlot, state }, i) => {
         const tag = inSlot.length && state === 'now' ? 'Now' : i === nextIndex ? 'Next' : null;
         return (
@@ -195,7 +197,7 @@ function AdvisingProgress({ preferences, schedule }) {
   const active = status === 'processed' ? 4 : status === 'ready_for_review' ? 2 : submitted ? 1 : 0;
   const deadline = preferences.data?.term?.advisingDeadline;
   return (
-    <SectionCard
+    <SectionCard icon={EventAvailableOutlinedIcon}
       title="Your advising"
       actions={
         deadline && (
@@ -217,7 +219,7 @@ function AdvisorSection() {
   const { loading, data, error } = useHomeData(loadAdvisor);
   if (error) return null;
   return (
-    <SectionCard title="Your advisor" flush>
+    <SectionCard icon={PersonPinOutlinedIcon} title="Your advisor" flush>
       {loading && <Skeleton variant="rounded" height={56} sx={{ mt: 1 }} />}
       {!loading && !data && (
         <Typography color="text.secondary" sx={{ py: 2 }}>

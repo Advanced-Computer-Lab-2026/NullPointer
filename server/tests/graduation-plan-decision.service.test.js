@@ -90,7 +90,7 @@ describe('decideGraduationPlan', () => {
     for (const field of ['history', 'advisor', 'terms', 'exitExamRequest', 'student']) {
       expect(change.$set).not.toHaveProperty(field);
     }
-    expect(options).toMatchObject({ new: true });
+    expect(options).toMatchObject({ returnDocument: 'after' });
     expect(decided.status).toBe('accepted');
   });
 

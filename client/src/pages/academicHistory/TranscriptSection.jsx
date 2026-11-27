@@ -6,6 +6,7 @@ import { getErrorMessage } from '../../api/http';
 import { SITTING_LABELS } from '../../utils/constants';
 import HistoryTable from './HistoryTable';
 import { ErrorState, InlineAlert, LoadingState, SectionCard } from '../../ui';
+import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
 
 const RESULT_LABELS = {
   passed: 'Passed',
@@ -67,7 +68,7 @@ export default function TranscriptSection({ target, years }) {
 
   // UI revamp: a kit section; the year picker and the download sit on the right of its header.
   return (
-    <SectionCard
+    <SectionCard icon={HistoryEduOutlinedIcon}
       title="Transcript"
       actions={
         years.length > 0 && (

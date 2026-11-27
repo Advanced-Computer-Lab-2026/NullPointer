@@ -5,6 +5,7 @@ import { recordTermStandings } from '../../api/terms';
 import { getErrorMessage } from '../../api/http';
 import { standingsBlockedReason } from '../../utils/probation';
 import { ConfirmDialog, DetailsList, InlineAlert, SectionCard, useNotify } from '../../ui';
+import LeaderboardOutlinedIcon from '@mui/icons-material/LeaderboardOutlined';
 
 const termName = (term) => `${term.season} ${term.academicYear}`;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
@@ -42,7 +43,7 @@ export default function TermStandingsSection({ term }) {
   };
 
   return (
-    <SectionCard
+    <SectionCard icon={LeaderboardOutlinedIcon}
       title="End-of-semester standings"
       description="Counts each advising student's academic standing for this semester. A student on probation for a second semester in a row gets a warning email."
       actions={

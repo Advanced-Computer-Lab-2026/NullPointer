@@ -5,6 +5,7 @@ import { getErrorMessage } from '../../api/http';
 import { getFieldErrors } from '../../utils/formErrors';
 import { REMOVAL_REASONS } from '../../utils/mandatoryRemoval';
 import { FormActions, InlineAlert, SectionCard, useNotify } from '../../ui';
+import RemoveCircleOutlineOutlinedIcon from '@mui/icons-material/RemoveCircleOutlineOutlined';
 
 const NOTE_MAX = 500;
 
@@ -55,7 +56,7 @@ export default function RemovalRequestForm({ course, studentId, termId, onClose,
 
   return (
     <Box ref={top}>
-      <SectionCard
+      <SectionCard icon={RemoveCircleOutlineOutlinedIcon}
         title={`Request removal of ${course.courseCode}`}
         description={`${course.courseName} is mandatory for this student. The Coordinator decides whether it can be removed. Until then the student stays in Pending Approval.`}
       >

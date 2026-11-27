@@ -20,6 +20,8 @@ import {
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatDateTime, formatMoney, methodLabel, termLabel } from './format';
 import { CourseCell } from '../../components/CourseCells';
+import MoreTimeOutlinedIcon from '@mui/icons-material/MoreTimeOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 
 const RECEIPT = 'payment_receipt';
 
@@ -165,7 +167,7 @@ export default function ReceiptPage() {
         </InlineAlert>
       )}
 
-      <SectionCard
+      <SectionCard icon={PaymentsOutlinedIcon}
         title={isReceipt ? 'Payment' : 'Deferred payment'}
         description={
           isReceipt
@@ -177,7 +179,7 @@ export default function ReceiptPage() {
       </SectionCard>
 
       {doc.request && (
-        <SectionCard
+        <SectionCard icon={MoreTimeOutlinedIcon}
           title="Extra hours"
           description={`The ${doc.request.totalHours ?? '-'} extra hours this covers, course by course.`}
           actions={

@@ -24,6 +24,9 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import AssignmentIndOutlinedIcon from '@mui/icons-material/AssignmentIndOutlined';
+import PersonAddAltOutlinedIcon from '@mui/icons-material/PersonAddAltOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 const STAFF_DOMAIN = '@guc.edu.eg';
 const advisorLabel = (advisor) => `${advisor.fullName} (${advisor.email})`;
@@ -236,7 +239,7 @@ export default function AdvisorManagementPage() {
         }
       />
 
-      <SectionCard
+      <SectionCard icon={SwapHorizOutlinedIcon}
         title="Assign or reassign a student"
         description="Reassigning changes the current advisor only; the schedule and earlier assignments are kept. The advisor is notified."
       >
@@ -316,7 +319,7 @@ export default function AdvisorManagementPage() {
         </Stack>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={AssignmentIndOutlinedIcon}
         title="Current assignments"
         description={`${plural(assignedCount, 'student has', 'students have')} an advisor out of ${data.students.length}.`}
         flush
@@ -330,7 +333,7 @@ export default function AdvisorManagementPage() {
         />
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={PersonAddAltOutlinedIcon}
         title="Add an advisor"
         description="Enter the advisor's GUC email. Their name is shown before you add them, and they get an email."
       >
@@ -369,7 +372,7 @@ export default function AdvisorManagementPage() {
         </Stack>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard icon={PersonRemoveOutlinedIcon}
         title="Remove an advisor"
         description="The advisor leaves the advising system and their students become unassigned. Earlier assignments stay in the history."
       >

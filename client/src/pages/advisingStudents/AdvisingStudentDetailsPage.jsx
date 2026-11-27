@@ -24,6 +24,8 @@ import {
   SectionCard,
   StatusChip,
 } from '../../ui';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 
 // Readable names for the preference types. Keep in sync with PREFERENCE_TYPES in server/src/config/constants.js.
 const TYPE_LABELS = {
@@ -108,7 +110,7 @@ export default function AdvisingStudentDetailsPage() {
   const isAssignedAdvisor = Boolean(myId && advisorId && String(advisorId) === String(myId));
 
   const preferencesSection = (
-    <SectionCard
+    <SectionCard icon={TuneOutlinedIcon}
       title="Scheduling preferences"
       description="The latest preferences the student submitted, in priority order."
     >
@@ -156,7 +158,7 @@ export default function AdvisingStudentDetailsPage() {
 
   const overview = (
     <Stack spacing={3.5}>
-      <SectionCard title="Student details">
+      <SectionCard icon={PersonOutlinedIcon} title="Student details">
         <DetailsList
           items={[
             { label: 'Student ID', value: student.studentId },

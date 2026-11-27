@@ -19,6 +19,11 @@ import useLoad from '../dashboard/useLoad';
 import { formatDate, formatDateTime, formatMoney } from '../myExtraHours/format';
 import { methodLabel, optionLabel, referenceTypeLabel, shortId } from './financialRecordsOptions';
 import { CourseCell } from '../../components/CourseCells';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import MoreTimeOutlinedIcon from '@mui/icons-material/MoreTimeOutlined';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import ReceiptOutlinedIcon from '@mui/icons-material/ReceiptOutlined';
+import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 const Mono = ({ children }) => (
@@ -129,11 +134,11 @@ export default function FinancialRecordDetailsPage() {
         meta={<StatusChip status={record.status} />}
       />
 
-      <SectionCard title="Record">
+      <SectionCard icon={ReceiptOutlinedIcon} title="Record">
         <DetailsList columns={2} items={recordItems} />
       </SectionCard>
 
-      <SectionCard title="Student">
+      <SectionCard icon={PersonOutlinedIcon} title="Student">
         {student ? (
           <DetailsList
             columns={2}
@@ -153,7 +158,7 @@ export default function FinancialRecordDetailsPage() {
         )}
       </SectionCard>
 
-      <SectionCard title="Extra-hours request">
+      <SectionCard icon={MoreTimeOutlinedIcon} title="Extra-hours request">
         {request && requestMissing && (
           <Stack spacing={2}>
             <DetailsList
@@ -212,7 +217,7 @@ export default function FinancialRecordDetailsPage() {
       </SectionCard>
 
       {reversal && (
-        <SectionCard title="Reversal">
+        <SectionCard icon={UndoOutlinedIcon} title="Reversal">
           <DetailsList
             columns={2}
             items={[
@@ -240,7 +245,7 @@ export default function FinancialRecordDetailsPage() {
       )}
 
       {otherAttempts.length > 0 && (
-        <SectionCard
+        <SectionCard icon={HistoryOutlinedIcon}
           title="Other attempts for this request"
           description="Earlier or later payments and deferrals of the same request. Open one to see its details."
         >

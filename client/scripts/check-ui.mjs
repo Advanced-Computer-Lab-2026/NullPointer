@@ -1,6 +1,7 @@
 // npm run check:ui  - fails when a page bypasses the UI kit. Runs in CI.
 // Rules for everything under src/ except src/ui, src/theme.js and the tests:
-//   no hex colours, no style={{ }}, no alert()/confirm(), no raw table imports from @mui/material.
+//   no hex colours, no style={{ }}, no alert()/confirm(), no raw table imports from @mui/material,
+//   and every titled <SectionCard> has an `icon` (or `step` on a page of ordered steps), see UI_GUIDE 2.1.
 // Files that broke the rules BEFORE Sprint 2 are listed in scripts/check-ui-baseline.json and are tolerated until the
 // revamp week migrates them. A file on the list that is clean again must be removed from it (the check tells you).
 // `npm run check:ui -- --strict` ignores the list (used for the final check).
@@ -42,6 +43,23 @@ for (const file of walk(src).filter((f) => !skip(f))) {
   if (tableImport) {
     const lineNumber = text.slice(0, tableImport.index).split('\n').length;
     (found[rel] ??= []).push(`${rel}:${lineNumber}  raw MUI table import (use DataTable)`);
+  }
+  // A titled SectionCard needs a marker: `icon`, or `step` on a page of ordered steps. Reads the whole opening tag,
+  // which can span lines and hold JSX in braces.
+  for (const match of text.matchAll(/<SectionCard\b/g)) {
+    let depth = 0;
+    let end = match.index + match[0].length;
+    for (; end < text.length; end += 1) {
+      const ch = text[end];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      else if (ch === '>' && depth === 0) break;
+    }
+    const tag = text.slice(match.index, end);
+    if (/\btitle=/.test(tag) && !/\s(icon=|step(?=[\s=/]|$))/.test(tag)) {
+      const lineNumber = text.slice(0, match.index).split('\n').length;
+      (found[rel] ??= []).push(`${rel}:${lineNumber}  titled SectionCard without icon (or step)`);
+    }
   }
   lines.forEach((line, index) => {
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) return; // comments

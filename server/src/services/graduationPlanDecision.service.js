@@ -103,7 +103,7 @@ export async function decideGraduationPlan(viewer, planId, { decision, responseN
         $set: { status, decidedBy: viewer._id, decidedAt: now, responseNote },
         $push: { history: { status, by: viewer._id, at: now, note: responseNote } },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
   } catch (error) {
     // A unique index refused the write: for an acceptance, another plan of the student was accepted a moment ago (one

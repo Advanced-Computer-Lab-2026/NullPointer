@@ -23,6 +23,10 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import CompareArrowsOutlinedIcon from '@mui/icons-material/CompareArrowsOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import QuestionAnswerOutlinedIcon from '@mui/icons-material/QuestionAnswerOutlined';
 
 const NOTE_MAX = 500;
 
@@ -213,7 +217,7 @@ export default function SlotChangeReviewDetailsPage() {
         }
       />
       <Stack spacing={3}>
-        <SectionCard title="Request">
+        <SectionCard icon={AssignmentOutlinedIcon} title="Request">
           <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
             <DetailsList
               columns={2}
@@ -241,7 +245,7 @@ export default function SlotChangeReviewDetailsPage() {
 
         {/* UI revamp: the comparison (REQ-047) comes right after the request, before the response and history, because
             it is what the decision rests on. */}
-        <SectionCard
+        <SectionCard icon={CompareArrowsOutlinedIcon}
           title="Slot comparison"
           description="Compare the current slot with same-component alternatives before deciding the request."
         >
@@ -319,7 +323,7 @@ export default function SlotChangeReviewDetailsPage() {
           </Stack>
         </SectionCard>
 
-        <SectionCard title="Response">
+        <SectionCard icon={QuestionAnswerOutlinedIcon} title="Response">
           <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
             <DetailsList
               columns={2}
@@ -341,7 +345,7 @@ export default function SlotChangeReviewDetailsPage() {
           </Box>
         </SectionCard>
 
-        <SectionCard title="Request history">
+        <SectionCard icon={HistoryOutlinedIcon} title="Request history">
           <DataTable
             columns={historyColumns}
             rows={(request.history ?? []).map((entry, index) => ({ ...entry, id: index }))}

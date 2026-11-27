@@ -28,13 +28,16 @@ const Line = ({ width = '100%', height = 14, sx }) => (
 );
 
 function SectionTitle() {
+  // Same shape as a SectionCard heading: the 32px icon square, centred on the title and description lines.
   return (
     <Box sx={(t) => ({ pb: 1.25, mb: 2, ...seamSx(t) })}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Line width={18} height={12} />
-        <Line width={180} height={20} />
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+        <Skeleton variant="rounded" width={32} height={32} sx={{ flexShrink: 0, borderRadius: 1.5 }} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Line width={180} height={20} />
+          <Line width={320} height={12} sx={{ mt: 0.75, maxWidth: '60%' }} />
+        </Box>
       </Stack>
-      <Line width={320} height={12} sx={{ mt: 1, ml: 3.25, maxWidth: '60%' }} />
     </Box>
   );
 }
@@ -240,7 +243,7 @@ const KINDS = {
   text: Text,
   alert: () => <Skeleton variant="rounded" height={48} />,
 };
-// Shapes that usually sit WITHOUT a numbered section title above them.
+// Shapes that usually sit WITHOUT a section title above them.
 const UNTITLED = new Set(['stats', 'alert', 'split']);
 
 function Section({ spec }) {

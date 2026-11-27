@@ -21,6 +21,8 @@ import {
   StatusChip,
   useNotify,
 } from '../../ui';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 
 const STUDENT_ID_PATTERN = /^\d{2}-\d{4,5}$/; // same rule as the server, for example 64-10001
 const DATE_TIME = 'D MMM YYYY, HH:mm';
@@ -58,7 +60,7 @@ function describePreference(p) {
 function StudentSection({ setup }) {
   const { student, term, isOpen } = setup;
   return (
-    <SectionCard
+    <SectionCard icon={PersonOutlinedIcon}
       title={student.fullName}
       description={`${student.studentId} · ${student.email}`}
       actions={
@@ -90,7 +92,7 @@ function StudentSection({ setup }) {
 // REQ-062: the student's submitted preferences are shown while the draft is created.
 function PreferencesSection({ preferences, disclaimer }) {
   return (
-    <SectionCard
+    <SectionCard icon={TuneOutlinedIcon}
       title="Scheduling preferences"
       description={
         preferences
@@ -203,7 +205,7 @@ export default function CreateDraftPage() {
         }
       />
 
-      <SectionCard title="Find a student">
+      <SectionCard icon={PersonSearchOutlinedIcon} title="Find a student">
         <Stack
           component="form"
           onSubmit={handleSearch}
@@ -265,7 +267,7 @@ export default function CreateDraftPage() {
           <StudentSection setup={setup} />
           <PreferencesSection preferences={setup.preferences} disclaimer={setup.disclaimer} />
 
-          <SectionCard
+          <SectionCard icon={EditCalendarOutlinedIcon}
             title="Draft schedule"
             actions={
               schedule ? (
