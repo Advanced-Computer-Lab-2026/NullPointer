@@ -66,9 +66,10 @@ const renderPage = (url = '/exit-exam-reviews') =>
 const rowsOf = () => screen.getAllByRole('row', { hidden: true }).slice(1);
 
 // Opens the dialog of one decision from the button of a row (the first pending row by default).
+// The table shows the student name and the student ID on two lines, so the name is found on its own.
 const openDecision = async (button, rowIndex = 0) => {
   renderPage();
-  await screen.findByText('Ahmed Hassan (64-10001)');
+  await screen.findByText('Ahmed Hassan');
   fireEvent.click(within(rowsOf()[rowIndex]).getByRole('button', { name: button }));
   return screen.findByRole('dialog');
 };
@@ -84,7 +85,7 @@ beforeEach(() => {
 describe('the list', () => {
   it('shows the requests in the order the server sends them: pending first, then the decided ones', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
 
     const names = rowsOf().map((row) => row.textContent);
     expect(names[0]).toContain('Ahmed Hassan');
@@ -98,9 +99,10 @@ describe('the list', () => {
 
   it('shows the student, advisor, course, reason, status and date of each request', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
 
     const row = rowsOf()[0];
+    expect(within(row).getByText('64-10001')).toBeTruthy();
     expect(within(row).getByText('Hana Adel')).toBeTruthy();
     expect(within(row).getByText('CSEN 6711')).toBeTruthy();
     expect(within(row).getByText('Reason of Ahmed Hassan.')).toBeTruthy();
@@ -111,7 +113,7 @@ describe('the list', () => {
 
   it('has Approve and Reject on each pending request, and no button on a decided one', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
 
     for (const row of rowsOf().slice(0, 2)) {
       expect(within(row).getByRole('button', { name: 'Approve' })).toBeTruthy();
@@ -122,20 +124,19 @@ describe('the list', () => {
     }
   });
 
-  it('shows the decision of a decided request: the note, who decided and when', async () => {
+  it('shows the decision of a decided request: who decided and when, with the note under it', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
 
     const decided = dayjs('2026-11-06T09:30:00.000Z').format('D MMM YYYY');
-    expect(
-      within(rowsOf()[2]).getByText(`The course cannot be placed. (Dr Coordinator, ${decided})`),
-    ).toBeTruthy();
-    expect(within(rowsOf()[3]).getByText(/Place the course in a term\./)).toBeTruthy();
+    expect(within(rowsOf()[2]).getByText(`Dr Coordinator · ${decided}`)).toBeTruthy();
+    expect(within(rowsOf()[2]).getByText('The course cannot be placed.')).toBeTruthy();
+    expect(within(rowsOf()[3]).getByText('Place the course in a term.')).toBeTruthy();
   });
 
   it('asks for the first page with no status at first', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
     expect(listExitExamReviews).toHaveBeenCalledWith({ page: 1, status: undefined });
   });
 
@@ -153,7 +154,7 @@ describe('the list', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText('Ahmed Hassan (64-10001)')).toBeTruthy();
+    expect(await screen.findByText('Ahmed Hassan')).toBeTruthy();
     expect(listExitExamReviews).toHaveBeenCalledTimes(2);
   });
 });
@@ -161,7 +162,7 @@ describe('the list', () => {
 describe('the status filter', () => {
   it('asks the server for the chosen status', async () => {
     renderPage();
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Status' }));
     listExitExamReviews.mockResolvedValue({
       items: [PAGE.items[2]],
@@ -172,13 +173,13 @@ describe('the status filter', () => {
     await waitFor(() =>
       expect(listExitExamReviews).toHaveBeenLastCalledWith({ page: 1, status: 'approved' }),
     );
-    expect(await screen.findByText('Omar Nabil (64-10001)')).toBeTruthy();
-    expect(screen.queryByText('Ahmed Hassan (64-10001)')).toBeNull();
+    expect(await screen.findByText('Omar Nabil')).toBeTruthy();
+    expect(screen.queryByText('Ahmed Hassan')).toBeNull();
   });
 
   it('reads the status from the URL, and offers All, Pending, Approved and Rejected', async () => {
     renderPage('/exit-exam-reviews?status=rejected');
-    await screen.findByText('Ahmed Hassan (64-10001)');
+    await screen.findByText('Ahmed Hassan');
     expect(listExitExamReviews).toHaveBeenCalledWith({ page: 1, status: 'rejected' });
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Status' }));
