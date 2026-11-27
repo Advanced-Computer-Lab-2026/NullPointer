@@ -72,7 +72,7 @@ const COLUMNS = [
     key: 'student',
     header: 'Student',
     width: 250, // room for a full email on one line, so rows stay two lines tall
-    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} />,
+    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} breakSub />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
   {
@@ -83,6 +83,7 @@ const COLUMNS = [
         main={`${s.major ?? '—'} · sem ${s.currentSemester ?? '—'}`}
         sub={s.advisingReasons?.length ? s.advisingReasons.join(', ') : 'No advising reason'}
         wrapSub
+        breakSub
       />
     ),
   },
@@ -245,7 +246,7 @@ export default function AdvisingStudentsPage() {
           </InlineAlert>
         )}
         <DataTable
-          fill
+          flow
           dense
           columns={COLUMNS}
           rows={loading ? [] : result.items}

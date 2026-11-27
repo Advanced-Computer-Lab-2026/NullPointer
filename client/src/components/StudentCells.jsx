@@ -6,7 +6,8 @@ import { StatusChip } from '../ui';
 // column so every field fits without scrolling sideways.
 
 // The main value, and a smaller line under it. `wrapSub` lets a long second line wrap (for example advising reasons).
-export function TwoLines({ main, sub, wrapSub = false }) {
+// `breakSub` also lets it break inside a long word (an email), so a table can shrink to fit instead of scrolling.
+export function TwoLines({ main, sub, wrapSub = false, breakSub = false }) {
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography sx={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap' }}>{main}</Typography>
@@ -16,9 +17,8 @@ export function TwoLines({ main, sub, wrapSub = false }) {
           color="text.secondary"
           sx={{
             fontSize: 12.5,
-            // The second line (an email, advising reasons) may wrap, so the table fits the window without a sideways scroll.
-            whiteSpace: 'normal',
-            overflowWrap: 'anywhere',
+            whiteSpace: wrapSub || breakSub ? 'normal' : 'nowrap',
+            overflowWrap: breakSub ? 'anywhere' : undefined,
             maxWidth: wrapSub ? 260 : undefined,
           }}
         >
