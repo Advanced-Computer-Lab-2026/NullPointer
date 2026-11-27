@@ -25,6 +25,10 @@ const studentsQuery = Joi.object({
   requestType: Joi.string()
     .valid(...REQUEST_TYPE_KEYS)
     .messages({ 'any.only': 'Request type is not a known request type' }),
+  // Optional shortcuts used by the page's stat tiles and search box (additive; every older call works unchanged)
+  blocked: Joi.boolean().messages({ 'boolean.base': 'Blocked must be true or false' }),
+  awaiting: Joi.boolean().messages({ 'boolean.base': 'Awaiting must be true or false' }),
+  q: Joi.string().trim().allow('').max(100).messages({ 'string.max': 'Search must be at most 100 characters' }),
   advisor: Joi.alternatives()
     .try(Joi.string().hex().length(24), Joi.string().valid(UNASSIGNED_ADVISOR))
     .messages({ 'alternatives.match': 'Advisor must be a valid id or none' }),

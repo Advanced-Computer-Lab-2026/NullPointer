@@ -17,6 +17,7 @@ import {
   useUrlListState,
   recordCount,
 } from '../../ui';
+import { TwoLines } from '../../components/StudentCells';
 import useLoad from '../dashboard/useLoad';
 import {
   ACTION_OPTIONS,
@@ -29,56 +30,83 @@ import {
 const EMPTY_FILTERS = { q: '', student: '', action: '', from: '', to: '' };
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 
+const REASON_TOOLTIP_AT = 40;
+
 const columns = [
   {
     key: 'createdAt',
     header: 'Date and time',
     render: (row) => (
-      <Box component="span" sx={mono}>
+      <Box component="span" sx={[mono, { whiteSpace: 'nowrap' }]}>
         {dayjs(row.createdAt).format('D MMM YYYY, HH:mm')}
       </Box>
     ),
   },
   {
-    key: 'studentId',
-    header: 'Student ID',
-    render: (row) => (
-      <Box component="span" sx={mono}>
-        {row.student?.studentId ?? '-'}
-      </Box>
-    ),
+    key: 'student',
+    header: 'Student',
+    render: (row) =>
+      row.student ? (
+        <TwoLines
+          main={row.student.fullName ?? '-'}
+          sub={
+            <Box component="span" sx={mono}>
+              {row.student.studentId ?? '-'}
+            </Box>
+          }
+        />
+      ) : (
+        '-'
+      ),
   },
-  { key: 'studentName', header: 'Student name', render: (row) => row.student?.fullName ?? '-' },
-  { key: 'action', header: 'Action', render: (row) => <StatusChip status={row.action} /> },
   {
-    key: 'version',
-    header: 'Version',
+    key: 'action',
+    header: 'Action',
     render: (row) => (
-      <Box component="span" sx={mono}>
-        {row.version != null ? `v${row.version}` : '-'}
-      </Box>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <StatusChip status={row.action} />
+        <Typography variant="body2" color="text.secondary" component="span" sx={mono}>
+          {row.version != null ? `v${row.version}` : '-'}
+        </Typography>
+      </Stack>
     ),
   },
   {
     key: 'staff',
     header: 'Staff member',
-    render: (row) => (
-      <Box>
-        <Typography variant="body2">{row.staffName || '-'}</Typography>
-        {row.staffEmail && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-            {row.staffEmail}
-          </Typography>
-        )}
-      </Box>
-    ),
+    // name over "email · role", so the three REQ-123 facts stay on screen in one column
+    render: (row) => {
+      const role = ROLE_LABELS[row.staffRole] ?? row.staffRole;
+      return (
+        <TwoLines
+          main={row.staffName || '-'}
+          sub={
+            row.staffEmail || role ? (
+              <>
+                {row.staffEmail && <span>{row.staffEmail}</span>}
+                {row.staffEmail && role && ' · '}
+                {role && <span>{role}</span>}
+              </>
+            ) : undefined
+          }
+        />
+      );
+    },
   },
   {
-    key: 'staffRole',
-    header: 'Role',
-    render: (row) => ROLE_LABELS[row.staffRole] ?? row.staffRole ?? '-',
+    key: 'reason',
+    header: 'Reason',
+    render: (row) => {
+      const reason = row.reason?.trim();
+      if (!reason) return '-';
+      const text = (
+        <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+          {reason}
+        </Typography>
+      );
+      return reason.length > REASON_TOOLTIP_AT ? <Tooltip title={reason}>{text}</Tooltip> : text;
+    },
   },
-  { key: 'reason', header: 'Reason', render: (row) => row.reason?.trim() || '-' },
 ];
 
 // REQ-123: every time an advising schedule was processed or reopened. REQ-124: filter by action and date range.
@@ -134,6 +162,11 @@ export default function ScheduleActivityPage() {
   );
 
   const student = data?.student;
+  // A row opens that student's timeline on this page (other filters kept, back to page 1).
+  const showStudent = (row) => {
+    const id = row.student?.id;
+    if (id && id !== values.student) setValue('student', id);
+  };
 
   return (
     <PageContainer maxWidth="xl">
@@ -205,6 +238,7 @@ export default function ScheduleActivityPage() {
           onRetry={reload}
           meta={data?.meta}
           onPageChange={setPage}
+          onRowClick={showStudent}
           emptyTitle={hasFilters ? 'No activity matches these filters' : 'No schedule activity yet'}
           emptyDescription={
             hasFilters

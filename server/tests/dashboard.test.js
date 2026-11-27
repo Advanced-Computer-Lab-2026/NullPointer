@@ -238,6 +238,13 @@ describe('GET /api/dashboard/pending-work/students', () => {
     [{ requestType: 'settlement' }, ['64-10003', '64-10005']],
     [{ advisor: ADVISOR }, ['64-10003', '64-10005']],
     [{ advisor: 'none' }, ['64-10004']],
+    [{ blocked: 'true' }, ['64-10003', '64-10001', '64-10004']],
+    [{ blocked: 'false' }, ['64-10002', '64-10005']],
+    [{ awaiting: 'true' }, ['64-10003', '64-10001', '64-10004']],
+    [{ q: 'student 2' }, ['64-10002']],
+    [{ q: '  64-10005 ' }, ['64-10005']],
+    [{ q: '' }, ['64-10003', '64-10001', '64-10004', '64-10002', '64-10005']],
+    [{ blocked: 'true', studentType: 'advising_student' }, ['64-10003', '64-10004']],
   ])('filters by %o', async (query, expected) => {
     const res = await request(app).get(STUDENTS).query(query).set('Authorization', asCoordinator());
     expect(res.status).toBe(200);
@@ -259,6 +266,9 @@ describe('GET /api/dashboard/pending-work/students', () => {
     { advisor: 'nobody' },
     { limit: 500 },
     { other: 'x' },
+    { blocked: 'maybe' },
+    { awaiting: 'sometimes' },
+    { q: 'x'.repeat(101) },
   ])('rejects bad query %o (400)', async (query) => {
     const res = await request(app).get(STUDENTS).query(query).set('Authorization', asCoordinator());
     expect(res.status).toBe(400);

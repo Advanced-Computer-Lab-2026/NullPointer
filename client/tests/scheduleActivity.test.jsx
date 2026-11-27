@@ -147,6 +147,53 @@ describe('ScheduleActivityPage', () => {
     expect(await screen.findByText('No schedule activity yet')).toBeTruthy();
   });
 
+  it('keeps every REQ-123 fact visible in the merged cells', async () => {
+    renderAt();
+    await screen.findAllByText('Ahmed Hassan');
+    expect(screen.getByRole('columnheader', { name: 'Student' })).toBeTruthy();
+    const row = screen.getByText('v3').closest('tr');
+    expect(within(row).getByText('Ahmed Hassan')).toBeTruthy();
+    expect(within(row).getByText('64-10001')).toBeTruthy();
+    expect(within(row).getByText('Reopened')).toBeTruthy();
+    expect(within(row).getByText('Hana Adel')).toBeTruthy();
+    expect(within(row).getByText('hana@guc.edu.eg')).toBeTruthy();
+    expect(within(row).getByText('Advisor')).toBeTruthy();
+    expect(within(row).getByText('5 Nov 2026, 09:30')).toBeTruthy();
+    expect(within(row).getByText('Wrong group')).toBeTruthy();
+  });
+
+  it('shows a long reason on one line with the full text in a tooltip', async () => {
+    const long = 'The student asked to move the tutorial group because of a clash with the bachelor project meeting';
+    listScheduleActivity.mockResolvedValue(page([entry({ action: 'reopened', reason: long })]));
+    renderAt();
+    const cell = await screen.findByText(long);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseOver(cell);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(long);
+  });
+
+  it('opens a student timeline when a row is selected', async () => {
+    renderAt('/schedule-activity?action=reopened&page=2');
+    await screen.findAllByText('Ahmed Hassan');
+    fireEvent.click(screen.getByText('v3'));
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ student: 's1', action: 'reopened', page: 1 })));
+    expect(screen.getByTestId('search').textContent).toBe('?action=reopened&student=s1');
+    expect(screen.getByText('Showing the history of one student')).toBeTruthy();
+    const calls = listScheduleActivity.mock.calls.length;
+    fireEvent.click(screen.getAllByText('Hana Adel')[0]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(listScheduleActivity.mock.calls.length).toBe(calls);
+  });
+
+  it('does nothing when the row has no student', async () => {
+    listScheduleActivity.mockResolvedValue(page([entry({ student: null })]));
+    renderAt();
+    await screen.findByText('Hana Adel');
+    fireEvent.click(screen.getByText('Hana Adel'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId('search').textContent).toBe('');
+  });
+
   describe('search (REQ-125)', () => {
     const searchBox = () => screen.getByRole('textbox', { name: 'Search by student ID, staff name or email' });
 
