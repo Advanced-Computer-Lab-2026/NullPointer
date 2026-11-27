@@ -13,7 +13,8 @@ const TILES = {
 };
 
 // The pending-work totals as stat tiles, in a grid that wraps at phone width.
-export default function PendingWorkStats({ totals, keys = Object.keys(TILES) }) {
+// `links` (optional): { [key]: to } makes that tile a link (the pending-work page uses them as filter shortcuts).
+export default function PendingWorkStats({ totals, keys = Object.keys(TILES), links = {} }) {
   return (
     <Box
       sx={{
@@ -23,7 +24,14 @@ export default function PendingWorkStats({ totals, keys = Object.keys(TILES) }) 
       }}
     >
       {keys.map((key) => (
-        <StatCard key={key} label={TILES[key].label} value={totals?.[key] ?? 0} icon={TILES[key].icon} tone={TILES[key].tone} />
+        <StatCard
+          key={key}
+          label={TILES[key].label}
+          value={totals?.[key] ?? 0}
+          icon={TILES[key].icon}
+          tone={TILES[key].tone}
+          to={links[key]}
+        />
       ))}
     </Box>
   );
