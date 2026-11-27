@@ -312,7 +312,7 @@ export default function OfferingsPage() {
           <SectionCard title="Lecture, tutorial and lab groups">
             <Stack spacing={3}>
               <InlineAlert severity="info" title="Teaching group times and capacity">
-                Choose start and end times in 24-hour format. Assigned students and remaining
+                Pick each start and end time with the time picker. Assigned students and remaining
                 capacity are calculated after creation.
               </InlineAlert>
               {draft.slots.map((slot, index) => (
@@ -397,7 +397,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
           onClick={onRemove}
           disabled={!canRemove}
         >
-          Remove group
+          Remove
         </Button>
       }
     >
@@ -455,7 +455,7 @@ function SlotFields({ slot, index, errors, canRemove, onChange, onRemove }) {
             value={slot.startTime}
             onChange={(event) => onChange('startTime', event.target.value)}
             error={!!errors[field('startTime')]}
-            helperText={errors[field('startTime')] ?? '24-hour time.'}
+            helperText={errors[field('startTime')]}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 60 } }}
             fullWidth
           />

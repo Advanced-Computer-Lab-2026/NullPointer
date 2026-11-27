@@ -255,7 +255,7 @@ export default function SlotChangeReviewDetailsPage() {
               }
             >
               {availableAlternatives.length
-                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? '' : 's'} have seats and no timetable clash.`
+                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? ' has' : 's have'} seats and no timetable clash.`
                 : 'Every other slot is full or clashes with the timetable. See the unavailable alternatives below.'}
             </InlineAlert>
 
