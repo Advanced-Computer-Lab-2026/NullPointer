@@ -131,15 +131,15 @@ describe('Settle extra hours list (REQ-090)', () => {
     getMySettlement.mockResolvedValue(settlementView());
     renderAt('/extra-hours-settlement');
 
-    // each course on its own line, with its name under the code when the catalogue has one
-    expect(await screen.findByText('CSEN 601')).toBeTruthy();
-    expect(screen.getByText('Operating Systems')).toBeTruthy();
-    expect(screen.getByText('DMET 502')).toBeTruthy();
+    // the codes only, to keep the rows one line tall; the settlement page names each course
+    expect(await screen.findByText('CSEN 601, DMET 502')).toBeTruthy();
+    expect(screen.queryByText('Operating Systems')).toBeNull();
     expect(screen.getByText('EGP 5,200.00')).toBeTruthy();
     expect(screen.getByText('Awaiting payment choice')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('CSEN 601'));
+    fireEvent.click(screen.getByText('CSEN 601, DMET 502'));
     expect(await screen.findByText('How do you want to pay?')).toBeTruthy();
+    expect(screen.getByText('Operating Systems')).toBeTruthy();
     expect(getMySettlement).toHaveBeenCalledWith(ID);
   });
 

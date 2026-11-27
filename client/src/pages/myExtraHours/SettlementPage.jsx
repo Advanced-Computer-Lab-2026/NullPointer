@@ -49,7 +49,7 @@ import {
   optionLabel,
   termLabel,
 } from './format';
-import { CourseCell } from './CourseCells';
+import { CourseCell } from '../../components/CourseCells';
 
 const STEPS = ['Approved', 'Choose how to pay', 'Confirm', 'Settled'];
 const AWAITING = 'awaiting_payment_choice';

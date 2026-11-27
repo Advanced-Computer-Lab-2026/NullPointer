@@ -38,7 +38,13 @@ const base = (overrides = {}) => ({
     decision: 'approved',
     settlementStatus: 'paid',
     courses: [
-      { courseCode: 'CSEN601', hours: 2, isRepeat: false, subtotal: 1000 },
+      {
+        courseCode: 'CSEN601',
+        courseName: 'Computer Graphics',
+        hours: 2,
+        isRepeat: false,
+        subtotal: 1000,
+      },
       { courseCode: 'MATH301', hours: 2, isRepeat: true, subtotal: 1400 },
     ],
     term: { id: 't1', label: '2026/2027 Winter' },
@@ -78,6 +84,9 @@ describe('FinancialRecordDetailsPage', () => {
     expect(screen.getByText('Pay now')).toBeTruthy();
     expect(screen.getByText('Card (online)')).toBeTruthy();
     expect(screen.getByText('TXN-9001')).toBeTruthy();
+    // each course named under its code; MATH301 has no name, so only its code shows
+    expect(screen.getByText('Computer Graphics')).toBeTruthy();
+    expect(screen.getByText('MATH301')).toBeTruthy();
     expect(screen.getByText(/\(Transaction\)/)).toBeTruthy();
     expect(screen.getByText('5 Nov 2026')).toBeTruthy();
     expect(screen.getByText(dayjs('2026-11-04T08:15:00').format('D MMM YYYY, HH:mm'))).toBeTruthy();

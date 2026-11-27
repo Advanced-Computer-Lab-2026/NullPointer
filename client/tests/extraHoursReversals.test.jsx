@@ -64,7 +64,7 @@ const extraHours = (settlementStatus = 'paid') => ({
   id: REQUEST_ID,
   term: { academicYear: '2026/2027', season: 'Winter' },
   courses: [
-    { courseCode: 'HUMA 201', hours: 2, isRepeat: false, subtotal: 1600 },
+    { courseCode: 'HUMA 201', courseName: 'Humanities II', hours: 2, isRepeat: false, subtotal: 1600 },
     { courseCode: 'CSEN 601', hours: 1, isRepeat: true, subtotal: 800 },
   ],
   totalHours: 3,
@@ -218,6 +218,9 @@ describe('Deciding one cancellation request (REQ-102)', () => {
 
     // the reason shows in the request details and in the history
     expect((await screen.findAllByText(REASON)).length).toBe(2);
+    // each course named under its code; CSEN 601 has no name, so only its code shows
+    expect(screen.getByText('Humanities II')).toBeTruthy();
+    expect(screen.getByText('CSEN 601')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Approve and refund' }));
     const dialog = await screen.findByRole('dialog', { name: 'Approve this cancellation' });
     expect(within(dialog).getByText(/EGP 2,400.00 goes back to the student's wallet/)).toBeTruthy();

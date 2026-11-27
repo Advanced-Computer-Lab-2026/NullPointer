@@ -27,6 +27,7 @@ import { settlementOptionLabel } from './extraHoursOptions';
 import ExtraHoursDecisionDialog from './ExtraHoursDecisionDialog';
 import ExtraHoursHistory from './ExtraHoursHistory';
 import useRemoteData from './useRemoteData';
+import { CourseCell } from '../../components/CourseCells';
 
 const STEPS = ['Submitted', 'Coordinator decision', 'Student settlement', 'Settled'];
 const SETTLED = ['paid', 'deferred_to_next_installment'];
@@ -87,7 +88,7 @@ export default function ExtraHoursRequestDetailsPage() {
   const e = request.eligibility;
   const { activeStep, failed } = progress(request);
   const courseColumns = [
-    { key: 'courseCode', header: 'Course' },
+    { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
     { key: 'hours', header: 'Hours' },
     { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
     { key: 'rate', header: 'Rate per hour', render: (c) => formatEgp(c.rate) },

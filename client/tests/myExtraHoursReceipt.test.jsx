@@ -258,7 +258,7 @@ describe('Opening a receipt or confirmation (REQ-094)', () => {
     expect(getMyRecordDocument).toHaveBeenCalledWith(DEFERRED_ID);
   });
 
-  it('shows each course with its name, and the codes alone from an older reply', async () => {
+  it('lists the course codes only; the receipt is where each course is named', async () => {
     listMyPaymentHistory.mockResolvedValue({
       items: [
         row({
@@ -280,10 +280,10 @@ describe('Opening a receipt or confirmation (REQ-094)', () => {
     });
     renderAt('/extra-hours-payments');
 
-    expect(await screen.findByText('Humanities II')).toBeTruthy();
-    expect(screen.getByText('CSEN 601')).toBeTruthy();
-    // the second row has only courseCodes: its code still shows
-    expect(screen.getAllByText('HUMA 201')).toHaveLength(2);
+    expect(await screen.findByText('HUMA 201, CSEN 601')).toBeTruthy();
+    expect(screen.getByText('HUMA 201')).toBeTruthy();
+    // names would make every row two lines tall
+    expect(screen.queryByText('Humanities II')).toBeNull();
   });
 
   it('opens the receipt from the settled card of the settlement page', async () => {

@@ -19,7 +19,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatDateTime, formatMoney, methodLabel, termLabel } from './format';
-import { CourseCell } from './CourseCells';
+import { CourseCell } from '../../components/CourseCells';
 
 const RECEIPT = 'payment_receipt';
 

@@ -238,6 +238,7 @@ const requestDetails = (id, request) =>
         settlementStatus: request?.settlement?.status ?? null,
         courses: (request?.courses ?? []).map((c) => ({
           courseCode: c.courseCode,
+          courseName: c.course?.name ?? null, // from the catalogue on the details page only; null otherwise
           hours: c.hours,
           isRepeat: c.isRepeat,
           subtotal: c.subtotal,
@@ -268,6 +269,7 @@ export async function getFinancialRecord(id) {
       ? ExtraHoursRequest.findById(requestId)
           .select('totalHours totalCost status settlement courses term')
           .populate('term', 'academicYear season')
+          .populate('courses.course', 'name')
           .lean()
       : null,
     requestId

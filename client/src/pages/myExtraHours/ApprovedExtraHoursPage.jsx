@@ -10,7 +10,7 @@ import {
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
 import { formatDate, formatMoney, optionLabel, termLabel } from './format';
-import { CoursesCell } from './CourseCells';
+import { courseCodesText } from '../../utils/courseCodes';
 
 // REQ-090 (recipe 4.1, list page): the advising student's approved extra-hours requests and where each settlement
 // stands. A row opens the request, where the student chooses pay now or the next installment.
@@ -27,7 +27,8 @@ export default function ApprovedExtraHoursPage() {
     {
       key: 'courses',
       header: 'Courses',
-      render: (row) => <CoursesCell courses={row.courses} />,
+      // codes only, to keep the rows short; the request page names each course
+      render: (row) => courseCodesText(row.courses.map((course) => course.courseCode)),
     },
     { key: 'totalHours', header: 'Extra hours', align: 'right' },
     {

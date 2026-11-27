@@ -24,12 +24,13 @@ import {
   termLabel,
 } from '../myExtraHours/format';
 import CancellationDecisionDialog from './CancellationDecisionDialog';
+import { CourseCell } from '../../components/CourseCells';
 
 const LIST_PATH = '/extra-hours-refunds';
 const APPROVE_LABELS = { refund: 'Approve and refund', cancel_charge: 'Approve and remove charge' };
 
 const courseColumns = [
-  { key: 'courseCode', header: 'Course' },
+  { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
   { key: 'hours', header: 'Credit hours', align: 'right' },
   { key: 'isRepeat', header: 'Type', render: (c) => (c.isRepeat ? 'Repeated' : 'New') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
