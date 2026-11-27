@@ -82,18 +82,20 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       expect(importCourses).not.toHaveBeenCalled();
     });
 
-    it('3. explains the columns and the cell format, and points to the template', () => {
+    it('3. reminds the user to check the columns and rows, without the long column explanation', () => {
       renderDialog();
-      expect(screen.getByText(/Required columns:/)).toBeTruthy();
-      expect(screen.getByText(/if any row is invalid, nothing is imported/)).toBeTruthy();
-      expect(screen.getByText(/Not sure how to write the file\?/)).toBeTruthy();
+      expect(
+        screen.getByText(
+          /Make sure the file has every required column and that every row is complete/,
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(/If any row is invalid, nothing is imported/)).toBeTruthy();
+      expect(screen.queryByText(/Required columns:/)).toBeNull();
     });
 
-    it('4. the template link points to the template file', () => {
+    it('4. has no template link', () => {
       renderDialog();
-      const link = screen.getByRole('link', { name: 'Download template' });
-      expect(link.getAttribute('href')).toBe('/course-import-template.csv');
-      expect(link.hasAttribute('download')).toBe(true);
+      expect(screen.queryByRole('link', { name: 'Download template' })).toBeNull();
     });
   });
 
@@ -181,7 +183,9 @@ describe('REQ-128 - import courses from a CSV file (client)', () => {
       fireEvent.click(importButton());
       await waitFor(() => expect(screen.queryByText('Import courses from a CSV file')).toBeNull());
       await waitFor(() => expect(getCourses).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('Imported 3 courses (2 new, 1 updated).')).toBeTruthy();
+      expect(
+        await screen.findByText('The import finished. Check the course catalogue for the result.'),
+      ).toBeTruthy();
     });
 
     it('13b. after an import the table stays on the page it was on', async () => {

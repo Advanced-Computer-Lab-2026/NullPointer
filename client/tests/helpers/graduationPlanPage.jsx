@@ -95,14 +95,12 @@ export async function openCreate() {
   await screen.findByRole('combobox', { name: 'Term for CSEN 801' });
 }
 
-// The buttons of the open assign panel are in the "Assign the remaining courses" card: after its heading and before the
-// next card ("Terms"), so not in the page header. This checks the order in the page, not the card's CSS classes.
+// The buttons of the open assign panel are in the "Assign the remaining courses" card (the <section> its heading
+// belongs to), so not in the page header or another card. This checks the page structure, not the card's CSS classes.
 export function expectInAssignCard(...buttonNames) {
   const heading = screen.getByRole('heading', { name: 'Assign the remaining courses' });
-  const nextCard = screen.getByRole('heading', { name: 'Terms' });
-  const isInside = (button) =>
-    Boolean(heading.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-    Boolean(button.compareDocumentPosition(nextCard) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const card = heading.closest('section');
+  const isInside = (button) => card.contains(button);
 
   for (const name of buttonNames) {
     // "Cancel" is also the Cancel of the student form, so look at every button with that name.

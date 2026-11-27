@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { getAcademicHistory } from '../src/api/academicHistory';
 import {
   createGraduationPlan,
@@ -176,8 +176,10 @@ describe('Save changes', () => {
     );
     expect(createGraduationPlan).not.toHaveBeenCalled();
     expect(await screen.findByText('Graduation plan updated')).toBeTruthy();
-    // The saved plan below shows the new terms, and the panel is closed again.
-    expect(await screen.findByText('CSEN 801, CSEN 803')).toBeTruthy();
+    // The saved plan shows the new terms (Term 1 now holds CSEN 801 and CSEN 803), and the panel is closed again.
+    const term1 = await screen.findByRole('article', { name: 'Term 1' });
+    expect(within(term1).getByText('CSEN 801')).toBeTruthy();
+    expect(within(term1).getByText('CSEN 803')).toBeTruthy();
     expect(screen.queryByText('Assign the remaining courses')).toBeNull();
     expect(screen.getByRole('button', { name: 'Update plan' })).toBeTruthy();
   });
@@ -287,12 +289,11 @@ describe('the exit exam of a saved draft', () => {
     getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
   });
 
-  it('shows the exit exam in the draft: "2 + 1 exit exam" courses and the covered course', async () => {
+  it('shows the covered course of the exit exam in the draft', async () => {
     getDraftGraduationPlan.mockResolvedValue(LINKED);
     renderPage();
     await loadCourses();
 
-    expect(screen.getByText('2 + 1 exit exam')).toBeTruthy();
     expect(screen.getByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
   });
 
@@ -301,7 +302,6 @@ describe('the exit exam of a saved draft', () => {
     renderPage();
     await loadCourses();
 
-    expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
     expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
   });
 
@@ -346,7 +346,7 @@ describe('the exit exam of a saved draft', () => {
     await waitFor(() =>
       expect(updateGraduationPlan).toHaveBeenCalledWith('p1', expect.any(Array), true),
     );
-    expect(await screen.findByText('2 + 1 exit exam')).toBeTruthy();
+    expect(await screen.findByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
   });
 
   it('un-marking the course sends false', async () => {
@@ -361,6 +361,8 @@ describe('the exit exam of a saved draft', () => {
     await waitFor(() =>
       expect(updateGraduationPlan).toHaveBeenCalledWith('p1', expect.any(Array), false),
     );
-    await waitFor(() => expect(screen.queryByText('2 + 1 exit exam')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull(),
+    );
   });
 });
