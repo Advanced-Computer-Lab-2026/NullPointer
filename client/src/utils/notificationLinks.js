@@ -22,6 +22,8 @@ const LINKS = {
   'payment.deferred': () => '/extra-hours-payments',
   'payment.refunded': () => '/extra-hours-payments',
   'payment.deferralCancelled': () => '/extra-hours-payments',
+  // REQ-102: the rejection note is shown on the request's settlement page, reached from this list
+  'reversal.rejected': () => '/extra-hours-settlement',
   'graduationPlan.decided': () => '/my-graduation-plan',
   'exitExam.decided': withId('/my-exit-exam-requests'),
   // Advisors (REQ-119)

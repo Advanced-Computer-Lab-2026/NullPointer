@@ -74,7 +74,7 @@ export default function RequestExitExamDialog({ open, studentId, onClose, onRequ
       onClose={close}
       onSubmit={submit}
     >
-      {history.loading && <LoadingState />}
+      {history.loading && <LoadingState variant="list" rows={3} />}
       {history.error && <ErrorState message={history.error} onRetry={history.reload} />}
       {ready && failedCourses.length === 0 && (
         <EmptyState

@@ -39,7 +39,7 @@ So the rules below are strict.
 5. Every action that changes data ends with `useNotify()` success or error, and disables its button while it runs (`loading` prop).
 6. Every destructive or irreversible action (delete, reject, withdraw, reverse, pay) uses `ConfirmDialog` that says what will happen. Never `alert()` or `window.confirm()`.
 7. Every status shown to a user is a `<StatusChip status="..." />`.
-8. Navigation: the layout adds breadcrumbs and a Back button automatically. Every dialog and form has a visible Cancel. Do not rely on the browser Back button.
+8. Navigation: the layout adds breadcrumbs automatically (there is no Back button; the breadcrumb is the way back) and the tab strip of a tab group. Every dialog and form has a visible Cancel. Do not rely on the browser Back button. Read `docs/UI_GUIDE.md` 2.1 (UI revamp rules) before changing a page.
 9. A page is added in your own area file `src/areas/<area>.jsx` (`routes`, `navItems`, optional `homeWidgets`). Do not edit `App.jsx` or `navItems.js`.
 10. Server errors shown to users use `getErrorMessage()` (`api/http.js`); field errors use `getFieldErrors()` (`utils/formErrors.js`).
 11. Texts: sentence case, plain words, say what happened and what to do next ("Could not save. Check the highlighted fields."). No "Error 400".

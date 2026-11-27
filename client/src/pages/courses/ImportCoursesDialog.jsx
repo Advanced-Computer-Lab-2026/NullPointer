@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Button, Link, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { importCourses } from '../../api/courses';
 import { getErrorMessage } from '../../api/http';
@@ -10,8 +10,6 @@ const ERROR_COLUMNS = [
   { key: 'path', header: 'Row / field' },
   { key: 'message', header: 'Message' },
 ];
-
-const TEMPLATE_URL = '/course-import-template.csv';
 
 const formatSize = (bytes) =>
   bytes < 1024 * 1024
@@ -52,9 +50,7 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
     setLoading(true);
     try {
       const result = await importCourses(file);
-      notify.success(
-        `Imported ${result.total} ${result.total === 1 ? 'course' : 'courses'} (${result.created} new, ${result.updated} updated).`,
-      );
+      notify.success('The import finished. Check the course catalogue for the result.');
       onImported(result);
     } catch (e) {
       const details = e.response?.data?.details;
@@ -82,22 +78,9 @@ export default function ImportCoursesDialog({ onClose, onImported }) {
       maxWidth="md"
     >
       <Box>
-        <Typography variant="body2">
-          <strong>Required columns:</strong> code, name, creditHours, type, majors,
-          recommendedSemesters, offeringSeasons, prerequisites. <strong>Optional columns:</strong>{' '}
-          lectureHours, tutorialHours, labHours.
-        </Typography>
-        <Typography variant="body2" sx={{ mt: 1 }}>
-          Separate several values in one cell with &quot;|&quot;, for example majors{' '}
-          <em>CSEN|DMET</em>. Write recommended semesters as MAJOR:number, for example{' '}
-          <em>CSEN:1|DMET:2</em>. The prerequisites column must exist, but its cells may be empty.
-          Every row must be complete: if any row is invalid, nothing is imported.
-        </Typography>
-        <Typography variant="body2" sx={{ mt: 1 }}>
-          Not sure how to write the file? Start from the template:{' '}
-          <Link href={TEMPLATE_URL} download>
-            Download template
-          </Link>
+        <Typography variant="body2" color="text.secondary">
+          Make sure the file has every required column and that every row is complete and valid. If
+          any row is invalid, nothing is imported.
         </Typography>
       </Box>
 

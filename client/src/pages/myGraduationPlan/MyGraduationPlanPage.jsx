@@ -18,8 +18,17 @@ const date = (value) => (value ? dayjs(value).format('D MMM YYYY') : '—');
 
 const termColumns = [
   { key: 'term', header: 'Term', render: (term) => `${term.season} semester ${term.semester}` },
-  { key: 'courses', header: 'Courses', render: (term) => term.courseCodes.join(', ') || 'No courses' },
-  { key: 'creditHours', header: 'Credit hours', align: 'right', render: (term) => `${term.creditHours} hours` },
+  {
+    key: 'courses',
+    header: 'Courses',
+    render: (term) => term.courseCodes.join(', ') || 'No courses',
+  },
+  {
+    key: 'creditHours',
+    header: 'Credit hours',
+    align: 'right',
+    render: (term) => `${term.creditHours} hours`,
+  },
 ];
 
 export default function MyGraduationPlanPage() {
@@ -44,7 +53,7 @@ export default function MyGraduationPlanPage() {
         title="My graduation plan"
         description="The graduation plan your advisor prepared and the Coordinator accepted."
       />
-      {loading && <LoadingState />}
+      {loading && <LoadingState variant="sections" />}
       {!loading && error && <ErrorState message={error} onRetry={load} />}
       {!loading && !error && !plan && (
         <EmptyState
@@ -63,7 +72,9 @@ export default function MyGraduationPlanPage() {
                 { label: 'Accepted on', value: date(plan.acceptedAt) },
                 { label: 'Accepted by', value: plan.acceptedBy ?? '—' },
                 ...(plan.note ? [{ label: 'Coordinator’s note', value: plan.note }] : []),
-                ...(plan.exitExamCourse ? [{ label: 'Covered by an exit exam', value: plan.exitExamCourse }] : []),
+                ...(plan.exitExamCourse
+                  ? [{ label: 'Covered by an exit exam', value: plan.exitExamCourse }]
+                  : []),
               ]}
             />
           </SectionCard>

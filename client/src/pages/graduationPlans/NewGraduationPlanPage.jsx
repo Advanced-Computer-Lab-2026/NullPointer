@@ -7,6 +7,7 @@ import { GRADUATION_PLAN_STATUS } from '../../utils/constants';
 import { latestRejection } from '../../utils/planRejection';
 import { getAcademicHistory } from '../../api/academicHistory';
 import DeleteDraftButton from './DeleteDraftButton';
+import PlanTermCards from './PlanTermCards';
 import {
   createGraduationPlan,
   getApprovedExitExam,
@@ -19,7 +20,6 @@ import {
 import {
   ConfirmDialog,
   DataTable,
-  DetailsList,
   EmptyState,
   ErrorState,
   FormActions,
@@ -347,7 +347,7 @@ export default function NewGraduationPlanPage() {
       key: 'status',
       header: 'Status',
       render: (course) => (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
           <StatusChip status={course.status} />
           {course.code === covered?.code && (
             <StatusChip status="approved" label="Exit exam approved" />
@@ -389,16 +389,9 @@ export default function NewGraduationPlanPage() {
     },
   ];
 
-  const planColumns = [
-    { key: 'order', header: 'Order', width: 90, render: (row) => `Term ${row.order}` },
-    {
-      key: 'term',
-      header: 'Term',
-      render: (row) => (row.semester ? termLabel(row) : row.season),
-    },
-    { key: 'courses', header: 'Courses', render: (row) => row.courseCodes.join(', ') },
-    { key: 'creditHours', header: 'Credit hours', align: 'right' },
-  ];
+  // A plan stores only course codes: the term cards take the name and credit hours from the student's remaining courses
+  // ("-" for a course that is no longer remaining).
+  const courseByCode = new Map(remaining.map((course) => [course.code, course]));
 
   const assignedCount = remaining.filter(
     (course) => choices[course.code] && choices[course.code] !== EXIT_EXAM_CHOICE,
@@ -460,22 +453,42 @@ export default function NewGraduationPlanPage() {
                   ? 'Change the term of any course and save. The plan stays a draft that only you can see.'
                   : 'Choose the term of every remaining course of an advising student. The plan is saved as a draft that only you can see.'
         }
+        // The status of the saved plan sits beside the title.
+        meta={draft && !draft.hidden ? <StatusChip status={draft.status} /> : undefined}
         actions={
-          // While the panel is closed, the one button that opens it stays up here. Once it is open, the buttons move
-          // into the "Assign the remaining courses" card.
-          canPlan &&
-          !editing &&
-          updating && (
-            <Button variant="contained" onClick={() => setEditing(true)}>
-              {mainLabel}
-            </Button>
+          // The buttons of the saved plan, on one line. While the assign panel is open, its own buttons are in the
+          // "Assign the remaining courses" card, so only Delete draft stays up here.
+          draft &&
+          !draft.hidden &&
+          !isClosed && (
+            <>
+              <DeleteDraftButton
+                planId={draft._id}
+                onDeleted={backToNewPlan}
+                disabled={submitting}
+              />
+              {canPlan && !editing && (
+                <Button variant="outlined" onClick={() => setEditing(true)}>
+                  {mainLabel}
+                </Button>
+              )}
+              {!editing && (
+                <Button
+                  variant="contained"
+                  disabled={submitting}
+                  onClick={() => setConfirmingSubmit(true)}
+                >
+                  Submit plan
+                </Button>
+              )}
+            </>
           )
         }
       />
 
       {urlStudentId ? (
         <>
-          {loading && <LoadingState />}
+          {loading && <LoadingState variant="sections" />}
           {loadError && (
             <ErrorState message={loadError} onRetry={() => loadStudent(urlStudentId)} />
           )}
@@ -504,6 +517,53 @@ export default function NewGraduationPlanPage() {
             </Stack>
           </form>
         </SectionCard>
+      )}
+
+      {/* The plan always comes first, before any message: the saved plan and its terms (or "No graduation plan yet"),
+          then the messages, then the courses to assign while editing, then the other notes. */}
+      {/* Another advisor's accepted plan is private: the student is closed, but its terms are not shown. */}
+      {draft && !draft.hidden && (
+        <SectionCard
+          title={isAccepted ? 'Accepted plan' : isSubmitted ? 'Submitted plan' : 'Draft plan'}
+          description={
+            isAccepted
+              ? 'This is the plan the Coordinator accepted for this student.'
+              : isSubmitted
+                ? 'This is the plan you submitted.'
+                : 'This is the plan that is saved. Only you can see this draft.'
+          }
+        >
+          <Stack spacing={2}>
+            {draft.terms.length === 0 ? (
+              <EmptyState
+                title="No terms in this plan yet"
+                description="Add courses to the terms and save your changes."
+              />
+            ) : (
+              // One card per term, in order: its season and semester, credit hours, then its courses.
+              <PlanTermCards terms={draft.terms} coursesByCode={courseByCode} />
+            )}
+            {/* Only when the course was marked as covered: a course left "Not assigned" shows nothing here. */}
+            {isCoveredByExitExam(draft, exitExam) && (
+              <InlineAlert severity="info" title="Exit exam">
+                {`${exitExam.courseCode} is covered by the approved exit exam`}
+              </InlineAlert>
+            )}
+          </Stack>
+        </SectionCard>
+      )}
+
+      {/* No saved plan yet: say so and put the one action in the middle. */}
+      {canPlan && !editing && !draft && (
+        <EmptyState
+          title="No graduation plan yet"
+          description={`${history.studentName} has no graduation plan. Create one to choose the term of every remaining course.`}
+          action={
+            <Button variant="contained" onClick={() => setEditing(true)}>
+              {mainLabel}
+            </Button>
+          }
+        />
       )}
 
       {history?.remainingNote && (
@@ -539,72 +599,12 @@ export default function NewGraduationPlanPage() {
           Change the plan, then submit it again.
         </InlineAlert>
       )}
-      {/* REQ-113: the plan of this advisor was accepted: the Coordinator's note is shown too. */}
-      {history && isAccepted && !draft.hidden && (
-        <InlineAlert severity="success" title="The Coordinator accepted this plan">
-          {formatDate(draft.decidedAt) ? `On ${formatDate(draft.decidedAt)}: ` : ''}
-          {draft.responseNote
-            ? `Note from coordinator: "${draft.responseNote}"`
-            : 'No note was given.'}
-        </InlineAlert>
-      )}
-      {history && foundEarlier && updating && (
-        <InlineAlert severity="info" title="Draft plan found">
-          You already saved a draft plan for {history.studentName}
-          {formatDate(draft.updatedAt) ? ` (last saved ${formatDate(draft.updatedAt)})` : ''}. Press
-          Update plan to change its terms.
-        </InlineAlert>
-      )}
-      {history && staleCodes.length > 0 && !isClosed && (
-        <InlineAlert severity="warning" title="Some saved courses need a new term">
-          {staleCodes.join(', ')} {staleCodes.length === 1 ? 'is' : 'are'} in the saved plan but
-          either no longer remaining or in a term that has passed. Choose the terms again and save
-          to update the plan.
-        </InlineAlert>
-      )}
-
-      {canPlan && exitExam && covered && (
-        <InlineAlert severity="info" title="Approved exit exam">
-          {covered.code} ({covered.name}) is a failed course with an approved exit exam, so it can
-          stay without a term. Every other remaining course needs one.
-          {exitExam.reason ? ` Reason given: ${exitExam.reason}` : ''}
-          {exitExam.responseNote ? ` Coordinator's note: "${exitExam.responseNote}"` : ''}
-        </InlineAlert>
-      )}
-      {canPlan && exitExam && !covered && (
-        <InlineAlert severity="warning" title="Approved exit exam does not apply">
-          {history.studentName} has an approved exit exam for {exitExam.courseCode}, but it is not a
-          failed course that is still remaining, so it replaces nothing: every remaining course
-          needs a term.
-        </InlineAlert>
-      )}
-      {canPlan && history.rejectedExitExam && !exitExam && (
-        <InlineAlert severity="warning" title="Exit exam request rejected">
-          The Coordinator rejected the exit exam request for {history.rejectedExitExam.courseCode}.
-          {history.rejectedExitExam.responseNote
-            ? ` Coordinator's note: "${history.rejectedExitExam.responseNote}"`
-            : ''}
-        </InlineAlert>
-      )}
 
       {/* The server's reason when the plan was refused (for example the courses not assigned to a term). */}
       {canPlan && submitError && (
         <InlineAlert severity="error" title="The plan could not be submitted">
           {submitError}
         </InlineAlert>
-      )}
-
-      {/* No saved plan yet: say so and put the one action in the middle. */}
-      {canPlan && !editing && !draft && (
-        <EmptyState
-          title="No graduation plan yet"
-          description={`${history.studentName} has no graduation plan. Create one to choose the term of every remaining course.`}
-          action={
-            <Button variant="contained" onClick={() => setEditing(true)}>
-              {mainLabel}
-            </Button>
-          }
-        />
       )}
 
       {canPlan && (
@@ -691,76 +691,53 @@ export default function NewGraduationPlanPage() {
         </form>
       )}
 
-      {/* Another advisor's accepted plan is private: the student is closed, but its terms are not shown. */}
-      {draft && !draft.hidden && (
-        <SectionCard
-          title={isAccepted ? 'Accepted plan' : isSubmitted ? 'Submitted plan' : 'Draft plan'}
-          description={
-            isAccepted
-              ? 'This is the plan the Coordinator accepted for this student.'
-              : isSubmitted
-                ? 'This is the plan you submitted.'
-                : 'This is the plan that is saved. Only you can see this draft.'
-          }
-          actions={
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-              <StatusChip status={draft.status} />
-              {!isClosed && (
-                <DeleteDraftButton
-                  planId={draft._id}
-                  onDeleted={backToNewPlan}
-                  disabled={submitting}
-                />
-              )}
-              {/* Only a saved draft that is not open for changes can be submitted. */}
-              {!isClosed && !editing && (
-                <Button
-                  variant="contained"
-                  disabled={submitting}
-                  onClick={() => setConfirmingSubmit(true)}
-                >
-                  Submit plan
-                </Button>
-              )}
-            </Stack>
-          }
-        >
-          <Stack spacing={2}>
-            <DetailsList
-              columns={3}
-              items={[
-                { label: 'Terms', value: draft.terms.length },
-                {
-                  label: 'Courses',
-                  // "2 + 1 exit exam": the courses in terms, plus the course covered by the exit exam.
-                  value: `${draft.terms.reduce((sum, term) => sum + term.courseCodes.length, 0)}${
-                    isCoveredByExitExam(draft, exitExam) ? ' + 1 exit exam' : ''
-                  }`,
-                },
-                {
-                  label: 'Credit hours',
-                  value: draft.terms.reduce((sum, term) => sum + term.creditHours, 0),
-                },
-                // Only when the course was marked as covered: a course left "Not assigned" shows nothing here.
-                ...(isCoveredByExitExam(draft, exitExam)
-                  ? [
-                      {
-                        label: 'Exit exam',
-                        value: `${exitExam.courseCode} is covered by the approved exit exam`,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            <DataTable
-              columns={planColumns}
-              rows={draft.terms}
-              getRowId={(row) => row.order}
-              emptyTitle="No terms in this plan yet"
-              emptyDescription="Add courses to the terms and save your changes."
-            />
-          </Stack>
-        </SectionCard>
+      {/* The notes about the plan come after it. */}
+      {/* REQ-113: the plan of this advisor was accepted: the Coordinator's note is shown too. */}
+      {history && isAccepted && !draft.hidden && (
+        <InlineAlert severity="success" title="The Coordinator accepted this plan">
+          {formatDate(draft.decidedAt) ? `On ${formatDate(draft.decidedAt)}: ` : ''}
+          {draft.responseNote
+            ? `Note from coordinator: "${draft.responseNote}"`
+            : 'No note was given.'}
+        </InlineAlert>
+      )}
+      {history && foundEarlier && updating && (
+        <InlineAlert severity="info" title="Draft plan found">
+          You already saved a draft plan for {history.studentName}
+          {formatDate(draft.updatedAt) ? ` (last saved ${formatDate(draft.updatedAt)})` : ''}. Press
+          Update plan to change its terms.
+        </InlineAlert>
+      )}
+      {history && staleCodes.length > 0 && !isClosed && (
+        <InlineAlert severity="warning" title="Some saved courses need a new term">
+          {staleCodes.join(', ')} {staleCodes.length === 1 ? 'is' : 'are'} in the saved plan but
+          either no longer remaining or in a term that has passed. Choose the terms again and save
+          to update the plan.
+        </InlineAlert>
+      )}
+
+      {canPlan && exitExam && covered && (
+        <InlineAlert severity="info" title="Approved exit exam">
+          {covered.code} ({covered.name}) is a failed course with an approved exit exam, so it can
+          stay without a term. Every other remaining course needs one.
+          {exitExam.reason ? ` Reason given: ${exitExam.reason}` : ''}
+          {exitExam.responseNote ? ` Coordinator's note: "${exitExam.responseNote}"` : ''}
+        </InlineAlert>
+      )}
+      {canPlan && exitExam && !covered && (
+        <InlineAlert severity="warning" title="Approved exit exam does not apply">
+          {history.studentName} has an approved exit exam for {exitExam.courseCode}, but it is not a
+          failed course that is still remaining, so it replaces nothing: every remaining course
+          needs a term.
+        </InlineAlert>
+      )}
+      {canPlan && history.rejectedExitExam && !exitExam && (
+        <InlineAlert severity="warning" title="Exit exam request rejected">
+          The Coordinator rejected the exit exam request for {history.rejectedExitExam.courseCode}.
+          {history.rejectedExitExam.responseNote
+            ? ` Coordinator's note: "${history.rejectedExitExam.responseNote}"`
+            : ''}
+        </InlineAlert>
       )}
 
       <ConfirmDialog

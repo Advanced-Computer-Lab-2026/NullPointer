@@ -45,7 +45,8 @@ export default function MyExitExamRequestDetailsPage() {
   }, [load]);
 
   if (error) return <ErrorState message={error} onRetry={load} />;
-  if (!request) return <LoadingState />;
+  if (!request)
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
 
   const historyColumns = [
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
@@ -62,7 +63,11 @@ export default function MyExitExamRequestDetailsPage() {
         meta={<StatusChip status={request.status} />}
       />
       <SectionCard title="Progress">
-        <WorkflowStepper steps={STEPS} activeStep={stepOf(request.status)} failed={request.status === EXIT_EXAM_STATUS.REJECTED} />
+        <WorkflowStepper
+          steps={STEPS}
+          activeStep={stepOf(request.status)}
+          failed={request.status === EXIT_EXAM_STATUS.REJECTED}
+        />
       </SectionCard>
       <SectionCard title="Request">
         <DetailsList

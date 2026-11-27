@@ -3,6 +3,7 @@ import { parsePage } from '../utils/pagination.js';
 import * as myExtraHoursService from '../services/myExtraHours.service.js';
 import * as settlementService from '../services/settlement.service.js';
 import * as paymentService from '../services/payment.service.js';
+import * as reversalService from '../services/settlementReversal.service.js';
 import { buildReceiptPdf, receiptFileName } from '../services/receiptPdf.service.js';
 
 // GET /api/my-extra-hours/history: the student's payment and deferred-charge records, one page at a time (REQ-097).
@@ -64,6 +65,18 @@ export const recordUnfinishedCardPayment = asyncHandler(async (req, res) => {
     req.params.id,
     req.body,
   );
+  res.json({ success: true, data });
+});
+
+// POST /api/my-extra-hours/requests/:id/cancellation: asks to cancel a paid or deferred request (REQ-102).
+export const requestCancellation = asyncHandler(async (req, res) => {
+  const data = await reversalService.requestCancellation(req.user._id, req.params.id, req.body);
+  res.status(201).json({ success: true, data });
+});
+
+// POST /api/my-extra-hours/requests/:id/cancellation/withdraw: withdraws the pending cancellation request (REQ-102).
+export const withdrawCancellation = asyncHandler(async (req, res) => {
+  const data = await reversalService.withdrawCancellation(req.user._id, req.params.id);
   res.json({ success: true, data });
 });
 

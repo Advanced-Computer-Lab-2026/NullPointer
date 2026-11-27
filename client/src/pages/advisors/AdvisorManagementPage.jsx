@@ -85,7 +85,8 @@ export default function AdvisorManagementPage() {
     () => new Map(data.advisors.map((advisor) => [String(advisor._id), advisor])),
     [data.advisors],
   );
-  const advisorOf = (student) => (student.advisor ? advisorsById.get(String(student.advisor)) : null);
+  const advisorOf = (student) =>
+    student.advisor ? advisorsById.get(String(student.advisor)) : null;
 
   // Runs one action: the button shows its loading state, and the action ends with a success or error message.
   const run = async (name, action, onDone) => {
@@ -111,10 +112,14 @@ export default function AdvisorManagementPage() {
     if (!advisorEmail) errors.advisorEmail = 'Choose an active advisor.';
     setAssignErrors(errors);
     if (Object.keys(errors).length) return;
-    run('assign', () => assignAdvisor(studentEmail, advisorEmail), () => {
-      setStudentEmail('');
-      setAdvisorEmail('');
-    });
+    run(
+      'assign',
+      () => assignAdvisor(studentEmail, advisorEmail),
+      () => {
+        setStudentEmail('');
+        setAdvisorEmail('');
+      },
+    );
   };
 
   const unassign = async () => {
@@ -142,10 +147,14 @@ export default function AdvisorManagementPage() {
     const problem = emailProblem(addEmail);
     setAddError(problem);
     if (problem) return;
-    run('add', () => addAdvisorSystem(addEmail.trim()), () => {
-      setAddEmail('');
-      setPreview(null);
-    });
+    run(
+      'add',
+      () => addAdvisorSystem(addEmail.trim()),
+      () => {
+        setAddEmail('');
+        setPreview(null);
+      },
+    );
   };
 
   const askRemove = (event) => {
@@ -156,14 +165,25 @@ export default function AdvisorManagementPage() {
   };
 
   const remove = async () => {
-    const ok = await run('remove', () => removeAdvisorSystem(removeEmail.trim()), () => setRemoveEmail(''));
+    const ok = await run(
+      'remove',
+      () => removeAdvisorSystem(removeEmail.trim()),
+      () => setRemoveEmail(''),
+    );
     if (ok) setConfirmRemove(false);
   };
 
   if (state.error) return <ErrorState message={state.error} onRetry={retry} />;
-  if (state.loading) return <LoadingState />;
+  if (state.loading)
+    return (
+      <LoadingState
+        sections={[{ kind: 'form', fields: 2 }, 'table', { kind: 'form', fields: 1, columns: 1 }]}
+      />
+    );
 
-  const removing = data.advisors.find((a) => a.email.toLowerCase() === removeEmail.trim().toLowerCase());
+  const removing = data.advisors.find(
+    (a) => a.email.toLowerCase() === removeEmail.trim().toLowerCase(),
+  );
   const removingCount = removing
     ? data.students.filter((s) => String(s.advisor) === String(removing._id)).length
     : 0;
@@ -177,7 +197,11 @@ export default function AdvisorManagementPage() {
       header: 'Assigned advisor',
       render: (s) => {
         const advisor = advisorOf(s);
-        return advisor ? advisorLabel(advisor) : <StatusChip status="unassigned" label="Unassigned" />;
+        return advisor ? (
+          advisorLabel(advisor)
+        ) : (
+          <StatusChip status="unassigned" label="Unassigned" />
+        );
       },
     },
     {
@@ -204,14 +228,25 @@ export default function AdvisorManagementPage() {
       <PageHeader
         title="Advisor management"
         description="Assign advisors to advising students, and add or remove advisors. Assignment history is always kept."
-        meta={<StatusChip status="active" label={plural(data.advisors.length, 'active advisor', 'active advisors')} />}
+        meta={
+          <StatusChip
+            status="active"
+            label={plural(data.advisors.length, 'active advisor', 'active advisors')}
+          />
+        }
       />
 
       <SectionCard
         title="Assign or reassign a student"
         description="Reassigning changes the current advisor only; the schedule and earlier assignments are kept. The advisor is notified."
       >
-        <Stack component="form" noValidate onSubmit={assign} direction={{ xs: 'column', md: 'row' }} spacing={2}>
+        <Stack
+          component="form"
+          noValidate
+          onSubmit={assign}
+          direction={{ xs: 'column', md: 'row' }}
+          spacing={2}
+        >
           <TextField
             select
             label="Advising student"
@@ -221,7 +256,10 @@ export default function AdvisorManagementPage() {
               setAssignErrors((errors) => ({ ...errors, studentEmail: '' }));
             }}
             error={Boolean(assignErrors.studentEmail)}
-            helperText={assignErrors.studentEmail || 'Students already assigned can be moved to another advisor.'}
+            helperText={
+              assignErrors.studentEmail ||
+              'Students already assigned can be moved to another advisor.'
+            }
             fullWidth
           >
             {data.students.map((student) => (
@@ -239,7 +277,9 @@ export default function AdvisorManagementPage() {
               setAssignErrors((errors) => ({ ...errors, advisorEmail: '' }));
             }}
             error={Boolean(assignErrors.advisorEmail)}
-            helperText={assignErrors.advisorEmail || 'Only advisors in the advising system are listed.'}
+            helperText={
+              assignErrors.advisorEmail || 'Only advisors in the advising system are listed.'
+            }
             fullWidth
           >
             {data.advisors.map((advisor) => (
@@ -248,7 +288,11 @@ export default function AdvisorManagementPage() {
               </MenuItem>
             ))}
           </TextField>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', flexShrink: 0, pt: 1 }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ alignItems: 'flex-start', flexShrink: 0, pt: 1 }}
+          >
             <Button
               onClick={() => {
                 setStudentEmail('');

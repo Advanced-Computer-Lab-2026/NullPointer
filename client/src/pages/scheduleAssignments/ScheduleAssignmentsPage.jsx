@@ -365,7 +365,9 @@ export default function ScheduleAssignmentsPage() {
         description="Put each normal student in a published schedule group. They get the schedule of that group's template."
       />
 
-      {termsLoading && <LoadingState variant="page" />}
+      {termsLoading && (
+        <LoadingState variant="sections" sections={[{ kind: 'form', fields: 3, columns: 3 }]} />
+      )}
 
       {!termsLoading && termsResult.error && (
         <ErrorState

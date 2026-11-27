@@ -22,7 +22,10 @@ export const navItems = [
     label: 'Slot-change requests',
     path: '/slot-change-reviews',
     roles: [ROLES.ADVISOR, ROLES.COORDINATOR],
-    group: 'Scheduling',
+    group: 'Requests',
     icon: FactCheckOutlinedIcon,
+    tabGroup: 'requests',
+    tabLabel: 'Slot changes',
+    tabOrder: 1,
   },
 ];

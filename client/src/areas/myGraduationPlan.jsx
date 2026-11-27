@@ -11,7 +11,7 @@ export const navItems = [
     label: 'My graduation plan',
     path: '/my-graduation-plan',
     roles: STUDENT,
-    group: 'Students',
+    group: 'Academics',
     icon: SchoolOutlinedIcon,
   },
 ];

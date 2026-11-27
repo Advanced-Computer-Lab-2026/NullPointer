@@ -253,6 +253,7 @@ describe('SlotChangeReviewsPage (REQ-043)', () => {
     });
     renderPage({ role: 'coordinator' });
     await screen.findByText('Mona Ali (64-12345)');
+    // Advisor sits next to the search with the other two filters (UI revamp: three filters, no Filters button).
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Advisor' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Ahmed Hassan' }));
 

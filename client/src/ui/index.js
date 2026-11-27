@@ -2,7 +2,9 @@
 // See docs/UI_GUIDE.md for the page recipes and the open gallery at /ui-kit.
 export { default as PageContainer } from './PageContainer';
 export { default as PageHeader } from './PageHeader';
+export { default as PageTabs } from './PageTabs';
 export { default as SectionCard } from './SectionCard';
+export { default as SectionGrid } from './SectionGrid';
 export { default as DetailsList } from './DetailsList';
 export { default as StatCard } from './StatCard';
 export { default as WorkflowStepper } from './WorkflowStepper';
@@ -16,6 +18,7 @@ export { default as InlineAlert } from './InlineAlert';
 export { default as EmptyState } from './EmptyState';
 export { default as ErrorState } from './ErrorState';
 export { default as LoadingState } from './LoadingState';
+export { default as recordCount } from './recordCount';
 export { default as ConfirmDialog } from './ConfirmDialog';
 export { default as FormDialog } from './FormDialog';
 export { default as FormActions } from './FormActions';

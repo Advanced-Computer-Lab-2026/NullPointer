@@ -37,7 +37,10 @@ import {
 } from '../../src/services/extraHours.service.js';
 import { chooseOption, confirmDeferral } from '../../src/services/settlement.service.js';
 import { payWithWallet } from '../../src/services/payment.service.js';
-import { reverseSettlement } from '../../src/services/settlementReversal.service.js';
+import {
+  approveCancellation,
+  requestCancellation,
+} from '../../src/services/settlementReversal.service.js';
 import {
   createSlotChangeRequest,
   withdrawSlotChangeRequest,
@@ -234,6 +237,12 @@ async function recordDeclinedCard(key, requestId) {
   );
 }
 
+// REQ-102 (option two): the student asks to cancel with a reason, then the Coordinator approves.
+async function cancelAtStudentRequest(userId, coordinator, requestId, reason) {
+  const { cancellation } = await requestCancellation(userId, requestId, { reason });
+  await approveCancellation(coordinator, cancellation.id);
+}
+
 // 4. Extra-hours requests in every state (REQ-083 to 102). See `extraHoursPlan` in data.js.
 async function extraHours() {
   const coordinator = coordinatorViewer();
@@ -273,17 +282,17 @@ async function extraHours() {
         await choose(SETTLEMENT_OPTIONS.NEXT_INSTALLMENT);
         await confirmDeferral(userId, id);
         break;
-      case 'refunded': // paid from the wallet, then refunded to it by the Coordinator
+      case 'refunded': // paid from the wallet, then refunded to it at the student's request
         await approve();
         await choose(SETTLEMENT_OPTIONS.PAY_NOW);
         await payWithWallet(userId, id);
-        await reverseSettlement(coordinator, id, { reason: plan.reason });
+        await cancelAtStudentRequest(userId, coordinator, id, plan.reason);
         break;
-      case 'cancelled': // deferred, then the deferred charge was cancelled by the Coordinator
+      case 'cancelled': // deferred, then the deferred charge was cancelled at the student's request
         await approve();
         await choose(SETTLEMENT_OPTIONS.NEXT_INSTALLMENT);
         await confirmDeferral(userId, id);
-        await reverseSettlement(coordinator, id, { reason: plan.reason });
+        await cancelAtStudentRequest(userId, coordinator, id, plan.reason);
         break;
       default:
         throw new Error(`Unknown extra-hours outcome "${plan.outcome}"`);
@@ -294,6 +303,14 @@ async function extraHours() {
   // The paid and deferred hours are active now, so their courses can be added to the drafts (REQ-071, 091, 092).
   for (const s of advisingStudents.filter((x) => x.paidCourses)) {
     await extendDraft(s.key, s.paidCourses);
+  }
+
+  // REQ-102: a cancellation request left pending, so the Coordinator and Administrator have one to decide.
+  for (const plan of extraHoursPlan.filter((p) => p.pendingCancellation)) {
+    const requestId = ctx.requests[`extraHours:${plan.student}:${plan.outcome}`];
+    await requestCancellation(studentViewer(plan.student)._id, requestId, {
+      reason: plan.pendingCancellation,
+    });
   }
   return `${extraHoursPlan.length} extra-hours requests (${extraHoursPlan.map((p) => p.outcome).join(', ')})`;
 }

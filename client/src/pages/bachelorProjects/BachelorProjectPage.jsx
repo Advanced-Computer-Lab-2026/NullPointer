@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import {
+  Button,
+  Checkbox,
+  FormControlLabel,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { getErrorMessage } from '../../api/http';
 import { createBachelorProject, getBachelorProject } from '../../api/bachelorProjects';
 import {
@@ -22,7 +30,11 @@ const GROUP_LABEL = { core: 'Core courses (up to 2)', humanities: 'Humanities co
 // REQ-060: advisors and coordinators add the bachelor project to an eligible student, in Winter or Spring.
 export default function BachelorProjectPage() {
   const notify = useNotify();
-  const [code, setCode] = useState('');
+  // UI revamp: the student hub opens this page with ?studentId=64-10001 to fill the student ID in. Read from the
+  // address bar directly, so the page also works where it is rendered without a router (its tests).
+  const [code, setCode] = useState(
+    () => new URLSearchParams(window.location.search).get('studentId') ?? '',
+  );
   const [season, setSeason] = useState('Winter');
   const [selected, setSelected] = useState([]);
   const [view, setView] = useState(null);
@@ -46,6 +58,14 @@ export default function BachelorProjectPage() {
       setBusy(false);
     }
   };
+
+  // Opened with ?studentId= (Search by ID, the student hub): look the student up at once, once.
+  useEffect(() => {
+    const initial = new URLSearchParams(window.location.search).get('studentId')?.trim();
+    if (initial && /^\d{2}-\d{4,5}$/.test(initial))
+      Promise.resolve().then(() => load(initial, 'Winter'));
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const retry = () => load(lastLookup.code, lastLookup.season, lastLookup.keepView);
 
@@ -74,12 +94,18 @@ export default function BachelorProjectPage() {
   };
 
   const toggle = (id) =>
-    setSelected((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]));
+    setSelected((current) =>
+      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    );
 
   const create = async () => {
     setBusy(true);
     try {
-      await createBachelorProject({ studentId: view.student.studentId, season, courseIds: selected });
+      await createBachelorProject({
+        studentId: view.student.studentId,
+        season,
+        courseIds: selected,
+      });
       notify.success('Bachelor project added');
       setConfirmOpen(false);
       setSelected([]);
@@ -93,8 +119,11 @@ export default function BachelorProjectPage() {
   };
 
   const options = view?.courseOptions ?? [];
-  const countIn = (group) => options.filter((c) => c.group === group && selected.includes(c.id)).length;
-  const selectedHours = options.filter((c) => selected.includes(c.id)).reduce((total, c) => total + c.hours, 0);
+  const countIn = (group) =>
+    options.filter((c) => c.group === group && selected.includes(c.id)).length;
+  const selectedHours = options
+    .filter((c) => selected.includes(c.id))
+    .reduce((total, c) => total + c.hours, 0);
   const project = view?.project;
 
   return (
@@ -122,7 +151,9 @@ export default function BachelorProjectPage() {
         </form>
       </SectionCard>
 
-      {busy && !view && <LoadingState />}
+      {busy && !view && (
+        <LoadingState variant="sections" sections={['details', { kind: 'list', rows: 4 }]} />
+      )}
       {loadError && <ErrorState message={loadError} onRetry={retry} />}
 
       {view && (
@@ -133,7 +164,9 @@ export default function BachelorProjectPage() {
                 { label: 'Student ID', value: view.student.studentId },
                 {
                   label: 'Bachelor-project eligibility',
-                  value: <StatusChip status={view.eligibility.eligible ? 'Eligible' : 'Not eligible'} />,
+                  value: (
+                    <StatusChip status={view.eligibility.eligible ? 'Eligible' : 'Not eligible'} />
+                  ),
                 },
               ]}
             />
@@ -153,16 +186,31 @@ export default function BachelorProjectPage() {
       )}
 
       {project && (
-        <SectionCard title="Bachelor project" description="This student already has a bachelor project.">
+        <SectionCard
+          title="Bachelor project"
+          description="This student already has a bachelor project."
+        >
           <DetailsList
             items={[
-              { label: 'Term', value: project.term ? `${project.term.season} ${project.term.academicYear}` : project.season },
-              { label: 'Extra courses', value: project.courses.map((c) => c.courseCode).join(', ') || 'None' },
+              {
+                label: 'Term',
+                value: project.term
+                  ? `${project.term.season} ${project.term.academicYear}`
+                  : project.season,
+              },
+              {
+                label: 'Extra courses',
+                value: project.courses.map((c) => c.courseCode).join(', ') || 'None',
+              },
               {
                 label: 'Extra hours request',
                 value: project.extraHours ? (
                   // after approval the settlement says where it stands (awaiting payment choice, paid, ...)
-                  <StatusChip status={project.extraHours.settlementStatus ?? project.extraHours.status ?? 'unknown'} />
+                  <StatusChip
+                    status={
+                      project.extraHours.settlementStatus ?? project.extraHours.status ?? 'unknown'
+                    }
+                  />
                 ) : (
                   '—'
                 ),
@@ -178,7 +226,13 @@ export default function BachelorProjectPage() {
           description="The courses you pick are requested as extra hours and follow the extra-hours approval and payment flow."
         >
           <Stack spacing={2.5}>
-            <TextField select label="Taken in" value={season} onChange={(e) => changeSeason(e.target.value)} sx={{ maxWidth: 240 }}>
+            <TextField
+              select
+              label="Taken in"
+              value={season}
+              onChange={(e) => changeSeason(e.target.value)}
+              sx={{ maxWidth: 240 }}
+            >
               {SEASONS.map((s) => (
                 <MenuItem key={s} value={s}>
                   {s}
@@ -191,7 +245,9 @@ export default function BachelorProjectPage() {
                 {view.draftMessage}
               </InlineAlert>
             )}
-            {view.optionsMessage && <InlineAlert severity="info">{view.optionsMessage}</InlineAlert>}
+            {view.optionsMessage && (
+              <InlineAlert severity="info">{view.optionsMessage}</InlineAlert>
+            )}
             {!view.optionsMessage && options.length === 0 && (
               <InlineAlert severity="info">
                 No courses can be picked for {season}. The courses must be offered in that term.
@@ -226,7 +282,11 @@ export default function BachelorProjectPage() {
             </Typography>
 
             <Stack direction="row" spacing={1.5}>
-              <Button variant="contained" onClick={() => setConfirmOpen(true)} disabled={busy || Boolean(view.draftMessage)}>
+              <Button
+                variant="contained"
+                onClick={() => setConfirmOpen(true)}
+                disabled={busy || Boolean(view.draftMessage)}
+              >
                 Add bachelor project
               </Button>
               <Button onClick={cancel} disabled={busy}>

@@ -14,7 +14,8 @@ export const routes = [
 ];
 export const navItems = [
   {
-    label: 'Request a swap',
+    // REQ-034 + REQ-035 on one page: browse the eligible groups and request a swap.
+    label: 'Swap groups',
     path: '/swap-requests/new',
     roles: [ROLES.NORMAL_STUDENT],
     group: 'Scheduling',
@@ -26,6 +27,9 @@ export const navItems = [
     roles: [ROLES.NORMAL_STUDENT],
     group: 'Scheduling',
     icon: DraftsOutlinedIcon,
+    tabGroup: 'swap-requests',
+    tabLabel: 'Open for you',
+    tabOrder: 1,
   },
   {
     label: 'My swap requests',
@@ -33,5 +37,8 @@ export const navItems = [
     roles: [ROLES.NORMAL_STUDENT],
     group: 'Scheduling',
     icon: ListAltOutlinedIcon,
+    tabGroup: 'swap-requests',
+    tabLabel: 'Mine',
+    tabOrder: 2,
   },
 ];

@@ -39,7 +39,7 @@ export default function WalletPage() {
   const { data: wallet, loading, error, reload } = useRemoteData(getMyWallet, 'wallet');
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!wallet) return <LoadingState />;
+  if (!wallet) return <LoadingState sections={[{ kind: 'stats', count: 3 }, 'table']} />;
 
   const transactions = wallet.transactions ?? [];
   const pages = Math.ceil(transactions.length / PAGE_SIZE);

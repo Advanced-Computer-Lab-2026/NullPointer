@@ -18,6 +18,7 @@ import {
 import useLoad from '../dashboard/useLoad';
 import { formatDate, formatDateTime, formatMoney } from '../myExtraHours/format';
 import { methodLabel, optionLabel, referenceTypeLabel, shortId } from './financialRecordsOptions';
+import { CourseCell } from '../../components/CourseCells';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 const Mono = ({ children }) => (
@@ -27,7 +28,7 @@ const Mono = ({ children }) => (
 );
 
 const courseColumns = [
-  { key: 'courseCode', header: 'Course', render: (c) => <Mono>{c.courseCode}</Mono> },
+  { key: 'courseCode', header: 'Course', render: (c) => <CourseCell course={c} /> },
   { key: 'hours', header: 'Hours' },
   { key: 'isRepeat', header: 'Repeat', render: (c) => (c.isRepeat ? 'Yes' : 'No') },
   { key: 'subtotal', header: 'Subtotal', align: 'right', render: (c) => formatMoney(c.subtotal) },
@@ -37,7 +38,11 @@ const attemptColumns = [
   { key: 'status', header: 'Status', render: (a) => <StatusChip status={a.status} /> },
   { key: 'amount', header: 'Amount', align: 'right', render: (a) => formatMoney(a.amount) },
   { key: 'method', header: 'Method', render: (a) => methodLabel(a.method) || '-' },
-  { key: 'reference', header: 'Reference', render: (a) => (a.reference ? <Mono>{a.reference}</Mono> : '-') },
+  {
+    key: 'reference',
+    header: 'Reference',
+    render: (a) => (a.reference ? <Mono>{a.reference}</Mono> : '-'),
+  },
 ];
 
 // "TXN-123" + "transaction" -> TXN-123 with "Transaction" after it; no reference -> "-"
@@ -59,7 +64,12 @@ export default function FinancialRecordDetailsPage() {
   const navigate = useNavigate();
   // Reloads when another attempt is opened (the id changes) and on retry.
   // A 404 is not an error to retry: the record does not exist, so it becomes null and shows "Record not found".
-  const { data: record, loading, error, reload } = useLoad(
+  const {
+    data: record,
+    loading,
+    error,
+    reload,
+  } = useLoad(
     () =>
       getFinancialRecord(id).catch((err) => {
         if (err?.response?.status === 404) return null;
@@ -69,14 +79,18 @@ export default function FinancialRecordDetailsPage() {
   );
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (loading || record === undefined) return <LoadingState />;
+  if (loading || record === undefined)
+    return <LoadingState header={{ meta: 1 }} sections={[{ kind: 'details', rows: 4 }, 'table']} />;
   if (record === null) {
     return (
       <EmptyState
         title="Record not found"
         description="This financial record does not exist. Go back to the list and pick another one."
         action={
-          <Button variant="contained" onClick={() => navigate(withRememberedSearch('/financial-records'))}>
+          <Button
+            variant="contained"
+            onClick={() => navigate(withRememberedSearch('/financial-records'))}
+          >
             Back to financial records
           </Button>
         }
@@ -125,20 +139,31 @@ export default function FinancialRecordDetailsPage() {
             columns={2}
             items={[
               { label: 'Name', value: student.fullName },
-              { label: 'Student ID', value: student.studentId ? <Mono>{student.studentId}</Mono> : '-' },
+              {
+                label: 'Student ID',
+                value: student.studentId ? <Mono>{student.studentId}</Mono> : '-',
+              },
               { label: 'Email', value: student.email },
             ]}
           />
         ) : (
-          <InlineAlert severity="warning">The student linked to this record no longer exists.</InlineAlert>
+          <InlineAlert severity="warning">
+            The student linked to this record no longer exists.
+          </InlineAlert>
         )}
       </SectionCard>
 
       <SectionCard title="Extra-hours request">
         {request && requestMissing && (
           <Stack spacing={2}>
-            <DetailsList items={[{ label: 'Request ID', value: <Mono>{request.code ?? shortId(request.id)}</Mono> }]} />
-            <InlineAlert severity="warning">The extra-hours request linked to this record no longer exists.</InlineAlert>
+            <DetailsList
+              items={[
+                { label: 'Request ID', value: <Mono>{request.code ?? shortId(request.id)}</Mono> },
+              ]}
+            />
+            <InlineAlert severity="warning">
+              The extra-hours request linked to this record no longer exists.
+            </InlineAlert>
           </Stack>
         )}
         {request && !requestMissing && (
@@ -149,11 +174,21 @@ export default function FinancialRecordDetailsPage() {
                 { label: 'Request ID', value: <Mono>{request.code ?? shortId(request.id)}</Mono> },
                 { label: 'Term', value: request.term?.label },
                 { label: 'Total hours', value: request.totalHours },
-                { label: 'Total cost', value: request.totalCost != null ? formatMoney(request.totalCost) : '-' },
-                { label: 'Decision', value: request.decision ? <StatusChip status={request.decision} /> : '-' },
+                {
+                  label: 'Total cost',
+                  value: request.totalCost != null ? formatMoney(request.totalCost) : '-',
+                },
+                {
+                  label: 'Decision',
+                  value: request.decision ? <StatusChip status={request.decision} /> : '-',
+                },
                 {
                   label: 'Settlement status',
-                  value: request.settlementStatus ? <StatusChip status={request.settlementStatus} /> : '-',
+                  value: request.settlementStatus ? (
+                    <StatusChip status={request.settlementStatus} />
+                  ) : (
+                    '-'
+                  ),
                 },
               ]}
             />
@@ -170,7 +205,9 @@ export default function FinancialRecordDetailsPage() {
           </>
         )}
         {!request && (
-          <InlineAlert severity="warning">The extra-hours request linked to this record no longer exists.</InlineAlert>
+          <InlineAlert severity="warning">
+            The extra-hours request linked to this record no longer exists.
+          </InlineAlert>
         )}
       </SectionCard>
 
@@ -183,7 +220,11 @@ export default function FinancialRecordDetailsPage() {
               {
                 label: 'By',
                 value: reversal.by
-                  ? [reversal.by.fullName, reversal.by.email, ROLE_LABELS[reversal.by.role] ?? reversal.by.role]
+                  ? [
+                      reversal.by.fullName,
+                      reversal.by.email,
+                      ROLE_LABELS[reversal.by.role] ?? reversal.by.role,
+                    ]
                       .filter(Boolean)
                       .join(', ')
                   : '-',

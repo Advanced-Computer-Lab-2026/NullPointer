@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import NotificationsPage from '../src/pages/notifications/NotificationsPage';
+import NotificationsPanel from '../src/components/NotificationsPanel';
+import App from '../src/App';
 import { AuthContext } from '../src/context/AuthContext';
 import { NotifyProvider } from '../src/ui';
 import http from '../src/api/http';
 import { LINKED_EVENTS, notificationLink } from '../src/utils/notificationLinks';
 import { ROLES } from '../src/utils/constants';
 
-// REQ-005 page on the UI kit; REQ-117, 119, 120: each notification about a request opens that request.
+// REQ-005 (UI revamp: the notifications page became the bell's panel); REQ-117, 119, 120: each notification about a
+// request opens that request.
 
 vi.mock('../src/api/http', () => ({
   default: { get: vi.fn(), patch: vi.fn() },
@@ -49,13 +51,13 @@ function Location() {
   return <div data-testid="location">{location.pathname + location.search}</div>;
 }
 
-const renderPage = (role = ROLES.NORMAL_STUDENT, entry = '/notifications') =>
+const renderPage = (role = ROLES.NORMAL_STUDENT, entry = '/') =>
   render(
     <AuthContext.Provider value={{ user: { role, fullName: 'Test' }, loading: false }}>
       <NotifyProvider>
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
-            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/" element={<NotificationsPanel />} />
             <Route path="*" element={<p>Opened page</p>} />
           </Routes>
           <Location />
@@ -63,7 +65,7 @@ const renderPage = (role = ROLES.NORMAL_STUDENT, entry = '/notifications') =>
       </NotifyProvider>
     </AuthContext.Provider>,
   );
-const rowOf = (title) => screen.getByText(title).closest('tr');
+const rowOf = (title) => screen.getByRole('article', { name: title });
 const lastParams = () => http.get.mock.calls.at(-1)[1].params;
 
 beforeEach(() => {
@@ -75,15 +77,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('NotificationsPage', () => {
+describe('NotificationsPanel', () => {
   it('lists the notifications with their status, message and date', async () => {
     renderPage();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeTruthy();
-    const row = rowOf('Schedule swap completed');
-    expect(within(row).getByText('New')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeTruthy();
+    const row = await screen.findByRole('article', { name: 'Schedule swap completed' });
+    expect(within(row).getByLabelText('New')).toBeTruthy();
     expect(within(row).getByText('Your schedule swap is complete. Your group is now 4.')).toBeTruthy();
-    expect(within(row).getByText('2026-11-15 09:30')).toBeTruthy();
-    expect(within(rowOf('Exit exam approved')).getByText('Read')).toBeTruthy();
+    expect(within(row).getByTitle('2026-11-15 09:30')).toBeTruthy();
+    expect(within(rowOf('Exit exam approved')).getByLabelText('Read')).toBeTruthy();
     expect(lastParams()).toEqual({ page: 1, limit: 10, unread: false });
   });
 
@@ -138,20 +140,39 @@ describe('NotificationsPage', () => {
     expect(await screen.findByText('Notification not found')).toBeTruthy();
   });
 
-  it('shows only unread ones with the Unread filter, kept in the URL', async () => {
+  it('shows only unread ones with the Unread filter', async () => {
     renderPage();
     await screen.findByText('Schedule swap completed');
     items = [];
     fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
     expect(await screen.findByText('No unread notifications')).toBeTruthy();
     expect(lastParams()).toMatchObject({ unread: true, page: 1 });
-    expect(screen.getByTestId('location').textContent).toBe('/notifications?show=unread');
   });
 
-  it('opens the page from the URL', async () => {
-    renderPage(ROLES.NORMAL_STUDENT, '/notifications?show=unread&page=2');
+  it('loads older notifications with Load more and keeps the first ones', async () => {
+    meta = { page: 1, limit: 10, total: 13, pages: 2 };
+    renderPage();
     await screen.findByText('Schedule swap completed');
-    expect(lastParams()).toEqual({ page: 2, limit: 10, unread: true });
+    items = [{ ...welcome, _id: 'n4', title: 'Older one' }];
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Older one')).toBeTruthy();
+    expect(screen.getByText('Schedule swap completed')).toBeTruthy();
+    expect(lastParams()).toEqual({ page: 2, limit: 10, unread: false });
+  });
+
+  it('the old /notifications address redirects to Home and opens the panel', async () => {
+    window.localStorage.setItem('token', 'x');
+    render(
+      <AuthContext.Provider value={{ user: { role: ROLES.NORMAL_STUDENT, fullName: 'Test' }, loading: false }}>
+        <NotifyProvider>
+          <MemoryRouter initialEntries={['/notifications']}>
+            <App />
+            <Location />
+          </MemoryRouter>
+        </NotifyProvider>
+      </AuthContext.Provider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
   });
 
   it('says when there are no notifications yet', async () => {
@@ -186,6 +207,12 @@ describe('notificationLink', () => {
     expect(notificationLink({ event: 'advising.deadlineReminder' }, ROLES.COORDINATOR)).toBe('/pending-work');
   });
 
+  it('sends a rejected cancellation request (REQ-102) to the settlement list', () => {
+    expect(notificationLink({ event: 'reversal.rejected', ref: { id: 'r1' } }, ROLES.ADVISING_STUDENT)).toBe(
+      '/extra-hours-settlement',
+    );
+  });
+
   it('has no link for an unknown or missing event', () => {
     expect(notificationLink({ event: 'something.else' }, ROLES.ADVISOR)).toBeNull();
     expect(notificationLink({}, ROLES.ADVISOR)).toBeNull();
@@ -195,7 +222,7 @@ describe('notificationLink', () => {
     const studentAndAdvisorEvents = [
       'swap.requested', 'swap.completed', 'swap.expired', 'advising.readyForReview', 'slotChange.decided',
       'schedule.processed', 'schedule.reopened', 'extraHours.decided', 'payment.paid', 'payment.deferred',
-      'payment.refunded', 'payment.deferralCancelled', 'graduationPlan.decided', 'exitExam.decided',
+      'payment.refunded', 'payment.deferralCancelled', 'reversal.rejected', 'graduationPlan.decided', 'exitExam.decided',
       'mandatoryRemoval.scheduleChanged', 'advisor.studentAssigned', 'slotChange.submitted', 'slotChange.withdrawn',
     ];
     for (const key of studentAndAdvisorEvents) expect(LINKED_EVENTS, key).toContain(key);

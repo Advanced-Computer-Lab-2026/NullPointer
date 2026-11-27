@@ -542,7 +542,7 @@ export default function PreferencesPage() {
   if (loading) {
     return (
       <PageContainer maxWidth="xl">
-        <LoadingState />
+        <LoadingState header={{ meta: 1 }} sections={['alert', 'split']} />
       </PageContainer>
     );
   }

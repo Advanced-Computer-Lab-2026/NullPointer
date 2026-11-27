@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import CheckIcon from '@mui/icons-material/Check';
 import EventSeatOutlinedIcon from '@mui/icons-material/EventSeatOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
-import { Button, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, Stack, TextField, Typography } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/http';
 import { decideSlotChangeRequest, getSlotChangeReview } from '../../api/slotChangeReviews';
@@ -32,7 +32,12 @@ const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') 
 // Formats a persisted offering slot for the request detail.
 const slotText = (slot) =>
   slot
-    ? [slot.day, slot.startTime + '-' + slot.endTime + ',', slot.room, slot.groupNumber ? '(group ' + slot.groupNumber + ')' : '']
+    ? [
+        slot.day,
+        slot.startTime + '-' + slot.endTime + ',',
+        slot.room,
+        slot.groupNumber ? '(group ' + slot.groupNumber + ')' : '',
+      ]
         .filter(Boolean)
         .join(' ')
     : '-';
@@ -76,9 +81,20 @@ export default function SlotChangeReviewDetailsPage() {
   const loading = result.key !== requestKey;
   const request = loading ? null : result.request;
 
-  if (loading) return <LoadingState />;
+  if (loading)
+    return (
+      <LoadingState
+        header={{ meta: 1, actions: 2 }}
+        sections={[
+          { kind: 'details', rows: 4 },
+          { kind: 'stats', count: 3, title: true },
+        ]}
+      />
+    );
   if (result.error) {
-    return <ErrorState message={result.error} onRetry={() => setVersion((current) => current + 1)} />;
+    return (
+      <ErrorState message={result.error} onRetry={() => setVersion((current) => current + 1)} />
+    );
   }
   if (!request) return null;
 
@@ -109,7 +125,9 @@ export default function SlotChangeReviewDetailsPage() {
       });
       setResult({ key: requestKey, request: updated, error: '' });
       notify.success(
-        decision.kind === 'approved' ? 'Slot change approved and schedule updated.' : 'Slot change rejected.',
+        decision.kind === 'approved'
+          ? 'Slot change approved and schedule updated.'
+          : 'Slot change rejected.',
       );
       closeDecision();
     } catch (error) {
@@ -143,7 +161,10 @@ export default function SlotChangeReviewDetailsPage() {
             key: 'decision',
             header: 'Decision',
             render: (row) => (
-              <Button variant="contained" onClick={() => setDecision({ kind: 'approved', slotId: row.slotId })}>
+              <Button
+                variant="contained"
+                onClick={() => setDecision({ kind: 'approved', slotId: row.slotId })}
+              >
                 Approve this slot
               </Button>
             ),
@@ -157,7 +178,10 @@ export default function SlotChangeReviewDetailsPage() {
       key: 'reason',
       header: 'Reason',
       render: (row) =>
-        [row.hasAvailableSeat ? '' : 'No seats left', row.hasTimetableClash ? `Clashes with ${clashText(row)}` : '']
+        [
+          row.hasAvailableSeat ? '' : 'No seats left',
+          row.hasTimetableClash ? `Clashes with ${clashText(row)}` : '',
+        ]
           .filter(Boolean)
           .join('. '),
     },
@@ -178,7 +202,11 @@ export default function SlotChangeReviewDetailsPage() {
         meta={<StatusChip status={request.status} />}
         actions={
           request.status === 'pending' ? (
-            <Button color="error" variant="outlined" onClick={() => setDecision({ kind: 'rejected' })}>
+            <Button
+              color="error"
+              variant="outlined"
+              onClick={() => setDecision({ kind: 'rejected' })}
+            >
               Reject request
             </Button>
           ) : null
@@ -186,41 +214,33 @@ export default function SlotChangeReviewDetailsPage() {
       />
       <Stack spacing={3}>
         <SectionCard title="Request">
-          <DetailsList
-            columns={2}
-            items={[
-              {
-                label: 'Student',
-                value: request.student ? request.student.fullName + ' (' + request.student.studentId + ')' : '-',
-              },
-              { label: 'Student email', value: request.student?.email },
-              { label: 'Assigned advisor', value: request.advisor?.fullName },
-              { label: 'Advisor email', value: request.advisor?.email },
-              { label: 'Component', value: SLOT_TYPE_LABELS[request.slotType] ?? request.slotType },
-              { label: 'Submitted', value: formatDate(request.createdAt) },
-              { label: 'Current slot', value: slotText(request.currentSlot) },
-              { label: 'Student preference', value: request.preferenceNote || '-' },
-            ]}
-          />
+          <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+            <DetailsList
+              columns={2}
+              items={[
+                {
+                  label: 'Student',
+                  value: request.student
+                    ? request.student.fullName + ' (' + request.student.studentId + ')'
+                    : '-',
+                },
+                { label: 'Student email', value: request.student?.email },
+                { label: 'Assigned advisor', value: request.advisor?.fullName },
+                { label: 'Advisor email', value: request.advisor?.email },
+                {
+                  label: 'Component',
+                  value: SLOT_TYPE_LABELS[request.slotType] ?? request.slotType,
+                },
+                { label: 'Submitted', value: formatDate(request.createdAt) },
+                { label: 'Current slot', value: slotText(request.currentSlot) },
+                { label: 'Student preference', value: request.preferenceNote || '-' },
+              ]}
+            />
+          </Box>
         </SectionCard>
 
-        <SectionCard title="Response">
-          <DetailsList
-            columns={2}
-            items={[
-              { label: 'Response', value: response.note || '-' },
-              { label: 'Responded', value: formatDate(response.decidedAt) },
-              {
-                label: 'Responded by',
-                value: response.decidedBy
-                  ? response.decidedBy.fullName + ' (' + (ROLE_LABELS[response.decidedBy.role] ?? response.decidedBy.role) + ')'
-                  : '-',
-              },
-              { label: 'Replacement slot', value: slotText(response.replacementSlot) },
-            ]}
-          />
-        </SectionCard>
-
+        {/* UI revamp: the comparison (REQ-047) comes right after the request, before the response and history, because
+            it is what the decision rests on. */}
         <SectionCard
           title="Slot comparison"
           description="Compare the current slot with same-component alternatives before deciding the request."
@@ -228,10 +248,14 @@ export default function SlotChangeReviewDetailsPage() {
           <Stack spacing={2.5}>
             <InlineAlert
               severity={availableAlternatives.length ? 'success' : 'warning'}
-              title={availableAlternatives.length ? 'Ready-to-use alternatives found' : 'No ready-to-use alternative'}
+              title={
+                availableAlternatives.length
+                  ? 'Ready-to-use alternatives found'
+                  : 'No ready-to-use alternative'
+              }
             >
               {availableAlternatives.length
-                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? '' : 's'} have seats and no timetable clash.`
+                ? `${availableAlternatives.length} option${availableAlternatives.length === 1 ? ' has' : 's have'} seats and no timetable clash.`
                 : 'Every other slot is full or clashes with the timetable. See the unavailable alternatives below.'}
             </InlineAlert>
 
@@ -250,7 +274,11 @@ export default function SlotChangeReviewDetailsPage() {
                   <StatCard
                     label="Seats left"
                     value={currentSlot.remainingSeats ?? '-'}
-                    hint={currentSlot.hasAvailableSeat ? 'Space remains in this group' : 'This group is full'}
+                    hint={
+                      currentSlot.hasAvailableSeat
+                        ? 'Space remains in this group'
+                        : 'This group is full'
+                    }
                     icon={EventSeatOutlinedIcon}
                     tone={currentSlot.hasAvailableSeat ? 'success' : 'warning'}
                   />
@@ -291,6 +319,28 @@ export default function SlotChangeReviewDetailsPage() {
           </Stack>
         </SectionCard>
 
+        <SectionCard title="Response">
+          <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+            <DetailsList
+              columns={2}
+              items={[
+                { label: 'Response', value: response.note || '-' },
+                { label: 'Responded', value: formatDate(response.decidedAt) },
+                {
+                  label: 'Responded by',
+                  value: response.decidedBy
+                    ? response.decidedBy.fullName +
+                      ' (' +
+                      (ROLE_LABELS[response.decidedBy.role] ?? response.decidedBy.role) +
+                      ')'
+                    : '-',
+                },
+                { label: 'Replacement slot', value: slotText(response.replacementSlot) },
+              ]}
+            />
+          </Box>
+        </SectionCard>
+
         <SectionCard title="Request history">
           <DataTable
             columns={historyColumns}
@@ -302,7 +352,9 @@ export default function SlotChangeReviewDetailsPage() {
       </Stack>
       <FormDialog
         open={Boolean(decision)}
-        title={decision?.kind === 'approved' ? 'Approve this slot change' : 'Reject this slot change'}
+        title={
+          decision?.kind === 'approved' ? 'Approve this slot change' : 'Reject this slot change'
+        }
         submitLabel={decision?.kind === 'approved' ? 'Approve slot change' : 'Reject request'}
         loading={savingDecision}
         error={decisionError}
@@ -322,7 +374,10 @@ export default function SlotChangeReviewDetailsPage() {
           value={responseNote}
           onChange={(event) => setResponseNote(event.target.value)}
           error={Boolean(noteError)}
-          helperText={noteError || `Optional. The student sees this note. ${responseNote.trim().length}/${NOTE_MAX}`}
+          helperText={
+            noteError ||
+            `Optional. The student sees this note. ${responseNote.trim().length}/${NOTE_MAX}`
+          }
         />
       </FormDialog>
     </PageContainer>

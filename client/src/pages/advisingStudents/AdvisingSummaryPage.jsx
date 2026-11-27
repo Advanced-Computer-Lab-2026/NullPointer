@@ -75,8 +75,9 @@ function StudentFinder() {
   );
 }
 
-// Step 2: the summary of one student
-function SummaryView({ id }) {
+// Step 2: the summary of one student. `embedded` (UI revamp: the Advising summary tab of the student hub) leaves out
+// the page frame and the student block, which the hub already shows.
+function SummaryView({ id, embedded = false }) {
   // The result remembers which student it belongs to, so another student's data is never shown by mistake.
   const [data, setData] = useState({ id: null, summary: null, error: '' });
 
@@ -90,7 +91,12 @@ function SummaryView({ id }) {
     load();
   }, [load]);
 
-  if (data.id !== id) return <LoadingState />;
+  if (data.id !== id)
+    return embedded ? (
+      <LoadingState variant="sections" sections={['details']} />
+    ) : (
+      <LoadingState header={{ meta: 1 }} sections={['details', { kind: 'text', rows: 2 }]} />
+    );
   if (data.error) return <ErrorState message={data.error} onRetry={load} />;
 
   const { summary } = data;
@@ -98,31 +104,42 @@ function SummaryView({ id }) {
   const reasons = summary.advisingReason ?? [];
   const project = summary.bachelorProject;
 
+  const Frame = embedded ? Stack : PageContainer;
   return (
-    <PageContainer>
-      <PageHeader
-        title={student?.fullName ?? 'Advising summary'}
-        description="Advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility."
-        meta={<StatusChip status={summary.scheduleStatus} />}
-      />
-
-      <SectionCard title="Student">
-        <DetailsList
-          items={[
-            { label: 'Student ID', value: student?.studentId },
-            { label: 'GUC email', value: student?.email },
-            { label: 'Major', value: student?.major ?? '—' },
-            { label: 'Current semester', value: student?.currentSemester },
-          ]}
+    <Frame spacing={embedded ? 3 : undefined}>
+      {!embedded && (
+        <PageHeader
+          title={student?.fullName ?? 'Advising summary'}
+          description="Advising reasons, credit-hour allowance, schedule status and bachelor-project eligibility."
+          meta={<StatusChip status={summary.scheduleStatus} />}
         />
-      </SectionCard>
+      )}
 
-      <SectionCard title="Advising summary" description="Calculated by the system from the student's records.">
+      {!embedded && (
+        <SectionCard title="Student">
+          <DetailsList
+            items={[
+              { label: 'Student ID', value: student?.studentId },
+              { label: 'GUC email', value: student?.email },
+              { label: 'Major', value: student?.major ?? '—' },
+              { label: 'Current semester', value: student?.currentSemester },
+            ]}
+          />
+        </SectionCard>
+      )}
+
+      <SectionCard
+        title="Advising summary"
+        description="Calculated by the system from the student's records."
+      >
         <Stack spacing={2}>
           <DetailsList
             items={[
               { label: 'Advising reasons', value: reasons.length ? reasons.join(', ') : 'None' },
-              { label: 'Credit-hour allowance', value: describeAllowance(summary.creditHourAllowance) },
+              {
+                label: 'Credit-hour allowance',
+                value: describeAllowance(summary.creditHourAllowance),
+              },
               { label: 'Schedule status', value: summary.scheduleStatus },
               {
                 label: 'Bachelor-project eligibility',
@@ -131,7 +148,10 @@ function SummaryView({ id }) {
             ]}
           />
           {project && !project.eligible && (
-            <InlineAlert severity="info" title="Why this student is not eligible for the bachelor project">
+            <InlineAlert
+              severity="info"
+              title="Why this student is not eligible for the bachelor project"
+            >
               <Stack spacing={0.5}>
                 {project.reasons.map((reason) => (
                   <Typography key={reason} variant="body2">
@@ -142,9 +162,14 @@ function SummaryView({ id }) {
             </InlineAlert>
           )}
           {project?.eligible && (
-            <InlineAlert severity="success" title="Why this student is eligible for the bachelor project">
+            <InlineAlert
+              severity="success"
+              title="Why this student is eligible for the bachelor project"
+            >
               <Stack spacing={0.5}>
-                <Typography variant="body2">All English courses, including RPW, are passed.</Typography>
+                <Typography variant="body2">
+                  All English courses, including RPW, are passed.
+                </Typography>
                 <Typography variant="body2">
                   {project.failedCourses?.length
                     ? `All other courses of semesters 1 to 6 are completed. ${project.failedCourses.length} failed (${project.failedCourses.join(', ')}); up to two failed courses are allowed.`
@@ -155,12 +180,14 @@ function SummaryView({ id }) {
           )}
         </Stack>
       </SectionCard>
-    </PageContainer>
+    </Frame>
   );
 }
 
 // REQ-059: advisors, coordinators and administrators open an advising student's summary.
-export default function AdvisingSummaryPage() {
+// `embeddedId` (UI revamp): the Advising summary tab of the student hub shows one student's summary without the frame.
+export default function AdvisingSummaryPage({ embeddedId }) {
   const { id } = useParams();
+  if (embeddedId) return <SummaryView id={embeddedId} embedded />;
   return id ? <SummaryView id={id} /> : <StudentFinder />;
 }

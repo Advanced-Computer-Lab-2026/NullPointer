@@ -19,7 +19,7 @@ vi.mock('../src/api/http', () => ({
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
 }));
 
-const LABEL = 'Pending request type (blocking step)';
+const LABEL = 'Pending request type'; // the blocking step (REQ-052); shortened label in the UI revamp
 const STEPS = [
   'Advisor to create the draft',
   'Advisor to complete the draft',
@@ -127,8 +127,9 @@ describe('Advising students page: pending request type (blocking step) filter', 
     await eventually(() => expect(lastFilterArg()).toEqual({ blockingStep: 'none' }));
     await waitFor(() => expect(screen.queryByText('Ziad Emad')).toBeNull());
     const row = screen.getByText('Omar Adel').closest('tr');
-    // Column 9 (index 8) is "Blocking step"; a missing value is shown as an em dash.
-    expect(within(row).getAllByRole('cell')[8].textContent).toBe('—');
+    // Column 5 (index 4) is "Workflow status" with the blocking step under it; no blocking step means no second line.
+    const workflowCell = within(row).getAllByRole('cell')[4];
+    expect(workflowCell.querySelectorAll('p')).toHaveLength(0);
   });
 
   it('shows the blocking step of each row in the table', async () => {
@@ -141,6 +142,7 @@ describe('Advising students page: pending request type (blocking step) filter', 
     await renderPage();
     await screen.findByText('Omar Adel');
 
+    fireEvent.click(screen.getByRole('button', { name: /^More filters/ })); // Major is in the Filters panel (UI revamp)
     await choose('Major', 'CS');
     await eventually(() => expect(lastFilterArg()).toEqual({ major: 'CS' }));
     await choose(LABEL, 'Approval pending');

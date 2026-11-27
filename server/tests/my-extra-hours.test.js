@@ -57,7 +57,11 @@ beforeEach(() => {
 const RECORD_IDS = { paid: id(0x801), deferred: id(0x802), refunded: id(0x803) };
 const populatedRequest = {
   _id: REQUEST_ID,
-  courses: [{ courseCode: 'CSEN 601' }, { courseCode: 'DMET 502' }],
+  // CSEN 601's course is loaded with its catalogue name; DMET 502's is not (its name falls back to null)
+  courses: [
+    { courseCode: 'CSEN 601', course: { name: 'Operating Systems' } },
+    { courseCode: 'DMET 502' },
+  ],
   term: { _id: TERM._id, academicYear: '2026/2027', season: 'Winter' },
 };
 const historyRecords = () => [
@@ -182,6 +186,10 @@ describe('GET /api/my-extra-hours/history (REQ-097)', () => {
       request: {
         _id: REQUEST_ID.toString(),
         courseCodes: ['CSEN 601', 'DMET 502'],
+        courses: [
+          { courseCode: 'CSEN 601', courseName: 'Operating Systems' },
+          { courseCode: 'DMET 502', courseName: null },
+        ],
         term: { academicYear: '2026/2027', season: 'Winter' },
       },
     });
@@ -194,13 +202,16 @@ describe('GET /api/my-extra-hours/history (REQ-097)', () => {
     });
   });
 
-  it("loads the request's term and course codes with the records", async () => {
+  it("loads the request's term, course codes and course names with the records", async () => {
     await request(app).get(HISTORY).set('Authorization', loginAs(ROLES.ADVISING_STUDENT));
     const query = FinancialRecord.find.mock.results[0].value;
     expect(query.populate).toHaveBeenCalledWith({
       path: 'request',
-      select: 'term courses.courseCode',
-      populate: { path: 'term', select: 'academicYear season' },
+      select: 'term courses.courseCode courses.course',
+      populate: [
+        { path: 'term', select: 'academicYear season' },
+        { path: 'courses.course', select: 'name' },
+      ],
     });
   });
 

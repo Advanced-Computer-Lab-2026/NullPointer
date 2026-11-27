@@ -16,5 +16,6 @@ export const navItems = [
     roles,
     group: 'Students',
     icon: AssignmentIndOutlinedIcon,
+    hidden: true, // opened from the Advising summary tab of the student hub
   },
-];
+];

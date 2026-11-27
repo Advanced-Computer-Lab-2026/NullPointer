@@ -14,6 +14,7 @@ import {
   SectionCard,
   useNotify,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import CourseFormDialog from './CourseFormDialog';
 import CourseDetailsDialog from './CourseDetailsDialog';
@@ -159,6 +160,7 @@ export default function CoursesPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
+        count={recordCount({ loading, meta, rows: courses, noun: 'course' })}
         title="Course catalogue"
         description="Add, edit or delete a course, or import many from a CSV file."
         actions={
@@ -182,18 +184,31 @@ export default function CoursesPage() {
       />
 
       <SectionCard flush>
-        <DataTable
-          columns={columns}
-          rows={loading ? [] : courses}
-          getRowId={(course) => course._id}
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          meta={meta}
-          onPageChange={changePage}
-          emptyTitle="No courses yet"
-          emptyDescription="Add a course or import a CSV file to start the catalogue."
-        />
+        {/* The header row of the table (Code, Name, ... Actions) in the brand colour, so it stands out from the rows. */}
+        <Box
+          sx={{
+            '& .MuiTableHead-root .MuiTableCell-root': {
+              bgcolor: 'primary.main',
+              color: 'primary.contrastText',
+            },
+            '& .MuiTableHead-root .MuiTableCell-root:first-of-type': { borderTopLeftRadius: 8 },
+            '& .MuiTableHead-root .MuiTableCell-root:last-of-type': { borderTopRightRadius: 8 },
+          }}
+        >
+          <DataTable
+            fill
+            columns={columns}
+            rows={loading ? [] : courses}
+            getRowId={(course) => course._id}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            meta={meta}
+            onPageChange={changePage}
+            emptyTitle="No courses yet"
+            emptyDescription="Add a course or import a CSV file to start the catalogue."
+          />
+        </Box>
       </SectionCard>
 
       {detailsId && (

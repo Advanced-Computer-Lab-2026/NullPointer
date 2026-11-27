@@ -126,7 +126,9 @@ export default function CreateScheduleTemplatePage() {
         description="Build the standard weekly schedule of one normal-student group. Publish it when every course is covered."
       />
 
-      {termsLoading && <LoadingState variant="page" />}
+      {termsLoading && (
+        <LoadingState variant="sections" sections={[{ kind: 'form', fields: 4, columns: 4 }]} />
+      )}
 
       {!termsLoading && termsResult.error && (
         <ErrorState

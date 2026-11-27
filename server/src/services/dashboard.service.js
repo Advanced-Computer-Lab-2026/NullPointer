@@ -239,11 +239,19 @@ export async function getPendingWorkSummary() {
  * GET /api/dashboard/pending-work/students: the students behind the dashboard, filtered and paged.
  * `requestType` keeps students with at least one listed request (awaiting or completed) of that type.
  * `advisor` is an advisor's User id or 'none' (advising students without an advisor).
+ * `blocked` / `awaiting` (booleans) and `q` (student ID or name, case-insensitive substring) are optional shortcuts.
  * @returns {Promise<{ items: object[], meta: object }>}
  */
 export async function listPendingWorkStudents(query = {}, { page, limit }) {
   const { rows } = await loadPendingWork();
+  const q = query.q?.trim().toLowerCase();
   const filtered = rows.filter((row) => {
+    // blocked=true / awaiting=true: the "Blocked" and "Requests awaiting action" tiles; q: student ID or name (plain text)
+    if (query.blocked === true && !isBlocked(row)) return false;
+    if (query.blocked === false && isBlocked(row)) return false;
+    if (query.awaiting === true && !(row.awaitingAction > 0)) return false;
+    if (query.awaiting === false && row.awaitingAction > 0) return false;
+    if (q && !`${row.studentId ?? ''} ${row.fullName ?? ''}`.toLowerCase().includes(q)) return false;
     if (query.studentType && row.studentType !== query.studentType) return false;
     if (query.workflowStatus && row.workflowStatus !== query.workflowStatus) return false;
     if (query.blockingStep === BLOCKING_STEP_NONE) {

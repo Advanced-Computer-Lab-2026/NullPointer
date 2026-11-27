@@ -78,18 +78,22 @@ describe('PendingWorkPage', () => {
     expect(await screen.findByText('42')).toBeTruthy();
     expect(screen.getByText('Requests awaiting action')).toBeTruthy();
     expect(screen.getByText('11')).toBeTruthy();
+    // one breakdown at a time: request type by default, then student type and advisor through the switch
+    expect(screen.getAllByText('Swap requests').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Student type' }));
     expect(screen.getByRole('heading', { name: 'Advising students' })).toBeTruthy();
     expect(screen.getByText('12 students, 4 blocked, 6 awaiting action')).toBeTruthy();
     expect(screen.getByText('× 4')).toBeTruthy();
-    expect(screen.getAllByText('Swap requests').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Advisor' }));
     expect(screen.getAllByText('Unassigned').length).toBeGreaterThan(0);
   });
 
   it('loads the students table and opens a student', async () => {
     renderAt();
     expect(await screen.findByText('64-10001')).toBeTruthy();
-    expect(screen.getByText('Extra-hours request')).toBeTruthy();
-    expect(screen.queryByText('Swap request')).toBeNull();
+    fireEvent.mouseOver(screen.getByText('1 awaiting'));
+    expect(await screen.findByText('Extra-hours request: Pending')).toBeTruthy();
+    expect(screen.queryByText(/^Swap request:/)).toBeNull();
     expect(screen.getByText('Approval pending')).toBeTruthy();
     fireEvent.click(screen.getByText('Ahmed Hassan'));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/students/s1'));
@@ -100,6 +104,7 @@ describe('PendingWorkPage', () => {
     await screen.findByText('64-10001');
     fireEvent.click(screen.getByText('Extra-hours requests'));
     await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ requestType: 'extra_hours' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Advisor' }));
     const unassignedRow = screen.getAllByText('Unassigned').find((el) => el.closest('tr'));
     fireEvent.click(unassignedRow);
     await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ requestType: 'extra_hours', advisor: 'none' })));
@@ -110,7 +115,7 @@ describe('PendingWorkPage', () => {
     getPendingWorkSummary.mockRejectedValueOnce({ response: { data: { message: 'Could not load the summary' } } });
     listPendingWorkStudents.mockRejectedValueOnce({ response: { data: { message: 'Could not load the students' } } });
     renderAt();
-    expect((await screen.findAllByText('Could not load the summary')).length).toBe(4);
+    expect((await screen.findAllByText('Could not load the summary')).length).toBe(2);
     expect(await screen.findByText('Could not load the students')).toBeTruthy();
     const retries = screen.getAllByRole('button', { name: 'Try again' });
     retries.forEach((button) => fireEvent.click(button));
@@ -123,6 +128,100 @@ describe('PendingWorkPage', () => {
     renderAt('/pending-work?advisor=a1');
     expect(await screen.findByText('No students match these filters')).toBeTruthy();
     expect(lastParams()).toEqual(expect.objectContaining({ advisor: 'a1' }));
+  });
+
+  it('uses the tiles as filter shortcuts on the same page', async () => {
+    renderAt('/pending-work?advisor=a1&group=advisor');
+    await screen.findByText('64-10001');
+    const tile = (label) => screen.getAllByRole('link').find((a) => a.textContent.startsWith(label));
+    fireEvent.click(tile('Blocked'));
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ blocked: 'true', advisor: undefined })));
+    expect(screen.getByTestId('location').textContent).toBe('/pending-work?group=advisor&blocked=true');
+    fireEvent.click(tile('Requests awaiting action'));
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ awaiting: 'true', blocked: undefined })));
+    fireEvent.click(tile('Completed swaps'));
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ workflowStatus: 'Swap Completed', awaiting: undefined })));
+    fireEvent.click(tile('Students'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/pending-work?group=advisor'));
+    expect(lastParams()).toEqual(expect.objectContaining({ workflowStatus: undefined, blocked: undefined, awaiting: undefined }));
+  });
+
+  it('shows the blocked and awaiting shortcuts as clearable filters', async () => {
+    renderAt('/pending-work?blocked=true&awaiting=true');
+    await screen.findByText('64-10001');
+    expect(lastParams()).toEqual(expect.objectContaining({ blocked: 'true', awaiting: 'true' }));
+    expect(screen.getByText('Only blocked')).toBeTruthy();
+    expect(screen.getByText('Only awaiting action')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ blocked: undefined, awaiting: undefined })));
+  });
+
+  it('switches the breakdown and keeps the choice in the URL', async () => {
+    renderAt();
+    await screen.findByText('64-10001');
+    expect(screen.getByRole('button', { name: 'Request type' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('heading', { name: 'Advising students' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Student type' }));
+    expect(screen.getByTestId('location').textContent).toContain('group=studentType');
+    expect(screen.getByRole('heading', { name: 'Advising students' })).toBeTruthy();
+    expect(screen.queryByText('Extra-hours requests')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Advisor' }));
+    expect(screen.getByTestId('location').textContent).toContain('group=advisor');
+    expect(screen.getAllByText('hana@guc.edu.eg')).toHaveLength(2); // the student's advisor and the advisor row
+  });
+
+  it('opens on the breakdown from the URL', async () => {
+    renderAt('/pending-work?group=studentType');
+    expect(await screen.findByRole('heading', { name: 'Normal students' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Student type' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('filters by a status chip of a student type, and shows students without a status as text', async () => {
+    getPendingWorkSummary.mockResolvedValue({
+      ...summary,
+      byStudentType: [
+        { ...summary.byStudentType[0], statuses: [{ status: 'Pending Approval', count: 4 }, { status: null, count: 2 }] },
+        { ...summary.byStudentType[1], statuses: [{ status: null, count: 0 }] },
+      ],
+    });
+    renderAt('/pending-work?group=studentType');
+    await screen.findByText('64-10001');
+    expect(await screen.findByText('No status yet × 2')).toBeTruthy();
+    expect(screen.queryByText('No status yet × 0')).toBeNull();
+    expect(screen.getByText('No students of this type yet.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show advising students in Pending Approval' }));
+    await waitFor(() =>
+      expect(lastParams()).toEqual(
+        expect.objectContaining({ workflowStatus: 'Pending Approval', studentType: 'advising_student' }),
+      ),
+    );
+    expect(screen.getByTestId('location').textContent).toContain('group=studentType');
+  });
+
+  it('searches by student ID or name (trimmed, at most 100 characters)', async () => {
+    renderAt();
+    await screen.findByText('64-10001');
+    expect(lastParams().q).toBeUndefined();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by student ID or name' }), { target: { value: ' Ahmed ' } });
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ q: 'Ahmed', page: 1 })));
+    expect(screen.getByTestId('location').textContent).toContain('q=');
+  });
+
+  it('cuts a long search from the URL to 100 characters', async () => {
+    renderAt(`/pending-work?q=${'a'.repeat(150)}`);
+    await screen.findByText('64-10001');
+    expect(lastParams().q).toBe('a'.repeat(100));
+  });
+
+  it('shows the record count and the merged student and advisor cells', async () => {
+    renderAt();
+    expect(await screen.findByText('1 student')).toBeTruthy();
+    const row = screen.getByText('64-10001').closest('tr');
+    expect(within(row).getByText('Ahmed Hassan')).toBeTruthy();
+    expect(within(row).getByText('Hana Adel')).toBeTruthy();
+    expect(within(row).getByText('Pending Approval')).toBeTruthy();
+    expect(within(row).getByText('1 awaiting')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Awaiting requests' })).toBeTruthy();
   });
 });
 

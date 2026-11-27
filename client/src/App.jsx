@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
 import ProtectedRoute from './routes/ProtectedRoute';
 import LoginPage from './pages/auth/LoginPage';
@@ -12,8 +12,6 @@ import StudentSchedulePage from './pages/schedule/StudentSchedulePage';
 import CreateDraftPage from './pages/advisingSchedules/CreateDraftPage';
 import DraftEditorPage from './pages/advisingSchedules/DraftEditorPage';
 
-import ProfilePage from './pages/profile/ProfilePage';
-import NotificationsPage from './pages/notifications/NotificationsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OfferingsPage from './pages/OfferingsPage';
 import ViewOfferingsPage from './pages/ViewOfferingsPage';
@@ -26,7 +24,6 @@ import EditScheduleTemplatePage from './pages/scheduleTemplates/EditScheduleTemp
 import UserAccountsPage from './pages/users/UserAccountsPage';
 import StudentsPage from './pages/students/StudentsPage';
 import StudentDetailsPage from './pages/students/StudentDetailsPage';
-import SwapDestinationsPage from './pages/swapDestinations/SwapDestinationsPage';
 import { ROLES } from './utils/constants';
 import AdvisingStudentDetailsPage from './pages/advisingStudents/AdvisingStudentDetailsPage';
 import AcademicHistoryPage from './pages/academicHistory/AcademicHistoryPage';
@@ -35,6 +32,12 @@ import WalletPage from './pages/wallet/WalletPage';
 import { areaRoutes } from './areas';
 
 // Combine authenticated feature pages while retaining their separate role guards.
+// Redirects to another path and keeps the query string (?term=...), so old links open the same view.
+function RedirectKeepingSearch({ to }) {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -48,9 +51,14 @@ export default function App() {
             <Route path="/offerings/view" element={<ViewOfferingsPage />} />
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            {/* UI revamp: the term views have their own addresses, so breadcrumbs lead back */}
+            <Route path="/terms/new" element={<TermsPage />} />
+            <Route path="/terms/:id" element={<TermsPage />} />
+            <Route path="/terms/:id/edit" element={<TermsPage />} />
           </Route>
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
+          {/* UI revamp: the profile is on Home, notifications open from the bell. The old addresses still work. */}
+          <Route path="/profile" element={<Navigate to="/" replace />} />
+          <Route path="/notifications" element={<Navigate to="/?notifications=open" replace />} />
           <Route element={<ProtectedRoute roles={[ROLES.ADVISOR]} />}>
             <Route path="/advising-students" element={<AdvisingStudentsPage />} />
             <Route path="/advising-students/:id" element={<AdvisingStudentDetailsPage />} />
@@ -99,7 +107,8 @@ export default function App() {
             <Route path="/schedule-templates/:id/edit" element={<EditScheduleTemplatePage />} />
           </Route>
           <Route element={<ProtectedRoute roles={[ROLES.NORMAL_STUDENT]} />}>
-            <Route path="/swap-destinations" element={<SwapDestinationsPage />} />
+            {/* UI revamp: destinations (REQ-034) and the swap request (REQ-035) are one page, Swap groups. */}
+            <Route path="/swap-destinations" element={<RedirectKeepingSearch to="/swap-requests/new" />} />
           </Route>
           <Route
             element={
@@ -122,4 +131,4 @@ export default function App() {
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
-}
+}

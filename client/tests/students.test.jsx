@@ -136,6 +136,8 @@ async function renderPage() {
     </MemoryRouter>,
   );
   await screen.findByText('Ziad Emad');
+  // UI revamp: only Student type and Workflow status are always visible; open the panel with the other filters.
+  fireEvent.click(screen.getByRole('button', { name: /^More filters/ }));
 }
 
 // Moves to page 2 first, so a filter change proves it goes back to page 1.
@@ -174,28 +176,23 @@ describe('getStudents API wrapper', () => {
 });
 
 describe('Students page (REQ-006 list)', () => {
-  it('shows the heading, the 12 column headers and the total', async () => {
+  // UI revamp: related fields share a column (name over email, major and semester over the student type, workflow
+  // status over its blocking step), so all 12 fields fit in 8 columns.
+  it('shows the heading, the 8 column headers and the total', async () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Students' })).toBeTruthy();
-    for (const header of [
+    const headers = [
+      'Student',
       'Student ID',
-      'Full name',
-      'GUC email',
-      'Type',
-      'Major',
-      'Semester',
+      'Program',
       'Academic standing',
       'Advisor',
       'Workflow status',
-      'Blocking step',
       'Account',
       'Last updated',
-    ])
-      expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader')).toHaveLength(12);
-    // REQ-008 change: Academic standing comes right after Semester.
-    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
-    expect(headers.indexOf('Academic standing')).toBe(headers.indexOf('Semester') + 1);
+    ];
+    for (const header of headers) expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(headers);
     expect(screen.getByText('33 students')).toBeTruthy();
   });
 
@@ -211,14 +208,14 @@ describe('Students page (REQ-006 list)', () => {
       '64-10010',
       'ziad.emad@student.guc.edu.eg',
       'Advising student',
-      'DMET',
-      '6',
+      'DMET · sem 6',
       'Probation',
       'Mona Sherif',
       'Not Started',
       'Approval pending',
       'Active',
-      '2026-10-08 09:05',
+      '8 Oct 2026',
+      '09:05',
     ])
       expect(within(row).getByText(text)).toBeTruthy();
   });
@@ -227,11 +224,13 @@ describe('Students page (REQ-006 list)', () => {
     await renderPage();
     const row = screen.getByText('Sara Ali').closest('tr');
     expect(within(row).getByText('Student')).toBeTruthy();
-    expect(within(row).getByText('Good Academic Standing')).toBeTruthy();
-    expect(within(row).getAllByText('—')).toHaveLength(3);
+    expect(within(row).getByText('Good standing')).toBeTruthy(); // short label of Good Academic Standing
+    expect(within(row).getByText(/^— · sem /)).toBeTruthy(); // no major
+    expect(within(row).getByText('—')).toBeTruthy(); // no advisor; no blocking step means no second line
     expect(within(row).getByText('Inactive')).toBeTruthy();
     expect(within(row).getByText('Schedule Assigned')).toBeTruthy();
-    expect(within(row).getByText('2026-01-15 17:40')).toBeTruthy();
+    expect(within(row).getByText('15 Jan 2026')).toBeTruthy();
+    expect(within(row).getByText('17:40')).toBeTruthy();
   });
 
   it('shows "No students yet" for an empty list without filters', async () => {
@@ -284,12 +283,14 @@ describe('Students page search and filters (REQ-007 / REQ-008)', () => {
     await expectLastParams({ page: 1, limit: 20, q: 'ahmed' });
   });
 
-  it('the Blocking step select comes right after Workflow status', async () => {
+  it('shows Student type and Workflow status first, and the Blocking step in the Filters panel after Academic standing', async () => {
     await renderPage();
-    const workflow = screen.getByRole('combobox', { name: 'Workflow status' });
-    const blocking = screen.getByRole('combobox', { name: 'Blocking step' });
     const boxes = screen.getAllByRole('combobox');
-    expect(boxes.indexOf(blocking)).toBe(boxes.indexOf(workflow) + 1);
+    expect(boxes.indexOf(screen.getByRole('combobox', { name: 'Student type' }))).toBe(0);
+    expect(boxes.indexOf(screen.getByRole('combobox', { name: 'Workflow status' }))).toBe(1);
+    const standing = screen.getByRole('combobox', { name: 'Academic standing' });
+    const blocking = screen.getByRole('combobox', { name: 'Blocking step' });
+    expect(boxes.indexOf(blocking)).toBe(boxes.indexOf(standing) + 1);
   });
 
   it('the Blocking step select lists All, None and the 10 steps in order', async () => {
@@ -405,7 +406,7 @@ describe('Students navigation and route guard', () => {
       expect(screen.getAllByRole('link', { name: 'Students' }).length).toBeGreaterThan(0);
     } else {
       expect(
-        await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Test$/ }),
+        await screen.findByRole('heading', { level: 1, name: 'Test User' }), // Home: the user's full name (UI revamp)
       ).toBeTruthy();
       expect(screen.queryByRole('heading', { level: 1, name: 'Students' })).toBeNull();
       expect(screen.queryAllByRole('link', { name: 'Students' })).toHaveLength(0);
@@ -661,7 +662,7 @@ describe('Student details route guard (REQ-009)', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeTruthy();
     } else {
       expect(
-        await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Test$/ }),
+        await screen.findByRole('heading', { level: 1, name: 'Test User' }), // Home: the user's full name (UI revamp)
       ).toBeTruthy();
       expect(screen.queryByRole('heading', { level: 1, name: 'Ziad Emad' })).toBeNull();
       expect(http.get).not.toHaveBeenCalledWith('/students/s1');

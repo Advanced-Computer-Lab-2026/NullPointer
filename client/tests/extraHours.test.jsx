@@ -42,7 +42,7 @@ const row = (overrides = {}) => ({
   student: { studentId: '64-10001', fullName: 'Ahmed Hassan', major: 'CS' },
   advisor: { id: 'a1', fullName: 'Hana Adel' },
   term: { id: 't1', label: 'Winter 2026/2027' },
-  courses: [{ courseId: 'c1', courseCode: 'CSEN 601', hours: 3, isRepeat: false, rate: 800, subtotal: 2400 }],
+  courses: [{ courseId: 'c1', courseCode: 'CSEN 601', courseName: 'Computer Graphics', hours: 3, isRepeat: false, rate: 800, subtotal: 2400 }],
   totalHours: 3,
   totalCost: 2400,
   eligibility: {
@@ -93,6 +93,8 @@ describe('extra-hours list (REQ-084/085/086)', () => {
     expect(screen.getByText('EGP 2,400.00')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
     expect(screen.getByText('Not started')).toBeTruthy();
+    // the list keeps the codes only; the request page names each course
+    expect(screen.queryByText('Computer Graphics')).toBeNull();
   });
 
   it('sends the page, search and filters from the URL to the server', async () => {
@@ -132,6 +134,7 @@ describe('extra-hours request details (REQ-087/095/096)', () => {
 
     expect(await screen.findByText('Request progress and history')).toBeTruthy();
     expect(screen.getByText('Hana Adel (Advisor)')).toBeTruthy();
+    expect(screen.getByText('Computer Graphics')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     const dialog = await screen.findByRole('dialog');

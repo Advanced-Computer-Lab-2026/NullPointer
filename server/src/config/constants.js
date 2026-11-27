@@ -222,6 +222,15 @@ export const FINANCIAL_RECORD_STATUS = Object.freeze({
 });
 export const FINANCIAL_RECORD_STATUS_VALUES = Object.values(FINANCIAL_RECORD_STATUS);
 
+// REQ-102: an advising student's request to cancel a paid or deferred extra-hours request (refund or cancelled charge).
+export const CANCELLATION_REQUEST_STATUS = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  WITHDRAWN: 'withdrawn',
+});
+export const CANCELLATION_REQUEST_STATUS_VALUES = Object.values(CANCELLATION_REQUEST_STATUS);
+
 // REQ-103 to 114: graduation plans and exit exams.
 export const GRADUATION_PLAN_STATUS = Object.freeze({ DRAFT: 'draft', SUBMITTED: 'submitted', ACCEPTED: 'accepted' });
 export const GRADUATION_PLAN_STATUS_VALUES = Object.values(GRADUATION_PLAN_STATUS);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthContext } from '../src/context/AuthContext';
 import { NotifyProvider } from '../src/ui';
@@ -12,6 +12,10 @@ import {
 import { getAcademicHistory } from '../src/api/academicHistory';
 import { requestExitExam } from '../src/api/graduationPlans';
 import { serverError } from './helpers/graduationPlanPage';
+
+// Opening the dialog waits for the page, the dialog transition and the history request one after another; on a slow
+// CI runner that can pass Testing Library's 1 s default for findBy*, so the test failed at random there.
+configure({ asyncUtilTimeout: 5000 });
 
 // REQ-108: "Request exit exam" is on the Advising Student details page, next to "Go to graduation plan", for advisors.
 // Its dialog offers only the student's remaining FAILED courses and needs a reason. The server decides every other case

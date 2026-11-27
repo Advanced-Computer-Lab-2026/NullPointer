@@ -392,7 +392,7 @@ export default function OfferingDetails({
         }
         meta={<StatusChip status={offering.isPublished ? 'published' : 'unpublished'} />}
         actions={
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             {onUpdateOffering && (
               <Button variant="outlined" onClick={() => setEditing({ kind: 'offering' })}>
                 Edit offering
@@ -423,7 +423,7 @@ export default function OfferingDetails({
       />
 
       <SectionCard
-        title="1. Offering"
+        title="Offering"
         description="Who teaches it, who may take it, and the catalogue course."
       >
         <Stack spacing={2}>
@@ -432,49 +432,53 @@ export default function OfferingDetails({
               This offering is unpublished and cannot be scheduled in this term.
             </InlineAlert>
           )}
-          <DetailsList
-            items={[
-              {
-                label: 'Academic year and term',
-                value: term ? `${term.academicYear} — ${term.season}` : 'Not available',
-              },
-              { label: 'Assigned instructors', value: instructors.join(', ') || 'None assigned' },
-              {
-                label: 'Eligible major / semester groups',
-                value: groupsText(eligibleGroups) || 'None',
-              },
-              { label: 'Course type', value: course?.type },
-              { label: 'Credit hours', value: course?.creditHours },
-              {
-                label: 'Lecture / tutorial / lab hours',
-                value: course
-                  ? `${course.lectureHours} / ${course.tutorialHours} / ${course.labHours}`
-                  : 'Not available',
-              },
-              { label: 'Catalogue majors', value: course?.majors?.join(', ') },
-              { label: 'Recommended semesters', value: groupsText(course?.recommendedSemesters) },
-              { label: 'Offering seasons', value: course?.offeringSeasons?.join(', ') },
-              { label: 'Prerequisites', value: course?.prerequisites?.join(', ') || 'None' },
-            ]}
-          />
+          <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+            <DetailsList
+              items={[
+                {
+                  label: 'Academic year and term',
+                  value: term ? `${term.academicYear} — ${term.season}` : 'Not available',
+                },
+                { label: 'Assigned instructors', value: instructors.join(', ') || 'None assigned' },
+                {
+                  label: 'Eligible major / semester groups',
+                  value: groupsText(eligibleGroups) || 'None',
+                },
+                { label: 'Course type', value: course?.type },
+                { label: 'Credit hours', value: course?.creditHours },
+                {
+                  label: 'Lecture / tutorial / lab hours',
+                  value: course
+                    ? `${course.lectureHours} / ${course.tutorialHours} / ${course.labHours}`
+                    : 'Not available',
+                },
+                { label: 'Catalogue majors', value: course?.majors?.join(', ') },
+                { label: 'Recommended semesters', value: groupsText(course?.recommendedSemesters) },
+                { label: 'Offering seasons', value: course?.offeringSeasons?.join(', ') },
+                { label: 'Prerequisites', value: course?.prerequisites?.join(', ') || 'None' },
+              ]}
+            />
+          </Box>
         </Stack>
       </SectionCard>
 
-      <SectionCard title="2. Term dates" description="The academic term this offering belongs to.">
-        <DetailsList
-          items={[
-            { label: 'Term start', value: formatDate(term?.termStart) },
-            { label: 'Term end', value: formatDate(term?.termEnd) },
-            { label: 'Teaching start', value: formatDate(term?.teachingStart) },
-            { label: 'Teaching end', value: formatDate(term?.teachingEnd) },
-            { label: 'Advising deadline', value: formatDate(term?.advisingDeadline) },
-            { label: 'Swap deadline', value: formatDate(term?.swapDeadline) },
-          ]}
-        />
+      <SectionCard title="Term dates" description="The academic term this offering belongs to.">
+        <Box sx={{ '& dt': { fontWeight: 700, fontSize: '0.875rem', color: 'text.primary' } }}>
+          <DetailsList
+            items={[
+              { label: 'Term start', value: formatDate(term?.termStart) },
+              { label: 'Term end', value: formatDate(term?.termEnd) },
+              { label: 'Teaching start', value: formatDate(term?.teachingStart) },
+              { label: 'Teaching end', value: formatDate(term?.teachingEnd) },
+              { label: 'Advising deadline', value: formatDate(term?.advisingDeadline) },
+              { label: 'Swap deadline', value: formatDate(term?.swapDeadline) },
+            ]}
+          />
+        </Box>
       </SectionCard>
 
       <SectionCard
-        title="3. Lecture, tutorial and lab groups"
+        title="Lecture, tutorial and lab groups"
         description="Remaining capacity is calculated by the system."
         actions={
           onAddSlot && (

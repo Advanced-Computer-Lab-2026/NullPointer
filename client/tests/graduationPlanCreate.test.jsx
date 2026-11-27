@@ -478,9 +478,8 @@ describe('the approved exit exam', () => {
         true,
       ),
     );
-    // The saved draft shows the exit exam: "1 + 1 exit exam" courses and the covered course.
-    expect(await screen.findByText('1 + 1 exit exam')).toBeTruthy();
-    expect(screen.getByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
+    // The saved draft shows the covered course.
+    expect(await screen.findByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
   });
 
   it('saves nothing about the exit exam when the course is left "Not assigned"', async () => {
@@ -508,7 +507,6 @@ describe('the approved exit exam', () => {
     );
     expect(await screen.findByText('Draft plan')).toBeTruthy();
     expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
-    expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
   });
 
   it('warns that an exit exam for a course that is not a failed remaining course replaces nothing', async () => {

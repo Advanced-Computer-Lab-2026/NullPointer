@@ -14,7 +14,10 @@ export const navItems = [
     label: 'Graduation plans',
     path: '/graduation-reviews',
     roles: STAFF,
-    group: 'Students',
+    group: 'Requests',
     icon: SchoolOutlinedIcon,
+    tabGroup: 'requests',
+    tabLabel: 'Graduation plans',
+    tabOrder: 4,
   },
-];
+];

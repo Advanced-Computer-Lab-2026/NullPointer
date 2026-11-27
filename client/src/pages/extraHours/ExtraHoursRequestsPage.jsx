@@ -15,6 +15,7 @@ import {
   SectionCard,
   StatusChip,
   useUrlListState,
+  recordCount,
 } from '../../ui';
 import { formatEgp } from './formatEgp';
 import useRemoteData from './useRemoteData';
@@ -34,7 +35,8 @@ const STUDENT_ID_SEARCH = /^[\d-]{1,10}$/;
 const VIEWS = {
   [ROLES.COORDINATOR]: {
     title: 'Extra-hours requests',
-    description: 'All extra credit hour requests made by advisors, with their decision and settlement status.',
+    description:
+      'All extra credit hour requests made by advisors, with their decision and settlement status.',
     basePath: '/extra-hours-requests',
     search: true,
     advisorFilter: true,
@@ -42,7 +44,8 @@ const VIEWS = {
   },
   [ROLES.ADVISOR]: {
     title: 'Extra-hours requests',
-    description: 'Extra credit hour requests for your advising students, with the Coordinator decision and settlement status.',
+    description:
+      'Extra credit hour requests for your advising students, with the Coordinator decision and settlement status.',
     basePath: '/extra-hours-requests',
     search: true,
     advisorFilter: false,
@@ -50,11 +53,13 @@ const VIEWS = {
   },
   [ROLES.ADVISING_STUDENT]: {
     title: 'My extra-hours requests',
-    description: 'Extra credit hours your advisor requested for you, with the Coordinator decision and payment status.',
+    description:
+      'Extra credit hours your advisor requested for you, with the Coordinator decision and payment status.',
     basePath: '/my-extra-hours-requests',
     search: false,
     advisorFilter: false,
-    emptyDescription: 'When your advisor requests extra credit hours for you, the request appears here.',
+    emptyDescription:
+      'When your advisor requests extra credit hours for you, the request appears here.',
   },
 };
 
@@ -129,7 +134,11 @@ export default function ExtraHoursRequestsPage() {
       header: 'Settlement status',
       render: (r) => <StatusChip status={r.settlement?.status ?? SETTLEMENT_NOT_STARTED} />,
     },
-    { key: 'createdAt', header: 'Submitted', render: (r) => dayjs(r.createdAt).format('D MMM YYYY') },
+    {
+      key: 'createdAt',
+      header: 'Submitted',
+      render: (r) => dayjs(r.createdAt).format('D MMM YYYY'),
+    },
   ].filter(Boolean);
 
   const filters = [
@@ -165,7 +174,16 @@ export default function ExtraHoursRequestsPage() {
 
   return (
     <PageContainer maxWidth="xl">
-      <PageHeader title={view.title} description={view.description} />
+      <PageHeader
+        count={recordCount({
+          loading,
+          meta: data?.meta,
+          rows: data?.items,
+          noun: 'request',
+        })}
+        title={view.title}
+        description={view.description}
+      />
       <SectionCard>
         <Stack spacing={2}>
           <FilterBar
@@ -179,15 +197,19 @@ export default function ExtraHoursRequestsPage() {
                 : undefined
             }
             filters={filters}
+            // Every filter sits next to the search, so there is no "Filters" button (UI revamp).
+            visibleCount={filters.length}
             showReset={hasFilters}
             onReset={reset}
           />
           {invalidStudentId && (
             <InlineAlert severity="warning">
-              A student ID has only digits and a dash, like 64-12345. Check the search and try again.
+              A student ID has only digits and a dash, like 64-12345. Check the search and try
+              again.
             </InlineAlert>
           )}
           <DataTable
+            fill
             columns={columns}
             rows={loading ? [] : (data?.items ?? [])}
             loading={loading}
@@ -198,7 +220,9 @@ export default function ExtraHoursRequestsPage() {
             onRowClick={(row) => navigate(`${view.basePath}/${row.id}`)}
             emptyTitle={hasFilters ? 'No requests match these filters' : 'No extra-hours requests'}
             emptyDescription={
-              hasFilters ? 'Change the search or filters, or clear them to see every request.' : view.emptyDescription
+              hasFilters
+                ? 'Change the search or filters, or clear them to see every request.'
+                : view.emptyDescription
             }
           />
         </Stack>

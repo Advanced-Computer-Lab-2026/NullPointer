@@ -14,7 +14,10 @@ export const navItems = [
     label: 'Mandatory course removals',
     path: '/mandatory-removals',
     roles: [ROLES.COORDINATOR],
-    group: 'Scheduling',
+    group: 'Requests',
     icon: FactCheckOutlinedIcon,
+    tabGroup: 'requests',
+    tabLabel: 'Mandatory removals',
+    tabOrder: 3,
   },
 ];

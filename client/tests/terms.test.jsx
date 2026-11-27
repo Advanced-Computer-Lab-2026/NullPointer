@@ -52,10 +52,13 @@ beforeEach(() => {
 // Remove rendered screens so accessibility queries cannot match stale previous cases.
 afterEach(cleanup);
 
-function renderPage() {
+// UI revamp: the term views are addresses (/terms, /terms/new, /terms/:id, /terms/:id/edit), so the page needs a router.
+function renderPage(entry = '/terms') {
   return render(
     <NotifyProvider>
-      <TermsPage />
+      <MemoryRouter initialEntries={[entry]}>
+        <TermsPage />
+      </MemoryRouter>
     </NotifyProvider>,
   );
 }
@@ -187,8 +190,16 @@ describe('actual rendered term pages with mocked HTTP', () => {
     expect(
       screen.getByText(`${toTermDate(saved.swapDeadline)} · ${toTermTime(saved.swapDeadline)}`),
     ).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'All terms' }));
-    expect(screen.getByRole('button', { name: 'New term' })).toBeDefined();
+    // No own "All terms" button: the layout's breadcrumb leads back to the list.
+    expect(screen.queryByRole('button', { name: 'All terms' })).toBeNull();
+  });
+
+  it('opens a term from its address and shows Term not found for an unknown one', async () => {
+    renderPage(`/terms/${saved._id}`);
+    expect(await screen.findByRole('heading', { name: '2026/2027 — Winter' })).toBeDefined();
+    cleanup();
+    renderPage('/terms/64b0000000000000000000ff');
+    expect(await screen.findByText('Term not found')).toBeDefined();
   });
   it('retries a failed list and reports an empty list', async () => {
     http.get
@@ -221,7 +232,7 @@ describe('actual rendered term pages with mocked HTTP', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create term' }));
     await screen.findByText('Academic term created');
     expect(http.post).toHaveBeenCalledWith('/terms', values);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit term' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit term' }));
     expect(screen.getByLabelText('Term start date').value).toBe(toTermPickerDate(saved.termStart));
     expect(screen.getByLabelText('Term start time').value).toBe(toTermTime(saved.termStart));
     setDateTime('advisingDeadline', local(3, 9));
