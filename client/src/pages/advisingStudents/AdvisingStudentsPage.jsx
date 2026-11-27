@@ -71,7 +71,7 @@ const COLUMNS = [
   {
     key: 'student',
     header: 'Student',
-    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} breakSub />,
+    render: (s) => <TwoLines main={s.user?.fullName ?? '—'} sub={s.user?.email} />,
   },
   { key: 'studentId', header: 'Student ID', render: (s) => <StudentIdText value={s.studentId} /> },
   {
@@ -202,17 +202,7 @@ export default function AdvisingStudentsPage() {
       <PageHeader
         count={countText}
         title="Advising students"
-        description="Every advising student, including those of other advisors. Open a row to see the student's details."
-        actions={
-          <Button
-            variant="outlined"
-            startIcon={<PersonSearchOutlinedIcon />}
-            onClick={() => setValue('advisor', myId ?? '')}
-            disabled={!myId || values.advisor === myId}
-          >
-            Show my assigned students
-          </Button>
-        }
+        description="Every advising student, including those of other advisors. Select a row to see their details."
       />
       {/* One section only, so no numbered section header (UI revamp): the filter row and the table follow the title. */}
       <Stack spacing={2}>
@@ -238,6 +228,18 @@ export default function AdvisingStudentsPage() {
           ]}
           showReset={hasFilters}
           onReset={reset}
+          actions={
+            <Button
+              variant="outlined"
+              color="inherit"
+              startIcon={<PersonSearchOutlinedIcon />}
+              onClick={() => setValue('advisor', myId ?? '')}
+              disabled={!myId || values.advisor === myId}
+              sx={{ borderColor: 'divider', height: 34, minHeight: 34 }}
+            >
+              My students
+            </Button>
+          }
         />
         {advisorError && (
           <InlineAlert severity="warning">

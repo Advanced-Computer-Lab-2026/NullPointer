@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import dayjs from 'dayjs';
 import { Button, Stack } from '@mui/material';
 import { listExitExamReviews } from '../../api/exitExamReviews';
+import { NoWrap, TwoLines } from '../../components/StudentCells';
 import useRemoteData from '../extraHours/useRemoteData';
 import {
   DataTable,
@@ -24,11 +25,17 @@ const STATUS_OPTIONS = [
 
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY') : '-');
 
-// The decision of a decided request, in one cell: the note, who decided and when.
-const decisionOf = (row) =>
-  row.status === 'pending'
-    ? '-'
-    : `${row.responseNote || 'No note'} (${row.decidedBy?.fullName ?? '-'}, ${formatDate(row.decidedAt)})`;
+// A decided request shows who decided and when, with the note under it (the helper wraps the second line).
+const decisionCell = (row) =>
+  row.status === 'pending' ? (
+    '-'
+  ) : (
+    <TwoLines
+      main={`${row.decidedBy?.fullName ?? '-'} · ${formatDate(row.decidedAt)}`}
+      sub={row.responseNote || 'No note'}
+      wrapSub
+    />
+  );
 
 // REQ-109: the Coordinator reads the exit exam requests the advisors sent (REQ-108), pending first, and approves or
 // rejects each pending one with a response note. A decided request shows its decision in the table. The status filter
@@ -45,17 +52,27 @@ export default function ExitExamReviewsPage() {
     {
       key: 'student',
       header: 'Student',
-      render: (row) => `${row.student?.fullName ?? '-'} (${row.student?.studentId ?? '-'})`,
+      render: (row) => (
+        <TwoLines main={row.student?.fullName ?? '—'} sub={row.student?.studentId ?? '—'} />
+      ),
     },
-    { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.fullName ?? '-' },
-    { key: 'courseCode', header: 'Course' },
-    { key: 'reason', header: 'Reason' },
+    {
+      key: 'advisor',
+      header: 'Advisor',
+      render: (row) => <NoWrap>{row.advisor?.fullName ?? '-'}</NoWrap>,
+    },
+    { key: 'courseCode', header: 'Course', render: (row) => <NoWrap>{row.courseCode}</NoWrap> },
+    { key: 'reason', header: 'Reason', width: 280 },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
-    { key: 'createdAt', header: 'Requested', render: (row) => formatDate(row.createdAt) },
-    { key: 'decision', header: 'Decision', render: decisionOf },
+    {
+      key: 'createdAt',
+      header: 'Requested',
+      render: (row) => <NoWrap>{formatDate(row.createdAt)}</NoWrap>,
+    },
+    { key: 'decision', header: 'Decision', width: 260, render: decisionCell },
     {
       key: 'actions',
-      header: '',
+      header: 'Actions',
       align: 'right',
       render: (row) =>
         row.status === 'pending' ? (
@@ -108,6 +125,7 @@ export default function ExitExamReviewsPage() {
         />
         <DataTable
           fill
+          dense
           columns={columns}
           rows={list.loading ? [] : (list.data?.items ?? [])}
           loading={list.loading}
