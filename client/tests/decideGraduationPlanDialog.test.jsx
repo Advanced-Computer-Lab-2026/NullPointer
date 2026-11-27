@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import DecideGraduationPlanDialog from '../src/pages/graduationPlans/DecideGraduationPlanDialog';
 import { NotifyProvider } from '../src/ui';
 import { decideGraduationPlan } from '../src/api/graduationPlans';
+import { getAcademicHistory } from '../src/api/academicHistory';
 import { serverError } from './helpers/graduationPlanPage';
 
 // REQ-113: the Coordinator confirms ONE decision (accept or reject) for a submitted plan with a required response note.
@@ -10,6 +11,23 @@ import { serverError } from './helpers/graduationPlanPage';
 // server rules are tested in server/tests/graduation-plan-decisions.test.js.
 
 vi.mock('../src/api/graduationPlans', () => ({ decideGraduationPlan: vi.fn() }));
+vi.mock('../src/api/academicHistory', () => ({ getAcademicHistory: vi.fn() }));
+
+// The student's academic history: where the dialog finds each course's name, credit hours, prerequisites and status.
+const HISTORY = {
+  completedCourses: [{ courseCode: 'CSEN 6733', courseName: 'Robotics', creditHours: 4 }],
+  currentCourses: [],
+  remainingCourses: [
+    {
+      code: 'CSEN 6722',
+      name: 'Computer Vision',
+      creditHours: 7,
+      prerequisites: ['CSEN 6721'],
+      status: 'not_taken',
+    },
+    { code: 'CSEN 6752', name: 'Seminar', creditHours: 4, prerequisites: [], status: 'failed' },
+  ],
+};
 
 const TERMS = [
   {
@@ -51,27 +69,61 @@ const dialog = () => screen.getByRole('dialog');
 
 beforeEach(() => {
   vi.resetAllMocks();
+  getAcademicHistory.mockResolvedValue(HISTORY);
 });
 
+// The cells of one course row, found by its code inside one term card.
+const rowCells = (card, code) =>
+  [...within(card).getByText(code).closest('tr').querySelectorAll('td')].map(
+    (cell) => cell.textContent,
+  );
+
 describe('the summary of the plan', () => {
-  it('shows the student, the advisor, the totals and a row for each term', () => {
+  it('shows the student, the advisor, and a card for each term with its season, courses and credit hours', async () => {
     renderDialog();
 
     expect(screen.getByText('Tamer Wahba (67-40002)')).toBeTruthy();
     expect(screen.getByText('Hana Adel')).toBeTruthy();
-    expect(screen.getByText('Term 1')).toBeTruthy();
-    expect(screen.getByText('Spring 10')).toBeTruthy();
-    expect(screen.getByText('CSEN 6722, CSEN 6733')).toBeTruthy();
-    expect(screen.getByText('Term 2')).toBeTruthy();
-    expect(screen.getByText('Summer 10')).toBeTruthy();
-    // 2 terms, 3 courses and 15 credit hours in total.
-    const totals = screen.getAllByText(/^(2|3|15)$/).map((node) => node.textContent);
-    expect(totals).toEqual(expect.arrayContaining(['2', '3', '15']));
+    const term1 = screen.getByRole('article', { name: 'Term 1' });
+    expect(within(term1).getByText('Term 1')).toBeTruthy();
+    expect(within(term1).getByText('Spring 10')).toBeTruthy();
+    expect(within(term1).getByText('2 courses · 11 credit hours')).toBeTruthy();
+    const term2 = screen.getByRole('article', { name: 'Term 2' });
+    expect(within(term2).getByText('Summer 10')).toBeTruthy();
+    expect(within(term2).getByText('1 course · 4 credit hours')).toBeTruthy();
     // The plan being decided is a submitted one.
     expect(screen.getByText('Submitted')).toBeTruthy();
+    expect(getAcademicHistory).toHaveBeenCalledWith('67-40002');
+
+    // Each course: code, name, prerequisites, status and credit hours, from the student's academic history.
+    expect(await within(term1).findByText('Computer Vision')).toBeTruthy();
+    expect(rowCells(term1, 'CSEN 6722')).toEqual([
+      'CSEN 6722',
+      'Computer Vision',
+      'CSEN 6721',
+      'Not taken',
+      '7',
+    ]);
+    // A course passed since the plan was submitted shows as Passed.
+    expect(rowCells(term1, 'CSEN 6733')).toEqual(['CSEN 6733', 'Robotics', '-', 'Passed', '4']);
+    expect(rowCells(term2, 'CSEN 6752')).toEqual(['CSEN 6752', 'Seminar', '-', 'Failed', '4']);
   });
 
-  it('says what is not known with a dash, and shows an empty table for a plan with no terms', () => {
+  it('shows the course codes with dashes when the course details cannot be loaded, and can try again', async () => {
+    getAcademicHistory.mockRejectedValueOnce(serverError('Student not found', 404));
+    renderDialog();
+
+    expect(await screen.findByText('Could not load the course details')).toBeTruthy();
+    const term1 = screen.getByRole('article', { name: 'Term 1' });
+    expect(rowCells(term1, 'CSEN 6722')).toEqual(['CSEN 6722', '-', '-', '-', '-']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await within(term1).findByText('Computer Vision')).toBeTruthy();
+    expect(screen.queryByText('Could not load the course details')).toBeNull();
+    expect(getAcademicHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('says what is not known with a dash, and shows an empty state for a plan with no terms', () => {
     renderDialog({
       studentName: undefined,
       studentId: undefined,
@@ -81,21 +133,24 @@ describe('the summary of the plan', () => {
 
     expect(screen.getByText('- (-)')).toBeTruthy();
     expect(screen.getByText('No terms in this plan')).toBeTruthy();
+    // Without a student ID there is nothing to look up.
+    expect(getAcademicHistory).not.toHaveBeenCalled();
   });
 
   it('counts a term that has no courses or hours as zero', () => {
     renderDialog({ terms: [{ order: 1, season: 'Winter', semester: 11 }] });
-    expect(screen.getByText('Winter 11')).toBeTruthy();
-    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(2);
+    const term1 = screen.getByRole('article', { name: 'Term 1' });
+    expect(within(term1).getByText('Winter 11')).toBeTruthy();
+    expect(within(term1).getByText('0 courses · 0 credit hours')).toBeTruthy();
   });
 });
 
 describe('one decision per dialog', () => {
-  it('"accepted": titled "Accept graduation plan", says it is final and checked again, with Accept and Cancel', () => {
+  it('"accepted": titled "Accept graduation plan", says it is final, with Accept and Cancel', () => {
     renderDialog({ decision: 'accepted' });
     expect(screen.getByText('Accept graduation plan')).toBeTruthy();
     expect(screen.getByText(/Accepting is final/)).toBeTruthy();
-    expect(screen.getByText(/checked again on the student's record/)).toBeTruthy();
+    expect(screen.queryByText(/checked again on the student's record/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();

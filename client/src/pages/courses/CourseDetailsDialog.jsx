@@ -89,9 +89,49 @@ export default function CourseDetailsDialog({ courseId, onClose, onEdit, onDelet
       onSubmit={() => {
         if (course) onEdit(courseId);
       }}
+      maxWidth="md"
     >
       {!course && !error && <LoadingState variant="list" rows={4} />}
-      {course && <DetailsList items={items} columns={1} />}
+      {/* A wide card with the same dark header as the courses table, and the fields in three columns. */}
+      {course && (
+        <Box
+          sx={{
+            borderRadius: 2,
+            overflow: 'hidden',
+            border: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
+          <Typography
+            component="div"
+            variant="overline"
+            sx={{
+              display: 'block',
+              px: 2.5,
+              py: 1.25,
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              bgcolor: 'primary.main',
+              color: 'primary.contrastText',
+            }}
+          >
+            Course details
+          </Typography>
+          {/* Each field gets a thin accent line on its left, so the fields read as separate blocks. */}
+          <Box
+            sx={{
+              p: 2.5,
+              '& dl > div': {
+                pl: 1.5,
+                borderLeft: '2px solid',
+                borderColor: 'primary.main',
+              },
+            }}
+          >
+            <DetailsList items={items} columns={3} />
+          </Box>
+        </Box>
+      )}
     </FormDialog>
   );
 }

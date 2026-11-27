@@ -34,7 +34,7 @@ describe('AppLayout sidebar', () => {
     expect(forAdvisor.some((item) => item.path === '/graduation-plans/new')).toBe(false);
     expect(buildTrail('/graduation-plans/new', forAdvisor)).toEqual([
       { label: 'Home', to: '/' },
-      { label: 'New', to: '/graduation-plans/new' },
+      { label: 'Graduation plan', to: '/graduation-plans/new' },
     ]);
   });
 

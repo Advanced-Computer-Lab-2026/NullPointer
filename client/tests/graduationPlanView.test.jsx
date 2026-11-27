@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { getAcademicHistory } from '../src/api/academicHistory';
 import {
   getApprovedExitExam,
@@ -50,7 +50,7 @@ describe('the saved draft of the advisor', () => {
     expect(getDraftGraduationPlan).toHaveBeenCalledWith('64-10003');
   });
 
-  it('shows the saved plan with its status, the number of terms, courses and credit hours', async () => {
+  it('shows the saved plan with its status, and each term with its courses and credit hours', async () => {
     getDraftGraduationPlan.mockResolvedValue(SAVED);
     renderPage();
     await loadCourses();
@@ -60,9 +60,15 @@ describe('the saved draft of the advisor', () => {
       screen.getByText('This is the plan that is saved. Only you can see this draft.'),
     ).toBeTruthy();
     expect(screen.getByText('Draft')).toBeTruthy(); // the status chip
-    // 2 terms, 2 courses and 12 credit hours.
-    expect(screen.getAllByText('2')).toHaveLength(2);
-    expect(screen.getByText('12')).toBeTruthy();
+    // Term 1 holds CSEN 801 and Term 2 holds CSEN 802: code, name and credit hours of each.
+    const term1 = screen.getByRole('article', { name: 'Term 1' });
+    expect(within(term1).getByText('CSEN 801')).toBeTruthy();
+    expect(within(term1).getByText('Machine Learning')).toBeTruthy();
+    expect(within(term1).getByText('1 course · 6 credit hours')).toBeTruthy();
+    const term2 = screen.getByRole('article', { name: 'Term 2' });
+    expect(within(term2).getByText('CSEN 802')).toBeTruthy();
+    expect(within(term2).getByText('Computer Vision')).toBeTruthy();
+    expect(within(term2).getByText('1 course · 6 credit hours')).toBeTruthy();
   });
 
   it('lists the terms of the saved plan with their semester and courses', async () => {
@@ -103,13 +109,12 @@ describe('the saved draft of the advisor', () => {
   describe('the exit exam in the draft', () => {
     const EXIT_EXAM = { _id: 'x1', courseCode: 'CSEN 803', reason: 'Failed once', decidedAt: null };
 
-    it('shows "2 + 1 exit exam" and the covered course when the draft is linked to the exit exam', async () => {
+    it('shows the covered course when the draft is linked to the exit exam', async () => {
       getApprovedExitExam.mockResolvedValue(EXIT_EXAM);
       getDraftGraduationPlan.mockResolvedValue({ ...SAVED, exitExamRequest: 'x1' });
       renderPage();
       await loadCourses();
 
-      expect(screen.getByText('2 + 1 exit exam')).toBeTruthy();
       expect(screen.getByText('CSEN 803 is covered by the approved exit exam')).toBeTruthy();
     });
 
@@ -119,7 +124,6 @@ describe('the saved draft of the advisor', () => {
       renderPage();
       await loadCourses();
 
-      expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
       expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
     });
 
@@ -129,7 +133,7 @@ describe('the saved draft of the advisor', () => {
       renderPage();
       await loadCourses();
 
-      expect(screen.queryByText(/\+ 1 exit exam/)).toBeNull();
+      expect(screen.queryByText(/is covered by the approved exit exam/)).toBeNull();
     });
   });
 

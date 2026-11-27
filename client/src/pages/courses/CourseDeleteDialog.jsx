@@ -43,11 +43,28 @@ export default function CourseDeleteDialog({ open, course, onClose, onDeleted })
   // ConfirmDialog writes its description inside a paragraph, so everything here is inline (spans) laid out as blocks.
   const description = (
     <>
+      {/* The server's reason, as a note with an accent line in the error colour. */}
       {error && (
-        <Typography component="span" color="error" sx={{ display: 'block', mb: 2 }}>
+        <Typography
+          component="span"
+          variant="body2"
+          sx={{
+            display: 'block',
+            mb: 2,
+            py: 1.25,
+            px: 1.5,
+            borderLeft: '3px solid',
+            borderColor: 'error.main',
+            borderRadius: 1,
+            bgcolor: 'action.hover',
+            color: 'error.main',
+            fontWeight: 500,
+          }}
+        >
           {error}
         </Typography>
       )}
+      {/* One small card per kind of use: a dark header (like the courses table) over its entries. */}
       {uses && (
         <Box
           component="span"
@@ -59,8 +76,32 @@ export default function CourseDeleteDialog({ open, course, onClose, onDeleted })
             const entries = uses.filter((detail) => detail.path === path);
             if (!entries.length) return null;
             return (
-              <Box key={path} component="span" sx={{ display: 'block', mb: 1.5 }}>
-                <Typography variant="subtitle2" component="span" sx={{ display: 'block' }}>
+              <Box
+                key={path}
+                component="span"
+                sx={{
+                  display: 'block',
+                  mb: 1.5,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1.5,
+                  overflow: 'hidden',
+                }}
+              >
+                <Typography
+                  variant="overline"
+                  component="span"
+                  sx={{
+                    display: 'block',
+                    px: 1.5,
+                    py: 0.5,
+                    lineHeight: 2,
+                    fontWeight: 700,
+                    letterSpacing: '0.08em',
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
+                  }}
+                >
                   {title}
                 </Typography>
                 <Box component="span" role="list" sx={{ display: 'block' }}>
@@ -69,7 +110,14 @@ export default function CourseDeleteDialog({ open, course, onClose, onDeleted })
                       key={`${path}-${index}`}
                       component="span"
                       role="listitem"
-                      sx={{ display: 'block' }}
+                      sx={{
+                        display: 'block',
+                        px: 1.5,
+                        py: 1,
+                        typography: 'body2',
+                        color: 'text.primary',
+                        '& + &': { borderTop: '1px solid', borderColor: 'divider' },
+                      }}
                     >
                       {entry.message}
                     </Box>
