@@ -434,14 +434,19 @@ describe('evaluation seed data', () => {
     }
     expect(extraHoursPlan.map((p) => p.outcome).sort()).toEqual([
       'awaiting',
+      'awaiting',
       'cancelled',
       'deferred',
       'paid_card',
+      'pending',
+      'pending',
       'pending',
       'refunded',
       'rejected',
       'withdrawn',
     ]);
+    // three pending requests (approve, reject, withdraw: REQ-087, 096) and two awaiting payment, one of them with too
+    // little in the wallet (REQ-091)
     // the requesting advisors differ, so the Coordinator can filter by advisor (REQ-086)
     expect(
       new Set(extraHoursPlan.map((p) => studentByKey(p.student).advisor)).size,
@@ -456,6 +461,15 @@ describe('evaluation seed data', () => {
       hoursOf(extraHoursPlan.find((p) => p.student === key && p.outcome === outcome).courses) * 800;
     expect(balance('layla')).toBeGreaterThanOrEqual(cost('layla', 'refunded'));
     expect(balance('mostafa')).toBeGreaterThanOrEqual(cost('mostafa', 'awaiting'));
+    expect(balance('kareem')).toBeGreaterThan(0);
+    expect(balance('kareem')).toBeLessThan(cost('kareem', 'awaiting'));
+    // cancellations of a settled request: withdrawn, rejected and pending ones (REQ-102)
+    const withPending = extraHoursPlan.filter((p) => p.pendingCancellation);
+    expect(withPending.length).toBeGreaterThanOrEqual(2);
+    expect(
+      withPending.flatMap((p) => (p.cancellationHistory ?? []).map((c) => c.decision)).sort(),
+    ).toEqual(['rejected', 'withdrawn']);
+    for (const p of withPending) expect(['paid_card', 'deferred']).toContain(p.outcome);
     // Khalid is on probation: the same request is refused for him
     const khalid = profileOf(studentByKey('khalid'));
     const refused = checkEligibility(khalid, { scheduledHours: 11, otherExtraHours: 0 }, 12, {
@@ -466,7 +480,7 @@ describe('evaluation seed data', () => {
 
   it('has a free replacement slot for each approved slot change and enough slots for the others (REQ-040 to 048)', () => {
     for (const [key, requests] of [
-      ['ahmed', 4],
+      ['ahmed', 6],
       ['mariam', 2],
     ]) {
       const slots = finalSlots(studentByKey(key));
@@ -483,6 +497,7 @@ describe('evaluation seed data', () => {
   it('requests the removal of real mandatory courses only (REQ-064 to 069)', () => {
     expect(removalPlan.map((r) => r.decision ?? 'pending').sort()).toEqual([
       'approved',
+      'pending',
       'pending',
       'rejected',
       'rejected',
@@ -504,13 +519,14 @@ describe('evaluation seed data', () => {
         expect(candidate.sitting).toBe('regular');
     }
     // the pending one is on a course in the draft, so approving it shows the course leaving the draft (REQ-069)
-    const pending = removalPlan.find((r) => !r.decision);
+    const pending = removalPlan.find((r) => !r.decision && r.student === 'khalid');
     expect(draftCourses(studentByKey(pending.student)).mandatory).toContain(pending.course);
   });
 
-  it('asks for an exit exam only for a failed remaining course (REQ-108), one request in every status', () => {
+  it('asks for an exit exam only for a failed remaining course (REQ-108), in every status, two pending', () => {
     expect(exitExamPlan.map((p) => p.decision ?? 'pending').sort()).toEqual([
       'approved',
+      'pending',
       'pending',
       'rejected',
     ]);
@@ -552,6 +568,7 @@ describe('evaluation seed data', () => {
       'accepted',
       'draft',
       'rejected',
+      'submitted',
       'submitted',
     ]);
     // one plan per advisor and student, and the accepted one is on its own student so the others stay open

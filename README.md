@@ -458,6 +458,11 @@ npm run dev          # API on http://localhost:5000, client on http://localhost:
 `npm run seed:eval` refuses to run unless the database name contains `eval`, so it can never wipe a development
 database. For day-to-day development use `npm run seed` instead (it only adds data).
 
+Before an evaluation, `npm --prefix server run check:integrations` checks from your machine that the database is
+the seeded evaluation one with its advising deadline still ahead, that the email (SMTP) login works, that Stripe
+accepts the test key and that the Google Calendar client is filled in. It prints only whether each part works,
+never a password or key; add `-- --send you@example.com` to also send a test email.
+
 The client needs no `.env` file. Team members who want the `/ui-kit` component gallery add
 `VITE_SHOW_UI_KIT=true` to `client/.env.local` and restart `npm run dev`; it is hidden otherwise and never part of a
 production build.

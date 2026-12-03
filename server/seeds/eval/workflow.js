@@ -19,6 +19,8 @@ import AcademicRecord from '../../src/models/AcademicRecord.js';
 import AdvisingSchedule from '../../src/models/AdvisingSchedule.js';
 import ExtraHoursRequest from '../../src/models/ExtraHoursRequest.js';
 import FinancialRecord from '../../src/models/FinancialRecord.js';
+import Offering from '../../src/models/Offering.js';
+import SlotChangeRequest from '../../src/models/SlotChangeRequest.js';
 import {
   createDraft,
   markReadyForReview,
@@ -39,7 +41,9 @@ import { chooseOption, confirmDeferral } from '../../src/services/settlement.ser
 import { payWithWallet } from '../../src/services/payment.service.js';
 import {
   approveCancellation,
+  rejectCancellation,
   requestCancellation,
+  withdrawCancellation,
 } from '../../src/services/settlementReversal.service.js';
 import {
   createSlotChangeRequest,
@@ -164,7 +168,11 @@ async function processedSchedules() {
 
   await markReady('kareem', coordinatorViewer());
   await process('kareem', coordinatorViewer());
-  return '2 processed schedules (one reopened and processed again)';
+  // more schedule history for REQ-123 to 126: his advisor reopens it and processes it again
+  await reopen('kareem', 'The student asked to check his lab group against his part-time job.');
+  await markReady('kareem');
+  await process('kareem');
+  return '2 processed schedules (both reopened and processed again)';
 }
 
 // The card results the gateway would have reported, stored with the fields payment.service.js writes.
@@ -305,12 +313,19 @@ async function extraHours() {
     await extendDraft(s.key, s.paidCourses);
   }
 
-  // REQ-102: a cancellation request left pending, so the Coordinator and Administrator have one to decide.
+  // REQ-102: earlier cancellation requests that were withdrawn or rejected, then one left pending, so the
+  // Coordinator and Administrator have some to approve and reject and the student one to withdraw.
   for (const plan of extraHoursPlan.filter((p) => p.pendingCancellation)) {
     const requestId = ctx.requests[`extraHours:${plan.student}:${plan.outcome}`];
-    await requestCancellation(studentViewer(plan.student)._id, requestId, {
-      reason: plan.pendingCancellation,
-    });
+    const userId = studentViewer(plan.student)._id;
+    for (const earlier of plan.cancellationHistory ?? []) {
+      const { cancellation } = await requestCancellation(userId, requestId, {
+        reason: earlier.reason,
+      });
+      if (earlier.decision === 'withdrawn') await withdrawCancellation(userId, requestId);
+      else await rejectCancellation(coordinator, cancellation.id, { note: earlier.note });
+    }
+    await requestCancellation(userId, requestId, { reason: plan.pendingCancellation });
   }
   return `${extraHoursPlan.length} extra-hours requests (${extraHoursPlan.map((p) => p.outcome).join(', ')})`;
 }
@@ -380,11 +395,18 @@ async function reviewAndSlotChanges() {
     'A Monday group, please.',
   );
   await withdrawSlotChangeRequest(studentViewer('ahmed'), withdrawn);
+  // three left pending: his advisor approves one and rejects one, and he withdraws one (REQ-042, 048)
   await requestSlotChange(
     'ahmed',
     nextSlot('ahmed', ahmed, 'lab'),
     'Group 1 or a Tuesday, please.',
   );
+  await requestSlotChange(
+    'ahmed',
+    nextSlot('ahmed', ahmed, 'lecture'),
+    'An earlier lecture, please.',
+  );
+  await requestSlotChange('ahmed', nextSlot('ahmed', ahmed, 'tutorial'), 'Any tutorial on Sunday.');
 
   await markReady('mariam');
   const mariam = new Set();
@@ -404,12 +426,16 @@ async function reviewAndSlotChanges() {
     responseNote: 'The earlier tutorial clashes with your lab.',
   });
   await process('mariam');
+  // more schedule history for REQ-123 to 126: reopened once already and processed again before this term's change
+  await reopen('mariam', 'The student asked to move her humanities course to a morning group.');
+  await markReady('mariam');
+  await process('mariam');
   await reopen(
     'mariam',
     'A lab of CSEN 501 moved to another room and day; the schedule must be rebuilt.',
   );
 
-  return '6 slot-change requests (Ahmed 4, Mariam 2); Mariam processed, then reopened';
+  return '8 slot-change requests (Ahmed 6, Mariam 2); Mariam processed and reopened twice';
 }
 
 // 6. The courses of a final schedule are the courses the student is taking now (REQ-054).
@@ -472,12 +498,38 @@ async function plans() {
   return `${graduationPlans.length} graduation plans (${graduationPlans.map((p) => p.state).join(', ')})`;
 }
 
+// 9. A full slot (REQ-047, 075): an empty CS 7 group 3 session that is an alternative of one of Ahmed's pending
+// slot-change requests is marked full, so his advisor sees a full group next to a free one, and the draft editor shows
+// it with no seat left. Group 3 has no published schedule and nobody holds a seat in that session, so no live action
+// needs a seat there or frees one (the seats count as taken by students outside the evaluation database).
+async function fullSlot() {
+  const requests = await SlotChangeRequest.find({
+    student: studentDocOf('ahmed')._id,
+    status: SLOT_CHANGE_STATUS.PENDING,
+  }).lean();
+  for (const request of requests) {
+    const offering = await Offering.findById(request.offering).lean();
+    const slot = offering.slots.find(
+      (s) => s.type === request.slotType && s.groupNumber > 2 && s.assignedCount === 0,
+    );
+    if (!slot) continue;
+    await Offering.updateOne(
+      { _id: offering._id },
+      { $set: { 'slots.$[slot].assignedCount': slot.maxCapacity } },
+      { arrayFilters: [{ 'slot._id': slot._id }] },
+    );
+    return `${request.courseCode} ${slot.type} group ${slot.groupNumber} (${slot.day} ${slot.startTime}) full, ${slot.maxCapacity} of ${slot.maxCapacity}`;
+  }
+  throw new Error("No empty group-3 alternative of Ahmed's pending slot changes to mark full");
+}
+
 export const workflowSteps = [
   ['advising drafts', drafts],
   ['mandatory-course removal requests', removals],
   ['processed schedules', processedSchedules],
   ['extra-hours requests and settlements', extraHours],
   ['student review and slot-change requests', reviewAndSlotChanges],
+  ['a full slot', fullSlot],
   ['current courses', currentCourses],
   ['exit-exam requests', exitExams],
   ['graduation plans', plans],

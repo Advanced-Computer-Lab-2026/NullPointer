@@ -274,9 +274,9 @@ Marking ready (REQ-080) and processing (REQ-081) are blocked by `creditHourBlock
 `CREDIT_HOURS_OVER`) while the schedule's hours are above the allowance plus the student's approved extra hours (REQ-063);
 the draft's validation list (REQ-079) shows it from the draft stage. Demo data:
 `seeds/16-mandatory-removals-demo.seed.js` (pending and rejected for Mariam Khaled, approved for Tarek Wael). The evaluation
-seed (`npm run seed:eval`, `removalPlan` in `seeds/eval/data.js`) has one in every state: pending for Khalid Khedr (CSEN 501,
-chosen as mandatory in his draft, the one to decide live), rejected for Ahmed Hassan (CSEN 602) and Mostafa Adel (COMM 401),
-approved for Tarek Wael (ENGD 301).
+seed (`npm run seed:eval`, `removalPlan` in `seeds/eval/data.js`) has one in every state and two pending, so one can be
+approved and one rejected live: pending for Khalid Khedr (CSEN 501, chosen as mandatory in his draft) and Farida Samir
+(CSEN 403), rejected for Ahmed Hassan (CSEN 602) and Mostafa Adel (COMM 401), approved for Tarek Wael (ENGD 301).
 Mandatory courses come first (REQ-061/063): a draft save that adds a non-mandatory course is refused while a mandatory course
 offered in the term is not chosen, and the draft cannot be marked ready while one is left out (`MANDATORY_LEFT_OUT`) or has
 no slots (`MANDATORY_NO_SLOTS`). A mandatory course without a published offering in the term is not required. Only an approved

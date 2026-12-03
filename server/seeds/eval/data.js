@@ -239,7 +239,7 @@ export const advisingStudents = [
     mandatory: ['CSEN 501'],
     courses: ['CSEN 701'],
     story:
-      'Pending Approval: an unfinished draft with the mandatory course CSEN 501 and a pending request to remove it (REQ-063 to 069). On probation, so 21 hours and no extra hours (REQ-059/083). Real inbox for REQ-118.',
+      'Pending Approval: an unfinished draft with the mandatory course CSEN 501 and a pending request to remove it (REQ-063 to 069), and a pending exit-exam request for it (REQ-109). On probation, so 21 hours and no extra hours (REQ-059/083). Real inbox for REQ-118.',
     preferences: {
       items: [
         { type: 'desiredDayOff', day: 'Thursday' },
@@ -263,7 +263,7 @@ export const advisingStudents = [
     group: 2,
     courses: 'cohort',
     story:
-      'Ready for Student Review with slot-change requests in every status, one still pending (REQ-040 to 048). A rejected mandatory-removal request, a rejected extra-hours request and a pending exit-exam request (REQ-108/115).',
+      'Ready for Student Review with slot-change requests in every status, three still pending (REQ-040 to 048); one alternative tutorial group is full. A rejected mandatory-removal request, a rejected and a pending extra-hours request (REQ-087, 096) and a pending exit-exam request (REQ-109/115).',
     preferences: {
       items: [
         { type: 'preferredDay', day: 'Sunday' },
@@ -338,7 +338,7 @@ export const advisingStudents = [
     courses: 'cohort',
     paidCourses: ['HUMA 1001'],
     story:
-      'Deferred to Next Installment: a draft with extra hours deferred to the next installment (REQ-092, 094) and a withdrawn request (REQ-096). A rejected exit-exam request (REQ-115). Probation counter resets when standings are recorded.',
+      'Deferred to Next Installment: a draft with extra hours deferred to the next installment (REQ-092, 094) and a withdrawn request (REQ-096). A pending cancellation of the deferred charge after a rejected one (REQ-102), a pending mandatory-removal request (REQ-069) and a rejected exit-exam request (REQ-115). Probation counter resets when standings are recorded.',
     preferences: {
       items: [{ type: 'avoidedTimeRange', day: 'Wednesday', startTime: '13:45', endTime: '17:15' }],
       note: 'Training on Wednesday afternoons.',
@@ -360,7 +360,7 @@ export const advisingStudents = [
     courses: 'cohort',
     paidCourses: ['CSEN 703'],
     story:
-      'Reopened: extra hours paid by card (receipt, REQ-094) with a pending cancellation request to approve or reject (REQ-102), then processed and reopened with a reason (REQ-082). Decided slot-change requests of a second advisor.',
+      'Reopened: extra hours paid by card (receipt, REQ-094) with a pending cancellation request (an earlier one withdrawn, REQ-102); processed and reopened twice (REQ-082). Decided slot-change requests of a second advisor.',
     wallet: [
       [
         '2026-06-25T08:45:00+03:00',
@@ -384,7 +384,7 @@ export const advisingStudents = [
     group: 1,
     courses: 'cohort',
     story:
-      'Pending Approval: a complete draft with an extra-hours request waiting for the Coordinator (REQ-083 to 087; the advisor can withdraw it, REQ-096). An approved mandatory-removal request.',
+      'Pending Approval: a complete draft with two extra-hours requests waiting for the Coordinator (REQ-083 to 087; the advisor can withdraw one, REQ-096). An approved mandatory-removal request.',
   },
   {
     key: 'layla',
@@ -402,7 +402,7 @@ export const advisingStudents = [
     courses: 'cohort',
     extraCourses: ['CSEN 911'],
     story:
-      'Processed (version 2: processed, reopened, processed again). A refunded extra-hours payment (REQ-102). Graduation plans: one submitted, one private draft, one rejected back to its advisor (REQ-103 to 113).',
+      'Processed (version 2: processed, reopened, processed again). A refunded extra-hours payment (REQ-102). Graduation plans: two submitted (Hana Adel, Mona Sherif), one private draft, one rejected back to its advisor (REQ-103 to 113).',
     wallet: [
       [
         '2026-06-28T13:15:00+03:00',
@@ -427,7 +427,15 @@ export const advisingStudents = [
     courses: 'cohort',
     extraCourses: ['DMET 911'],
     story:
-      'Processed by the Coordinator. An approved exit exam for CSEN 602 and an ACCEPTED graduation plan he can see (REQ-109, 113 to 115). A cancelled deferred charge (REQ-102).',
+      'Processed by the Coordinator, reopened and processed again by his advisor. An approved exit exam for CSEN 602 and an ACCEPTED graduation plan he can see (REQ-109, 113 to 115). A cancelled deferred charge (REQ-102). A new approved request awaiting payment with too little in the wallet and a declined card attempt (REQ-091, 093).',
+    wallet: [
+      [
+        '2026-07-10T10:30:00+03:00',
+        'credit',
+        1500,
+        'Refund of extra hours payment, Summer 2025/2026',
+      ],
+    ],
   },
   {
     key: 'ziad',
@@ -470,7 +478,10 @@ export const extraHoursPlan = [
     outcome: 'rejected',
     note: 'Rejected: the student still has a failed course to repeat first.',
   },
+  // Three pending requests, so the Coordinator can approve one, reject one and the advisor withdraw one (REQ-087, 096)
   { student: 'tarek', courses: ['DMET 911', 'HUMA 1001'], outcome: 'pending' },
+  { student: 'tarek', courses: ['CSEN 1004'], outcome: 'pending' },
+  { student: 'ahmed', courses: ['CSEN 911', 'HUMA 1001'], outcome: 'pending' },
   {
     student: 'mostafa',
     courses: ['CSEN 701'],
@@ -483,13 +494,23 @@ export const extraHoursPlan = [
     courses: ['HUMA 1001'],
     outcome: 'deferred',
     note: 'Approved: one humanities course above the allowance.',
+    // REQ-102: a cancellation she asked for earlier was rejected; she asked again and it waits for a decision
+    cancellationHistory: [
+      {
+        reason: 'I might drop HUMA 1001.',
+        decision: 'rejected',
+        note: 'Rejected: the course has already started.',
+      },
+    ],
+    pendingCancellation: 'I am dropping HUMA 1001, so I no longer need the deferred charge.',
   },
   {
     student: 'mariam',
     courses: ['CSEN 703'],
     outcome: 'paid_card',
     note: 'Approved: strong record, one course above the allowance.',
-    // REQ-102: then the student asks to cancel it; the request waits for the Coordinator or Administrator
+    // REQ-102: she asked once and withdrew it, then asked again; that request waits for the Coordinator or Administrator
+    cancellationHistory: [{ reason: 'I may not need CSEN 703 this term.', decision: 'withdrawn' }],
     pendingCancellation:
       'I want to take CSEN 703 next term instead, so I no longer need these extra hours.',
   },
@@ -506,6 +527,13 @@ export const extraHoursPlan = [
     outcome: 'cancelled',
     note: 'Approved: graduating this year.',
     reason: 'The student decided not to take the extra electives.',
+  },
+  // Awaiting payment with too little in the wallet (EGP 1,500 for EGP 8,800) and a declined card attempt (REQ-091, 093).
+  {
+    student: 'kareem',
+    courses: ['CSEN 502', 'CSEN 702'],
+    outcome: 'awaiting',
+    note: 'Approved: graduating this year, two courses above the allowance.',
   },
 ];
 
@@ -535,6 +563,13 @@ export const removalPlan = [
     note: 'He missed the final with an accepted excuse, so the first makeup applies.',
     decision: 'approved',
     decisionNote: 'Approved: the excuse was accepted, the first makeup applies.',
+  },
+  // a second pending one, so the Coordinator can approve one and reject the other (REQ-069)
+  {
+    student: 'farida',
+    course: 'CSEN 403',
+    reason: 'makeup_eligibility',
+    note: 'She failed the regular sitting only, so the first makeup is still open.',
   },
   {
     student: 'khalid',
@@ -568,6 +603,14 @@ export const exitExamPlan = [
     advisor: HANA,
     course: 'CSEN 602',
     reason: 'CSEN 602 is his only failed course and Spring 8 is full with the bachelor project.',
+  },
+  // a second pending one, so the Coordinator can approve one and reject the other (REQ-109)
+  {
+    student: 'khalid',
+    advisor: HANA,
+    course: 'CSEN 501',
+    reason:
+      'CSEN 501 is his only failed course and he is on probation, so repeating it would cost him a full course load.',
   },
 ];
 
@@ -608,6 +651,19 @@ export const graduationPlans = [
   {
     student: 'layla',
     advisor: HANA,
+    state: 'submitted',
+    terms: [
+      {
+        season: 'Spring',
+        semester: 10,
+        courseCodes: ['HUMA 1001', 'CSEN 1004', 'CSEN 1001', 'CSEN 1002', 'CSEN 1003'],
+      },
+    ],
+  },
+  // a second submitted plan, so the Coordinator can accept one and reject the other (REQ-113)
+  {
+    student: 'layla',
+    advisor: MONA,
     state: 'submitted',
     terms: [
       {

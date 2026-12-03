@@ -377,7 +377,14 @@ async function swaps() {
     ref: { kind: 'SwapRequest', id: expired._id },
     createdAt: expiredAt,
   });
-  return '4 swap requests (open, completed, withdrawn, expired)';
+  // A second open request, from the student whose earlier one expired: one open request can be completed live
+  // (REQ-037) and the other withdrawn by its owner (REQ-039).
+  const expiredOwner = by('expired');
+  await createSwapRequest(userOf(expiredOwner.email), {
+    term,
+    desiredGroups: [other(expiredOwner.groupNumber)],
+  });
+  return '5 swap requests (2 open, completed, withdrawn, expired)';
 }
 
 // 10. Wallets with their earlier history (REQ-089); balances are calculated, never typed. The payments and refunds of
