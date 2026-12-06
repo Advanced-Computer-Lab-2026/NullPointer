@@ -50,6 +50,11 @@ import {
   WorkflowStepper,
 } from '../../ui';
 import SlotPickerDialog from './SlotPickerDialog';
+import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
+import useScheduleAgent from '../../components/scheduleAgent/useScheduleAgent';
+import AgentHeaderActions from '../../components/scheduleAgent/AgentHeaderActions';
+import ScheduleAgentPanel from '../../components/scheduleAgent/ScheduleAgentPanel';
 import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
@@ -216,6 +221,16 @@ export default function DraftEditorPage() {
     };
   }, [fetchDraft]);
 
+  // Schedule agent (extra feature, Advisor only). After it saves a change, the draft and the courses panel reload.
+  const { user } = useAuth() ?? {};
+  const [agentRevision, setAgentRevision] = useState(0);
+  const agent = useScheduleAgent(studentId, {
+    onDraftChanged: () => {
+      setAgentRevision((n) => n + 1);
+      fetchDraft();
+    },
+  });
+
   const { loading, data, error } = load;
   const offerings = useMemo(() => data?.offerings ?? [], [data]);
   const sessions = useMemo(() => sessionsFromPicks(offerings, picks), [offerings, picks]);
@@ -290,6 +305,8 @@ export default function DraftEditorPage() {
   }
 
   const { student, term, schedule } = data;
+  // the agent works on the term open for advising, so it is offered only while that term is open (Advisor only)
+  const showAgent = user?.role === ROLES.ADVISOR && data.isOpen;
   const credits = new Map(sessions.map((s) => [s.offeringId, s.creditHours]));
   const totalCredits = [...credits.values()].reduce((sum, c) => sum + c, 0);
   const clashes = days.flatMap((d) => d.sessions.filter((s) => s.hasClash));
@@ -413,17 +430,21 @@ export default function DraftEditorPage() {
           />
         }
         actions={
-          <Button
-            variant="contained"
-            onClick={handleSave}
-            disabled={!editable || !dirty || clashes.length > 0}
-            loading={saving}
-            startIcon={<SaveOutlinedIcon />}
-          >
-            Save draft
-          </Button>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+            {showAgent && <AgentHeaderActions agent={agent} editable={editable} dirty={dirty} />}
+            <Button
+              variant="contained"
+              onClick={handleSave}
+              disabled={!editable || !dirty || clashes.length > 0}
+              loading={saving}
+              startIcon={<SaveOutlinedIcon />}
+            >
+              Save draft
+            </Button>
+          </Stack>
         }
       />
+      {showAgent && <ScheduleAgentPanel agent={agent} canBuild={editable && !dirty} dirty={dirty} />}
 
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         {saving ? (
@@ -488,6 +509,7 @@ export default function DraftEditorPage() {
 
       {/* 01: REQ-063/064 mandatory courses, REQ-070/071/072 eligible and added courses, REQ-073 hours */}
       <DraftCoursesPanel
+        key={agentRevision}
         studentId={studentId}
         termId={term.id}
         editable={editable}
