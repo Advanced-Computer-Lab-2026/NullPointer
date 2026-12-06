@@ -49,6 +49,7 @@ Sprint 2 collections are specified in "Sprint 2 design (contract)" below; for th
 | `ScheduleActivity` (**built**) | Append-only log of processing and reopening an advising schedule (REQ-123 to 126). Written only through `recordScheduleActivity()` (`scheduleActivity.service.js`), which never throws and is called after the schedule is saved. | `student` (-> Student), `studentId` (snapshot of the GUC ID, for display and search), `term`, `schedule` (-> AdvisingSchedule), `action` (`SCHEDULE_ACTIVITY_ACTIONS`), `version` (starts at 1; processed = 1 + earlier reopenings, a reopening opens the next version), `performedBy` (-> User), `staffName`, `staffEmail`, `staffRole` (snapshots taken at the time), `reason` (required for `reopened`), timestamps; indexes on student + createdAt, action + createdAt, createdAt | 081, 082, 123-126 |
 | `FinancialRecord` (**built**) | One payment attempt, deferred charge or reversal of an extra-hours request (REQ-097 created it). Never card numbers, CVVs or gateway passwords. | `student` (-> Student), `request` (-> ExtraHoursRequest), `option` (`SETTLEMENT_OPTIONS`), `method` (`PAYMENT_METHODS`; empty for a deferral), `amount` (min 1), `status` (`FINANCIAL_RECORD_STATUS`), `transactionRef` and `deferredChargeRef` (each unique when set), `installment` (`label`, `dueDate`), `paidAt`, `failureReason` (REQ-093: the gateway's message for a failed card payment), `reversal` (`by`, `at`, `reason`, `walletTransaction`); indexes on student + createdAt and on request | 097; writers 091, 092, 093, 102; read by 094, 098-101, 127 |
 | `CancellationRequest` (**built**) | REQ-102: an advising student's request to cancel a `paid` or `deferred_to_next_installment` extra-hours request, decided by the Coordinator or Administrator (decision 25). | `student` (-> Student), `request` (-> ExtraHoursRequest), `financialRecord` (-> FinancialRecord, the record that settled it when asked), `reason` (the student's, required, max 500), `requestedBy` (-> User), `status` (`CANCELLATION_REQUEST_STATUS`: `pending` -> `approved`, `rejected` or `withdrawn`), `decidedBy`, `decidedAt`, `decisionNote` (required to reject, max 500), `history[]` (`action` requested/approved/rejected/withdrawn, `by`, `at`, `note`; append-only). Unique `{ request }` while `pending`; indexes `{ status, createdAt }` and `{ student, createdAt }`. |
+| `ExamSchedule` (**built**, Sprint 3) | The final exam timetable of one term: generated from the counted enrolments, adjusted by the Coordinator, published to students. See "Implemented exam schedule contract". | `term` (-> Term, unique), `status` (`EXAM_SCHEDULE_STATUS`: `draft`, `published`), `settings` (`startDate`, `endDate` date-only at UTC midnight, `excludedWeekdays[]` weekday names, `excludedDates[]`, `periods[]` 1-4 `{ startTime, endTime }`, `seatsPerPeriod` or null), `exams[]` (embedded with `_id`: `offering` (-> Offering), `course` (-> Course), `courseCode`, `courseName`, `date`, `period` (index into `settings.periods`), `studentCount`, `locked`), `summary` (counts and timetable quality), `seed`, `version` (+1 at every generation), `enrolmentHash`, `generatedBy`, `generatedAt`, `updatedBy`, `publishedBy` (-> User), `publishedAt` | Sprint 3 final exam schedule |
 
 ### Planned (Sprint 1): closed
 
@@ -312,6 +313,56 @@ model, routes and service are not changed, except that `processingBlockers()` (R
 - **Tests.** `server/tests/extraHours.request.test.js`, `extraHours.list.test.js`, `extraHours.decision.test.js`,
   `extraHours.rules.test.js`, `coordinatorNotifications.test.js`, the REQ-081 blocker tests in `advisingSchedule.test.js`, and
   `client/tests/extraHours.test.jsx`.
+
+### Implemented exam schedule contract (Sprint 3, final exam schedule)
+
+Owner: Omar Elhousseiny. No official requirement text: the rules below were decided with the PO. `server/src/models/ExamSchedule.js`
+defines collection `examschedules`, one document per term (unique index on `term`). Constants live in
+`server/src/config/examSchedule.js` until the Scrum Master moves them into `constants.js`. No notification (no event exists),
+no calendar sync, no workflow rule (exams are not a workflow step).
+
+**Who is counted** (`services/examTimetable/enrolments.js`, the only place that reads enrolments):
+
+- Normal students: `Schedule` (student + term) -> its `ScheduleTemplate` (only a `published` one) -> `courses[].offering`.
+- Advising students: `AdvisingSchedule` for the term with status `ready_for_review` or `processed`; the distinct offerings of
+  `entries[]`. A `draft` (also a reopened one) is not counted and is reported as `draftsSkipped`.
+- As in `scheduleLookup.findSchedules`, a student with an `AdvisingSchedule` in the term (any status) is read from it only.
+- Only students whose account is active count. `studentsWithoutSchedule` = active students (both roles) with no counted schedule.
+- A course has a final exam when its catalogue `lectureHours + tutorialHours > 0` (lab-only courses have none) and it is not the
+  bachelor project (`CSEN 6801`, `isProjectCourse()` in `bachelorTerm.js`). One exam per offering: all groups sit it together.
+
+**Window.** `startDate`..`endDate` (both included, at most 60 days), minus `excludedWeekdays` (default `Friday`) and
+`excludedDates`; 1 to 4 periods a day in order without overlap (default 09:00-11:00, 12:30-14:30, 15:30-17:30);
+`seatsPerPeriod` a positive whole number or `null` (unlimited). The suggested window is the day after `Term.teachingEnd` (Cairo
+calendar day) to `Term.termEnd`. Dates are calendar days stored as UTC midnight; clients read the `YYYY-MM-DD` part.
+
+**Solver** (`services/examTimetable/solver.js`, pure, deterministic per seed): for every student and pair of their exams, same
+slot (a clash) costs 10000, same day 16, one calendar day apart 4, two days apart 1; each seat over `seatsPerPeriod` costs 1000.
+DSatur-style greedy start (locked exams first, never moved), then late-acceptance hill climbing (move, swap two exams, swap two
+slots) with a mulberry32 PRNG. Too few slots gives the best timetable found with clashes; `summary.feasible` is false when
+`clashes > 0` or `seatOverflow > 0`.
+
+**Summary:** `studentsCounted`, `normalStudents`, `advisingStudents`, `studentsWithoutSchedule`, `draftsSkipped`, `examCount`
+(from the generation), and `clashes`, `sameDay`, `backToBack`, `twoDaysApart` (student pairs), `seatOverflow` (seats),
+`score`, `feasible`, `studentsAffected { clashes, sameDay, backToBack, twoDaysApart }` (recomputed after every move).
+`enrolmentHash` (sha1 of who takes which exam) is stored at generation; `stale` in the replies is true once it differs.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET /api/exam-schedules?term=` | Coordinator, Administrator | `{ term: { id, academicYear, season, teachingEnd, termEnd }, defaults: { startDate, endDate, excludedWeekdays, excludedDates, periods, seatsPerPeriod: null }, schedule }`; `schedule` is null before the first generation. Without `term`: the term being advised, else the latest (`termLookup.js`). |
+| `POST /api/exam-schedules/generate` | Coordinator | Body `{ term, startDate, endDate, excludedWeekdays?, excludedDates?, periods?, seatsPerPeriod?, seed? }`. Creates or replaces the term's draft (`version` + 1); locked exams keep their slot if it is still in the window, otherwise they are unlocked. 409 when published, 400 when no course with a final exam has students. Weekdays are names; numbers 0 (Sunday) to 6 are also accepted and stored as names. |
+| `PATCH /api/exam-schedules/:id/exams/:examId` | Coordinator | Body `{ date, period, locked? }`: moves one exam of a draft to a usable day and an existing period (400 otherwise, 409 when published). |
+| `POST /api/exam-schedules/:id/publish` | Coordinator | Body `{ acceptClashes? }`. 409 when already published; 409 "This timetable has N clashes. Fix them or confirm publishing anyway." unless `acceptClashes: true`. |
+| `POST /api/exam-schedules/:id/unpublish` | Coordinator | Back to a draft (409 when it is a draft). |
+| `GET /api/exam-schedules/:id/conflicts?type=clash\|sameDay\|backToBack&page&limit` | Coordinator, Administrator | `{ items: [{ studentId, studentDbId, fullName, studentType, exams: [{ courseCode, date, period, startTime }] }], meta }`, by student ID. |
+| `GET /api/exam-schedules/:id/export` | Coordinator, Administrator | CSV (`utils/csvExport.js`, decision 20): Date, Day, Start, End, Course code, Course name, Students. File `exam-schedule-2026-2027-winter.csv`. |
+| `GET /api/my-exams?term=` | Normal and advising students | `{ published, term: { id, academicYear, season }, publishedAt?, exams: [{ courseCode, courseName, date, period, startTime, endTime }] }`: the student's own exams by the same counting rules, only when the timetable is `published` (otherwise `published: false`, `exams: []`). |
+
+A schedule in the replies: `id`, `term`, `status`, `settings` (dates as ISO strings), `exams` (sorted by date, period, course code:
+`id`, `offeringId`, `courseCode`, `courseName`, `date`, `period`, `startTime`, `endTime`, `studentCount`, `locked`), `summary`,
+`version`, `seed`, `generatedAt`, `generatedBy { name, email }`, `publishedAt`, `publishedBy { name, email }`, `updatedAt`, `stale`.
+Writes are conditional on `status` and `version`, so a change made meanwhile answers 409 instead of being overwritten.
+Course deletion needs no new check (decision 10): every exam's course has an `Offering`, which already blocks deleting it.
 
 ### Sprint 2 design (contract)
 
