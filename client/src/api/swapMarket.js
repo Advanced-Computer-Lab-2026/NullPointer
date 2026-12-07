@@ -2,6 +2,12 @@ import http from './http';
 
 // Sprint 3, Smart Swap Marketplace: the Coordinator's view (SM-08).
 
+// The terms to pick from, newest first: [{ _id, academicYear, season, swapDeadline, termStart }].
+export async function listSwapMarketTerms() {
+  const response = await http.get('/swap-market/terms');
+  return response.data.data;
+}
+
 // Per-group demand and the term totals: { term, totals, groups, lastSweepAt }.
 export async function getSwapMarketOverview(term) {
   const response = await http.get('/swap-market/overview', { params: { term } });

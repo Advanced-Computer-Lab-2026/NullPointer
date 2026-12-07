@@ -2,6 +2,12 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { parsePage } from '../utils/pagination.js';
 import * as swapMarketAdminService from '../services/swapMarketAdmin.service.js';
 
+// GET /api/swap-market/terms: the terms to pick from, newest first, with their swap deadlines (SM-08).
+export const listTerms = asyncHandler(async (req, res) => {
+  const data = await swapMarketAdminService.listSwapMarketTerms();
+  res.json({ success: true, data });
+});
+
 // GET /api/swap-market/overview?term=: per-group demand and the term totals (SM-08).
 export const getOverview = asyncHandler(async (req, res) => {
   const data = await swapMarketAdminService.getSwapMarketOverview(req.query.term);

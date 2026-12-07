@@ -28,11 +28,15 @@ export function defaultTermId(terms, now = new Date()) {
   return newest[0]._id;
 }
 
-// How many more students want to join a group than leave it (negative: more want to leave).
-export const netDemand = (group) => group.wantToJoin - group.wantToLeave;
+// "1 direct swap, 2 double switches"
+export function completedHint({ completedDirect = 0, completedCycles = 0 }) {
+  const direct = `${completedDirect} direct swap${completedDirect === 1 ? '' : 's'}`;
+  const cycles = `${completedCycles} double switch${completedCycles === 1 ? '' : 'es'}`;
+  return `${direct}, ${cycles}`;
+}
 
-// "+3", "-2", "0"
-export const signed = (value) => (value > 0 ? `+${value}` : String(value));
+// True once a date has passed (false when there is no date).
+export const isPast = (date, now = new Date()) => Boolean(date) && new Date(date) < now;
 
 // A short summary of what "Run matching now" did.
 export function runSummary({ created = 0, completed = 0, closed = 0 }) {

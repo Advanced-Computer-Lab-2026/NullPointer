@@ -2,23 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SwapMarketPage from '../src/pages/swapMarket/SwapMarketPage';
-import { getSwapMarketOverview, listSwapMatches, runSwapMatching } from '../src/api/swapMarket';
-import { getTerms } from '../src/api/terms';
-import { NotifyProvider } from '../src/ui';
 import {
-  defaultTermId,
-  netDemand,
-  runSummary,
-  signed,
-} from '../src/pages/swapMarket/swapMarketOptions';
+  getSwapMarketOverview,
+  listSwapMarketTerms,
+  listSwapMatches,
+  runSwapMatching,
+} from '../src/api/swapMarket';
+import { NotifyProvider } from '../src/ui';
+import { defaultTermId, runSummary } from '../src/pages/swapMarket/swapMarketOptions';
 
 // Sprint 3, Smart Swap Marketplace, SM-08: the Coordinator's swap marketplace page.
 vi.mock('../src/api/swapMarket', () => ({
   getSwapMarketOverview: vi.fn(),
+  listSwapMarketTerms: vi.fn(),
   listSwapMatches: vi.fn(),
   runSwapMatching: vi.fn(),
 }));
-vi.mock('../src/api/terms', () => ({ getTerms: vi.fn() }));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error.response?.data?.message || 'Network error',
@@ -54,19 +53,6 @@ const overview = {
     cancelledMatches: 1,
     expiredMatches: 0,
   },
-  groups: [
-    {
-      templateId: 'g1',
-      major: 'CS',
-      semester: 5,
-      groupNumber: 1,
-      wantToLeave: 2,
-      wantToJoin: 5,
-      inPendingMatch: 1,
-      movedOut: 2,
-      movedIn: 1,
-    },
-  ],
   lastSweepAt: null,
 };
 const match = {
@@ -124,8 +110,7 @@ describe('swapMarketOptions', () => {
     expect(defaultTermId([])).toBe('');
   });
 
-  it('computes net demand and summarises a run', () => {
-    expect(signed(netDemand({ wantToJoin: 5, wantToLeave: 2 }))).toBe('+3');
+  it('summarises a run', () => {
     expect(runSummary({ created: 0, closed: 0 })).toBe('Matching ran. No new matches were found');
     expect(runSummary({ created: 2, completed: 1, closed: 1 })).toBe(
       'Matching ran: 2 new matches, 1 completed at once, 1 outdated entry closed',
@@ -136,7 +121,7 @@ describe('swapMarketOptions', () => {
 describe('SwapMarketPage (SM-08)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getTerms.mockResolvedValue(terms);
+    listSwapMarketTerms.mockResolvedValue(terms);
     getSwapMarketOverview.mockResolvedValue(overview);
     listSwapMatches.mockResolvedValue({
       items: [match],
@@ -145,7 +130,7 @@ describe('SwapMarketPage (SM-08)', () => {
     runSwapMatching.mockResolvedValue({ created: 1, completed: 0, closed: 0 });
   });
 
-  it('shows the totals, the demand per group and the matches of the default term', async () => {
+  it('shows the totals and the matches of the default term', async () => {
     renderPage();
     expect(await screen.findByText('Sara Ali')).toBeTruthy();
     expect(getSwapMarketOverview).toHaveBeenCalledWith('t-now');
@@ -156,8 +141,8 @@ describe('SwapMarketPage (SM-08)', () => {
       page: 1,
     });
     expect(screen.getByRole('heading', { name: 'Swap marketplace' })).toBeTruthy();
-    expect(screen.getByText('1 direct, 1 double switches')).toBeTruthy();
-    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByText('1 direct swap, 1 double switch')).toBeTruthy();
+    expect(screen.getByText('Plus 3 in a pending match')).toBeTruthy();
     expect(screen.getByText('Double switch')).toBeTruthy();
     expect(screen.getByText('group 2 → 3 (choice #2, auto)')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
@@ -194,21 +179,29 @@ describe('SwapMarketPage (SM-08)', () => {
     expect(await screen.findByText('Term not found')).toBeTruthy();
   });
 
+  it('disables Run matching now after the swap deadline', async () => {
+    getSwapMarketOverview.mockResolvedValue({
+      ...overview,
+      term: { ...overview.term, swapDeadline: '2020-01-01T00:00:00.000Z' },
+    });
+    renderPage();
+    expect(await screen.findByText(/swap deadline passed/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run matching now' }).disabled).toBe(true);
+  });
+
   it('says so when there are no terms', async () => {
-    getTerms.mockResolvedValue([]);
+    listSwapMarketTerms.mockResolvedValue([]);
     renderPage();
     expect(await screen.findByText('No terms yet')).toBeTruthy();
     expect(getSwapMarketOverview).not.toHaveBeenCalled();
   });
 
-  it('shows empty states when nothing happened yet', async () => {
-    getSwapMarketOverview.mockResolvedValue({ ...overview, groups: [] });
+  it('shows an empty state when there are no matches yet', async () => {
     listSwapMatches.mockResolvedValue({
       items: [],
       meta: { page: 1, limit: 20, total: 0, pages: 0 },
     });
     renderPage();
-    expect(await screen.findByText('No marketplace activity yet')).toBeTruthy();
-    expect(screen.getByText('No matches yet')).toBeTruthy();
+    expect(await screen.findByText('No matches yet')).toBeTruthy();
   });
 });

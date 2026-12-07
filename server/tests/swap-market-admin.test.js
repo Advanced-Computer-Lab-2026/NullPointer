@@ -6,7 +6,6 @@ import User from '../src/models/User.js';
 import RevokedToken from '../src/models/RevokedToken.js';
 import SwapEntry from '../src/models/SwapEntry.js';
 import SwapMatch from '../src/models/SwapMatch.js';
-import ScheduleTemplate from '../src/models/ScheduleTemplate.js';
 import Student from '../src/models/Student.js';
 import Term from '../src/models/Term.js';
 import { signToken } from '../src/utils/jwt.js';
@@ -25,9 +24,8 @@ vi.mock('../src/models/SwapEntry.js', () => ({ default: { find: vi.fn(), findOne
 vi.mock('../src/models/SwapMatch.js', () => ({
   default: { find: vi.fn(), countDocuments: vi.fn() },
 }));
-vi.mock('../src/models/ScheduleTemplate.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/Student.js', () => ({ default: { find: vi.fn() } }));
-vi.mock('../src/models/Term.js', () => ({ default: { findById: vi.fn() } }));
+vi.mock('../src/models/Term.js', () => ({ default: { findById: vi.fn(), find: vi.fn() } }));
 vi.mock('../src/models/SwapRequest.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/models/Schedule.js', () => ({ default: { findOne: vi.fn() } }));
 vi.mock('../src/services/swapMatching.service.js', () => ({
@@ -104,17 +102,38 @@ beforeEach(() => {
       swapDeadline: new Date('2026-12-20'),
     }),
   );
-  ScheduleTemplate.find.mockReturnValue(
-    chain([
-      { _id: T1, major: 'CS', semester: 5, groupNumber: 1 },
-      { _id: T2, major: 'CS', semester: 5, groupNumber: 2 },
-      { _id: T3, major: 'CS', semester: 5, groupNumber: 3 },
-    ]),
-  );
+});
+
+describe('GET /api/swap-market/terms (SM-08)', () => {
+  it('lists the terms with their swap deadlines for the Coordinator', async () => {
+    Term.find.mockReturnValue(
+      chain([
+        {
+          _id: TERM_ID,
+          academicYear: '2026/2027',
+          season: 'Winter',
+          swapDeadline: new Date('2026-12-20'),
+          termStart: new Date('2026-09-01'),
+        },
+      ]),
+    );
+    const res = await request(app)
+      .get(`${BASE}/terms`)
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    expect(res.status).toBe(200);
+    expect(res.body.data[0]).toMatchObject({ academicYear: '2026/2027', season: 'Winter' });
+  });
+
+  it('is for coordinators only', async () => {
+    const res = await request(app)
+      .get(`${BASE}/terms`)
+      .set('Authorization', loginAs(ROLES.ADVISOR));
+    expect(res.status).toBe(403);
+  });
 });
 
 describe('GET /api/swap-market/overview (SM-08)', () => {
-  it('counts demand per group and the term totals', async () => {
+  it('counts the term totals', async () => {
     SwapEntry.find.mockReturnValue(
       chain([
         {
@@ -134,7 +153,7 @@ describe('GET /api/swap-market/overview (SM-08)', () => {
       .set('Authorization', loginAs(ROLES.COORDINATOR));
 
     expect(res.status).toBe(200);
-    const { totals, groups, lastSweepAt } = res.body.data;
+    const { totals, lastSweepAt } = res.body.data;
     expect(totals).toMatchObject({
       searching: 1,
       onHold: 1,
@@ -143,16 +162,7 @@ describe('GET /api/swap-market/overview (SM-08)', () => {
       completedDirect: 1,
       studentsMoved: 2,
     });
-    const byGroup = Object.fromEntries(groups.map((g) => [g.groupNumber, g]));
-    expect(byGroup[1]).toMatchObject({
-      wantToLeave: 1,
-      wantToJoin: 1,
-      inPendingMatch: 1,
-      movedOut: 1,
-      movedIn: 1,
-    });
-    expect(byGroup[3]).toMatchObject({ wantToLeave: 0, wantToJoin: 1 });
-    expect(groups.map((g) => g.groupNumber)).toEqual([1, 2, 3]);
+    expect(res.body.data.groups).toBeUndefined();
     expect(lastSweepAt).toBe('2026-12-07T09:45:00.000Z');
   });
 

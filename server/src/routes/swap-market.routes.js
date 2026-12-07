@@ -14,6 +14,8 @@ import * as adminController from '../controllers/swapMarketAdmin.controller.js';
 // below) and his feature partner (the student routes: entries and matches, SM-01, 02, 04, 07). Both add to this file.
 const router = Router();
 
+router.get('/terms', authenticate, authorize(ROLES.COORDINATOR), adminController.listTerms); // SM-08
+
 router.get(
   '/overview',
   authenticate,

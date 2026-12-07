@@ -1,6 +1,5 @@
 import SwapEntry from '../models/SwapEntry.js';
 import SwapMatch from '../models/SwapMatch.js';
-import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import Term from '../models/Term.js';
@@ -30,68 +29,24 @@ const termView = (term) => ({
   swapDeadline: term.swapDeadline,
 });
 
-// SM-08: per group of the term, how many active entries want to leave it and join it, how many students of it are
-// in a pending match, and how many moved out of and into it through completed matches. Only groups with any
-// marketplace activity are listed (sorted by major, semester and group). Also the term totals and the last sweep time.
+// SM-08: the terms the Coordinator can pick, newest first, with their swap deadlines. (GET /api/terms is for the
+// Administrator only.)
+export async function listSwapMarketTerms() {
+  const terms = await Term.find({})
+    .select('academicYear season swapDeadline termStart')
+    .sort({ termStart: -1 })
+    .lean();
+  return terms.map((term) => ({ ...termView(term), termStart: term.termStart }));
+}
+
+// SM-08: the term totals (entries searching or on hold, matches by status and type, students moved) and the time of
+// the last background sweep.
 export async function getSwapMarketOverview(termId) {
   const term = await findTerm(termId);
   const [entries, matches] = await Promise.all([
-    SwapEntry.find({ term: term._id }).select('status fromTemplate preferences').lean(),
+    SwapEntry.find({ term: term._id }).select('status').lean(),
     SwapMatch.find({ term: term._id }).select('status type members').lean(),
   ]);
-
-  const rows = new Map();
-  const row = (templateId) => {
-    if (!rows.has(key(templateId))) {
-      rows.set(key(templateId), {
-        templateId,
-        wantToLeave: 0,
-        wantToJoin: 0,
-        inPendingMatch: 0,
-        movedOut: 0,
-        movedIn: 0,
-      });
-    }
-    return rows.get(key(templateId));
-  };
-
-  const active = entries.filter((entry) => SWAP_ENTRY_ACTIVE_STATUSES.includes(entry.status));
-  for (const entry of active) {
-    row(entry.fromTemplate).wantToLeave += 1;
-    for (const preference of entry.preferences) row(preference.template).wantToJoin += 1;
-  }
-  for (const match of matches) {
-    for (const member of match.members) {
-      if (match.status === SWAP_MATCH_STATUS.PENDING) row(member.fromTemplate).inPendingMatch += 1;
-      if (match.status === SWAP_MATCH_STATUS.COMPLETED) {
-        row(member.fromTemplate).movedOut += 1;
-        row(member.toTemplate).movedIn += 1;
-      }
-    }
-  }
-
-  const templates = await ScheduleTemplate.find({
-    _id: { $in: [...rows.values()].map((r) => r.templateId) },
-  })
-    .select('major semester groupNumber')
-    .lean();
-  const templateById = new Map(templates.map((t) => [key(t._id), t]));
-  const groups = [...rows.values()]
-    .map((r) => {
-      const template = templateById.get(key(r.templateId));
-      return {
-        ...r,
-        major: template?.major ?? null,
-        semester: template?.semester ?? null,
-        groupNumber: template?.groupNumber ?? null,
-      };
-    })
-    .sort(
-      (a, b) =>
-        String(a.major).localeCompare(String(b.major)) ||
-        (a.semester ?? 0) - (b.semester ?? 0) ||
-        (a.groupNumber ?? 0) - (b.groupNumber ?? 0),
-    );
 
   const countMatches = (status, type) =>
     matches.filter((m) => m.status === status && (!type || m.type === type)).length;
@@ -109,7 +64,6 @@ export async function getSwapMarketOverview(termId) {
       cancelledMatches: countMatches(SWAP_MATCH_STATUS.CANCELLED),
       expiredMatches: countMatches(SWAP_MATCH_STATUS.EXPIRED),
     },
-    groups,
     lastSweepAt: getLastSweepAt(),
   };
 }
