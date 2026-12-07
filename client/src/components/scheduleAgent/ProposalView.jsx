@@ -23,7 +23,7 @@ const typeName = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(
 // Groups the courses that could not be added by reason, so a reason shared by many courses is shown once with
 // all of them. A course with several reasons ("A; B") appears under each. A reason that already starts with its
 // only course ("CSEN 954 needs 2 lecture slots…") is shown as it is, without repeating the code.
-export function groupSkipped(skipped) {
+function groupSkipped(skipped) {
   const groups = new Map();
   for (const s of skipped) {
     const reasons = String(s.reason ?? '')
