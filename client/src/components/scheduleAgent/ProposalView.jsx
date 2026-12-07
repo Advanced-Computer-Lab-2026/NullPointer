@@ -20,6 +20,29 @@ const PREFERENCE = {
 // "lecture" -> "Lecture".
 const typeName = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
 
+// Groups the courses that could not be added by reason, so a reason shared by many courses is shown once with
+// all of them. A course with several reasons ("A; B") appears under each. A reason that already starts with its
+// only course ("CSEN 954 needs 2 lecture slots…") is shown as it is, without repeating the code.
+export function groupSkipped(skipped) {
+  const groups = new Map();
+  for (const s of skipped) {
+    const reasons = String(s.reason ?? '')
+      .split(';')
+      .map((r) => r.trim())
+      .filter(Boolean);
+    for (const reason of reasons.length ? reasons : ['']) {
+      if (!groups.has(reason)) groups.set(reason, []);
+      const codes = groups.get(reason);
+      if (!codes.includes(s.code)) codes.push(s.code);
+    }
+  }
+  return [...groups].map(([reason, codes]) => {
+    if (!reason) return { key: codes.join(','), text: codes.join(', ') };
+    if (codes.length === 1 && reason.startsWith(`${codes[0]} `)) return { key: reason, text: reason };
+    return { key: reason, text: `${codes.join(', ')}: ${reason}` };
+  });
+}
+
 // A small titled block inside the proposal.
 function Block({ title, children }) {
   return (
@@ -42,11 +65,15 @@ function CourseList({ courses }) {
             {c.code}
             {c.name ? ` ${c.name}` : ''} · {c.creditHours} h · {c.kindLabel}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {c.reason}
           </Typography>
           {c.sessions.map((s) => (
-            <Typography key={s.slotId} variant="caption" color="text.secondary" display="block">
+            <Typography
+              key={s.slotId}
+              variant="caption"
+              sx={{ color: 'text.secondary', display: 'block' }}
+            >
               {s.text}
             </Typography>
           ))}
@@ -58,6 +85,7 @@ function CourseList({ courses }) {
 
 export default function ProposalView({ proposal, summary }) {
   const status = STATUS[proposal.status] ?? STATUS.partial;
+  const skipped = groupSkipped(proposal.skipped);
   const sessions = proposal.courses.flatMap((c) =>
     c.sessions.map((s) => ({
       key: s.slotId,
@@ -75,7 +103,7 @@ export default function ProposalView({ proposal, summary }) {
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         <StatusChip status={status.status} label={status.label} />
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {proposal.hours.used} of {proposal.hours.cap} hours
           {proposal.hours.approvedExtra
             ? ` (includes ${proposal.hours.approvedExtra} approved extra)`
@@ -103,13 +131,11 @@ export default function ProposalView({ proposal, summary }) {
         </InlineAlert>
       )}
 
-      {proposal.skipped.length > 0 && (
+      {skipped.length > 0 && (
         <InlineAlert severity="warning" title="Could not be added">
           <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-            {proposal.skipped.map((s) => (
-              <li key={s.code}>
-                {s.code}: {s.reason}
-              </li>
+            {skipped.map((g) => (
+              <li key={g.key}>{g.text}</li>
             ))}
           </Box>
         </InlineAlert>
@@ -129,7 +155,7 @@ export default function ProposalView({ proposal, summary }) {
 
       <Block title="Student preferences">
         {proposal.preferences.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {proposal.preferencesSubmitted
               ? 'The student submitted only a note.'
               : 'The student submitted no preferences.'}
@@ -150,9 +176,7 @@ export default function ProposalView({ proposal, summary }) {
                     <Typography
                       key={w}
                       variant="caption"
-                      color="text.secondary"
-                      display="block"
-                      sx={{ pl: 1 }}
+                      sx={{ color: 'text.secondary', display: 'block', pl: 1 }}
                     >
                       {w}
                     </Typography>
@@ -163,7 +187,10 @@ export default function ProposalView({ proposal, summary }) {
           </Stack>
         )}
         {proposal.studentNote && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+          <Typography
+            variant="caption"
+            sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }}
+          >
             Student note: {proposal.studentNote}
           </Typography>
         )}
