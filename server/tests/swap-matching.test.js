@@ -6,6 +6,7 @@ import Schedule from '../src/models/Schedule.js';
 import Student from '../src/models/Student.js';
 import Term from '../src/models/Term.js';
 import { notifyEvent } from '../src/services/notification.service.js';
+import { emailMatchFound } from '../src/services/swapMarketEmail.service.js';
 import {
   closeEntry,
   completeMatch,
@@ -40,6 +41,10 @@ vi.mock('../src/services/swapMatch.service.js', () => ({
   formatDeadline: () => '8 Dec 2026, 12:00',
 }));
 vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
+vi.mock('../src/services/swapMarketEmail.service.js', () => ({
+  emailMatchFound: vi.fn(),
+  emailSwapCompleted: vi.fn(),
+}));
 
 const id = (n) => new mongoose.Types.ObjectId(n.toString(16).padStart(24, '0'));
 const TERM_ID = id(0x100);
@@ -207,6 +212,10 @@ describe('runMatching (SM-03)', () => {
       expect.objectContaining({ users: [id(0x901)], toGroup: 2, rank: 1, autoAccepted: false }),
     );
     expect(completeMatch).not.toHaveBeenCalled();
+    expect(emailMatchFound).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: id(0x800), type: 'direct' }),
+      { deadline: expect.any(String) },
+    );
   });
 
   it('never lets the confirmation window run past the swap deadline', async () => {

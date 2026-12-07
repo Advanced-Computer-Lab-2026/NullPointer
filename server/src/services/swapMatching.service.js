@@ -22,6 +22,7 @@ import {
   expireTermEntries,
   formatDeadline,
 } from './swapMatch.service.js';
+import { emailMatchFound } from './swapMarketEmail.service.js';
 
 // Sprint 3, Smart Swap Marketplace (SM-03): finds direct swaps and three-student cycles ("double switches") among the
 // searching marketplace entries of a term, and turns them into pending SwapMatch documents.
@@ -227,6 +228,8 @@ async function createMatch(found, term, userByStudent, now) {
       }),
     ),
   );
+  // Rule 11: match found also sends an email. Not awaited, so a slow mail server never holds up matching.
+  emailMatchFound({ _id: match._id, type: found.type, members }, { deadline: deadlineText });
   return { match, completed: false };
 }
 

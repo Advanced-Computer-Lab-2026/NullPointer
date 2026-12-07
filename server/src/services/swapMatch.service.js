@@ -16,6 +16,7 @@ import { runInTransaction } from '../utils/transaction.js';
 import { notifyEvent } from './notification.service.js';
 import { recomputeWorkflowState } from './workflowState.service.js';
 import { getSwapDestinations } from './swapDestination.service.js';
+import { emailSwapCompleted } from './swapMarketEmail.service.js';
 
 // Sprint 3, Smart Swap Marketplace: the life of a match after the matching engine created it.
 //   SM-04  getMyMatch, confirmMatch, declineMatch   (the student routes call these)
@@ -375,6 +376,8 @@ export async function completeMatch(matchId, now = new Date()) {
       rank: member.rank,
     });
   }
+  // Rule 11: completed also sends an email. Not awaited, so a slow mail server never holds up the response.
+  emailSwapCompleted(match);
   return { completed: true };
 }
 

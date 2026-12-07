@@ -10,6 +10,7 @@ import { notifyEvent } from '../src/services/notification.service.js';
 import { recomputeWorkflowState } from '../src/services/workflowState.service.js';
 import { getSwapDestinations } from '../src/services/swapDestination.service.js';
 import { runMatching } from '../src/services/swapMatching.service.js';
+import { emailSwapCompleted } from '../src/services/swapMarketEmail.service.js';
 import {
   closeEntry,
   completeMatch,
@@ -41,6 +42,10 @@ vi.mock('../src/services/workflowState.service.js', () => ({ recomputeWorkflowSt
 vi.mock('../src/services/swapDestination.service.js', () => ({ getSwapDestinations: vi.fn() }));
 vi.mock('../src/services/swapMatching.service.js', () => ({ runMatching: vi.fn() }));
 vi.mock('../src/utils/transaction.js', () => ({ runInTransaction: (fn) => fn(null) }));
+vi.mock('../src/services/swapMarketEmail.service.js', () => ({
+  emailMatchFound: vi.fn(),
+  emailSwapCompleted: vi.fn(),
+}));
 
 const id = (n) => new mongoose.Types.ObjectId(n.toString(16).padStart(24, '0'));
 const HOUR = 60 * 60 * 1000;
@@ -219,6 +224,7 @@ describe('confirmMatch (SM-04, SM-05)', () => {
       'swapMarket.completed',
       expect.objectContaining({ users: [B.user], newGroup: 1, rank: 2 }),
     );
+    expect(emailSwapCompleted).toHaveBeenCalledWith(expect.objectContaining({ _id: MATCH_ID }));
   });
 
   it('refuses a match that is no longer pending', async () => {
@@ -318,6 +324,7 @@ describe('completeMatch (SM-05)', () => {
     const result = await completeMatch(MATCH_ID, NOW);
     expect(result.completed).toBe(false);
     expect(notifyEvent).not.toHaveBeenCalledWith('swapMarket.completed', expect.anything());
+    expect(emailSwapCompleted).not.toHaveBeenCalled();
     expect(runMatching).toHaveBeenCalled();
   });
 });
