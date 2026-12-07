@@ -177,6 +177,15 @@ export function installWorld() {
   ExamSchedule.findOne.mockImplementation((filter) =>
     chain(() => people(clone(db.examSchedules.find((d) => matches(d, filter)) ?? null))),
   );
+  ExamSchedule.find.mockImplementation((filter = {}) =>
+    chain(() =>
+      clone(
+        db.examSchedules.filter(
+          (d) => (!filter.status || d.status === filter.status) && (!filter.term?.$ne || str(d.term) !== str(filter.term.$ne)),
+        ),
+      ),
+    ),
+  );
   ExamSchedule.findById.mockImplementation((id) =>
     chain(() => people(clone(db.examSchedules.find((d) => str(d._id) === str(id)) ?? null))),
   );

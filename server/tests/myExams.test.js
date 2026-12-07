@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import { IDS, asAdvisor, asCoordinator, asStudent, db, installWorld } from './helpers/examScheduleWorld.js';
+import { findOpenAdvisingTerm } from '../src/services/termLookup.js';
 
 // A student's own final exams (Sprint 3): GET /api/my-exams. No database: every model is mocked and answered from the
 // fake world in helpers/examScheduleWorld.js.
@@ -13,7 +14,7 @@ vi.mock('../src/models/ScheduleTemplate.js', () => ({ default: { find: vi.fn(), 
 vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { find: vi.fn(), findOne: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/ExamSchedule.js', () => ({
-  default: { findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
+  default: { find: vi.fn(), findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
@@ -94,8 +95,8 @@ describe('GET /api/my-exams', () => {
       publishedAt: '2027-01-01T10:00:00.000Z',
       counted: true,
       exams: [
-        { courseCode: 'CSEN 701', courseName: 'Embedded Systems', date: '2027-01-10T00:00:00.000Z', period: 0, startTime: '09:00', endTime: '11:00' },
-        { courseCode: 'CSEN 702', courseName: 'Microprocessors', date: '2027-01-10T00:00:00.000Z', period: 1, startTime: '12:30', endTime: '14:30' },
+        { courseCode: 'CSEN 701', courseName: 'Embedded Systems', date: '2027-01-10T00:00:00.000Z', period: 0, startTime: '09:00', endTime: '11:00', rooms: [], offeringId: expect.any(String) },
+        { courseCode: 'CSEN 702', courseName: 'Microprocessors', date: '2027-01-10T00:00:00.000Z', period: 1, startTime: '12:30', endTime: '14:30', rooms: [], offeringId: expect.any(String) },
       ],
     });
   });
@@ -142,5 +143,18 @@ describe('GET /api/my-exams', () => {
     storeTimetable('published');
     const res = await get(1, `?term=${IDS.otherTerm}`);
     expect(res.body.data).toMatchObject({ published: false, exams: [] });
+  });
+
+  it('falls back to the latest published timetable with the student\'s exams when the current term has none', async () => {
+    storeTimetable('published'); // in IDS.term
+    findOpenAdvisingTerm.mockImplementation(async () => structuredClone(db.terms[1])); // current term: Spring, no timetable
+    const res = await get(1);
+    expect(res.status).toBe(200);
+    expect(res.body.data.published).toBe(true);
+    expect(res.body.data.term.id).toBe(IDS.term);
+    expect(res.body.data.exams.map((e) => e.courseCode)).toEqual(['CSEN 701', 'CSEN 702']);
+    // asking for the Spring term explicitly gives Spring
+    const spring = await get(1, `?term=${IDS.otherTerm}`);
+    expect(spring.body.data).toMatchObject({ published: false, exams: [] });
   });
 });

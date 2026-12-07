@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ExamSchedulePage from '../src/pages/examSchedule/ExamSchedulePage';
 import {
+  getExamTerms,
   exportExamSchedule,
   generateExamSchedule,
   getExamSchedule,
@@ -11,9 +12,9 @@ import {
   publishExamSchedule,
   unpublishExamSchedule,
 } from '../src/api/examSchedules';
-import { getAssignmentTerms } from '../src/api/scheduleAssignments';
 import { saveBlob } from '../src/pages/scheduleActivity/scheduleActivityOptions';
 import { NotifyProvider } from '../src/ui';
+import useAuth from '../src/hooks/useAuth';
 
 // Sprint 3: the Coordinator's final exam timetable.
 vi.mock('../src/api/examSchedules', () => ({
@@ -24,8 +25,9 @@ vi.mock('../src/api/examSchedules', () => ({
   unpublishExamSchedule: vi.fn(),
   listExamConflicts: vi.fn(),
   exportExamSchedule: vi.fn(),
+  getExamTerms: vi.fn(),
 }));
-vi.mock('../src/api/scheduleAssignments', () => ({ getAssignmentTerms: vi.fn() }));
+vi.mock('../src/hooks/useAuth', () => ({ default: vi.fn(() => ({ user: { role: 'coordinator' } })) }));
 vi.mock('../src/api/http', () => ({
   default: {},
   getErrorMessage: (error) => error?.response?.data?.message || 'Network error',
@@ -121,13 +123,18 @@ const renderPage = (url = '/exam-schedule') =>
     </NotifyProvider>,
   );
 const dialog = () => screen.findByRole('dialog');
+// Opens the exam period and rooms dialog from the header.
+const openSettings = async (name = 'Generate timetable') => {
+  fireEvent.click(await screen.findByRole('button', { name }));
+  return dialog();
+};
 const conflict = (type) =>
   listExamConflicts.mock.calls.some(([id, params]) => id === 's1' && params.type === type);
 
 describe('ExamSchedulePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAssignmentTerms.mockResolvedValue([
+    getExamTerms.mockResolvedValue([
       { _id: 't1', academicYear: '2026/2027', season: 'Winter' },
       { _id: 't0', academicYear: '2025/2026', season: 'Spring' },
     ]);
@@ -138,22 +145,22 @@ describe('ExamSchedulePage', () => {
   it('shows the empty state and the defaults before any timetable exists', async () => {
     renderPage();
     expect(await screen.findByText('No exam timetable yet')).toBeTruthy();
-    expect(screen.getByText('Pick the exam dates and periods, then generate the timetable.')).toBeTruthy();
+    expect(screen.getByText('Set the exam period and rooms, then generate the timetable.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Exam schedule' })).toBeTruthy();
-    expect(screen.getByLabelText(/Start date/).value).toBe('2027-01-10');
-    expect(screen.getByLabelText(/End date/).value).toBe('2027-01-21');
-    expect(screen.getByRole('combobox', { name: 'Days off' }).textContent).toContain('Friday');
-    expect(screen.getByRole('button', { name: 'Export CSV' }).disabled).toBe(true);
-    expect(screen.getByLabelText('Nothing to export')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Generate timetable' })).toBeTruthy();
     expect(getExamSchedule).toHaveBeenCalledWith({ term: undefined });
+    const box = await openSettings();
+    expect(within(box).getByLabelText(/Start date/).value).toBe('2027-01-10');
+    expect(within(box).getByLabelText(/End date/).value).toBe('2027-01-21');
+    expect(within(box).getByRole('combobox', { name: 'Days off' }).textContent).toContain('Friday');
   });
 
   it('generates with the settings on screen', async () => {
     generateExamSchedule.mockResolvedValue(schedule());
     renderPage();
     await screen.findByText('No exam timetable yet');
+    const box = await openSettings();
     fireEvent.change(screen.getByLabelText('Holiday'), { target: { value: '2027-01-14' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add day off' }));
     expect(screen.getByText('Thu 14 Jan')).toBeTruthy();
@@ -164,7 +171,7 @@ describe('ExamSchedulePage', () => {
     expect(screen.getByRole('combobox', { name: 'Days off' }).textContent).toContain('Friday, Saturday');
     fireEvent.click(screen.getByRole('button', { name: 'Add period' }));
     fireEvent.change(screen.getByLabelText('Seats per period'), { target: { value: '150' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate timetable' }));
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate timetable' }));
     await waitFor(() =>
       expect(generateExamSchedule).toHaveBeenCalledWith({
         term: 't1',
@@ -177,10 +184,13 @@ describe('ExamSchedulePage', () => {
           { startTime: '12:00', endTime: '14:00' },
         ],
         seatsPerPeriod: 150,
+        rooms: [],
       }),
     );
-    expect(await screen.findByText('Timetable generated with 2 clashes. Check the conflicts below.')).toBeTruthy();
+    expect(await screen.findByText('Timetable generated with 2 clashes')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('CSEN501')).toBeTruthy();
+    expect(screen.getByText('Sun 10 Jan – Thu 21 Jan · 2 periods a day')).toBeTruthy();
     expect(screen.getByText('Draft')).toBeTruthy();
   });
 
@@ -190,24 +200,24 @@ describe('ExamSchedulePage', () => {
     });
     renderPage();
     await screen.findByText('No exam timetable yet');
-    fireEvent.change(screen.getByLabelText(/End date/), { target: { value: '2027-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate timetable' }));
+    const box = await openSettings();
+    fireEvent.change(within(box).getByLabelText(/End date/), { target: { value: '2027-01-01' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate timetable' }));
     expect(await screen.findByText('Pick a date on or after the start date.')).toBeTruthy();
     expect(generateExamSchedule).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/End date/), { target: { value: '2027-01-21' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate timetable' }));
+    fireEvent.change(within(box).getByLabelText(/End date/), { target: { value: '2027-01-21' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate timetable' }));
     expect(await screen.findByText('Start after the last teaching day.')).toBeTruthy();
     expect(screen.getAllByText('Could not generate. Check the highlighted fields.').length).toBeGreaterThan(0);
   });
 
-  it('asks before replacing a draft', async () => {
+  it('warns before replacing a draft', async () => {
     getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule() });
     generateExamSchedule.mockResolvedValue(schedule({ summary: { ...schedule().summary, clashes: 0 }, generatedAt: '2026-12-06T11:00:00.000Z' }));
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate again' }));
-    const confirmBox = await dialog();
-    expect(within(confirmBox).getByText('This replaces the current draft. Exams you pinned stay where they are.')).toBeTruthy();
-    fireEvent.click(within(confirmBox).getByRole('button', { name: 'Generate again' }));
+    const box = await openSettings('Generate again');
+    expect(within(box).getByText('This replaces the current draft. Pinned exams stay where they are.')).toBeTruthy();
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate again' }));
     await waitFor(() => expect(generateExamSchedule).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Timetable generated with no clashes')).toBeTruthy();
   });
@@ -219,26 +229,22 @@ describe('ExamSchedulePage', () => {
       schedule: schedule({ stale: true, summary: { ...schedule().summary, feasible: false } }),
     });
     renderPage();
-    expect(await screen.findByText('Students counted')).toBeTruthy();
-    expect(screen.getByText('300')).toBeTruthy();
-    expect(screen.getByText('4 without a schedule · 3 advising drafts not counted')).toBeTruthy();
+    expect(await screen.findByText(/300 students checked/)).toBeTruthy();
     expect(screen.getByText('Not enough exam slots for a clash-free timetable')).toBeTruthy();
     expect(
       screen.getByText('Schedules changed since this timetable was generated. Generate again to include the changes.'),
     ).toBeTruthy();
-    expect(screen.getByText(/by Coordinator One/)).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: /Same day/ }));
     await waitFor(() => expect(screen.getByTestId('search').textContent).toContain('conflicts=sameDay'));
     await waitFor(() => expect(conflict('sameDay')).toBe(true));
   });
 
-  it('counts students (studentsAffected), not pairs of exams, on the tiles and the conflict switch', async () => {
+  it('counts students (studentsAffected), not pairs of exams, on the tiles', async () => {
     const summary = { ...schedule().summary, sameDay: 48, studentsAffected: { clashes: 2, sameDay: 7, backToBack: 0 } };
     getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule({ summary }) });
     renderPage();
-    expect(await screen.findByRole('button', { name: 'Same day (7)' })).toBeTruthy();
+    expect((await screen.findByRole('link', { name: /Same day/ })).textContent).toContain('7');
     expect(screen.queryByText('48')).toBeNull();
-    expect(screen.getByRole('link', { name: /Same day/ }).textContent).toContain('7');
   });
 
   it('lists the exams by date with the pinned mark', async () => {
@@ -289,7 +295,7 @@ describe('ExamSchedulePage', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Publish' }));
     let box = await dialog();
-    expect(within(box).getByText('Students will see their exam dates.')).toBeTruthy();
+    expect(within(box).getByText('Students will see their exam dates and rooms, and each of them gets a notification.')).toBeTruthy();
     fireEvent.click(within(box).getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText('This timetable has 2 clashes. Publish anyway?')).toBeTruthy();
     expect(publishExamSchedule).toHaveBeenLastCalledWith('s1', {});
@@ -300,9 +306,8 @@ describe('ExamSchedulePage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('Published')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Move CSEN501' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Move CSEN501' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Generate again' }).disabled).toBe(true);
-    expect(screen.getByText('Unpublish the timetable to change it.')).toBeTruthy();
   });
 
   it('unpublishes after a confirm', async () => {
@@ -344,8 +349,8 @@ describe('ExamSchedulePage', () => {
     expect(screen.getByText('61-1001')).toBeTruthy();
     expect(screen.getByText('CSEN501 · Sun 10 Jan 09:00')).toBeTruthy();
     expect(listExamConflicts).toHaveBeenCalledWith('s1', { type: 'clash', page: 1, limit: 10 });
-    fireEvent.click(screen.getByRole('button', { name: 'Back to back (0)' }));
-    expect(await screen.findByText('No students have this conflict')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /Back to back/ }));
+    expect(await screen.findByText('No back to back')).toBeTruthy();
     expect(conflict('backToBack')).toBe(true);
     expect(screen.getByTestId('search').textContent).toContain('conflicts=backToBack');
   });
@@ -412,12 +417,61 @@ describe('ExamSchedulePage', () => {
       schedule({ updatedAt: '2026-12-06T10:05:00.000Z', exams: [exam({ date: '2027-01-12T00:00:00.000Z' })] }),
     );
     renderPage();
-    await screen.findByText('No students have this conflict');
+    await screen.findByText('No clashes');
     const before = listExamConflicts.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Move CSEN501' }));
     const box = await dialog();
     fireEvent.click(within(box).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(moveExam).toHaveBeenCalled());
     await waitFor(() => expect(listExamConflicts.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
+describe('ExamSchedulePage rooms and roles', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAuth.mockReturnValue({ user: { role: 'coordinator' } });
+    getExamTerms.mockResolvedValue([]);
+    listExamConflicts.mockResolvedValue({ items: [], meta: { page: 1, limit: 10, total: 0, pages: 0 } });
+    getExamSchedule.mockResolvedValue({ term, defaults, schedule: null });
+  });
+
+  it('sends the rooms and shows their total seats', async () => {
+    generateExamSchedule.mockResolvedValue(schedule());
+    renderPage();
+    await screen.findByText('No exam timetable yet');
+    const box = await openSettings();
+    fireEvent.click(within(box).getByRole('button', { name: 'Add room' }));
+    fireEvent.change(within(box).getByLabelText('Room 1 name'), { target: { value: 'H12' } });
+    fireEvent.change(within(box).getByLabelText('Room 1 capacity'), { target: { value: '40' } });
+    expect(within(box).getByText('Rooms · 40 seats per period')).toBeTruthy();
+    expect(within(box).queryByLabelText('Seats per period')).toBeNull();
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate timetable' }));
+    await waitFor(() =>
+      expect(generateExamSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({ rooms: [{ name: 'H12', capacity: 40 }], seatsPerPeriod: null }),
+      ),
+    );
+  });
+
+  it('refuses a room without a capacity before sending', async () => {
+    renderPage();
+    await screen.findByText('No exam timetable yet');
+    const box = await openSettings();
+    fireEvent.click(within(box).getByRole('button', { name: 'Add room' }));
+    fireEvent.change(within(box).getByLabelText('Room 1 name'), { target: { value: 'H12' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'Generate timetable' }));
+    expect(await screen.findByText('Each room needs a capacity above 0.')).toBeTruthy();
+    expect(generateExamSchedule).not.toHaveBeenCalled();
+  });
+
+  it('lets an Administrator generate but not move or publish', async () => {
+    useAuth.mockReturnValue({ user: { role: 'administrator' } });
+    getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule() });
+    renderPage();
+    await screen.findByText('CSEN501');
+    expect(screen.getByRole('button', { name: 'Generate again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
   });
 });

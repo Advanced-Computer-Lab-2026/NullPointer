@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
 import ExamSchedule from '../src/models/ExamSchedule.js';
+import Term from '../src/models/Term.js';
 import { findOpenAdvisingTerm } from '../src/services/termLookup.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import { IDS, asAdministrator, asAdvisor, asCoordinator, asStudent, chain, db, installWorld } from './helpers/examScheduleWorld.js';
 
 // Final exam schedule (Sprint 3): /api/exam-schedules. No database: every model is mocked and answered from the
@@ -15,8 +17,9 @@ vi.mock('../src/models/ScheduleTemplate.js', () => ({ default: { find: vi.fn(), 
 vi.mock('../src/models/AdvisingSchedule.js', () => ({ default: { find: vi.fn(), findOne: vi.fn() } }));
 vi.mock('../src/models/Offering.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/models/ExamSchedule.js', () => ({
-  default: { findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
+  default: { find: vi.fn(), findOne: vi.fn(), findById: vi.fn(), create: vi.fn(), findOneAndUpdate: vi.fn() },
 }));
+vi.mock('../src/models/Term.js', () => ({ default: { find: vi.fn() } }));
 vi.mock('../src/services/termLookup.js', () => ({
   findTermById: vi.fn(),
   findOpenAdvisingTerm: vi.fn(),
@@ -58,9 +61,17 @@ describe('access', () => {
     }
   });
 
-  it('lets an Administrator read but not change (200 / 403)', async () => {
+  it('lets an Administrator read and set the period and rooms, but not move or publish (200 / 403)', async () => {
     expect((await request(app).get(BASE).set('Authorization', asAdministrator())).status).toBe(200);
-    expect((await generate(settings, asAdministrator())).status).toBe(403);
+    const generated = await generate(settings, asAdministrator());
+    expect(generated.status).toBe(200);
+    const { id, exams } = generated.body.data;
+    const moved = await request(app)
+      .patch(`${BASE}/${id}/exams/${exams[0].id}`)
+      .set('Authorization', asAdministrator())
+      .send({ date: '2027-01-14', period: 0 });
+    expect(moved.status).toBe(403);
+    expect((await request(app).post(`${BASE}/${id}/publish`).set('Authorization', asAdministrator()).send({})).status).toBe(403);
   });
 });
 
@@ -88,6 +99,7 @@ describe('GET /api/exam-schedules', () => {
           { startTime: '15:30', endTime: '17:30' },
         ],
         seatsPerPeriod: null,
+        rooms: [],
       },
       schedule: null,
     });
@@ -193,6 +205,7 @@ describe('POST /api/exam-schedules/generate', () => {
         excludedWeekdays: ['Friday'],
         excludedDates: [],
         seatsPerPeriod: null,
+        rooms: [],
       },
     });
     for (const exam of schedule.exams) {
@@ -207,6 +220,8 @@ describe('POST /api/exam-schedules/generate', () => {
         endTime: settings.periods[exam.period].endTime,
         studentCount: expect.any(Number),
         locked: false,
+        rooms: [],
+        unseated: 0,
       });
       expect(new Date(exam.date).getUTCDay()).not.toBe(5); // never on a Friday
     }
@@ -415,12 +430,12 @@ describe('GET /api/exam-schedules/:id/export', () => {
     expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
     expect(res.headers['content-disposition']).toBe('attachment; filename="exam-schedule-2026-2027-winter.csv"');
     const lines = res.text.replace(/^﻿/, '').trim().split('\r\n');
-    expect(lines[0]).toBe('Date,Day,Start,End,Course code,Course name,Students');
+    expect(lines[0]).toBe('Date,Day,Start,End,Course code,Course name,Students,Rooms');
     expect(lines).toHaveLength(4);
     const first = schedule.exams[0];
     const day = new Date(first.date).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
     expect(lines[1]).toBe(
-      `${first.date.slice(0, 10)},${day},${first.startTime},${first.endTime},${first.courseCode},${first.courseName},${first.studentCount}`,
+      `${first.date.slice(0, 10)},${day},${first.startTime},${first.endTime},${first.courseCode},${first.courseName},${first.studentCount},`,
     );
   });
 
@@ -511,5 +526,78 @@ describe('review edge cases', () => {
       .set('Authorization', asAdministrator())
       .send({ date: '2027-01-10', period: 0 });
     expect(move.status).toBe(403);
+  });
+});
+
+describe('exam rooms', () => {
+  beforeEach(() => installWorld());
+
+  it('gives every exam rooms from the list and uses their total capacity as the seats of a period', async () => {
+    const res = await generate({ ...settings, rooms: [{ name: 'H12', capacity: 2 }, { name: 'H13', capacity: 1 }] });
+    expect(res.status).toBe(200);
+    const data = res.body.data;
+    expect(data.settings.rooms).toEqual([{ name: 'H12', capacity: 2 }, { name: 'H13', capacity: 1 }]);
+    for (const exam of data.exams) {
+      const seated = exam.rooms.reduce((sum, r) => sum + r.seats, 0);
+      expect(seated + exam.unseated).toBe(exam.studentCount);
+      expect(exam.rooms.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('refuses a room without a capacity or listed twice (400)', async () => {
+    expect((await generate({ ...settings, rooms: [{ name: 'H12' }] })).status).toBe(400);
+    expect((await generate({ ...settings, rooms: [{ name: 'H12', capacity: 5 }, { name: 'h12', capacity: 3 }] })).status).toBe(400);
+  });
+});
+
+describe('publish notification', () => {
+  beforeEach(() => {
+    installWorld();
+    notifyEvent.mockClear();
+  });
+
+  it('tells the students with an exam that the timetable is published', async () => {
+    const schedule = (await generate()).body.data;
+    const res = await request(app)
+      .post(`${BASE}/${schedule.id}/publish`)
+      .set('Authorization', asCoordinator())
+      .send({ acceptClashes: true });
+    expect(res.status).toBe(200);
+    expect(notifyEvent).toHaveBeenCalledTimes(1);
+    const [key, payload] = notifyEvent.mock.calls[0];
+    expect(key).toBe('examSchedule.published');
+    expect(payload.users.length).toBeGreaterThan(0);
+    expect(payload.termLabel).toBe('Winter 2026/2027');
+  });
+
+  it('sends nothing when publishing is refused', async () => {
+    db.examSchedules = [];
+    await request(app).post(`${BASE}/${'0'.repeat(24)}/publish`).set('Authorization', asCoordinator()).send({});
+    expect(notifyEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/exam-schedules/terms', () => {
+  beforeEach(() => installWorld());
+
+  it('lists every term newest first with its exam timetable status, for both staff roles', async () => {
+    Term.find.mockReturnValue(
+      chain([
+        { _id: 'a'.repeat(24), academicYear: '2026/2027', season: 'Winter' },
+        { _id: 'b'.repeat(24), academicYear: '2026/2027', season: 'Spring' },
+        { _id: 'c'.repeat(24), academicYear: '2025/2026', season: 'Summer' },
+      ]),
+    );
+    db.examSchedules = [{ _id: 'd'.repeat(24), term: 'a'.repeat(24), status: 'published', exams: [] }];
+    for (const token of [asCoordinator(), asAdministrator()]) {
+      const res = await request(app).get(`${BASE}/terms`).set('Authorization', token);
+      expect(res.status).toBe(200);
+      expect(res.body.data.map((t) => [t.season, t.examStatus])).toEqual([
+        ['Spring', null],
+        ['Winter', 'published'],
+        ['Summer', null],
+      ]);
+    }
+    expect((await request(app).get(`${BASE}/terms`).set('Authorization', asStudent(1))).status).toBe(403);
   });
 });
