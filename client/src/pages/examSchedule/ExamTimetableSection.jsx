@@ -21,6 +21,10 @@ import {
 } from './examScheduleOptions';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
+// Groups the rows by day: a 2 px divider line above the first exam of every day except the first one.
+const DAY_DIVIDER = {
+  '& tbody tr:not(:first-of-type):has([data-day-start]) td': { borderTop: 2, borderTopColor: 'divider' },
+};
 
 // Moves one exam to another day or period, and pins it there if asked (pinned exams stay put when generating again).
 function MoveExamDialog({ schedule, exam, onClose, onMoved }) {
@@ -118,7 +122,12 @@ export default function ExamTimetableSection({ schedule, search, onSearch, onCha
       key: 'date',
       header: 'Date',
       render: (row) =>
-        row.firstOfDay ? <TwoLines main={formatExamDate(row.date)} sub={formatWeekday(row.date)} /> : null,
+        row.firstOfDay ? (
+          // data-day-start: the table draws a stronger line above the first exam of each day (see DAY_DIVIDER).
+          <Box data-day-start>
+            <TwoLines main={formatExamDate(row.date)} sub={formatWeekday(row.date)} />
+          </Box>
+        ) : null,
     },
     {
       key: 'time',
@@ -174,16 +183,21 @@ export default function ExamTimetableSection({ schedule, search, onSearch, onCha
           onReset={() => onSearch('')}
           count={search ? plural(rows.length, 'exam', 'exams') : undefined}
         />
-        <DataTable
-          dense
-          columns={columns}
-          rows={rows}
-          getRowId={(row) => row.id}
-          emptyTitle={search ? 'No exams match this search' : 'No exams in this timetable'}
-          emptyDescription={
-            search ? 'Try another course code or name, or clear the search.' : 'Generate the timetable again to place the exams.'
-          }
-        />
+        <Box sx={DAY_DIVIDER}>
+          <DataTable
+            dense
+            flow
+            columns={columns}
+            rows={rows}
+            getRowId={(row) => row.id}
+            emptyTitle={search ? 'No exams match this search' : 'No exams in this timetable'}
+            emptyDescription={
+              search
+                ? 'Try another course code or name, or clear the search.'
+                : 'Generate the timetable again to place the exams.'
+            }
+          />
+        </Box>
       </Stack>
       {moving && (
         <MoveExamDialog

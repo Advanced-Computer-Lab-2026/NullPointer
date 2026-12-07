@@ -153,7 +153,16 @@ export function installWorld() {
   Student.findOne.mockImplementation((filter) =>
     chain(() => clone(db.students.find((s) => str(s.user._id) === str(filter.user)) ?? null)),
   );
-  Schedule.find.mockImplementation((filter) => chain(() => clone(db.schedules.filter((d) => matches(d, filter)))));
+  // Schedule.find(...).populate({ path: 'template', match: { status: 'published' } }): the template, or null when unpublished.
+  Schedule.find.mockImplementation((filter) =>
+    chain(() =>
+      clone(db.schedules.filter((d) => matches(d, filter))).map((d) => ({
+        ...d,
+        template:
+          clone(db.templates.find((t) => str(t._id) === str(d.template) && t.status === 'published')) ?? null,
+      })),
+    ),
+  );
   Schedule.findOne.mockImplementation((filter) => chain(() => clone(db.schedules.find((d) => matches(d, filter)) ?? null)));
   ScheduleTemplate.find.mockImplementation((filter) => chain(() => clone(db.templates.filter((d) => matches(d, filter)))));
   ScheduleTemplate.findOne.mockImplementation((filter) =>

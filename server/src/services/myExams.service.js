@@ -14,7 +14,9 @@ const shortTerm = (term) => ({ id: String(term._id), academicYear: term.academic
 /**
  * @param {object} user the logged-in normal or advising student (User)
  * @param {{ term?: string }} query
- * @returns {Promise<{ published: boolean, term: object, exams: object[] }>}
+ * @returns {Promise<{ published: boolean, term: object, counted?: boolean, exams: object[] }>}
+ * `counted` (published only) is false when the student's schedule is not counted yet (none, an advising draft, an
+ * unpublished template), so the page can say why there are no exams.
  */
 export async function getMyExams(user, { term: termId } = {}) {
   const student = await Student.findOne({ user: user._id }).select('_id').lean();
@@ -26,7 +28,8 @@ export async function getMyExams(user, { term: termId } = {}) {
     .lean();
   if (!schedule) return { published: false, term: shortTerm(term), exams: [] };
 
-  const mine = new Set(await countedOfferingIdsOf(student._id, term._id));
+  const counted = await countedOfferingIdsOf(student._id, term._id);
+  const mine = new Set(counted ?? []);
   const periods = schedule.settings?.periods ?? [];
   const exams = schedule.exams
     .filter((exam) => mine.has(String(exam.offering)))
@@ -43,6 +46,7 @@ export async function getMyExams(user, { term: termId } = {}) {
     published: true,
     term: shortTerm(term),
     publishedAt: schedule.publishedAt ? new Date(schedule.publishedAt).toISOString() : null,
+    counted: counted !== null,
     exams,
   };
 }

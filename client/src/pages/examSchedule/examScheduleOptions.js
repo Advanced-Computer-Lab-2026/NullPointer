@@ -23,7 +23,7 @@ export const CONFLICT_TYPES = [
     value: 'clash',
     label: 'Clashes',
     summaryKey: 'clashes',
-    help: 'A student with two exams at the same time',
+    help: 'Students with two exams at the same time',
   },
   { value: 'sameDay', label: 'Same day', summaryKey: 'sameDay', help: 'Students with two exams on one day' },
   {
@@ -33,6 +33,11 @@ export const CONFLICT_TYPES = [
     help: 'Students with exams on consecutive days',
   },
 ];
+// How many STUDENTS have this conflict (summary.studentsAffected), the same number the conflicts list shows. The plain
+// summary numbers count pairs of exams (one student with three exams on a day is 3 pairs), so they are only a fallback
+// for a timetable saved without studentsAffected.
+export const conflictCount = (summary, type) =>
+  summary?.studentsAffected?.[type.summaryKey] ?? summary?.[type.summaryKey] ?? 0;
 export const DEFAULT_CONFLICT_TYPE = CONFLICT_TYPES[0].value;
 export const conflictType = (value) =>
   CONFLICT_TYPES.find((type) => type.value === value) ?? CONFLICT_TYPES[0];

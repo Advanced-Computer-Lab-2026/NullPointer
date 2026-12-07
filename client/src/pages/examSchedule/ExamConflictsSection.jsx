@@ -5,7 +5,7 @@ import { ROLE_LABELS } from '../../utils/constants';
 import { DataTable, SectionCard } from '../../ui';
 import { TwoLines } from '../../components/StudentCells';
 import useLoad from '../dashboard/useLoad';
-import { CONFLICT_TYPES, CONFLICTS_PAGE_SIZE, conflictType, formatShortDate } from './examScheduleOptions';
+import { CONFLICT_TYPES, CONFLICTS_PAGE_SIZE, conflictCount, conflictType, formatShortDate } from './examScheduleOptions';
 
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 
@@ -77,7 +77,7 @@ export default function ExamConflictsSection({ schedule, type, page, onTypeChang
           >
             {CONFLICT_TYPES.map((t) => (
               <ToggleButton key={t.value} value={t.value}>
-                {`${t.label} (${schedule.summary?.[t.summaryKey] ?? 0})`}
+                {`${t.label} (${conflictCount(schedule.summary, t)})`}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>

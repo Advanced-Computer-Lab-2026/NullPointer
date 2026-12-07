@@ -159,6 +159,7 @@ export default function ExamSettingsSection({ termId, schedule, defaults, onGene
                 type="date"
                 label="Holiday"
                 size="small"
+                sx={{ flex: 1, minWidth: 0, maxWidth: { sm: 320 } }}
                 value={holiday}
                 onChange={(e) => setHoliday(e.target.value)}
                 disabled={published}
@@ -169,7 +170,13 @@ export default function ExamSettingsSection({ termId, schedule, defaults, onGene
                   htmlInput: { min: form.startDate || undefined, max: form.endDate || undefined },
                 }}
               />
-              <Button variant="outlined" startIcon={<AddIcon />} onClick={addHoliday} disabled={published || !holiday}>
+              <Button
+                variant="outlined"
+                startIcon={<AddIcon />}
+                onClick={addHoliday}
+                disabled={published || !holiday}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+              >
                 Add day off
               </Button>
             </Stack>
@@ -195,8 +202,21 @@ export default function ExamSettingsSection({ termId, schedule, defaults, onGene
               Exam periods
             </Typography>
             {form.periods.map((period, index) => (
-              <Stack key={index} direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                <Typography variant="body2" color="text.secondary" sx={{ minWidth: 72 }}>
+              // A grid: on phones the label takes its own line, so the two time fields keep their full width.
+              <Box
+                key={index}
+                sx={{
+                  display: 'grid',
+                  alignItems: 'center',
+                  columnGap: 1.5,
+                  rowGap: 1,
+                  gridTemplateColumns: {
+                    xs: 'minmax(0, 1fr) minmax(0, 1fr) auto',
+                    sm: '72px minmax(0, 1fr) minmax(0, 1fr) auto',
+                  },
+                }}
+              >
+                <Typography variant="body2" color="text.secondary" sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
                   Period {index + 1}
                 </Typography>
                 <TextField
@@ -228,7 +248,7 @@ export default function ExamSettingsSection({ termId, schedule, defaults, onGene
                     </IconButton>
                   </span>
                 </Tooltip>
-              </Stack>
+              </Box>
             ))}
             {fieldErrors.periods && (
               <Typography variant="caption" color="error.main">

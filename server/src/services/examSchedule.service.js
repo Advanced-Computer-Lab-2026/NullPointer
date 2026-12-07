@@ -92,8 +92,12 @@ export function scoreExams(exams, settings, enrolments) {
 // GET /api/exam-schedules?term=
 export async function getExamScheduleView({ term: termId } = {}) {
   const term = await resolveTerm(termId);
-  const doc = await ExamSchedule.findOne({ term: term._id }).populate(PEOPLE).lean();
-  const fingerprint = doc ? (await buildTermEnrolments(term._id)).fingerprint : undefined;
+  // Read together (one round trip instead of two); the enrolments only matter when a timetable exists (stale check).
+  const [doc, enrolments] = await Promise.all([
+    ExamSchedule.findOne({ term: term._id }).populate(PEOPLE).lean(),
+    buildTermEnrolments(term._id),
+  ]);
+  const fingerprint = doc ? enrolments.fingerprint : undefined;
   const defaults = defaultSettings(term);
   return {
     term: termView(term),
@@ -251,30 +255,36 @@ export async function publishExamSchedule(id, { acceptClashes = false } = {}, us
     );
   }
   const now = new Date();
-  const saved = await ExamSchedule.findOneAndUpdate(
-    unchangedDraft(doc),
-    { $set: { status: PUBLISHED, publishedBy: user._id, publishedAt: now, updatedBy: user._id } },
-    { new: true },
-  )
-    .populate(PEOPLE)
-    .lean();
+  const [saved, enrolments] = await Promise.all([
+    ExamSchedule.findOneAndUpdate(
+      unchangedDraft(doc),
+      { $set: { status: PUBLISHED, publishedBy: user._id, publishedAt: now, updatedBy: user._id } },
+      { new: true },
+    )
+      .populate(PEOPLE)
+      .lean(),
+    buildTermEnrolments(doc.term),
+  ]);
   if (!saved) throw ApiError.conflict(CHANGED_MESSAGE);
-  return scheduleView(saved, (await buildTermEnrolments(saved.term)).fingerprint);
+  return scheduleView(saved, enrolments.fingerprint);
 }
 
 // POST /api/exam-schedules/:id/unpublish: back to a draft (students no longer see it).
 export async function unpublishExamSchedule(id, user) {
   const doc = await loadSchedule(id);
   if (doc.status !== PUBLISHED) throw ApiError.conflict('This exam timetable is not published');
-  const saved = await ExamSchedule.findOneAndUpdate(
-    { _id: doc._id, status: PUBLISHED },
-    { $set: { status: DRAFT, updatedBy: user._id }, $unset: { publishedBy: 1, publishedAt: 1 } },
-    { new: true },
-  )
-    .populate(PEOPLE)
-    .lean();
+  const [saved, enrolments] = await Promise.all([
+    ExamSchedule.findOneAndUpdate(
+      { _id: doc._id, status: PUBLISHED },
+      { $set: { status: DRAFT, updatedBy: user._id }, $unset: { publishedBy: 1, publishedAt: 1 } },
+      { new: true },
+    )
+      .populate(PEOPLE)
+      .lean(),
+    buildTermEnrolments(doc.term),
+  ]);
   if (!saved) throw ApiError.conflict(CHANGED_MESSAGE);
-  return scheduleView(saved, (await buildTermEnrolments(saved.term)).fingerprint);
+  return scheduleView(saved, enrolments.fingerprint);
 }
 
 const KIND_OF_TYPE = {

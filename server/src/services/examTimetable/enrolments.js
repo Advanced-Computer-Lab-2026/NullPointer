@@ -24,7 +24,6 @@ import { isProjectCourse } from '../bachelorTerm.js';
 //   is not the bachelor project (CSEN 6801, bachelorTerm.js). One exam per offering: all groups sit it together.
 
 const toId = (value) => String(value?._id ?? value);
-const objectIds = (values) => [...new Set(values.filter(Boolean).map(toId))].map((v) => new mongoose.Types.ObjectId(v));
 
 // Does this catalogue course have a final exam?
 export const hasFinalExam = (course) =>
@@ -42,16 +41,6 @@ export function enrolmentFingerprint(students) {
   return crypto.createHash('sha1').update(lines.join('\n')).digest('hex');
 }
 
-// Offerings of the term with their catalogue course, keyed by offering id; only those with a final exam.
-async function loadExamOfferings(offeringIds, termId) {
-  if (!offeringIds.length) return new Map();
-  const offerings = await Offering.find({ _id: { $in: objectIds(offeringIds) }, term: termId })
-    .select('course')
-    .populate({ path: 'course', select: 'code name lectureHours tutorialHours' })
-    .lean();
-  return new Map(offerings.filter((o) => hasFinalExam(o.course)).map((o) => [toId(o._id), o]));
-}
-
 /**
  * Everything the generator, the conflicts list and the stale check need for one term.
  * @returns {Promise<{
@@ -62,28 +51,31 @@ async function loadExamOfferings(offeringIds, termId) {
  */
 export async function buildTermEnrolments(termId) {
   const term = new mongoose.Types.ObjectId(toId(termId));
-  const [schedules, advising, allStudents] = await Promise.all([
-    Schedule.find({ term }).select('student template').lean(),
+  // Every read runs at once (one round trip, plus one for the populates): on a remote database each sequential
+  // query costs a few hundred milliseconds. The templates come with their schedules (populate, published only) and
+  // the term's offerings are read whole and filtered below, so the results are the same as reading them one by one.
+  const [schedules, advising, allStudents, termOfferings] = await Promise.all([
+    Schedule.find({ term })
+      .select('student template')
+      .populate({ path: 'template', match: { status: TEMPLATE_STATUSES.PUBLISHED }, select: 'courses.offering' })
+      .lean(),
     AdvisingSchedule.find({ term }).select('student status entries.offering').lean(),
     Student.find().select('studentId user').populate('user', 'fullName role isActive').lean(),
+    Offering.find({ term })
+      .select('course')
+      .populate({ path: 'course', select: 'code name lectureHours tutorialHours' })
+      .lean(),
   ]);
   const studentsById = new Map(allStudents.filter(isActiveStudent).map((s) => [toId(s._id), s]));
 
   const advisingStudentIds = new Set(advising.map((a) => toId(a.student)));
   const normal = schedules.filter((s) => !advisingStudentIds.has(toId(s.student)) && studentsById.has(toId(s.student)));
-  const templates = await ScheduleTemplate.find({
-    _id: { $in: objectIds(normal.map((s) => s.template)) },
-    status: TEMPLATE_STATUSES.PUBLISHED,
-  })
-    .select('courses.offering')
-    .lean();
-  const templatesById = new Map(templates.map((t) => [toId(t._id), t]));
 
   // studentId -> { kind, offeringIds }
   const counted = new Map();
   let draftsSkipped = 0;
   for (const schedule of normal) {
-    const template = templatesById.get(toId(schedule.template));
+    const template = schedule.template; // null when the template is not published (populate match)
     if (!template) continue; // an unpublished template is not counted
     counted.set(toId(schedule.student), {
       kind: 'normal',
@@ -100,8 +92,9 @@ export async function buildTermEnrolments(termId) {
     counted.set(id, { kind: 'advising', offeringIds: new Set((schedule.entries ?? []).map((e) => toId(e.offering))) });
   }
 
-  const allOfferingIds = [...counted.values()].flatMap((c) => [...c.offeringIds]);
-  const examOfferings = await loadExamOfferings([...new Set(allOfferingIds)], term);
+  const examOfferings = new Map(
+    termOfferings.filter((o) => hasFinalExam(o.course)).map((o) => [toId(o._id), o]),
+  );
 
   const students = new Map();
   const takers = new Map(); // offeringId -> student ids
@@ -148,7 +141,8 @@ export async function buildTermEnrolments(termId) {
 
 /**
  * The offerings (ids) one student is counted for in a term, by the same rules (used by GET /api/my-exams).
- * Returns [] when the student has no counted schedule. Exam filtering is left to the caller (the timetable only
+ * Returns null when the student has no counted schedule (none, an advising draft, an unpublished template), so the
+ * student page can say why there are no exams. Exam filtering is left to the caller (the timetable only
  * holds courses with a final exam).
  */
 export async function countedOfferingIdsOf(studentId, termId) {
@@ -156,13 +150,13 @@ export async function countedOfferingIdsOf(studentId, termId) {
     .select('status entries.offering')
     .lean();
   if (advising) {
-    if (!COUNTED_ADVISING_STATUSES.includes(advising.status)) return [];
+    if (!COUNTED_ADVISING_STATUSES.includes(advising.status)) return null;
     return [...new Set((advising.entries ?? []).map((e) => toId(e.offering)))];
   }
   const schedule = await Schedule.findOne({ student: studentId, term: termId }).select('template').lean();
-  if (!schedule?.template) return [];
+  if (!schedule?.template) return null;
   const template = await ScheduleTemplate.findOne({ _id: schedule.template, status: TEMPLATE_STATUSES.PUBLISHED })
     .select('courses.offering')
     .lean();
-  return template ? [...new Set((template.courses ?? []).map((c) => toId(c.offering)))] : [];
+  return template ? [...new Set((template.courses ?? []).map((c) => toId(c.offering)))] : null;
 }

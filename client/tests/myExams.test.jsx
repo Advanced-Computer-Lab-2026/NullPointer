@@ -73,6 +73,13 @@ describe('MyExamsPage', () => {
     expect(await screen.findByText("Your exam timetable isn't published yet")).toBeTruthy();
   });
 
+  it("says when my schedule is not final yet (not counted), instead of 'no exams'", async () => {
+    getMyExams.mockResolvedValueOnce({ published: true, counted: false, term, exams: [] });
+    renderPage();
+    expect(await screen.findByText("Your schedule isn't final yet")).toBeTruthy();
+    expect(screen.queryByText('You have no exams this term')).toBeNull();
+  });
+
   it('says when a published timetable has none of my courses, and marks past exams as done', async () => {
     getMyExams.mockResolvedValueOnce({ published: true, term, exams: [] });
     const { unmount } = renderPage();

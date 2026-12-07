@@ -232,6 +232,15 @@ describe('ExamSchedulePage', () => {
     await waitFor(() => expect(conflict('sameDay')).toBe(true));
   });
 
+  it('counts students (studentsAffected), not pairs of exams, on the tiles and the conflict switch', async () => {
+    const summary = { ...schedule().summary, sameDay: 48, studentsAffected: { clashes: 2, sameDay: 7, backToBack: 0 } };
+    getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule({ summary }) });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Same day (7)' })).toBeTruthy();
+    expect(screen.queryByText('48')).toBeNull();
+    expect(screen.getByRole('link', { name: /Same day/ }).textContent).toContain('7');
+  });
+
   it('lists the exams by date with the pinned mark', async () => {
     getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule() });
     renderPage();

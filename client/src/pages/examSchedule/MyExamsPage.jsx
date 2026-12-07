@@ -67,7 +67,14 @@ export default function MyExamsPage() {
         meta={data.term ? <Chip size="small" variant="outlined" label={termLabel(data.term)} /> : undefined}
       />
       {/* One section only, so no section heading (UI revamp). */}
-      {data.published ? (
+      {data.published && data.counted === false ? (
+        // Published, but the student's own schedule is not counted yet (an advising draft, or no final schedule).
+        <EmptyState
+          icon={EventNoteOutlinedIcon}
+          title="Your schedule isn't final yet"
+          description="Your exams will show here once your schedule for this term is final."
+        />
+      ) : data.published ? (
         <DataTable
           columns={columns}
           rows={rows}

@@ -92,6 +92,7 @@ describe('GET /api/my-exams', () => {
       published: true,
       term: { id: IDS.term, academicYear: '2026/2027', season: 'Winter' },
       publishedAt: '2027-01-01T10:00:00.000Z',
+      counted: true,
       exams: [
         { courseCode: 'CSEN 701', courseName: 'Embedded Systems', date: '2027-01-10T00:00:00.000Z', period: 0, startTime: '09:00', endTime: '11:00' },
         { courseCode: 'CSEN 702', courseName: 'Microprocessors', date: '2027-01-10T00:00:00.000Z', period: 1, startTime: '12:30', endTime: '14:30' },
@@ -109,7 +110,7 @@ describe('GET /api/my-exams', () => {
     storeTimetable('published');
     for (const n of [4, 5, 2, 7]) {
       const res = await get(n);
-      expect(res.body.data).toMatchObject({ published: true, exams: [] });
+      expect(res.body.data).toMatchObject({ published: true, counted: false, exams: [] });
     }
   });
 

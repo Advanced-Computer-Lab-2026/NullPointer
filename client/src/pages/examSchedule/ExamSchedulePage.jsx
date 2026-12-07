@@ -37,7 +37,7 @@ import { saveBlob } from '../scheduleActivity/scheduleActivityOptions';
 import ExamSettingsSection from './ExamSettingsSection';
 import ExamTimetableSection from './ExamTimetableSection';
 import ExamConflictsSection from './ExamConflictsSection';
-import { CONFLICT_TYPES, SCHEDULE_STATUS, conflictType, plural, termLabel } from './examScheduleOptions';
+import { CONFLICT_TYPES, SCHEDULE_STATUS, conflictCount, conflictType, plural, termLabel } from './examScheduleOptions';
 
 const URL_STATE = { term: '', q: '', conflicts: '' };
 const TILE_ICONS = { clash: ErrorOutlineIcon, sameDay: TodayOutlinedIcon, backToBack: LinearScaleOutlinedIcon };
@@ -72,7 +72,7 @@ function QualitySection({ schedule, tileLink }) {
         )}
         {summary.seatOverflow > 0 && (
           <InlineAlert severity="warning">
-            {`Some periods have more students than seats (${plural(summary.seatOverflow, 'student', 'students')} over the limit). Add days or periods, or raise the seats per period.`}
+            {`Some periods have more students than seats (${plural(summary.seatOverflow, 'seat', 'seats')} over the limit in total). Add days or periods, or raise the seats per period.`}
           </InlineAlert>
         )}
         <Box
@@ -83,7 +83,7 @@ function QualitySection({ schedule, tileLink }) {
           }}
         >
           {CONFLICT_TYPES.map((type) => {
-            const value = summary[type.summaryKey] ?? 0;
+            const value = conflictCount(summary, type);
             const badTone = type.value === 'clash' ? 'error' : 'warning';
             return (
               <StatCard
@@ -228,7 +228,11 @@ export default function ExamSchedulePage() {
         description="Generate the final exam timetable with as few student conflicts as possible."
         meta={schedule ? <StatusChip status={schedule.status} /> : undefined}
         actions={
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            sx={{ alignItems: { sm: 'center' }, width: { xs: '100%', sm: 'auto' }, '& .MuiButton-root': { whiteSpace: 'nowrap', flexShrink: 0 } }}
+          >
             <TextField
               select
               size="small"
@@ -247,7 +251,9 @@ export default function ExamSchedulePage() {
               exportButton
             ) : (
               <Tooltip title="Nothing to export">
-                <span>{exportButton}</span>
+                <Box component="span" sx={{ display: 'flex', '& > .MuiButton-root': { flex: 1 } }}>
+                  {exportButton}
+                </Box>
               </Tooltip>
             )}
             {schedule &&
