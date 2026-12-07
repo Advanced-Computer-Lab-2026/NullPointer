@@ -27,6 +27,18 @@ const SUGGESTIONS = [
   'Why is a mandatory course missing?',
 ];
 
+// Width of the window: the advisor drags its left edge (or uses the arrow keys on it) to make it wider or narrower.
+const DEFAULT_WIDTH = 460;
+const MIN_WIDTH = 360;
+const MAX_WIDTH = 900;
+const KEY_STEP = 20;
+const PAGE_MIN = 200; // the page keeps at least this much room on the left
+
+const clampWidth = (w) => {
+  const max = Math.min(MAX_WIDTH, window.innerWidth - PAGE_MIN);
+  return Math.round(Math.max(MIN_WIDTH, Math.min(max, w)));
+};
+
 // The change the agent prepared, with Cancel and Save to draft (which asks to confirm first). While the page has
 // changes that are not saved, saving the proposal is off: reloading the draft would drop them.
 function PendingAction({ action, busy, dirty, onDecide }) {
@@ -83,9 +95,70 @@ function PendingAction({ action, busy, dirty, onDecide }) {
   );
 }
 
+// The thin bar on the left edge of the window. Drag it, or focus it and press the left or right arrow.
+// A double click puts the window back to its normal width.
+function ResizeHandle({ width, onResize }) {
+  const startDrag = (e) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture?.(e.pointerId);
+    const onMove = (ev) => onResize(clampWidth(window.innerWidth - ev.clientX));
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      onResize(clampWidth(width + KEY_STEP));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      onResize(clampWidth(width - KEY_STEP));
+    }
+  };
+
+  return (
+    <Tooltip title="Drag to resize" placement="left">
+      <Box
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the schedule agent"
+        aria-valuenow={width}
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        tabIndex={0}
+        onPointerDown={startDrag}
+        onKeyDown={onKeyDown}
+        onDoubleClick={() => onResize(clampWidth(DEFAULT_WIDTH))}
+        sx={{
+          display: { xs: 'none', sm: 'block' },
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: 0,
+          width: 6,
+          zIndex: 1,
+          cursor: 'col-resize',
+          touchAction: 'none',
+          bgcolor: 'transparent',
+          transition: 'background-color 120ms',
+          '&:hover, &:focus-visible, &:active': { bgcolor: 'primary.main', outline: 'none' },
+        }}
+      />
+    </Tooltip>
+  );
+}
+
 export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
   const [text, setText] = useState('');
   const [clearing, setClearing] = useState(false);
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
   const endRef = useRef(null);
   const { conversation, loading, error, busy } = agent;
   const messages = conversation?.messages ?? [];
@@ -94,6 +167,13 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages.length, busy]);
+
+  // Keeps the window inside the screen when the browser gets smaller.
+  useEffect(() => {
+    const onWindowResize = () => setWidth((w) => clampWidth(w));
+    window.addEventListener('resize', onWindowResize);
+    return () => window.removeEventListener('resize', onWindowResize);
+  }, []);
 
   // Sends the typed question and empties the box when it was sent.
   const send = async () => {
@@ -106,8 +186,9 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
       anchor="right"
       variant="persistent"
       open={agent.open}
-      sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: 460 }, boxSizing: 'border-box' } }}
+      sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: width }, boxSizing: 'border-box' } }}
     >
+      <ResizeHandle width={width} onResize={setWidth} />
       <Stack sx={{ height: '100%' }}>
         <Stack direction="row" spacing={1} sx={{ p: 2, pb: 1, alignItems: 'flex-start' }}>
           <EventAvailableOutlinedIcon color="primary" sx={{ mt: 0.5 }} />
@@ -115,7 +196,7 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
             <Typography variant="h6" component="h2">
               Schedule agent
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {conversation
                 ? `${conversation.student.fullName} · ${conversation.term.label}`
                 : 'Loading…'}
@@ -127,7 +208,7 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
             </IconButton>
           </Tooltip>
         </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ px: 2, pb: 1 }}>
+        <Typography variant="caption" sx={{ color: 'text.secondary', px: 2, pb: 1 }}>
           Answers only about this student&apos;s schedule and the scheduling rules. For anything
           else, use the system helper bot.
         </Typography>
@@ -184,7 +265,7 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
           {(busy === 'ask' || busy === 'build') && (
             <Box sx={{ mt: 1.5 }}>
               <LinearProgress />
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                 {busy === 'build' ? 'Building a legal draft…' : 'The agent is checking the rules…'}
               </Typography>
             </Box>
