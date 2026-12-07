@@ -19,6 +19,10 @@ vi.mock('../src/models/Schedule.js', () => ({ default: { exists: vi.fn() } }));
 vi.mock('../src/models/SwapRequest.js', () => ({
   default: { find: () => ({ select: () => ({ sort: () => ({ lean: async () => [] }) }) }) },
 }));
+// Sprint 3: swapMarket.rule.js also runs for normal students; with no marketplace entries it does not apply.
+vi.mock('../src/models/SwapEntry.js', () => ({
+  default: { findOne: () => ({ sort: () => ({ select: () => ({ lean: async () => null }) }) }) },
+}));
 
 const leanOf = (value) => ({ lean: async () => value });
 const studentIs = (doc) => Student.findById.mockReturnValue(leanOf(doc));
