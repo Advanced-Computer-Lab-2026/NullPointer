@@ -91,8 +91,18 @@ export function initialForm(schedule, defaults) {
       ? source.periods.map(({ startTime, endTime }) => ({ startTime, endTime }))
       : DEFAULT_PERIODS,
     seatsPerPeriod: source.seatsPerPeriod == null ? '' : String(source.seatsPerPeriod),
+    rooms: (source.rooms ?? []).map(({ name, capacity }) => ({ name, capacity: String(capacity) })),
   };
 }
+
+export const MAX_ROOMS = 50;
+export const EMPTY_ROOM = { name: '', capacity: '' };
+export const totalCapacity = (rooms = []) => rooms.reduce((sum, room) => sum + (Number(room.capacity) || 0), 0);
+/** "H12, H13" or "-" (a student sees only the room names) */
+export const roomNames = (rooms = []) => (rooms?.length ? rooms.map((room) => room.name).join(', ') : '-');
+/** "H12 (40), H13 (5)" or "-" */
+export const roomsText = (rooms = []) =>
+  rooms.length ? rooms.map((room) => `${room.name} (${room.seats})`).join(', ') : '-';
 
 export const nextPeriod = (periods) => {
   const last = periods.at(-1);
@@ -112,7 +122,16 @@ export function validateSettings(form) {
   if (!form.periods.length) errors.periods = 'Add at least one exam period.';
   else if (form.periods.some((p) => !p.startTime || !p.endTime || p.endTime <= p.startTime))
     errors.periods = 'Each period needs a start time before its end time.';
-  if (form.seatsPerPeriod !== '') {
+  const names = new Set();
+  for (const room of form.rooms ?? []) {
+    const name = room.name.trim().toLowerCase();
+    const capacity = Number(room.capacity);
+    if (!name) errors.rooms = 'Each room needs a name.';
+    else if (names.has(name)) errors.rooms = 'Each room can be listed once.';
+    else if (!Number.isInteger(capacity) || capacity < 1) errors.rooms = 'Each room needs a capacity above 0.';
+    names.add(name);
+  }
+  if (!form.rooms?.length && form.seatsPerPeriod !== '') {
     const seats = Number(form.seatsPerPeriod);
     if (!Number.isInteger(seats) || seats < 1) errors.seatsPerPeriod = 'Enter a whole number above 0, or leave it empty.';
   }
@@ -129,7 +148,8 @@ export const buildGeneratePayload = (termId, form) => ({
   excludedWeekdays: sortWeekdays(form.excludedWeekdays),
   excludedDates: [...form.excludedDates].sort(),
   periods: form.periods.map(({ startTime, endTime }) => ({ startTime, endTime })),
-  seatsPerPeriod: form.seatsPerPeriod === '' ? null : Number(form.seatsPerPeriod),
+  seatsPerPeriod: form.rooms?.length || form.seatsPerPeriod === '' ? null : Number(form.seatsPerPeriod),
+  rooms: (form.rooms ?? []).map(({ name, capacity }) => ({ name: name.trim(), capacity: Number(capacity) })),
 });
 
 // Exams in timetable order (date, then period), each marked when it is the first of its day.
@@ -154,3 +174,15 @@ export const matchesSearch = (exam, q) => {
 
 export const termLabel = (term) => (term ? `${term.academicYear} ${term.season}` : '-');
 export const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+// One line for the page header: "Sun 10 Jan – Thu 21 Jan · 2 periods a day · 400 seats per period".
+export function settingsSummary(settings) {
+  if (!settings?.startDate) return '';
+  const parts = [`${formatShortDate(settings.startDate)} – ${formatShortDate(settings.endDate)}`];
+  const periods = settings.periods?.length ?? 0;
+  parts.push(`${plural(periods, 'period', 'periods')} a day`);
+  const seats = settings.rooms?.length ? totalCapacity(settings.rooms) : settings.seatsPerPeriod;
+  if (settings.rooms?.length) parts.push(`${plural(settings.rooms.length, 'room', 'rooms')}, ${seats} seats`);
+  else if (seats) parts.push(`${seats} seats per period`);
+  return parts.join(' · ');
+}

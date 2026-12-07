@@ -1,12 +1,16 @@
-import { Box, Chip, Stack, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { Box, Chip, Stack } from '@mui/material';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
+import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined';
+import LinearScaleOutlinedIcon from '@mui/icons-material/LinearScaleOutlined';
 import { listExamConflicts } from '../../api/examSchedules';
 import { ROLE_LABELS } from '../../utils/constants';
-import { DataTable, SectionCard } from '../../ui';
+import { DataTable, SectionCard, StatCard } from '../../ui';
 import { TwoLines } from '../../components/StudentCells';
 import useLoad from '../dashboard/useLoad';
-import { CONFLICT_TYPES, CONFLICTS_PAGE_SIZE, conflictCount, conflictType, formatShortDate } from './examScheduleOptions';
+import { CONFLICT_TYPES, CONFLICTS_PAGE_SIZE, conflictCount, conflictType, formatShortDate, plural } from './examScheduleOptions';
 
+const TILE_ICONS = { clash: ErrorOutlineIcon, sameDay: TodayOutlinedIcon, backToBack: LinearScaleOutlinedIcon };
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 
 const columns = [
@@ -45,9 +49,9 @@ const columns = [
   },
 ];
 
-// The students affected by one kind of conflict (clashes, same day, back to back), one page at a time. The type and
-// page are in the URL, so the quality tiles can link straight here.
-export default function ExamConflictsSection({ schedule, type, page, onTypeChange, onPageChange }) {
+// The conflict report: one tile per kind (clashes, same day, back to back) that opens its list of students below.
+// The type and page are in the URL.
+export default function ExamConflictsSection({ schedule, type, page, tileLink, onPageChange }) {
   const current = conflictType(type);
   const params = { type: current.value, page, limit: CONFLICTS_PAGE_SIZE };
   const { data, loading, error, reload } = useLoad(
@@ -60,42 +64,52 @@ export default function ExamConflictsSection({ schedule, type, page, onTypeChang
       ...params,
     }),
   );
+  const counted = schedule.summary?.studentsCounted ?? 0;
 
   return (
     <Box id="exam-conflicts">
       <SectionCard
         icon={ReportProblemOutlinedIcon}
         title="Conflicts"
-        description={`${current.help}.`}
-        actions={
-          <ToggleButtonGroup
-            exclusive
-            size="small"
-            value={current.value}
-            onChange={(_event, value) => value && onTypeChange(value)}
-            aria-label="Conflict type"
-          >
-            {CONFLICT_TYPES.map((t) => (
-              <ToggleButton key={t.value} value={t.value}>
-                {`${t.label} (${conflictCount(schedule.summary, t)})`}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        }
+        description={`${plural(counted, 'student', 'students')} checked. Pick a tile to see who is affected.`}
       >
-        <DataTable
-          dense
-          columns={columns}
-          rows={data?.items ?? []}
-          getRowId={(row) => row.studentDbId ?? row.studentId}
-          loading={loading}
-          error={error}
-          onRetry={reload}
-          meta={data?.meta}
-          onPageChange={onPageChange}
-          emptyTitle="No students have this conflict"
-          emptyDescription="Pick another conflict type above to check it."
-        />
+        <Stack spacing={2}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+            {CONFLICT_TYPES.map((t) => {
+              const value = conflictCount(schedule.summary, t);
+              const selected = t.value === current.value;
+              return (
+                <Box
+                  key={t.value}
+                  aria-current={selected ? 'true' : undefined}
+                  sx={{ borderRadius: 1, outline: selected ? 2 : 0, outlineColor: 'secondary.main', outlineOffset: 2 }}
+                >
+                  <StatCard
+                    label={t.label}
+                    value={value}
+                    hint={t.help}
+                    icon={TILE_ICONS[t.value]}
+                    tone={value > 0 ? (t.value === 'clash' ? 'error' : 'warning') : 'success'}
+                    to={tileLink(t.value)}
+                  />
+                </Box>
+              );
+            })}
+          </Box>
+          <DataTable
+            dense
+            columns={columns}
+            rows={data?.items ?? []}
+            getRowId={(row) => row.studentDbId ?? row.studentId}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+            meta={data?.meta}
+            onPageChange={onPageChange}
+            emptyTitle={`No ${current.label.toLowerCase()}`}
+            emptyDescription="No student has this conflict."
+          />
+        </Stack>
       </SectionCard>
     </Box>
   );

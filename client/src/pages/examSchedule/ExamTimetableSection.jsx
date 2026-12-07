@@ -16,6 +16,7 @@ import {
   formatWeekday,
   matchesSearch,
   plural,
+  roomsText,
   timetableRows,
   usableDays,
 } from './examScheduleOptions';
@@ -108,7 +109,7 @@ function MoveExamDialog({ schedule, exam, onClose, onMoved }) {
 }
 
 // The exams in date and period order. Rows of one day share the date cell (shown on the first row of the day).
-export default function ExamTimetableSection({ schedule, search, onSearch, onChanged }) {
+export default function ExamTimetableSection({ schedule, search, onSearch, onChanged, canEdit = true }) {
   const [moving, setMoving] = useState(null);
   const published = schedule.status === SCHEDULE_STATUS.PUBLISHED;
   const rows = useMemo(
@@ -154,6 +155,17 @@ export default function ExamTimetableSection({ schedule, search, onSearch, onCha
     },
     { key: 'studentCount', header: 'Students', align: 'right', render: (row) => row.studentCount ?? 0 },
     {
+      key: 'rooms',
+      header: 'Rooms',
+      render: (row) =>
+        row.unseated > 0 ? (
+          <TwoLines main={roomsText(row.rooms)} sub={`${plural(row.unseated, 'student', 'students')} without a seat`} />
+        ) : (
+          roomsText(row.rooms)
+        ),
+    },
+    canEdit &&
+      !published && {
       key: 'actions',
       header: '',
       align: 'right',
@@ -161,20 +173,19 @@ export default function ExamTimetableSection({ schedule, search, onSearch, onCha
         <Button
           size="small"
           onClick={() => setMoving(row)}
-          disabled={published}
           aria-label={`Move ${row.courseCode}`}
         >
           Move
         </Button>
       ),
     },
-  ];
+  ].filter(Boolean);
 
   return (
     <SectionCard
       icon={EventNoteOutlinedIcon}
       title="Timetable"
-      description={`${plural(total, 'exam', 'exams')}, in date order.${published ? ' Unpublish to move exams.' : ''}`}
+      description={`${plural(total, 'exam', 'exams')}.${canEdit && !published ? ' Use Move to change an exam’s day or period.' : ''}`}
     >
       <Stack spacing={2}>
         <FilterBar
