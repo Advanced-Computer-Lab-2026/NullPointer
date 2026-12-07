@@ -35,6 +35,25 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             load_config()
 
+    @patch("ai.config.dotenv_values", return_value={
+        "OPENAI_API_KEY": "one", "ANTHROPIC_API_KEY": "two",
+    })
+    def test_rejects_ambiguous_provider(self, _values):
+        with self.assertRaisesRegex(RuntimeError, "set_one_provider_key_or_AI_PROVIDER"):
+            load_config()
+
+    @patch("ai.config.dotenv_values", return_value={
+        "OPENAI_API_KEY": "one", "AI_PROVIDER": "unknown",
+    })
+    def test_rejects_unsupported_provider(self, _values):
+        with self.assertRaisesRegex(RuntimeError, "unsupported_provider"):
+            load_config()
+
+    @patch("ai.config.dotenv_values", return_value={"AI_PROVIDER": "anthropic"})
+    def test_rejects_selected_provider_without_key(self, _values):
+        with self.assertRaisesRegex(RuntimeError, "provider_not_configured"):
+            load_config()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,58 @@
 import json
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .agent import next_turn
+
+
+def validate_payload(payload):
+    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] != 1:
+        raise ValueError("invalid_payload")
+    if not isinstance(payload.get("role"), str) or not payload["role"].strip():
+        raise ValueError("invalid_role")
+    now = payload.get("now")
+    if not isinstance(now, str) or not now.strip():
+        raise ValueError("invalid_now")
+    try:
+        parsed_now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("invalid_now") from error
+    if parsed_now.utcoffset() != timedelta(0):
+        raise ValueError("invalid_now")
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("invalid_messages")
+    for message in messages:
+        if not isinstance(message, dict):
+            raise ValueError("invalid_message")
+        kind = message.get("type")
+        if kind == "user" and isinstance(message.get("content"), str):
+            continue
+        if kind == "tool" and all(
+            isinstance(message.get(key), str) and message[key]
+            for key in ("toolCallId", "content")
+        ):
+            continue
+        if kind == "assistant" and isinstance(message.get("toolCall"), dict) and all(
+            isinstance(message["toolCall"].get(key), str) and message["toolCall"][key]
+            for key in ("id", "name")
+        ):
+            continue
+        raise ValueError("invalid_message")
+    tools = payload.get("tools")
+    if not isinstance(tools, list) or len(tools) > 8:
+        raise ValueError("invalid_tools")
+    names = set()
+    for tool in tools:
+        if not isinstance(tool, dict):
+            raise ValueError("invalid_tool")
+        if not isinstance(tool.get("name"), str) or not tool["name"].strip():
+            raise ValueError("invalid_tool")
+        if not isinstance(tool.get("description"), str):
+            raise ValueError("invalid_tool")
+        if not isinstance(tool.get("parameters"), dict) or tool["name"] in names:
+            raise ValueError("invalid_tool")
+        names.add(tool["name"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -15,10 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             if size < 1 or size > 100_000:
                 raise ValueError("invalid_size")
             payload = json.loads(self.rfile.read(size))
-            if payload.get("version") != 1 or not isinstance(payload.get("messages"), list):
-                raise ValueError("invalid_payload")
-            if not isinstance(payload.get("tools"), list) or len(payload["tools"]) > 8:
-                raise ValueError("invalid_tools")
+            validate_payload(payload)
             response = next_turn(payload)
             status = 200
         except ValueError:
