@@ -10,7 +10,10 @@ import {
   courseInput,
   draftCodes,
   extraHoursOptions,
+  isMandatory,
+  isRemovalApproved,
   mandatorySplit,
+  ownSeats,
 } from './rules.js';
 import { describeSession, hoursOf, keyOf } from './schedule.js';
 import { plainJson } from './plain.js';
@@ -22,6 +25,50 @@ import { solve } from './solver.js';
 // waiting for the advisor's confirmation; the server applies it later through the draft editor's own functions.
 
 const codeArg = z.string().min(2).max(20).describe('A course code, for example "CSEN 301"');
+
+const sameCode = (a, b) => keyOf(a) === keyOf(b);
+
+/**
+ * The real reason a course is in, or not in, the proposal (or the draft when there is no proposal), and whether it can
+ * be added now. Answers "why was X left out?" and "can X be added?" from the rules and the proposal, never a guess.
+ * `proposal` is the proposal the advisor is looking at (the one waiting for Confirm, or the last one), or null.
+ */
+export function explainCourse(facts, code, proposal = null) {
+  const proposalCodes = proposal?.courses?.map((c) => c.code) ?? null;
+  const check = checkAdd(facts, code, proposalCodes ?? draftCodes(facts));
+  const name = check.code ?? code;
+  const inDraft = draftCodes(facts).some((c) => sameCode(c, name));
+  const inProposal = proposal?.courses?.find((c) => sameCode(c.code, name)) ?? null;
+  const leftOut = (proposal?.skipped ?? []).filter((s) => sameCode(s.code, name));
+  const takenOut = (proposal?.removedCodes ?? []).some((c) => sameCode(c, name));
+  const removalApproved = check.known && isRemovalApproved(facts, name);
+
+  let reason;
+  if (!check.known) reason = `${code} is not in the course catalogue`;
+  else if (inProposal) reason = `${name} is in the proposal: ${inProposal.reason}`;
+  else if (removalApproved)
+    reason = `${name} was left out because its mandatory-course removal was approved, so the student does not take it this term. It can still be added if you ask for it`;
+  else if (leftOut.length) reason = leftOut.map((s) => s.reason).join('; ');
+  else if (!check.legal) reason = check.violations.map((v) => v.message).join('; ');
+  else if (proposal)
+    reason = `${name} breaks no rule and fits the proposal, but it was not chosen. It can be added`;
+  else reason = `${name} breaks no rule and fits the current draft, so it can be added`;
+
+  return {
+    code: name,
+    known: check.known,
+    lookedAt: proposal ? 'the proposal' : 'the current draft',
+    mandatory: check.known && isMandatory(facts, name),
+    removalApproved,
+    inDraft,
+    inProposal: Boolean(inProposal),
+    takenOutOfTheDraftByTheProposal: takenOut,
+    reason,
+    canAddNow: !inProposal && check.legal,
+    rulesBroken: check.violations.map((v) => v.message),
+    notes: check.notes,
+  };
+}
 
 // A proposal shortened for the model (the full one is kept on the server).
 const proposalBrief = (p) => ({
@@ -61,6 +108,19 @@ const STATUS_MEANING = {
 export function buildTools(ctx) {
   const { facts } = ctx;
   const pendingBase = () => ctx.pendingProposal?.courses?.map((c) => c.code) ?? null;
+  // the proposal the advisor is looking at: one made in this answer, the one waiting for Confirm, or the last one
+  const currentProposal = () =>
+    ctx.state?.proposal ?? ctx.pendingProposal ?? ctx.lastProposal ?? null;
+
+  const explainCourseTool = tool(
+    async ({ code }) => plainJson(explainCourse(facts, code, currentProposal())),
+    {
+      name: 'explain_course',
+      description:
+        'Call this FIRST for "why was X left out", "why is X not in the proposal or draft", "why was X removed" and "can X be added or taken". Gives the real reason from the rules and the proposal (what was left out and why), and whether the course can be added now.',
+      schema: z.object({ code: codeArg }),
+    },
+  );
 
   const checkCourseTool = tool(async ({ code }) => plainJson(checkAdd(facts, code)), {
     name: 'check_course',
@@ -111,6 +171,8 @@ export function buildTools(ctx) {
         slots: (offering?.slots ?? []).map((s) => ({
           text: describeSession(s),
           seatsLeft: Math.max(0, s.remaining),
+          // the student's own seat: this slot is never full for them
+          studentHoldsASeat: ownSeats(facts, offering.offeringId).some((e) => e.slotId === s.id),
         })),
       });
     },
@@ -195,15 +257,16 @@ export function buildTools(ctx) {
         if (slot) sessions.push({ ...slot, slotId: slot.id, courseCode: input.code, week: e.week });
       }
       return plainJson({
-        note: facts.preferences.note || null,
+        // a missing note is left out, so the model never reads (or repeats) "null"
+        ...(facts.preferences.note ? { note: facts.preferences.note } : {}),
         currentDraft: preferenceReport(prefs, sessions, inputs),
         bestPossibleForTheseCourses: solve({
           courses: inputs,
           preferences: prefs,
           timeBudgetMs: 500,
         }).feasible
-          ? 'A re-planned timetable is available through build_proposal or propose_changes'
-          : 'These courses cannot be re-planned without a clash',
+          ? 'These courses can be given a new timetable that suits the preferences better, if the advisor asks for it'
+          : 'These courses cannot be given another timetable without a clash',
       });
     },
     {
@@ -256,6 +319,7 @@ export function buildTools(ctx) {
   );
 
   return [
+    explainCourseTool,
     checkCourseTool,
     checkSwapTool,
     courseDetailsTool,

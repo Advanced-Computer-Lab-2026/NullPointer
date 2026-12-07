@@ -56,6 +56,10 @@ export function compactContext(facts, { lastProposal = null, pendingProposal = n
             code,
             hours: facts.catalogue.get(keyOf(code))?.creditHours ?? null,
             mandatory: facts.mandatory.candidates.some((m) => keyOf(m.courseCode) === keyOf(code)),
+            // not mandatory any more: an automatic draft leaves it out unless the advisor asks for it
+            removalApproved: facts.mandatory.removed.some(
+              (m) => keyOf(m.courseCode) === keyOf(code),
+            ),
             slots: slotsByCode.get(keyOf(code)) ?? [],
           })),
         }
@@ -89,7 +93,8 @@ export function compactContext(facts, { lastProposal = null, pendingProposal = n
     preferences: facts.preferences
       ? {
           ranked: facts.preferences.items.map((p) => `${p.priority}. ${describePreference(p)}`),
-          note: facts.preferences.note || null,
+          // left out when empty, so the model never reads (or repeats) "null"
+          ...(facts.preferences.note ? { note: facts.preferences.note } : {}),
         }
       : null,
     bachelorTerm: facts.bachelor ? { allowedCourses: facts.bachelor.allowedCodes } : null,

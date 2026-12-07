@@ -28,6 +28,8 @@ export function templateSummary(proposal) {
   if (requested.length) parts.push(`added ${list(requested)} as you asked`);
   if (eligible.length)
     parts.push(`added ${plural(eligible, 'the eligible course', 'the eligible courses')}`);
+  const takenOut = proposal.removedCodes ?? [];
+  if (takenOut.length) parts.push(`took ${list(takenOut)} out of the draft (see why below)`);
   let text = parts.length
     ? `I ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.`
     : 'I could not add any course.';
@@ -44,6 +46,46 @@ export function templateSummary(proposal) {
   return text.replace(/\.\.$/, '.');
 }
 
+// Wording a summary must never have: an empty value ("the student note is null"), a double negative ("No student
+// preferences were not met"), a sentence about something that is not there ("No action is stated"), or a tool name.
+const BAD_WORDING = [
+  /\b(?:null|undefined|N\/A|NaN)\b/i,
+  /\bno\b[^.!?]{0,60}?\b(?:is|are|was|were|do|does|did|can|could|has|have|had)\s*(?:not|n't)\b/i,
+  /\b(?:is|are|was|were)\s+(?:not\s+)?(?:stated|specified|provided|given|mentioned|listed)\b/i,
+  /\b[a-z]+_[a-z_]+\b/,
+];
+export const hasBadWording = (text) => BAD_WORDING.some((re) => re.test(text));
+
+// The facts the report writer words, with only what is really there: no empty fields, preferences already split into
+// met and not met, and the action needed only when there is one.
+export function summaryFacts(proposal) {
+  const facts = {
+    status: proposal.status,
+    hours: { used: proposal.hours.used, allowed: proposal.hours.cap },
+    courses: proposal.courses.map((c) => ({
+      code: c.code,
+      hours: c.creditHours,
+      kind: c.kindLabel,
+      reason: c.reason,
+    })),
+  };
+  if (proposal.skipped.length) facts.couldNotAdd = proposal.skipped;
+  if (proposal.removedCodes?.length) facts.takenOutOfTheDraft = proposal.removedCodes;
+  if (proposal.alternatives.length) facts.alternatives = proposal.alternatives;
+  if (proposal.preferences.length) {
+    const missed = proposal.preferences.filter((p) => p.status !== 'met');
+    if (missed.length)
+      facts.preferencesNotFollowed = missed.map((p) => ({ preference: p.text, why: p.why }));
+    else facts.everyPreferenceMet = true;
+  } else {
+    facts.studentSubmittedPreferences = false;
+  }
+  if (proposal.studentNote) facts.studentNote = proposal.studentNote;
+  if (proposal.warnings.length) facts.warnings = proposal.warnings.map((w) => w.message);
+  if (proposal.blockers.length) facts.actionNeeded = proposal.blockers.map((b) => b.message);
+  return facts;
+}
+
 // Every course code in a text, as comparison keys.
 // Course codes are two to five capitals, maybe one small letter, a space, then digits ("CSEN 301", "CHEMt 102");
 // ordinary words such as "used 18" do not match.
@@ -56,22 +98,7 @@ export const codesIn = (text) =>
  */
 export async function writeSummary(proposal) {
   const fallback = { text: templateSummary(proposal), source: 'template' };
-  const facts = {
-    status: proposal.status,
-    hours: proposal.hours,
-    courses: proposal.courses.map((c) => ({
-      code: c.code,
-      hours: c.creditHours,
-      kind: c.kindLabel,
-      reason: c.reason,
-    })),
-    skipped: proposal.skipped,
-    alternatives: proposal.alternatives,
-    preferences: proposal.preferences,
-    studentNote: proposal.studentNote || null,
-    warnings: proposal.warnings.map((w) => w.message),
-    blockers: proposal.blockers.map((b) => b.message),
-  };
+  const facts = summaryFacts(proposal);
   try {
     const model = getChatModel('fast');
     const reply = await model.invoke(
@@ -79,8 +106,11 @@ export async function writeSummary(proposal) {
         new SystemMessage(
           'You write the opening paragraph of a proposed university schedule for an Advisor. Use ONLY the facts given. ' +
             'In at most 5 short sentences, first person ("I included ..."): the mandatory courses and why, the courses of ' +
-            'approved extra hours, the eligible courses chosen, the hours used, which student preferences were not met and ' +
-            'why, and any action needed. If the student wrote a note, say whether the schedule respects it. ' +
+            'approved extra hours, the eligible courses chosen, the hours used, which student preferences were not followed ' +
+            'and why (if everyPreferenceMet is true, say every preference is met), and the action needed (only if actionNeeded is given). ' +
+            'If a studentNote is given, say whether the schedule respects it. ' +
+            'A topic with no field in the facts is left out entirely: never say it is missing, empty, null or not stated. ' +
+            'Write plain, positive English: never the words null, undefined or N/A, no double negatives, no field names. ' +
             'Write every course code exactly as given (never group them, like "900-series"). Never invent a course, number or rule. Plain text, no lists, no markdown.',
         ),
         new HumanMessage(JSON.stringify(facts)),
@@ -90,10 +120,13 @@ export async function writeSummary(proposal) {
     const text = textOf(reply.content).trim();
     // a cut-off or unfinished paragraph is never shown: the template is used instead
     if (!text || wasCutOff(reply) || !/[.!?]$/.test(text)) return fallback;
+    // "the student note is null", "No preferences were not met", "No action is stated": the template is used instead
+    if (hasBadWording(text)) return fallback;
     const known = new Set([
       ...proposal.courses.map((c) => keyOf(c.code)),
       ...proposal.skipped.map((s) => keyOf(s.code)),
       ...proposal.alternatives.flatMap((a) => [keyOf(a.use), keyOf(a.insteadOf)]),
+      ...(proposal.removedCodes ?? []).map(keyOf),
     ]);
     const invented = [...codesIn(text)].some(
       (code) => !known.has(code) && !keyOf(JSON.stringify(facts)).includes(code),

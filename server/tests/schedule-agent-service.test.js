@@ -104,7 +104,8 @@ describe('answers', () => {
       history: [],
       text: 'Can the student take CSEN 401?',
     });
-    expect(result.toolsUsed).toEqual(['check_course']);
+    // a "can X be taken" question runs the course check first (in code), then the model's own tool call
+    expect(result.toolsUsed).toEqual(['explain_course', 'check_course']);
     expect(result.answer.verdict).toBe('no');
     // the second model call saw the tool result, which names the missing prerequisite
     const secondCall = model.invoke.mock.calls[1][0];

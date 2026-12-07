@@ -36,7 +36,10 @@ function preflight(facts, proposal) {
   if (stale)
     return `${stale} is no longer a mandatory course for this student. Build a new proposal`;
 
-  const held = new Set((facts.schedule?.entries ?? []).map((e) => e.slotId));
+  // the student's own seats (only a draft that holds its seats has any): saving them again takes no new seat
+  const held = new Set(
+    (facts.schedule?.seatsHeld ? facts.schedule.entries : []).map((e) => e.slotId),
+  );
   for (const entry of proposal.entries) {
     const slot = [...facts.offeringsByCode.values()]
       .find((o) => o.offeringId === entry.offeringId)

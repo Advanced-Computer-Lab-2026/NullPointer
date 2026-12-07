@@ -10,6 +10,7 @@ import {
   extraHoursOptions,
   extraHoursRequestFor,
   isMandatory,
+  isRemovalApproved,
   mandatorySplit,
 } from './rules.js';
 import { describeSession, hoursOf, keyOf } from './schedule.js';
@@ -111,12 +112,16 @@ export function buildProposal(
     });
   }
 
-  // 1. what the advisor already put in the draft (or the proposal they are still reviewing)
+  // 1. what the advisor already put in the draft (or the proposal they are still reviewing). A course whose
+  // mandatory-course removal was approved is not kept: the approval took it out of this term's schedule (REQ-069), so
+  // keeping it would quietly undo the Coordinator's decision. It comes back only when the advisor asks for it (include).
   const before = base ?? draftCodes(facts);
   const keptReason = base ? 'In the proposal you are reviewing' : 'Already in the draft';
+  const includeKeys = new Set(include.map(keyOf));
   for (const code of before) {
-    if (!excludeKeys.has(keyOf(code)))
-      add(code, isMandatory(facts, code) ? 'mandatory' : 'kept', keptReason);
+    if (excludeKeys.has(keyOf(code))) continue;
+    if (isRemovalApproved(facts, code) && !includeKeys.has(keyOf(code))) continue;
+    add(code, isMandatory(facts, code) ? 'mandatory' : 'kept', keptReason);
   }
 
   // 2. mandatory courses offered this term. In the bachelor term a mandatory course can only be taken as one of the
@@ -145,13 +150,6 @@ export function buildProposal(
       code: 'MANDATORY_NOT_OFFERED',
       ref: 'REQ-079',
       message: `${m.courseCode} is mandatory but has no published offering in ${facts.term.label}, so it cannot be taken now`,
-    });
-  }
-  for (const m of facts.mandatory.removed) {
-    warnings.push({
-      code: 'MANDATORY_REMOVED',
-      ref: 'REQ-069',
-      message: `${m.courseCode} was left out: its mandatory-course removal was approved (REQ-069)`,
     });
   }
 
@@ -294,6 +292,8 @@ export function buildProposal(
     ...plan.map((p) => keyOf(p.code)),
     ...excludeKeys,
     ...facts.mandatory.candidates.map((m) => keyOf(m.courseCode)),
+    // never suggested again by itself: its removal was approved for this term
+    ...facts.mandatory.removed.map((m) => keyOf(m.courseCode)),
   ]);
   const ranked = rankEligible(facts, usedKeys);
   const chosenEligible = [];
@@ -425,6 +425,21 @@ export function buildProposal(
   const removed = draftCodes(facts).filter(
     (code) => !isMandatory(facts, code) && !placedKeys.has(keyOf(code)),
   );
+
+  // Approved mandatory-course removals (REQ-069): the warning says exactly what this proposal does with the course.
+  const removedKeys = new Set(removed.map(keyOf));
+  for (const m of facts.mandatory.removed) {
+    const key = keyOf(m.courseCode);
+    let message;
+    if (placedKeys.has(key)) {
+      message = `${m.courseCode} is no longer mandatory because its mandatory-course removal was approved. It is in this proposal only because you asked for it`;
+    } else if (removedKeys.has(key)) {
+      message = `${m.courseCode} is taken out of the draft: its mandatory-course removal was approved, so the student does not take it this term`;
+    } else {
+      message = `${m.courseCode} was left out: its mandatory-course removal was approved, so the student does not take it this term`;
+    }
+    warnings.push({ code: 'MANDATORY_REMOVED', ref: 'REQ-069', message });
+  }
 
   // 7. dry run of the draft editor's validation on exactly what would be saved
   const proposedMandatory = courses.filter((c) => c.kind === 'mandatory').map((c) => c.code);

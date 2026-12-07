@@ -216,6 +216,9 @@ export async function loadFacts(viewer, studentId, { termId } = {}) {
           status: schedule.status,
           isEditable: canEditDraft(term, schedule, viewer),
           version: schedule.updatedAt ? new Date(schedule.updatedAt).toISOString() : null,
+          // true when every slot of `entries` already holds the student's seat (REQ-076); a draft saved before REQ-076
+          // holds none, so its slots are not the student's own seats
+          seatsHeld: Boolean(schedule.seatsHeld),
           entries,
           mandatoryCourses: schedule.mandatoryCourses ?? [],
           addedCourses: schedule.addedCourses ?? [],

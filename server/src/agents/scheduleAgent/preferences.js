@@ -144,7 +144,7 @@ export function preferenceReport(prefs, sessions, courses) {
         (slot) =>
           slot.type === s.type &&
           slot.id !== s.slotId &&
-          slot.remaining > 0 &&
+          (slot.remaining > 0 || course.heldSlotIds?.has(slot.id)) &&
           evaluatePreference(pref, [{ ...s, ...slot, slotId: slot.id }]).penalty === 0,
       );
       const what = `${s.courseCode} ${typeLabel(s.type).toLowerCase()} (${s.day} ${s.startTime})`;

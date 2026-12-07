@@ -7,7 +7,10 @@ import { compareScores, lowerBound, scoreSessions } from './preferences.js';
 //
 // A course input: { code, offeringId, needs, slots: [{ id, type, groupNumber, day, startTime, endTime, room,
 //   remaining }], heldSlotIds?: Set, fixedPicks?: [{ slotId, week }] }
-// heldSlotIds: slots this draft already holds a seat in (usable even when they look full).
+// heldSlotIds: slots this draft already holds a seat in (usable even when they look full: the count includes the
+//   student's own seat).
+// heldPicks: those same seats as picks; when every other slot of a type is full they are the course's option, so a
+//   course the student already holds a seat in is never reported as full.
 // fixedPicks: slots the advisor already chose, kept as they are.
 
 const MAX_OPTIONS_PER_TYPE = 300;
@@ -81,15 +84,28 @@ function typeProblem(course, type, need) {
   };
 }
 
+// The sessions of a list of picks ({ slotId, week }) of this course.
+function picksToSessions(course, picks) {
+  const byId = new Map(course.slots.map((s) => [s.id, s]));
+  return picks
+    .map((p) => (byId.has(p.slotId) ? toSession(course, byId.get(p.slotId), p.week) : null))
+    .filter(Boolean);
+}
+
 // Every legal set of slots for one course on its own: { options: [[session...]], problem }.
 export function courseOptions(course) {
-  if (course.fixedPicks?.length) {
-    const byId = new Map(course.slots.map((s) => [s.id, s]));
-    const sessions = course.fixedPicks
-      .map((p) => (byId.has(p.slotId) ? toSession(course, byId.get(p.slotId), p.week) : null))
-      .filter(Boolean);
-    return { options: [sessions] };
+  if (course.fixedPicks?.length) return { options: [picksToSessions(course, course.fixedPicks)] };
+  const result = planOptions(course);
+  // Every other slot is full, but the student already holds seats in this course: those seats stay theirs.
+  if (result.problem?.code === 'NO_CAPACITY' && course.heldPicks?.length) {
+    const sessions = picksToSessions(course, course.heldPicks);
+    if (sessions.length && clashFree(sessions)) return { options: [sessions] };
   }
+  return result;
+}
+
+// Every legal set of slots for one course, planned from its free (or already held) slots.
+function planOptions(course) {
   if (!course.needs) {
     return {
       options: [],

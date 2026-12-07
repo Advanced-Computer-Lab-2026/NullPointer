@@ -44,15 +44,31 @@ export function mandatorySplit(facts) {
 export const isMandatory = (facts, code) =>
   facts.mandatory.candidates.some((c) => keyOf(c.courseCode) === keyOf(code));
 
+// True when the course was mandatory but its mandatory-course removal was approved (REQ-069). Such a course is NOT
+// mandatory: the approval took it out of this term's schedule, so the agent only puts it back when the advisor asks.
+export const isRemovalApproved = (facts, code) =>
+  facts.mandatory.removed.some((c) => keyOf(c.courseCode) === keyOf(code));
+
 // The approved extra-hours request (still counting) that names this course, if any.
 export const extraHoursRequestFor = (facts, code) =>
   facts.extraHours.find((r) => r.counts && r.courses.some((c) => keyOf(c.code) === keyOf(code))) ??
   null;
 
+// The draft's picks of this offering whose seats the student already holds (REQ-076: a saved draft holds one seat in
+// every slot it lists once `seatsHeld` is true). Saving the same slot again takes no new seat, so a slot the student
+// already holds is never "full" for them, even when its count (which includes their own seat) is at the maximum.
+// Without `seatsHeld` (a draft saved before REQ-076) no seat is held yet: its first save takes every seat.
+export function ownSeats(facts, offeringId) {
+  const s = facts.schedule;
+  if (!s?.seatsHeld) return [];
+  return (s.entries ?? []).filter((e) => e.offeringId === offeringId);
+}
+
 /**
  * The solver input of a course: its offering's slots, the sessions it needs, and the draft's slots for it.
  * The draft's slots are kept as they are when they already cover every session the course needs; otherwise the
- * course is planned again, still allowed to use the seats the draft already holds.
+ * course is planned again, still allowed to use the seats the student already holds (heldSlotIds), and falling back to
+ * exactly those seats when every other slot is full (heldPicks).
  */
 export function courseInput(facts, code) {
   const key = keyOf(code);
@@ -60,15 +76,21 @@ export function courseInput(facts, code) {
   const offering = facts.offeringsByCode.get(key);
   if (!course || !offering) return null;
   const held = (facts.schedule?.entries ?? []).filter((e) => e.offeringId === offering.offeringId);
+  const own = ownSeats(facts, offering.offeringId);
   const needs = needsOf(course);
   const input = {
     code: course.code,
     offeringId: offering.offeringId,
     needs,
     slots: offering.slots,
-    heldSlotIds: new Set(held.map((e) => e.slotId)),
+    heldSlotIds: new Set(own.map((e) => e.slotId)),
+    heldPicks: own.map((e) => ({ slotId: e.slotId, week: e.week })),
   };
-  if (held.length && needs) {
+  // picks of a draft that holds no seats yet are kept only while each still has a free seat
+  const seatFor = (e) =>
+    input.heldSlotIds.has(e.slotId) ||
+    (offering.slots.find((s) => s.id === e.slotId)?.remaining ?? 0) > 0;
+  if (held.length && needs && held.every(seatFor)) {
     const slotById = new Map(offering.slots.map((s) => [s.id, s]));
     const complete = SLOT_TYPES.every((type) => {
       const picks = held.filter((e) => slotById.get(e.slotId)?.type === type);
