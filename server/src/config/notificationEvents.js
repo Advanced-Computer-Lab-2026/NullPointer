@@ -45,6 +45,35 @@ export const NOTIFICATION_EVENTS = Object.freeze({
     title: () => 'Swap request expired',
     message: () => 'Your swap request expired because the swap deadline passed.',
   },
+  // ---- Students: Smart Swap Marketplace (Sprint 3). requestId is the SwapMatch (or SwapEntry) id ----
+  'swapMarket.matchFound': {
+    audience: NORMAL, type: 'swap', recipients: USERS, ref: ref('SwapMatch'),
+    title: (p) => (p.autoAccepted ? `Match found for group ${text(p.toGroup, '')}` : `A place in group ${text(p.toGroup, '')} is available`),
+    message: (p) =>
+      p.autoAccepted
+        ? `You will move to group ${text(p.toGroup, '')} (your choice #${text(p.rank, '1')}) as soon as the other students confirm. You chose to switch without being asked.`
+        : `Group ${text(p.toGroup, '')} (your choice #${text(p.rank, '1')}) can be yours through a ${p.type === 'cycle3' ? 'three-student switch' : 'direct swap'}. Confirm by ${text(p.deadline, 'the deadline')} or the match is cancelled.`,
+  },
+  'swapMarket.completed': {
+    audience: NORMAL, type: 'swap', recipients: USERS, ref: ref('SwapMatch'),
+    title: (p) => `You are now in group ${text(p.newGroup, '')}`,
+    message: (p) => `Your marketplace swap is complete. Your schedule is now group ${text(p.newGroup, 'updated')} (your choice #${text(p.rank, '1')}).`,
+  },
+  'swapMarket.cancelled': {
+    audience: NORMAL, type: 'swap', recipients: USERS, ref: ref('SwapMatch'),
+    title: () => 'Swap match cancelled',
+    message: (p) => `${text(p.reason, 'The match was cancelled.')}${p.backToSearching ? ' You are back in the marketplace and we keep searching for you.' : ''}`,
+  },
+  'swapMarket.expired': {
+    audience: NORMAL, type: 'swap', recipients: USERS, ref: ref('SwapMatch'),
+    title: () => 'Swap match expired',
+    message: (p) => `Not everyone confirmed the match in time.${p.backToSearching ? ' You are back in the marketplace and we keep searching for you.' : ''}`,
+  },
+  'swapMarket.entryClosed': {
+    audience: NORMAL, type: 'swap', recipients: USERS, ref: ref('SwapEntry'),
+    title: () => 'Swap marketplace entry closed',
+    message: (p) => text(p.reason, 'Your marketplace entry was closed.'),
+  },
   'advising.readyForReview': {
     audience: ADVISING, type: 'advising', recipients: USERS, ref: ref('AdvisingSchedule'),
     title: () => 'Your advising schedule is ready',
