@@ -1,19 +1,25 @@
 import crypto from 'node:crypto';
 import ExamSchedule from '../models/ExamSchedule.js';
+import Term from '../models/Term.js';
+import Student from '../models/Student.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildMeta } from '../utils/pagination.js';
 import { toCsv } from '../utils/csvExport.js';
 import { EXAM_CONFLICT_TYPES, EXAM_SCHEDULE_STATUS, EXAM_WEEKDAYS } from '../config/examSchedule.js';
+import { TERM_SEASONS } from '../config/constants.js';
 import { findLatestTerm, findOpenAdvisingTerm, findTermById } from './termLookup.js';
 import { buildTermEnrolments } from './examTimetable/enrolments.js';
 import { evaluate, pairKind, solve } from './examTimetable/solver.js';
 import { buildSlots, dateKey, daysBetween, defaultSettings, toDateOnly, usableDays, weekdayName } from './examTimetable/examWindow.js';
 import { EXPORT_COLUMNS, byTimetableOrder, examView, exportFileName, scheduleView, termView } from './examTimetable/present.js';
+import { assignRooms, seatsOf } from './examTimetable/rooms.js';
+import { notifyEvent } from './notification.service.js';
 
 // Final exam schedule (Sprint 3): one timetable per term, generated from the counted enrolments, moved by hand,
-// published to students. Coordinator only (reads also Administrator). Owner: Omar Elhousseiny.
-// No notification (no event exists yet: ask the Scrum Master), no calendar sync, no workflow state (exams are not a
-// step of the student workflow).
+// published to students. The Administrator and the Coordinator set the exam period and rooms and generate; the
+// Coordinator moves, publishes and unpublishes. Owner: Omar Elhousseiny.
+// Publishing notifies every counted student (examSchedule.published); students add their exams to Google Calendar
+// with the REQ-116 sync (calendar.service.js). No workflow state (exams are not a step of the student workflow).
 
 const { DRAFT, PUBLISHED } = EXAM_SCHEDULE_STATUS;
 const toId = (value) => String(value?._id ?? value);
@@ -59,6 +65,7 @@ export function normaliseSettings(body) {
     excludedDates: dates.map((key) => toDateOnly(key)),
     periods: body.periods.map(({ startTime, endTime }) => ({ startTime, endTime })),
     seatsPerPeriod: body.seatsPerPeriod ?? null,
+    rooms: (body.rooms ?? []).map(({ name, capacity }) => ({ name: String(name).trim(), capacity })),
   };
 }
 
@@ -85,7 +92,7 @@ export function scoreExams(exams, settings, enrolments) {
     exams: exams.map((exam) => ({ id: toId(exam.offering), size: exam.studentCount })),
     enrolments: enrolmentLists(enrolments),
     assignment,
-    seatsPerPeriod: settings.seatsPerPeriod ?? null,
+    seatsPerPeriod: seatsOf(settings),
   });
 }
 
@@ -108,6 +115,7 @@ export async function getExamScheduleView({ term: termId } = {}) {
       excludedDates: [],
       periods: defaults.periods,
       seatsPerPeriod: null,
+      rooms: [],
     },
     schedule: doc ? scheduleView(doc, fingerprint) : null,
   };
@@ -152,12 +160,12 @@ export async function generateExamSchedule(body, user) {
     })),
     enrolments: enrolmentLists(enrolments),
     slots: buildSlots(days, settings.periods),
-    seatsPerPeriod: settings.seatsPerPeriod,
+    seatsPerPeriod: seatsOf(settings),
     seed,
   });
 
   const dateOfDay = new Map(days.map((day) => [day.dayIndex, day.date]));
-  const exams = enrolments.exams.map((exam) => {
+  const placed = enrolments.exams.map((exam) => {
     const slot = assignment[exam.offeringId];
     const old = previous.get(exam.offeringId);
     return {
@@ -172,6 +180,7 @@ export async function generateExamSchedule(body, user) {
       locked: locks.has(exam.offeringId),
     };
   });
+  const exams = assignRooms(placed, settings.rooms);
 
   const now = new Date();
   const fields = {
@@ -224,10 +233,13 @@ export async function moveExam(id, examId, body, user) {
     throw ApiError.badRequest('Validation failed', [{ path: 'period', message }]);
   }
 
-  const exams = doc.exams.map((exam) =>
-    exam === target
-      ? { ...exam, date: toDateOnly(key), period: body.period, locked: body.locked ?? Boolean(exam.locked) }
-      : exam,
+  const exams = assignRooms(
+    doc.exams.map((exam) =>
+      exam === target
+        ? { ...exam, date: toDateOnly(key), period: body.period, locked: body.locked ?? Boolean(exam.locked) }
+        : exam,
+    ),
+    doc.settings.rooms ?? [],
   );
   const enrolments = await buildTermEnrolments(doc.term);
   const metrics = scoreExams(exams, doc.settings, enrolments);
@@ -266,7 +278,28 @@ export async function publishExamSchedule(id, { acceptClashes = false } = {}, us
     buildTermEnrolments(doc.term),
   ]);
   if (!saved) throw ApiError.conflict(CHANGED_MESSAGE);
+  await notifyPublished(saved, enrolments);
   return scheduleView(saved, enrolments.fingerprint);
+}
+
+// After publishing (saved, outside any transaction): every counted student with at least one exam hears about it.
+async function notifyPublished(doc, enrolments) {
+  const withExam = new Set(doc.exams.map((exam) => toId(exam.offering)));
+  const students = [...enrolments.students.values()].filter((s) => [...s.offeringIds].some((o) => withExam.has(o)));
+  if (!students.length) return;
+  const ids = new Set(students.map((s) => String(s.id)));
+  const studentDocs = await Student.find({ _id: { $in: [...ids] } }).select('user').lean();
+  const users = studentDocs
+    .filter((s) => ids.has(String(s._id)))
+    .map((s) => s.user?._id ?? s.user)
+    .filter(Boolean);
+  const term = await findTermById(doc.term);
+  await notifyEvent('examSchedule.published', {
+    users,
+    actor: doc.publishedBy?._id ?? doc.publishedBy,
+    requestId: doc._id,
+    termLabel: term ? `${term.season} ${term.academicYear}` : '',
+  });
 }
 
 // POST /api/exam-schedules/:id/unpublish: back to a draft (students no longer see it).
@@ -345,4 +378,23 @@ export async function exportExamSchedule(id) {
   const term = await findTermById(doc.term);
   const rows = [...doc.exams].sort(byTimetableOrder).map((exam) => examView(exam, doc.settings.periods));
   return { fileName: exportFileName(term), csv: toCsv(EXPORT_COLUMNS, rows) };
+}
+
+/**
+ * GET /api/exam-schedules/terms: every term, newest first, with its exam timetable status (null before the first
+ * generation), for the term picker of the Administrator and the Coordinator.
+ */
+export async function listExamTerms() {
+  const [terms, schedules] = await Promise.all([
+    Term.find().select('academicYear season teachingEnd termEnd').lean(),
+    ExamSchedule.find().select('term status').lean(),
+  ]);
+  const statusOf = new Map(schedules.map((s) => [toId(s.term), s.status]));
+  return terms
+    .sort(
+      (a, b) =>
+        String(b.academicYear).localeCompare(String(a.academicYear)) ||
+        TERM_SEASONS.indexOf(b.season) - TERM_SEASONS.indexOf(a.season),
+    )
+    .map((term) => ({ ...termView(term), examStatus: statusOf.get(toId(term._id)) ?? null }));
 }

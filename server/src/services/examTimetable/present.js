@@ -1,4 +1,5 @@
 import { dateKey, weekdayOf } from './examWindow.js';
+import { roomsLabel } from './rooms.js';
 
 // How an exam timetable is sent to the client (Sprint 3 final exam schedule). PURE. Owner: Omar Elhousseiny.
 
@@ -30,6 +31,7 @@ export const settingsView = (settings) => ({
   excludedDates: (settings.excludedDates ?? []).map(iso),
   periods: (settings.periods ?? []).map(({ startTime, endTime }) => ({ startTime, endTime })),
   seatsPerPeriod: settings.seatsPerPeriod ?? null,
+  rooms: (settings.rooms ?? []).map(({ name, capacity }) => ({ name, capacity })),
 });
 
 export const examView = (exam, periods) => ({
@@ -43,6 +45,8 @@ export const examView = (exam, periods) => ({
   endTime: periods[exam.period]?.endTime ?? null,
   studentCount: exam.studentCount,
   locked: Boolean(exam.locked),
+  rooms: (exam.rooms ?? []).map(({ name, seats }) => ({ name, seats })),
+  unseated: exam.unseated ?? 0,
 });
 
 const SUMMARY_KEYS = [
@@ -106,6 +110,7 @@ export const EXPORT_COLUMNS = [
   { header: 'Course code', value: (row) => row.courseCode },
   { header: 'Course name', value: (row) => row.courseName },
   { header: 'Students', value: (row) => row.studentCount },
+  { header: 'Rooms', value: (row) => roomsLabel(row.rooms) },
 ];
 
 // exam-schedule-2026-2027-winter.csv

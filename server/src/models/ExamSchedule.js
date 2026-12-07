@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import {
   EXAM_PERIOD_LIMITS,
+  EXAM_ROOM_CAPACITY_MAX,
+  EXAM_ROOM_NAME_MAX,
   EXAM_SCHEDULE_STATUS,
   EXAM_SCHEDULE_STATUS_VALUES,
   EXAM_TIME_REGEX,
@@ -19,6 +21,19 @@ const periodSchema = new mongoose.Schema(
   { _id: false },
 );
 
+// A room the Administrator or Coordinator lists for the exams, and the seats an exam uses in it.
+const roomSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: EXAM_ROOM_NAME_MAX },
+    capacity: { type: Number, required: true, min: 1, max: EXAM_ROOM_CAPACITY_MAX },
+  },
+  { _id: false },
+);
+const examRoomSchema = new mongoose.Schema(
+  { name: { type: String, required: true, trim: true }, seats: { type: Number, required: true, min: 0 } },
+  { _id: false },
+);
+
 const settingsSchema = new mongoose.Schema(
   {
     startDate: { type: Date, required: true },
@@ -32,7 +47,8 @@ const settingsSchema = new mongoose.Schema(
         message: `An exam day has ${EXAM_PERIOD_LIMITS.min} to ${EXAM_PERIOD_LIMITS.max} periods`,
       },
     },
-    seatsPerPeriod: { type: Number, min: 1, default: null }, // null = unlimited
+    seatsPerPeriod: { type: Number, min: 1, default: null }, // null = unlimited (ignored when rooms are set)
+    rooms: { type: [roomSchema], default: [] },
   },
   { _id: false },
 );
@@ -46,6 +62,8 @@ const examSchema = new mongoose.Schema({
   period: { type: Number, required: true, min: 0 },
   studentCount: { type: Number, required: true, min: 0 },
   locked: { type: Boolean, default: false },
+  rooms: { type: [examRoomSchema], default: [] }, // empty when the timetable has no rooms
+  unseated: { type: Number, default: 0, min: 0 }, // students of this exam with no room seat
 });
 
 const summarySchema = new mongoose.Schema(

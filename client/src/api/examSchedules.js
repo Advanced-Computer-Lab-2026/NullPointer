@@ -7,6 +7,9 @@ import http from './http';
 export const getExamSchedule = (params = {}) =>
   http.get('/exam-schedules', { params }).then((res) => res.data.data);
 
+// GET /exam-schedules/terms -> [{ id, academicYear, season, teachingEnd, termEnd, examStatus }], newest first
+export const getExamTerms = () => http.get('/exam-schedules/terms').then((res) => res.data.data);
+
 // POST /exam-schedules/generate { term, startDate, endDate, excludedWeekdays, excludedDates, periods,
 // seatsPerPeriod } -> schedule. 409 when the timetable is published, 400 with field errors.
 export const generateExamSchedule = (body) =>

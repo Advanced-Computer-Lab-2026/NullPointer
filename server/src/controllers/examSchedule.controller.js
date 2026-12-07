@@ -10,6 +10,11 @@ export const get = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.getExamScheduleView(req.query) });
 });
 
+// GET /terms -> every term with its exam timetable status
+export const terms = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await service.listExamTerms() });
+});
+
 // POST /generate -> the new draft
 export const generate = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.generateExamSchedule(req.body, req.user) });

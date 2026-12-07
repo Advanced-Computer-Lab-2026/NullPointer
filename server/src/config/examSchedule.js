@@ -53,3 +53,9 @@ export const EXAM_PENALTIES = Object.freeze({
 // The kinds of student conflict the conflicts list can show (GET /api/exam-schedules/:id/conflicts?type=).
 export const EXAM_CONFLICT_TYPES = Object.freeze({ CLASH: 'clash', SAME_DAY: 'sameDay', BACK_TO_BACK: 'backToBack' });
 export const EXAM_CONFLICT_TYPE_VALUES = Object.values(EXAM_CONFLICT_TYPES);
+
+// Exam rooms the timetable can use. When rooms are given, the seats of a period are the sum of their capacities
+// (seatsPerPeriod is ignored) and every exam gets one or more rooms.
+export const MAX_EXAM_ROOMS = 50;
+export const EXAM_ROOM_NAME_MAX = 40;
+export const EXAM_ROOM_CAPACITY_MAX = 2000;

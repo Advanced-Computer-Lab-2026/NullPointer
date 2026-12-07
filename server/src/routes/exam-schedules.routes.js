@@ -10,16 +10,19 @@ import {
   DEFAULT_EXCLUDED_WEEKDAYS,
   EXAM_CONFLICT_TYPE_VALUES,
   EXAM_PERIOD_LIMITS,
+  EXAM_ROOM_CAPACITY_MAX,
+  EXAM_ROOM_NAME_MAX,
   EXAM_TIME_REGEX,
   EXAM_WEEKDAYS,
   MAX_EXAM_WINDOW_DAYS,
+  MAX_EXAM_ROOMS,
   MAX_EXCLUDED_DATES,
 } from '../config/examSchedule.js';
 import { daysBetween } from '../services/examTimetable/examWindow.js';
 
 // Final exam schedule (Sprint 3). Mounted automatically at /api/exam-schedules. Owner: Omar Elhousseiny.
-// The Coordinator generates, moves, publishes and unpublishes; Coordinators and Administrators can read (as for the
-// other read-only reports, schedule-activity and financial-records).
+// The Administrator and the Coordinator set the exam period and rooms and generate; the Coordinator moves, publishes
+// and unpublishes; both can read.
 const router = Router();
 
 const objectId = (label) =>
@@ -94,6 +97,31 @@ const generateBody = Joi.object({
     .allow(null)
     .default(null)
     .messages({ 'number.base': 'Seats per period must be a whole number', 'number.integer': 'Seats per period must be a whole number', 'number.min': 'Seats per period must be at least 1' }),
+  // Exam rooms. When given, the seats of a period are their total capacity and each exam gets rooms.
+  rooms: Joi.array()
+    .items(
+      Joi.object({
+        name: Joi.string().trim().max(EXAM_ROOM_NAME_MAX).required().messages({
+          'string.empty': 'Each room needs a name',
+          'any.required': 'Each room needs a name',
+          'string.max': `A room name has at most ${EXAM_ROOM_NAME_MAX} characters`,
+        }),
+        capacity: Joi.number().integer().min(1).max(EXAM_ROOM_CAPACITY_MAX).required().messages({
+          'number.base': 'Room capacity must be a whole number',
+          'number.integer': 'Room capacity must be a whole number',
+          'number.min': 'Room capacity must be at least 1',
+          'number.max': `Room capacity can be at most ${EXAM_ROOM_CAPACITY_MAX}`,
+          'any.required': 'Each room needs a capacity',
+        }),
+      }),
+    )
+    .max(MAX_EXAM_ROOMS)
+    .unique((a, b) => a.name.toLowerCase() === b.name.toLowerCase())
+    .default([])
+    .messages({
+      'array.max': `At most ${MAX_EXAM_ROOMS} rooms`,
+      'array.unique': 'Each room can be listed once',
+    }),
   // Optional: the same seed and data give the same timetable. Without it a new one is picked.
   seed: Joi.number().integer().min(0).max(2 ** 31 - 2),
 });
@@ -130,9 +158,11 @@ router.use(authenticate);
 
 const READERS = [ROLES.COORDINATOR, ROLES.ADMINISTRATOR];
 const WRITER = ROLES.COORDINATOR;
+const SETTERS = [ROLES.ADMINISTRATOR, ROLES.COORDINATOR]; // set the exam period and rooms, and generate
 
 router.get('/', authorize(...READERS), validate(termQuery, 'query'), controller.get);
-router.post('/generate', authorize(WRITER), validate(generateBody), controller.generate);
+router.get('/terms', authorize(...READERS), controller.terms);
+router.post('/generate', authorize(...SETTERS), validate(generateBody), controller.generate);
 router.patch('/:id/exams/:examId', authorize(WRITER), validate(examParams, 'params'), validate(moveBody), controller.moveExam);
 router.post('/:id/publish', authorize(WRITER), validate(idParams, 'params'), validate(publishBody), controller.publish);
 router.post('/:id/unpublish', authorize(WRITER), validate(idParams, 'params'), controller.unpublish);
