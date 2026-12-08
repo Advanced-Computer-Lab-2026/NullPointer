@@ -153,6 +153,12 @@ const conflictsQuery = Joi.object({
   page: Joi.number().integer().min(1),
   limit: Joi.number().integer().min(1).max(100),
 }).prefs({ stripUnknown: false });
+// No type: every kind of conflict in one file.
+const conflictsExportQuery = Joi.object({
+  type: Joi.string()
+    .valid(...EXAM_CONFLICT_TYPE_VALUES)
+    .messages({ 'any.only': `Type must be one of ${EXAM_CONFLICT_TYPE_VALUES.join(', ')}` }),
+}).prefs({ stripUnknown: false });
 
 router.use(authenticate);
 
@@ -167,6 +173,13 @@ router.patch('/:id/exams/:examId', authorize(WRITER), validate(examParams, 'para
 router.post('/:id/publish', authorize(WRITER), validate(idParams, 'params'), validate(publishBody), controller.publish);
 router.post('/:id/unpublish', authorize(WRITER), validate(idParams, 'params'), controller.unpublish);
 router.get('/:id/conflicts', authorize(...READERS), validate(idParams, 'params'), validate(conflictsQuery, 'query'), controller.conflicts);
+router.get(
+  '/:id/conflicts/export',
+  authorize(...READERS),
+  validate(idParams, 'params'),
+  validate(conflictsExportQuery, 'query'),
+  controller.exportConflictsCsv,
+);
 router.get('/:id/export', authorize(...READERS), validate(idParams, 'params'), controller.exportCsv);
 
 export default router;

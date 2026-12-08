@@ -36,14 +36,12 @@ export const listExamConflicts = (scheduleId, params = {}) =>
     .get(`/exam-schedules/${encodeURIComponent(scheduleId)}/conflicts`, { params })
     .then((res) => res.data.data);
 
-// GET /exam-schedules/:id/export -> CSV. Resolves with { blob, fileName }.
-export async function exportExamSchedule(scheduleId) {
+// Downloads a CSV from the server. Resolves with { blob, fileName } (the name from Content-Disposition).
+async function downloadCsv(url, params, fallbackName) {
   try {
-    const res = await http.get(`/exam-schedules/${encodeURIComponent(scheduleId)}/export`, {
-      responseType: 'blob',
-    });
+    const res = await http.get(url, { params, responseType: 'blob' });
     const header = res.headers?.['content-disposition'] ?? '';
-    const fileName = /filename="([^"]+)"/.exec(header)?.[1] ?? 'exam-timetable.csv';
+    const fileName = /filename="([^"]+)"/.exec(header)?.[1] ?? fallbackName;
     return { blob: res.data, fileName };
   } catch (error) {
     // With responseType 'blob' an error message from the server also arrives as a Blob: turn it back into JSON so
@@ -58,6 +56,15 @@ export async function exportExamSchedule(scheduleId) {
     throw error;
   }
 }
+
+// GET /exam-schedules/:id/export -> CSV of the timetable. Resolves with { blob, fileName }.
+export const exportExamSchedule = (scheduleId) =>
+  downloadCsv(`/exam-schedules/${encodeURIComponent(scheduleId)}/export`, undefined, 'exam-timetable.csv');
+
+// GET /exam-schedules/:id/conflicts/export?type -> CSV of the conflict report (every kind without a type): one row
+// per student and kind with the exams involved. Resolves with { blob, fileName }.
+export const exportExamConflicts = (scheduleId, params = {}) =>
+  downloadCsv(`/exam-schedules/${encodeURIComponent(scheduleId)}/conflicts/export`, params, 'exam-conflicts.csv');
 
 // GET /my-exams?term= -> { published, term, exams: [{ courseCode, courseName, date, startTime, endTime }] }
 export const getMyExams = (params = {}) => http.get('/my-exams', { params }).then((res) => res.data.data);

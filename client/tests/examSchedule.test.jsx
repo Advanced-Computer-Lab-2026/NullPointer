@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ExamSchedulePage from '../src/pages/examSchedule/ExamSchedulePage';
 import {
   getExamTerms,
+  exportExamConflicts,
   exportExamSchedule,
   generateExamSchedule,
   getExamSchedule,
@@ -25,6 +26,7 @@ vi.mock('../src/api/examSchedules', () => ({
   unpublishExamSchedule: vi.fn(),
   listExamConflicts: vi.fn(),
   exportExamSchedule: vi.fn(),
+  exportExamConflicts: vi.fn(),
   getExamTerms: vi.fn(),
 }));
 vi.mock('../src/hooks/useAuth', () => ({ default: vi.fn(() => ({ user: { role: 'coordinator' } })) }));
@@ -364,6 +366,34 @@ describe('ExamSchedulePage', () => {
     await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(blob, 'exams.csv'));
     expect(exportExamSchedule).toHaveBeenCalledWith('s1');
     expect(await screen.findByText('Exam timetable exported')).toBeTruthy();
+  });
+
+  it('exports the whole conflict report as CSV', async () => {
+    getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule() }); // 2 clashes, 5 same day
+    listExamConflicts.mockResolvedValue({ items: [], meta: { page: 1, limit: 10, total: 0, pages: 1 } });
+    const blob = new Blob(['Conflict,Student ID']);
+    exportExamConflicts.mockResolvedValue({ blob, fileName: 'exam-conflicts-2026-2027-winter.csv' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export conflicts' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(blob, 'exam-conflicts-2026-2027-winter.csv'));
+    expect(exportExamConflicts).toHaveBeenCalledWith('s1');
+    expect(await screen.findByText('Conflict report exported')).toBeTruthy();
+  });
+
+  it('says why the conflict report cannot be exported, and shows a failed export', async () => {
+    const clean = { ...schedule().summary, clashes: 0, sameDay: 0, backToBack: 0 };
+    getExamSchedule.mockResolvedValueOnce({ term, defaults, schedule: schedule({ summary: clean }) });
+    listExamConflicts.mockResolvedValue({ items: [], meta: { page: 1, limit: 10, total: 0, pages: 1 } });
+    const { unmount } = renderPage();
+    expect((await screen.findByRole('button', { name: 'Export conflicts' })).disabled).toBe(true);
+    unmount();
+
+    getExamSchedule.mockResolvedValue({ term, defaults, schedule: schedule() });
+    exportExamConflicts.mockRejectedValue({ response: { data: { message: 'Exam timetable not found' } } });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export conflicts' }));
+    expect(await screen.findByText('Exam timetable not found')).toBeTruthy();
+    expect(saveBlob).not.toHaveBeenCalled();
   });
 
   it('loads another term from the selector', async () => {

@@ -11,7 +11,16 @@ import { findLatestTerm, findOpenAdvisingTerm, findTermById } from './termLookup
 import { buildTermEnrolments } from './examTimetable/enrolments.js';
 import { evaluate, pairKind, solve } from './examTimetable/solver.js';
 import { buildSlots, dateKey, daysBetween, defaultSettings, toDateOnly, usableDays, weekdayName } from './examTimetable/examWindow.js';
-import { EXPORT_COLUMNS, byTimetableOrder, examView, exportFileName, scheduleView, termView } from './examTimetable/present.js';
+import {
+  CONFLICT_EXPORT_COLUMNS,
+  EXPORT_COLUMNS,
+  byTimetableOrder,
+  conflictsFileName,
+  examView,
+  exportFileName,
+  scheduleView,
+  termView,
+} from './examTimetable/present.js';
 import { assignRooms, seatsOf } from './examTimetable/rooms.js';
 import { notifyEvent } from './notification.service.js';
 
@@ -330,8 +339,12 @@ const KIND_OF_TYPE = {
  * GET /api/exam-schedules/:id/conflicts?type=: the students with at least one pair of exams of that type, by student
  * ID, each with the exams of those pairs in timetable order.
  */
-export async function listExamConflicts(id, { type = EXAM_CONFLICT_TYPES.CLASH } = {}, { page, limit }) {
-  const doc = await loadSchedule(id);
+/**
+ * The students with at least one pair of exams of one conflict type, by student ID, each with the exams of those pairs
+ * in timetable order. Shared by the conflicts list and its CSV export, so both always agree.
+ * @returns {{ type, studentId, studentDbId, fullName, studentType, exams: { courseCode, date, period, startTime }[] }[]}
+ */
+function conflictRows(doc, enrolments, type) {
   const kind = KIND_OF_TYPE[type];
   const periods = doc.settings.periods;
   const byOffering = new Map(
@@ -340,7 +353,6 @@ export async function listExamConflicts(id, { type = EXAM_CONFLICT_TYPES.CLASH }
       { exam, slot: { dayIndex: daysBetween(doc.settings.startDate, exam.date), period: exam.period } },
     ]),
   );
-  const enrolments = await buildTermEnrolments(doc.term);
 
   const affected = [];
   for (const student of enrolments.students.values()) {
@@ -357,7 +369,8 @@ export async function listExamConflicts(id, { type = EXAM_CONFLICT_TYPES.CLASH }
   }
   affected.sort((a, b) => String(a.student.studentId).localeCompare(String(b.student.studentId)));
 
-  const items = affected.slice((page - 1) * limit, page * limit).map(({ student, exams }) => ({
+  return affected.map(({ student, exams }) => ({
+    type,
     studentId: student.studentId,
     studentDbId: student.id,
     fullName: student.fullName,
@@ -369,7 +382,31 @@ export async function listExamConflicts(id, { type = EXAM_CONFLICT_TYPES.CLASH }
       startTime: periods[exam.period]?.startTime ?? null,
     })),
   }));
-  return { items, meta: buildMeta({ page, limit, total: affected.length }) };
+}
+
+/**
+ * GET /api/exam-schedules/:id/conflicts?type=: the students with at least one pair of exams of that type, by student
+ * ID, each with the exams of those pairs in timetable order.
+ */
+export async function listExamConflicts(id, { type = EXAM_CONFLICT_TYPES.CLASH } = {}, { page, limit }) {
+  const doc = await loadSchedule(id);
+  const enrolments = await buildTermEnrolments(doc.term);
+  const rows = conflictRows(doc, enrolments, type);
+  const items = rows.slice((page - 1) * limit, page * limit).map(({ type: _type, ...item }) => item);
+  return { items, meta: buildMeta({ page, limit, total: rows.length }) };
+}
+
+/**
+ * GET /api/exam-schedules/:id/conflicts/export?type=: the conflict report as CSV, for the Coordinator to share or
+ * follow up on. Without a type it holds every kind (clashes, then same day, then back to back); one row per student
+ * and kind, with the exams involved.
+ */
+export async function exportExamConflicts(id, { type } = {}) {
+  const doc = await loadSchedule(id);
+  const [enrolments, term] = await Promise.all([buildTermEnrolments(doc.term), findTermById(doc.term)]);
+  const types = type ? [type] : Object.values(EXAM_CONFLICT_TYPES);
+  const rows = types.flatMap((t) => conflictRows(doc, enrolments, t));
+  return { fileName: conflictsFileName(term, type), csv: toCsv(CONFLICT_EXPORT_COLUMNS, rows) };
 }
 
 // GET /api/exam-schedules/:id/export: the timetable as CSV, in timetable order.

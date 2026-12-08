@@ -444,6 +444,65 @@ describe('GET /api/exam-schedules/:id/export', () => {
   });
 });
 
+describe('GET /api/exam-schedules/:id/conflicts/export', () => {
+  const csvLines = (res) => res.text.replace(/^﻿/, '').trim().split('\r\n');
+
+  it('downloads every kind of conflict as CSV, the same students as the lists', async () => {
+    const schedule = (await generate({ ...settings, startDate: '2027-01-09', endDate: '2027-01-10' })).body.data;
+    const token = asCoordinator();
+    const place = (code, date, period) =>
+      request(app).patch(`${BASE}/${schedule.id}/exams/${examOf(schedule, code).id}`).set('Authorization', token).send({ date, period });
+    await place('CSEN 701', '2027-01-09', 0);
+    await place('CSEN 702', '2027-01-09', 0); // s1: clash
+    await place('DMET 703', '2027-01-10', 0); // s3: CSEN 701 then DMET 703 the next day
+
+    const res = await request(app).get(`${BASE}/${schedule.id}/conflicts/export`).set('Authorization', token);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="exam-conflicts-2026-2027-winter.csv"');
+    expect(csvLines(res)).toEqual([
+      'Conflict,Student ID,Student name,Student type,Exams involved',
+      'Clash,61-10001,Nour Adel,Student,CSEN 701 2027-01-09 09:00; CSEN 702 2027-01-09 09:00',
+      'Back to back,61-10003,Ahmed Hassan,Advising student,CSEN 701 2027-01-09 09:00; DMET 703 2027-01-10 09:00',
+    ]);
+
+    // the rows match what the conflicts lists show
+    const clash = await request(app).get(`${BASE}/${schedule.id}/conflicts?type=clash`).set('Authorization', token);
+    expect(clash.body.data.items.map((i) => i.studentId)).toEqual(['61-10001']);
+    expect(clash.body.data.items[0]).not.toHaveProperty('type');
+  });
+
+  it('exports one kind with ?type and names the file after it', async () => {
+    const schedule = (await generate({ ...settings, startDate: '2027-01-09', endDate: '2027-01-09', periods: [settings.periods[0]] })).body.data;
+    const res = await request(app).get(`${BASE}/${schedule.id}/conflicts/export?type=clash`).set('Authorization', asAdministrator());
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toBe('attachment; filename="exam-conflicts-2026-2027-winter-clash.csv"');
+    const lines = csvLines(res);
+    expect(lines).toHaveLength(3); // header + s1 + s3
+    expect(lines.slice(1).every((line) => line.startsWith('Clash,'))).toBe(true);
+
+    const none = await request(app).get(`${BASE}/${schedule.id}/conflicts/export?type=backToBack`).set('Authorization', asAdministrator());
+    expect(csvLines(none)).toEqual(['Conflict,Student ID,Student name,Student type,Exams involved']);
+  });
+
+  it('keeps a student name that looks like a formula from running in the CSV', async () => {
+    db.students.find((s) => s._id === IDS.s(1)).user.fullName = '=HYPERLINK("x")';
+    const schedule = (await generate({ ...settings, startDate: '2027-01-09', endDate: '2027-01-09', periods: [settings.periods[0]] })).body.data;
+    const res = await request(app).get(`${BASE}/${schedule.id}/conflicts/export?type=clash`).set('Authorization', asCoordinator());
+    expect(csvLines(res)[1]).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it('refuses an unknown type (400), an unknown timetable (404), and students and advisors (403)', async () => {
+    const schedule = (await generate()).body.data;
+    const url = `${BASE}/${schedule.id}/conflicts/export`;
+    expect((await request(app).get(`${url}?type=everything`).set('Authorization', asCoordinator())).status).toBe(400);
+    expect((await request(app).get(`${BASE}/${'0'.repeat(24)}/conflicts/export`).set('Authorization', asCoordinator())).status).toBe(404);
+    expect((await request(app).get(url).set('Authorization', asStudent(1))).status).toBe(403);
+    expect((await request(app).get(url).set('Authorization', asAdvisor())).status).toBe(403);
+    expect((await request(app).get(url)).status).toBe(401);
+  });
+});
+
 describe('review edge cases', () => {
   // The draft as another request read it a moment ago (before a concurrent write bumped updatedAt).
   const readStaleOnce = () => {

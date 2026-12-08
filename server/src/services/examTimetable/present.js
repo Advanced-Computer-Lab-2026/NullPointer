@@ -116,3 +116,22 @@ export const EXPORT_COLUMNS = [
 // exam-schedule-2026-2027-winter.csv
 export const exportFileName = (term) =>
   `exam-schedule-${String(term?.academicYear ?? 'term').replace(/\//g, '-')}-${String(term?.season ?? '').toLowerCase()}.csv`;
+
+// CSV of GET /api/exam-schedules/:id/conflicts/export: one row per student and conflict kind (rows from
+// conflictRows() in examSchedule.service.js, already in report order).
+const CONFLICT_LABELS = { clash: 'Clash', sameDay: 'Same day', backToBack: 'Back to back' };
+const STUDENT_TYPE_LABELS = { normal_student: 'Student', advising_student: 'Advising student' };
+const examLabel = (exam) => `${exam.courseCode} ${dateKey(exam.date)} ${exam.startTime ?? ''}`.trim();
+export const CONFLICT_EXPORT_COLUMNS = [
+  { header: 'Conflict', value: (row) => CONFLICT_LABELS[row.type] ?? row.type },
+  { header: 'Student ID', value: (row) => row.studentId },
+  { header: 'Student name', value: (row) => row.fullName },
+  { header: 'Student type', value: (row) => STUDENT_TYPE_LABELS[row.studentType] ?? row.studentType },
+  { header: 'Exams involved', value: (row) => row.exams.map(examLabel).join('; ') },
+];
+
+// exam-conflicts-2026-2027-winter.csv, or exam-conflicts-2026-2027-winter-sameDay.csv for one kind
+export const conflictsFileName = (term, type) =>
+  `exam-conflicts-${String(term?.academicYear ?? 'term').replace(/\//g, '-')}-${String(term?.season ?? '').toLowerCase()}${
+    type ? `-${type}` : ''
+  }.csv`;

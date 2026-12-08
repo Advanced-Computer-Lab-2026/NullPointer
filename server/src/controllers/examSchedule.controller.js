@@ -41,6 +41,12 @@ export const conflicts = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.listExamConflicts(req.params.id, req.query, parsePage(req.query)) });
 });
 
+// GET /:id/conflicts/export ?type -> CSV download of the conflict report
+export const exportConflictsCsv = asyncHandler(async (req, res) => {
+  const { fileName, csv } = await service.exportExamConflicts(req.params.id, req.query);
+  sendCsv(res, fileName, csv);
+});
+
 // GET /:id/export -> CSV download
 export const exportCsv = asyncHandler(async (req, res) => {
   const { fileName, csv } = await service.exportExamSchedule(req.params.id);

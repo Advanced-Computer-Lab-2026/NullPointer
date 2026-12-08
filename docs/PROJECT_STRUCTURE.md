@@ -919,6 +919,7 @@ schedule contract". No notification, calendar sync or workflow rule.
 | `PATCH /api/exam-schedules/:id/exams/:examId` | Coordinator | Moves (and optionally locks) one exam of a draft; the summary is recomputed. |
 | `POST /api/exam-schedules/:id/publish`, `/unpublish` | Coordinator | Publish (clashes need `acceptClashes: true`) or take it back to a draft. |
 | `GET /api/exam-schedules/:id/conflicts?type&page&limit` | Coordinator, administrator | Students with a clash, two exams on one day, or exams on consecutive days, with the exams involved. |
+| `GET /api/exam-schedules/:id/conflicts/export?type` | Coordinator, administrator | CSV of the conflict report, every kind (or one with `type`): one row per student and kind with the exams involved (`exam-conflicts-<year>-<season>.csv`). |
 | `GET /api/exam-schedules/:id/export` | Coordinator, administrator | CSV download (`exam-schedule-<year>-<season>.csv`). |
 | `GET /api/my-exams?term=` | Normal and advising students | The student's own exams once the timetable is published. |
 
