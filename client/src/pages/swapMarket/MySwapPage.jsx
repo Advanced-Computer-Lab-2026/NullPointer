@@ -37,6 +37,18 @@ import {
 } from './studentSwapOptions';
 import { isPast } from './swapMarketOptions';
 
+// "1 student wants your group and 3 students are in groups you want. ..." (counts only, nobody named).
+function demandText(demand) {
+  const want = demand?.wantMyGroup ?? 0;
+  const inGroups = demand?.inGroupsIWant ?? 0;
+  return `${students(want)} ${want === 1 ? 'wants' : 'want'} your group and ${students(inGroups)} in the marketplace ${
+    inGroups === 1 ? 'is' : 'are'
+  } in groups you want. We check again every time someone joins and every 15 minutes.`;
+}
+
+// Events whose label already says what the note says ("Confirmed automatically", "Declined ... and kept searching").
+const NOTE_IN_LABEL = new Set(['confirmed', 'declined']);
+
 // What the student should do now, under the status.
 function StatusAlert({ entry }) {
   const match = entry.currentMatch;
@@ -49,9 +61,7 @@ function StatusAlert({ entry }) {
     case 'searching':
       return (
         <InlineAlert severity="info" title="We are searching for a match">
-          {`${students(entry.demand?.wantMyGroup ?? 0)} currently want your group and ${students(
-            entry.demand?.inGroupsIWant ?? 0,
-          )} in the marketplace are in groups you want. We check again every time someone joins and every 15 minutes.`}
+          {demandText(entry.demand)}
         </InlineAlert>
       );
     case 'match_found':
@@ -93,8 +103,8 @@ function StatusAlert({ entry }) {
     case 'cancelled':
       return (
         <InlineAlert severity="warning" title="Your entry was closed">
-          {entry.history.at(-1)?.note || 'The system closed your entry.'} You can join again
-          before the swap deadline.
+          {entry.history.at(-1)?.note || 'The system closed your entry.'} You can join again before
+          the swap deadline.
         </InlineAlert>
       );
     default:
@@ -116,9 +126,7 @@ export default function MySwapPage() {
   const [withdrawing, setWithdrawing] = useState(false);
 
   if (entry.loading) {
-    return (
-      <LoadingState header={{ meta: 1, actions: 2 }} sections={['details', 'list', 'list']} />
-    );
+    return <LoadingState header={{ meta: 1, actions: 2 }} sections={['details', 'list', 'list']} />;
   }
 
   const data = entry.data;
@@ -180,11 +188,7 @@ export default function MySwapPage() {
       />
 
       {entry.error && (
-        <ErrorState
-          title="Could not load your swap"
-          message={entry.error}
-          onRetry={entry.reload}
-        />
+        <ErrorState title="Could not load your swap" message={entry.error} onRetry={entry.reload} />
       )}
 
       {!entry.error && !data && (
@@ -284,7 +288,7 @@ export default function MySwapPage() {
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
                       {eventLabel(event)}
                     </Typography>
-                    {event.note && (
+                    {event.note && !NOTE_IN_LABEL.has(event.event) && (
                       <Typography variant="body2" color="text.secondary">
                         {event.note}
                       </Typography>

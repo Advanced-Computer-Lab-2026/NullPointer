@@ -105,6 +105,7 @@ const matchColumns = [
       <TwoLines
         main={when(row.status === 'pending' ? row.expiresAt : (row.completedAt ?? row.endedAt))}
         sub={row.status === 'pending' ? 'Confirmation deadline' : (row.cancelReason ?? undefined)}
+        wrapSub
       />
     ),
   },

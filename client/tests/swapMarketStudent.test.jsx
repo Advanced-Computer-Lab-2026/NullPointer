@@ -236,7 +236,7 @@ describe('MySwapPage (SM-07)', () => {
   it('shows Searching with the demand counts, the ranking and the timeline', async () => {
     getMySwapEntry.mockResolvedValue(entry());
     renderAt('/swap-market');
-    expect(await screen.findByText(/1 student currently want your group/)).toBeTruthy();
+    expect(await screen.findByText(/1 student wants your group/)).toBeTruthy();
     expect(screen.getAllByText('Searching').length).toBeGreaterThan(0);
     expect(screen.getByText('Switch without asking')).toBeTruthy();
     expect(screen.getByText('Joined the marketplace')).toBeTruthy();
