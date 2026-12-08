@@ -3,9 +3,55 @@
 
 const REFERENCE = /\bREQ[- ]?\d+(?:\s*(?:\/|,|-|and|to|&)\s*(?:REQ[- ]?)?\d+)*/gi;
 
-// A text without requirement references: "(REQ-081, REQ-090)" disappears, "per REQ-070," loses only the reference.
+// The documents a reply must never point to: the project's requirements, their sheet, spec or Excel workbook.
+const DOCUMENT =
+  "(?:the\\s+)?(?:project(?:'s)?\\s+)?(?:(?:requirements?|req)\\s+(?:sheet|document|doc|excel|spreadsheet|workbook|file|list)|spec(?:ification)?s?|excel(?:\\s+(?:sheet|file|workbook))?|workbook|requirements?)";
+// "as mentioned in the project requirements", "according to the spec", "per the requirements sheet", "in the Excel",
+// "see REQ-070": the pointer goes, the rule stays. A bare "requirements" needs a pointing word before it, so ordinary
+// words ("graduation requirements") are kept.
+const POINTER =
+  '(?:as\\s+(?:mentioned|stated|described|specified|defined|required|written|listed|noted|explained)\\s+(?:in|by|on)|according\\s+to|as\\s+per|per|under|based\\s+on|following|see|in|from|on|by)';
+const REQUIREMENT_TALK = [
+  new RegExp(`,?\\s*\\(?\\b${POINTER}\\s+(?:REQ[- ]?\\d+)\\)?`, 'gi'),
+  // "(REQ-081, REQ-090)" first, so a pointer phrase next to it leaves no stray punctuation
+  /\s*\(\s*(?:REQ[- ]?\d+[\s,;/&-]*(?:and|to)?[\s,;/&-]*)+\)/gi,
+  new RegExp(
+    `,?\\s*\\(?\\b(?:as\\s+(?:mentioned|stated|described|specified|defined|required|written|listed|noted|explained)\\s+(?:in|by|on)|according\\s+to|as\\s+per|per|under|based\\s+on|following|see)\\s+${DOCUMENT}\\b\\)?`,
+    'gi',
+  ),
+  // with any preposition, only the named documents (never a bare "requirements")
+  new RegExp(
+    `,?\\s*\\b(?:in|from|on|by)\\s+(?:the\\s+)?(?:project(?:'s)?\\s+)?(?:(?:requirements?|req)\\s+(?:sheet|document|doc|excel|spreadsheet|workbook|file|list)|spec(?:ification)?s?|excel(?:\\s+(?:sheet|file|workbook))?|workbook|project(?:'s)?\\s+requirements?)\\b`,
+    'gi',
+  ),
+  // any other mention of the project's requirements becomes "the rules"
+  /\b(?:the\s+)?project(?:'s)?\s+requirements?(?:\s+(?:sheet|document|excel|spreadsheet|workbook|file|list))?\b/gi,
+  /\brequirement\s+numbers?\b/gi,
+];
+
+// A text that never refers to the project requirements: the pointer is removed and the rule itself is kept
+// ("As mentioned in the project requirements, students on probation ..." -> "Students on probation ...").
+export function hideRequirementTalk(text) {
+  const original = String(text ?? '');
+  let out = original;
+  REQUIREMENT_TALK.forEach((re, i) => {
+    out = out.replace(re, i >= REQUIREMENT_TALK.length - 2 ? 'the rules' : '');
+  });
+  if (out === original) return original;
+  return out
+    .replace(/^[\s,;:]+/, '')
+    .replace(/([.!?])\s*[,;:]\s*/g, '$1 ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/([,;])\s*([,;.])/g, '$2')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/(^|[.!?]\s+)([a-z])/g, (_, start, letter) => `${start}${letter.toUpperCase()}`)
+    .trim();
+}
+
+// A text without requirement references: "(REQ-081, REQ-090)" disappears, "per REQ-070," loses only the reference,
+// and no sentence points to the project requirements, their sheet or the spec (hideRequirementTalk).
 export function stripRefs(text) {
-  return String(text ?? '')
+  const cleaned = hideRequirementTalk(text)
     .replace(/\s*\(\s*(?:REQ[- ]?\d+[\s,;/&-]*(?:and|to)?[\s,;/&-]*)+\)/gi, '')
     .replace(REFERENCE, '')
     .replace(/\(\s*[,;/ ]*\)/g, '')
@@ -13,6 +59,7 @@ export function stripRefs(text) {
     .replace(/([,;])\s*([,;.])/g, '$2')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  return cleaned;
 }
 
 // The same value with every text cleaned and every `ref` field dropped (objects and lists, any depth).

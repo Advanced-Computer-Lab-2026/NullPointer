@@ -11,7 +11,7 @@ const VERDICT = {
   out_of_scope: { status: 'outside scope', label: 'Outside my scope' },
 };
 
-// The agent's answer: verdict, short paragraph, the rules (with their requirement) and a suggested next step.
+// The agent's answer: verdict, short paragraph, the rules (explained in plain words) and a suggested next step.
 function Answer({ answer }) {
   const verdict = VERDICT[answer.verdict];
   return (

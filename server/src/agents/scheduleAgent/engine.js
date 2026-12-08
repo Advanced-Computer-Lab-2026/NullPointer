@@ -94,7 +94,7 @@ export function buildProposal(
       blockers.push({
         code: 'MANDATORY_REMOVE',
         ref: 'REQ-061, REQ-064',
-        message: `${code} is mandatory: it can only leave the schedule after its mandatory-course removal is approved (REQ-064)`,
+        message: `${code} is mandatory: it can only leave the schedule after its mandatory-course removal is approved`,
       });
       excludeKeys.delete(keyOf(code));
     }
@@ -135,7 +135,7 @@ export function buildProposal(
       warnings.push({
         code: 'BACHELOR_MANDATORY',
         ref: 'REQ-060, REQ-064',
-        message: `${m.courseCode} is mandatory, but in the bachelor term it can only be taken as one of the bachelor project's courses: add it on the Bachelor project page or request its removal (REQ-064)`,
+        message: `${m.courseCode} is mandatory, but in the bachelor term it can only be taken as one of the bachelor project's courses: add it on the Bachelor project page or request its removal`,
       });
       continue;
     }
@@ -163,8 +163,8 @@ export function buildProposal(
     overLimit = true;
     const options = extraHoursOptions(facts, lockedHours);
     const next = options.possible
-      ? `Request ${options.neededHours} extra hours for the student (REQ-083); the Coordinator decides`
-      : `Extra hours are not possible (${options.reasons.join('; ')}), so request the removal of a mandatory course (REQ-064) if the student qualifies`;
+      ? `Request ${options.neededHours} extra hours for the student; the Coordinator decides`
+      : `Extra hours are not possible (${options.reasons.join('; ')}), so request the removal of a mandatory course if the student qualifies`;
     const pending = options.pending.length
       ? ` A request for ${options.pending.map((p) => `${p.hours} hours`).join(', ')} is already waiting for the Coordinator.`
       : '';
@@ -201,7 +201,7 @@ export function buildProposal(
         warnings.push({
           code: 'EXTRA_HOURS_PAYMENT',
           ref: 'REQ-081, REQ-090',
-          message: `The approved extra-hours request (${request.totalHours} hours) waits for the student's payment choice: the schedule cannot be processed until the student chooses (REQ-081, REQ-090)`,
+          message: `The approved extra-hours request (${request.totalHours} hours) waits for the student's payment choice: the schedule cannot be processed until the student chooses`,
         });
       }
     }

@@ -9,6 +9,25 @@ import {
 } from '../../api/scheduleAgent';
 import { useNotify } from '../../ui';
 
+/**
+ * The pop-up after an automatic draft, from the conversation the server returned: { kind, text }.
+ * A success only when there is a proposal to save; a proposal with no legal schedule, or one that changes nothing,
+ * gets a neutral message instead.
+ */
+export function autoBuildNotice(conversation) {
+  const proposalMessage = [...(conversation?.messages ?? [])]
+    .reverse()
+    .find((m) => m.kind === 'proposal');
+  const status = proposalMessage?.data?.proposal?.status;
+  if (status === 'impossible') {
+    return { kind: 'info', text: 'No legal schedule. See what needs your action.' };
+  }
+  if (!conversation?.pendingAction) {
+    return { kind: 'info', text: 'Proposal ready. It changes nothing in the draft.' };
+  }
+  return { kind: 'success', text: 'Proposal ready. Review it, then save it to the draft.' };
+}
+
 // Schedule agent: the state of the agent window for one student, and every action on it. The actions are called
 // from buttons (never from effects). `onDraftChanged` runs after a change is saved, so the editor reloads the draft.
 export default function useScheduleAgent(studentId, { onDraftChanged } = {}) {
@@ -41,8 +60,10 @@ export default function useScheduleAgent(studentId, { onDraftChanged } = {}) {
     setOpen(true);
     setBusy('build');
     try {
-      show(await autoBuildDraft(studentId));
-      notify.success('Proposal ready. Review it, then save it to the draft.');
+      const conversation = await autoBuildDraft(studentId);
+      show(conversation);
+      const notice = autoBuildNotice(conversation);
+      notify[notice.kind](notice.text);
     } catch (err) {
       notify.error(getErrorMessage(err));
       if (!view.conversation) load();

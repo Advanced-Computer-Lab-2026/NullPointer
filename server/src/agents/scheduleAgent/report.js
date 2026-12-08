@@ -1,5 +1,6 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { getChatModel, textOf, timeoutSignal, wasCutOff } from '../../services/ai/llm.js';
+import { stripRefs } from './plain.js';
 import { keyOf } from './schedule.js';
 
 // The short paragraph that opens a proposal: what was included and why, which preferences were not followed, and what
@@ -34,13 +35,12 @@ export function templateSummary(proposal) {
     ? `I ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.`
     : 'I could not add any course.';
   text += ` The schedule uses ${proposal.hours.used} of ${proposal.hours.cap} allowed hours.`;
+  // preferences are mentioned only when the student submitted some
   const missed = proposal.preferences.filter((p) => p.status !== 'met');
   if (proposal.preferences.length) {
     text += missed.length
       ? ` I followed the student's preferences except ${missed.map((p) => `"${p.text}"`).join(', ')} (see why below).`
       : " Every one of the student's preferences is met.";
-  } else {
-    text += ' The student submitted no preferences.';
   }
   if (proposal.blockers.length) text += ` Action needed: ${proposal.blockers[0].message}.`;
   return text.replace(/\.\.$/, '.');
@@ -77,9 +77,8 @@ export function summaryFacts(proposal) {
     if (missed.length)
       facts.preferencesNotFollowed = missed.map((p) => ({ preference: p.text, why: p.why }));
     else facts.everyPreferenceMet = true;
-  } else {
-    facts.studentSubmittedPreferences = false;
   }
+  // no preferences submitted: nothing about preferences at all, so the summary does not mention them
   if (proposal.studentNote) facts.studentNote = proposal.studentNote;
   if (proposal.warnings.length) facts.warnings = proposal.warnings.map((w) => w.message);
   if (proposal.blockers.length) facts.actionNeeded = proposal.blockers.map((b) => b.message);
@@ -108,6 +107,9 @@ export async function writeSummary(proposal) {
             'In at most 5 short sentences, first person ("I included ..."): the mandatory courses and why, the courses of ' +
             'approved extra hours, the eligible courses chosen, the hours used, which student preferences were not followed ' +
             'and why (if everyPreferenceMet is true, say every preference is met), and the action needed (only if actionNeeded is given). ' +
+            'If the facts have neither preferencesNotFollowed nor everyPreferenceMet, the student submitted no preferences: do not mention preferences at all. ' +
+            'Never refer to the project requirements: no requirement numbers such as REQ-xxx, no "as mentioned in the project requirements", ' +
+            'no requirements sheet, Excel, workbook or spec. State the rule itself in plain words (for example "Students on probation cannot receive extra hours"). ' +
             'If a studentNote is given, say whether the schedule respects it. ' +
             'A topic with no field in the facts is left out entirely: never say it is missing, empty, null or not stated. ' +
             'Write plain, positive English: never the words null, undefined or N/A, no double negatives, no field names. ' +
@@ -117,11 +119,14 @@ export async function writeSummary(proposal) {
       ],
       { signal: timeoutSignal(8000) },
     );
-    const text = textOf(reply.content).trim();
+    // last guard: no requirement numbers and no pointer to the project requirements, whatever the model wrote
+    const text = stripRefs(textOf(reply.content).trim());
     // a cut-off or unfinished paragraph is never shown: the template is used instead
     if (!text || wasCutOff(reply) || !/[.!?]$/.test(text)) return fallback;
     // "the student note is null", "No preferences were not met", "No action is stated": the template is used instead
     if (hasBadWording(text)) return fallback;
+    // preferences are only mentioned when the student submitted some
+    if (!proposal.preferences.length && /\bpreferen/i.test(text)) return fallback;
     const known = new Set([
       ...proposal.courses.map((c) => keyOf(c.code)),
       ...proposal.skipped.map((s) => keyOf(s.code)),

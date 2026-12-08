@@ -184,12 +184,12 @@ export function checkCourse(facts, code) {
   if (mandatory) {
     const c = facts.mandatory.candidates.find((m) => keyOf(m.courseCode) === key);
     notes.push(
-      `${course.code} is mandatory (${c.reason}) and must be taken before other courses (REQ-061, REQ-063)`,
+      `${course.code} is mandatory (${c.reason}) and must be taken before other courses`,
     );
   }
   if (facts.mandatory.removed.some((m) => keyOf(m.courseCode) === key)) {
     notes.push(
-      `${course.code} was failed, but its mandatory-course removal was approved (REQ-069)`,
+      `${course.code} was failed, but its mandatory-course removal was approved`,
     );
   }
   const request = extraHoursRequestFor(facts, course.code);
@@ -219,17 +219,17 @@ export function extraHoursOptions(facts, totalHours) {
   const reasons = [];
   if (facts.bachelor) {
     reasons.push(
-      "In the bachelor term the extra courses go through the bachelor project's extra-hours request (REQ-060)",
+      "In the bachelor term the extra courses go through the bachelor project's extra-hours request",
     );
   }
   const { allowance, approvedExtra, maximum, extraLimit } = facts.hours;
   if (facts.student.onProbation)
-    reasons.push('Students on probation cannot receive extra hours (REQ-059, REQ-083)');
+    reasons.push('Students on probation cannot receive extra hours');
   if (totalHours > maximum)
-    reasons.push(`No student may take more than ${maximum} hours (REQ-083)`);
+    reasons.push(`No student may take more than ${maximum} hours`);
   if (allowance !== null && extraLimit !== null && totalHours - allowance > extraLimit) {
     reasons.push(
-      `The student does not graduate within a year, so at most ${extraLimit} hours above the allowance are possible (REQ-083)`,
+      `The student does not graduate within a year, so at most ${extraLimit} hours above the allowance are possible`,
     );
   }
   const pending = facts.extraHours.filter((r) => r.status === EXTRA_HOURS_DECISION.PENDING);
@@ -283,7 +283,7 @@ export function checkAdd(facts, code, codes = draftCodes(facts)) {
   if (base.known && hoursAfter > cap) {
     const options = extraHoursOptions(facts, hoursAfter);
     const how = options.possible
-      ? `Request ${options.neededHours} extra hours (REQ-083) or remove another course`
+      ? `Request ${options.neededHours} extra hours or remove another course`
       : `Extra hours are not possible: ${options.reasons.join('; ')}`;
     violations.push(
       rule(

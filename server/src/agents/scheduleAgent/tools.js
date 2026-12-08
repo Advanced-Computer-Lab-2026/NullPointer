@@ -83,8 +83,9 @@ const proposalBrief = (p) => ({
   notAdded: p.skipped,
   insteadOptions: p.alternatives,
   preferencesNotMet: p.preferences.filter((x) => x.status !== 'met'),
-  warnings: p.warnings.map((w) => ({ ref: w.ref ?? null, message: w.message })),
-  blockers: p.blockers.map((b) => ({ ref: b.ref ?? null, message: b.message })),
+  // only the plain message: the model never sees a requirement number it could repeat
+  warnings: p.warnings.map((w) => w.message),
+  blockers: p.blockers.map((b) => b.message),
   validationIssues: p.issues.map((i) => i.message),
   meaning: STATUS_MEANING[p.status],
   waitingForConfirmation: p.entries.length > 0,
@@ -125,7 +126,7 @@ export function buildTools(ctx) {
   const checkCourseTool = tool(async ({ code }) => plainJson(checkAdd(facts, code)), {
     name: 'check_course',
     description:
-      "Checks whether ONE course can be added to this student's current draft: every rule it breaks (prerequisites, already passed, season, major, offering, bachelor term, mandatory-first, credit hours, seats, clashes), with the requirement reference.",
+      "Checks whether ONE course can be added to this student's current draft: every rule it breaks (prerequisites, already passed, season, major, offering, bachelor term, mandatory-first, credit hours, seats, clashes), each explained in plain words.",
     schema: z.object({ code: codeArg }),
   });
 
@@ -209,7 +210,7 @@ export function buildTools(ctx) {
     {
       name: 'list_eligible_courses',
       description:
-        'The eligible courses (REQ-070) not yet in the draft, in the suggested order with reasons, and whether each can be added to the current draft now (hours, seats, clashes).',
+        'The eligible courses not yet in the draft, in the suggested order with reasons, and whether each can be added to the current draft now (hours, seats, clashes).',
       schema: z.object({}),
     },
   );
@@ -238,7 +239,7 @@ export function buildTools(ctx) {
     {
       name: 'explain_credit_hours',
       description:
-        "The student's credit-hour allowance (REQ-059), probation, approved extra hours, hours in the draft, mandatory hours, and whether extra hours can be requested (REQ-083).",
+        "The student's credit-hour allowance, probation, approved extra hours, hours in the draft, mandatory hours, and whether extra hours can be requested.",
       schema: z.object({}),
     },
   );
