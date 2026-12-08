@@ -5,7 +5,7 @@ import { formatMoney } from '../myExtraHours/format';
 // Keep technical payment and database references out of new answers and saved chat history.
 function cleanText(text) {
   return String(text ?? '')
-    .replace(/\\\|/g, '|')
+    .replace(/\\+\|/g, '|')
     .replace(/\b(?:payment\s+)?(?:pi|ch|pm)_[A-Za-z0-9_]+\b/gi, 'card payment')
     .replace(/\b(?:deferred\s+)?DEF-[A-Za-z0-9]+\b/gi, 'deferred charge')
     .replace(/\bWAL-[A-Za-z0-9]+\b/gi, 'wallet transaction')
@@ -147,7 +147,7 @@ function TableCards({ headers, rows }) {
             {inline(row[title.index])}
           </Typography>
           <DetailsList
-            columns={2}
+            columns={1}
             items={visible
               .filter(({ index: columnIndex }) => columnIndex !== title.index)
               .map(({ header, index: columnIndex }) => field(header, row[columnIndex]))}
@@ -166,6 +166,17 @@ export default function AnswerText({ text }) {
           return <TableCards key={index} headers={block.headers} rows={block.rows} />;
         }
         if (block.type === 'list') {
+          const details =
+            !block.ordered && block.items.map((item) => item.match(/^\*\*([^*]+):\*\*\s+(.+)$/));
+          if (details && details.every(Boolean)) {
+            return (
+              <DetailsList
+                key={index}
+                columns={1}
+                items={details.map((match) => field(match[1], match[2]))}
+              />
+            );
+          }
           return (
             <Typography key={index} component={block.ordered ? 'ol' : 'ul'} sx={{ m: 0, pl: 3 }}>
               {block.items.map((item, itemIndex) => (

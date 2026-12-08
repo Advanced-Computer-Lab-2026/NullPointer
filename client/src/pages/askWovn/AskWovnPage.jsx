@@ -141,7 +141,7 @@ export default function AskWovnPage({ open = false, onOpen, onClose }) {
             boxShadow: 8,
           }}
         >
-          Chat
+          Ask Wovn
         </Button>
       )}
       <Paper
@@ -288,9 +288,6 @@ function AskWovnConversation({ user, onClose }) {
           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
             Ask Wovn
           </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Answers link to their source pages
-          </Typography>
         </Box>
         {messages.length > 0 && (
           <Button
@@ -340,7 +337,8 @@ function AskWovnConversation({ user, onClose }) {
                 </Stack>
                 <Stack
                   sx={{
-                    maxWidth: '92%',
+                    maxWidth: mine ? '92%' : '100%',
+                    width: mine ? undefined : '100%',
                     px: 2,
                     py: 1.5,
                     borderRadius: mine ? USER_BUBBLE_RADIUS : WOVN_BUBBLE_RADIUS,
@@ -408,9 +406,8 @@ function AskWovnConversation({ user, onClose }) {
           }}
           sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}
         >
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'stretch' }}>
             <TextField
-              fullWidth
               multiline
               maxRows={4}
               placeholder={suggestedQuestion || 'Ask Wovn a question'}
@@ -424,6 +421,8 @@ function AskWovnConversation({ user, onClose }) {
               }}
               slotProps={{ htmlInput: { maxLength: MAX_LENGTH, 'aria-label': 'Your question' } }}
               sx={{
+                flex: 1,
+                minWidth: 0,
                 '& .MuiOutlinedInput-root': { borderRadius: 3 },
                 '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
               }}
@@ -431,16 +430,13 @@ function AskWovnConversation({ user, onClose }) {
             <Button
               type="submit"
               variant="contained"
-              endIcon={<SendOutlinedIcon />}
+              aria-label="Send"
               disabled={!canSend}
-              sx={{ minHeight: 56, px: 2, borderRadius: 3 }}
+              sx={{ minWidth: 56, width: 56, p: 0, borderRadius: 3 }}
             >
-              Send
+              <SendOutlinedIcon />
             </Button>
           </Stack>
-          <Typography variant="caption" color="text.secondary">
-            Enter sends, Shift+Enter adds a new line. Up to {MAX_LENGTH} characters.
-          </Typography>
         </Stack>
       </Stack>
       <ConfirmDialog

@@ -1,9 +1,10 @@
+import json
 import unittest
 from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from ai.agent import build_messages, clean_answer, next_turn, role_context
+from ai.agent import build_messages, clean_answer, financial_record_answer, next_turn, role_context
 
 
 class AgentTests(unittest.TestCase):
@@ -30,6 +31,12 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(messages[3].content, "Reactivate that account")
         self.assertIn("look up the current record again", messages[0].content)
         self.assertIn("For courses in a named academic term", messages[0].content)
+        self.assertIn("same plain-language labels as its source page", messages[0].content)
+        self.assertIn("the chat displays each row as a record card", messages[0].content)
+        self.assertIn("Do not add fields absent from the tool result", messages[0].content)
+        self.assertIn("include only matching records in the answer", messages[0].content)
+        self.assertIn("Do not name, summarize or explain individual excluded records", messages[0].content)
+        self.assertIn("do not silently treat a different status as equivalent", messages[0].content)
 
     def test_adds_role_and_time_to_trusted_system_context(self):
         messages = build_messages(
@@ -74,6 +81,38 @@ class AgentTests(unittest.TestCase):
             with self.subTest(role=role):
                 messages = build_messages([{"type": "user", "content": "What can I do?"}], role=role)
                 self.assertIn(question, messages[0].content)
+
+    def test_broad_financial_list_uses_site_style_record_table(self):
+        history = [
+            {"type": "user", "content": "show me the extra hours records"},
+            {"type": "assistant", "toolCall": {"id": "call_1", "name": "financial_records"}},
+            {"type": "tool", "toolCallId": "call_1", "content": json.dumps({
+                "items": [
+                    {"student": {"fullName": "Student One", "studentId": "61-12094"},
+                     "request": {"totalHours": 5}, "amount": 4000, "option": "pay_now",
+                     "method": "gateway", "status": "failed", "relevantDate": "2026-12-04T10:58:00Z",
+                     "reference": "pi_synthetic"},
+                    {"student": {"fullName": "Student Two", "studentId": "61-13310"},
+                     "request": {"totalHours": 4}, "amount": 3200, "option": "next_installment",
+                     "method": None, "status": "deferred", "relevantDate": "2026-12-02T10:58:00Z"},
+                ], "meta": {"page": 1, "pages": 1, "total": 2},
+            })},
+        ]
+        answer = next_turn({"messages": history, "tools": []})
+        self.assertEqual(answer["type"], "answer")
+        self.assertIn("Page 1 of 1; 2 total records", answer["content"])
+        self.assertIn("| Date | Student | Hours | Amount | Settlement option | Status |", answer["content"])
+        self.assertIn("Student One (61-12094) | 5 | EGP 4,000.00 | Pay now (Card (online)) | Failed", answer["content"])
+        self.assertNotIn("pi_synthetic", answer["content"])
+        self.assertNotIn("**Failed**", answer["content"])
+
+    def test_filtered_financial_question_still_uses_model(self):
+        history = [
+            {"type": "user", "content": "show me failed extra hours records"},
+            {"type": "assistant", "toolCall": {"id": "call_1", "name": "financial_records"}},
+            {"type": "tool", "toolCallId": "call_1", "content": '{"items":[],"meta":{}}'},
+        ]
+        self.assertIsNone(financial_record_answer(history))
 
     @patch("ai.agent.ChatAnthropic")
     @patch("ai.agent.load_config")

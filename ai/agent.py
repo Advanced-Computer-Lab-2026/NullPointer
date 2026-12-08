@@ -1,5 +1,8 @@
+import json
 import re
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_anthropic import ChatAnthropic
@@ -21,10 +24,22 @@ SYSTEM = (
     "For follow-up facts or proposed actions, look up the current record again with an allowed tool. "
     "If a tool reports invalid arguments, correct the arguments and retry; do not show internal tool errors to the user. "
     "For courses in a named academic term, use term offerings with that term label, not the full course catalogue. "
+    "When a read tool returns data, present the useful fields in the same order and with the same plain-language "
+    "labels as its source page where possible. Lead with the result the user asked for, then group related "
+    "details as that page does. For repeated records, use a short Markdown table with a few useful columns; "
+    "the chat displays each row as a record card. For one record, use a short heading and labeled lines. "
+    "Use the website's visible status and payment names, EGP amounts, and human-readable dates and times "
+    "in Africa/Cairo. Show schedule entries by day, course, session type, time and location when available. "
+    "For financial records show student, hours, amount, settlement option, status and date when available. "
+    "For a request limited by status or another condition, include only matching records in the answer. "
+    "Do not name, summarize or explain individual excluded records in a note after the list. "
+    "If a requested status is not a status in the tool data, say so briefly and do not silently "
+    "treat a different status as equivalent. State any user-requested interpretation before the results. "
+    "For requests show the student or course, request type, status, relevant date and response when available. "
+    "Do not add fields absent from the tool result or imply a partial page is the complete set. "
     "If a result is incomplete, say so. Use the provided data and be concise. "
     "Source links are added by the server; do not invent links. "
-    "Use plain language and concise lists, not wide Markdown tables. "
-    "For financial records, give the student, hours, amount, payment option, status and date. "
+    "Use plain language, concise lists and narrow tables that fit the chat panel. "
     "Never show payment gateway references, deferred-charge references, wallet transaction IDs, "
     "raw database IDs or request codes; readers can open the source page for technical details. "
     "Weekly schedule times use Africa/Cairo. Use the current UTC time supplied by Node "
@@ -98,8 +113,67 @@ def build_messages(history, role=None, now=None):
     return messages
 
 
+# Format a broad financial-record list from the trusted tool result, preserving the site's visible fields.
+def financial_record_answer(history):
+    if len(history) < 3 or history[-1].get("type") != "tool":
+        return None
+    call = history[-2]
+    if call.get("type") != "assistant" or call.get("toolCall", {}).get("name") != "financial_records":
+        return None
+    question = next((item["content"] for item in reversed(history) if item.get("type") == "user"), "")
+    if not re.search(r"\b(?:extra[- ]hours|financial)\s+(?:financial\s+)?records\b", question, re.I):
+        return None
+    if re.search(r"\b(?:for|from|between|after|before|with|whose|where|which|status|student|failed|pending|deferred|paid|refunded|cancelled)\b", question, re.I):
+        return None
+    try:
+        data = json.loads(history[-1]["content"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return None
+    items = data["items"]
+    meta = data.get("meta") or {}
+    if not items:
+        return "No extra-hours financial records to show."
+    total = meta.get("total")
+    page = meta.get("page")
+    pages = meta.get("pages")
+    summary = f"Here are {len(items)} extra-hours financial records, newest first."
+    if isinstance(total, int) and isinstance(page, int) and isinstance(pages, int):
+        summary += f" Page {page} of {pages}; {total} total records."
+    rows = ["| Date | Student | Hours | Amount | Settlement option | Status |", "|---|---|---|---|---|---|"]
+    options = {"pay_now": "Pay now", "next_installment": "Next installment"}
+    methods = {"wallet": "Wallet", "gateway": "Card (online)"}
+    for item in items:
+        student = item.get("student") or {}
+        request = item.get("request") or {}
+        name = student.get("fullName") or "Unknown student"
+        if student.get("studentId"):
+            name += f" ({student['studentId']})"
+        option = options.get(item.get("option"), "-")
+        method = methods.get(item.get("method"))
+        if method:
+            option += f" ({method})"
+        date = item.get("relevantDate")
+        try:
+            local_date = datetime.fromisoformat(date.replace("Z", "+00:00")).astimezone(
+                ZoneInfo("Africa/Cairo")
+            )
+            date = f"{local_date.day} {local_date:%b %Y}"
+        except (AttributeError, ValueError):
+            date = "-"
+        amount = item.get("amount")
+        amount = f"EGP {amount:,.2f}" if isinstance(amount, (int, float)) else "-"
+        values = [date, name, request.get("totalHours") or "-", amount, option, str(item.get("status") or "-").capitalize()]
+        rows.append("| " + " | ".join(str(value).replace("|", " ").replace("\n", " ") for value in values) + " |")
+    return summary + "\n\n" + "\n".join(rows)
+
+
 # Return one model decision; Node owns tool execution and the loop limit.
 def next_turn(payload):
+    formatted = financial_record_answer(payload["messages"])
+    if formatted is not None:
+        return {"type": "answer", "content": formatted}
     config = load_config()
     if config["provider"] == "openai":
         model = ChatOpenAI(model=config["model"], api_key=config["api_key"], timeout=10, max_retries=0)

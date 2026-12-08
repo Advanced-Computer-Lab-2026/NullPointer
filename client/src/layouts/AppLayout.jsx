@@ -236,7 +236,7 @@ export default function AppLayout() {
         {navigation}
       </Drawer>
 
-      <Box sx={{ flexGrow: 1, minWidth: 0, mr: wovnOpen ? { md: '400px' } : 0 }}>
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
         <AppBar
           position="sticky"
           color="inherit"
