@@ -28,6 +28,8 @@ def validate_payload(payload):
         kind = message.get("type")
         if kind == "user" and isinstance(message.get("content"), str):
             continue
+        if kind == "assistant_text" and isinstance(message.get("content"), str):
+            continue
         if kind == "tool" and all(
             isinstance(message.get(key), str) and message[key]
             for key in ("toolCallId", "content")
@@ -36,11 +38,11 @@ def validate_payload(payload):
         if kind == "assistant" and isinstance(message.get("toolCall"), dict) and all(
             isinstance(message["toolCall"].get(key), str) and message["toolCall"][key]
             for key in ("id", "name")
-        ):
+        ) and isinstance(message["toolCall"].get("arguments", {}), dict):
             continue
         raise ValueError("invalid_message")
     tools = payload.get("tools")
-    if not isinstance(tools, list) or len(tools) > 8:
+    if not isinstance(tools, list) or len(tools) > 64:
         raise ValueError("invalid_tools")
     names = set()
     for tool in tools:

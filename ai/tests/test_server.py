@@ -30,10 +30,18 @@ class BoundaryTests(unittest.TestCase):
     def test_accepts_node_request_and_tool_history(self):
         payload = valid_payload()
         payload["messages"].extend([
-            {"type": "assistant", "toolCall": {"id": "call_1", "name": "my_schedule"}},
+            {"type": "assistant", "toolCall": {"id": "call_1", "name": "my_schedule", "arguments": {"day": "Sunday"}}},
             {"type": "tool", "toolCallId": "call_1", "content": "{}"},
         ])
         self.assertIsNone(validate_payload(payload))
+
+    def test_accepts_prior_assistant_text_and_rejects_malformed_text(self):
+        payload = valid_payload()
+        payload["messages"].insert(0, {"type": "assistant_text", "content": "Ziad Emad is inactive."})
+        self.assertIsNone(validate_payload(payload))
+        payload["messages"][0]["content"] = []
+        with self.assertRaises(ValueError):
+            validate_payload(payload)
 
     def test_rejects_non_object_and_invalid_version(self):
         for payload in ([], None, "text", {**valid_payload(), "version": True}):
@@ -58,6 +66,7 @@ class BoundaryTests(unittest.TestCase):
     def test_rejects_malformed_tool_history(self):
         for message in (
             {"type": "assistant", "toolCall": {"name": "my_schedule"}},
+            {"type": "assistant", "toolCall": {"id": "call_1", "name": "my_schedule", "arguments": []}},
             {"type": "tool", "toolCallId": "call_1", "content": None},
         ):
             payload = valid_payload()
@@ -78,6 +87,19 @@ class BoundaryTests(unittest.TestCase):
             payload["tools"] = tools
             with self.subTest(tools=tools), self.assertRaises(ValueError):
                 validate_payload(payload)
+
+    def test_bounds_expanded_role_tool_list(self):
+        payload = valid_payload()
+        payload["tools"] = [
+            {"name": f"tool_{index}", "description": "Read", "parameters": {"type": "object"}}
+            for index in range(64)
+        ]
+        self.assertIsNone(validate_payload(payload))
+        payload["tools"].append(
+            {"name": "tool_64", "description": "Read", "parameters": {"type": "object"}}
+        )
+        with self.assertRaises(ValueError):
+            validate_payload(payload)
 
 
 class HttpTests(unittest.TestCase):

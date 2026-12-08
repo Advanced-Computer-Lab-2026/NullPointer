@@ -4,15 +4,25 @@ import dayjs from 'dayjs';
 import { Button, Stack, TextField, Typography } from '@mui/material';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
-import { askWovn } from '../../api/askWovn';
+import { askWovn, confirmAskWovn } from '../../api/askWovn';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
-import { EmptyState, InlineAlert, PageContainer, PageHeader, SectionCard } from '../../ui';
+import {
+  ConfirmDialog,
+  EmptyState,
+  InlineAlert,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  useNotify,
+} from '../../ui';
 import AnswerText from './AnswerText';
 
 const MAX_LENGTH = 1000;
 const MAX_SAVED_MESSAGES = 50;
+const MAX_CONTEXT_MESSAGES = 12;
+const MAX_CONTEXT_LENGTH = 2000;
 const MIN_CHAT_HEIGHT = 440; // never shorter than this; on a short window the page scrolls instead
 const BOTTOM_GAP = 56; // the card's own padding and the page's bottom space; a bigger number makes the chat shorter
 
@@ -39,6 +49,22 @@ const SOURCE_LABELS = {
   '/advising-students': 'Advising students',
   '/pending-work': 'Pending work',
   '/financial-records': 'Financial records',
+  '/terms': 'Academic terms',
+  '/users': 'Accounts',
+  '/students': 'Students',
+  '/profile': 'My profile',
+  '/swap-requests': 'Swap requests',
+  '/preferences': 'My preferences',
+  '/wallet': 'My wallet',
+  '/slot-change-requests': 'Slot change requests',
+  '/my-extra-hours': 'My extra hours',
+  '/my-graduation-plan': 'My graduation plan',
+  '/my-exit-exam-requests': 'My exit exam requests',
+  '/extra-hours': 'Extra hours requests',
+  '/schedule-activity': 'Schedule activity',
+  '/courses': 'Courses',
+  '/offerings': 'Offerings',
+  '/academic-history': 'Academic history',
 };
 const sourceLabel = (path) => SOURCE_LABELS[path] ?? path;
 
@@ -102,15 +128,23 @@ function useFillHeight(watch) {
   return [setNode, height];
 }
 
-// Ask Wovn: the role-aware assistant. One question per request, no memory on the server; every answer links to
-// the page it came from. Read only: the backend calls existing services as the logged-in user.
+// Mount a fresh chat for each signed-in account so proposals never cross accounts.
 export default function AskWovnPage() {
   const { user } = useAuth();
+  return <AskWovnConversation key={storageKey(user)} user={user} />;
+}
+
+// Ask Wovn: send a bounded chat history with each question; actions require separate confirmation.
+function AskWovnConversation({ user }) {
+  const notify = useNotify();
   const key = storageKey(user);
   const [messages, setMessages] = useState(() => loadMessages(key));
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [pendingConfirmation, setPendingConfirmation] = useState(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const listRef = useRef(null);
   const [chatRef, chatHeight] = useFillHeight(messages.length > 0);
 
@@ -130,16 +164,32 @@ export default function AskWovnPage() {
   async function send(text) {
     const asked = text.trim();
     if (!asked || sending) return;
+    const history = messages
+      .filter((message) => message.from === 'user' || message.from === 'assistant')
+      .slice(-MAX_CONTEXT_MESSAGES)
+      .map((message) => ({
+        type: message.from,
+        content: String(message.text ?? '').slice(0, MAX_CONTEXT_LENGTH),
+      }));
     setError('');
+    setPendingConfirmation(null);
+    setConfirmOpen(false);
     setSending(true);
     setQuestion('');
-    setMessages((current) => [...current, { id: newId(), from: 'user', text: asked, at: Date.now() }]);
+    setMessages((current) => [
+      ...current,
+      { id: newId(), from: 'user', text: asked, at: Date.now() },
+    ]);
     try {
-      const data = await askWovn(asked);
+      const data = await askWovn(asked, history);
+      const messageId = newId();
+      if (data.confirmation?.token && data.confirmation?.summary) {
+        setPendingConfirmation({ ...data.confirmation, messageId });
+      }
       setMessages((current) => [
         ...current,
         {
-          id: newId(),
+          id: messageId,
           from: 'assistant',
           text: answerText(data.answer),
           sources: data.sources ?? [],
@@ -153,9 +203,34 @@ export default function AskWovnPage() {
     }
   }
 
+  // A fresh server token is used only after the user confirms the exact proposed change.
+  async function confirmAction() {
+    if (!pendingConfirmation || confirming) return;
+    setConfirming(true);
+    setError('');
+    try {
+      const result = await confirmAskWovn(pendingConfirmation.token);
+      setMessages((current) => [
+        ...current,
+        { id: newId(), from: 'assistant', text: answerText(result.answer), at: Date.now() },
+      ]);
+      notify.success(result.answer || 'Change completed');
+    } catch (err) {
+      const message = getErrorMessage(err);
+      setError(`${message} Ask Wovn again to prepare a new change.`);
+      notify.error(message);
+    } finally {
+      setPendingConfirmation(null);
+      setConfirmOpen(false);
+      setConfirming(false);
+    }
+  }
+
   function clear() {
     setMessages([]);
     setError('');
+    setPendingConfirmation(null);
+    setConfirmOpen(false);
   }
 
   // One set of suggested questions: centred in the empty state, in a row above the box once the chat has started.
@@ -186,7 +261,7 @@ export default function AskWovnPage() {
     <PageContainer>
       <PageHeader
         title="Ask Wovn"
-        description="Ask about your schedule, notifications or pending work. Answers come from the pages you already have access to, and each one links back to its page."
+        description="Ask about the information and actions available to your role. Answers link to their source pages, and changes require your confirmation."
         actions={
           messages.length > 0 ? (
             <Button
@@ -212,7 +287,7 @@ export default function AskWovnPage() {
             {messages.length === 0 && (
               <EmptyState
                 title="Ask Wovn anything about your work"
-                description="Pick a question below or type your own. Wovn only reads data you are allowed to see."
+                description="Pick a question below or type your own. Wovn can read data you are allowed to see and ask you to confirm a proposed change."
                 action={renderSuggestions(true)}
               />
             )}
@@ -264,6 +339,16 @@ export default function AskWovnPage() {
                         </Button>
                       ))}
                     </Stack>
+                  )}
+                  {!mine && pendingConfirmation?.messageId === message.id && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => setConfirmOpen(true)}
+                      disabled={sending || confirming}
+                    >
+                      Review change
+                    </Button>
                   )}
                 </Stack>
               );
@@ -326,6 +411,15 @@ export default function AskWovnPage() {
           </Stack>
         </Stack>
       </SectionCard>
+      <ConfirmDialog
+        open={confirmOpen && Boolean(pendingConfirmation)}
+        title="Confirm this change?"
+        description={pendingConfirmation?.summary ?? ''}
+        confirmLabel="Confirm change"
+        loading={confirming}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={confirmAction}
+      />
     </PageContainer>
   );
 }

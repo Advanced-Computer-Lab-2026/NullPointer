@@ -22,4 +22,40 @@ describe('Ask Wovn answer text', () => {
     const { container } = render(<AnswerText text="There are **0 students" />);
     expect(container.textContent).toBe('There are 0 students');
   });
+
+  it('shows a Markdown financial table as compact records without technical references', () => {
+    const { container } = render(
+      <AnswerText
+        text={
+          'Here are the records.\n\n' +
+          '\\| Created (UTC) | Student (ID) | Request | Hours | Amount | Method | Status | Reference |\n' +
+          '\\|---|---|---|---|---|---|---|---|\n' +
+          '\\| 2026-12-04 10:58 | Mostafa Adel (61-12094) | B458CAE4 | 5 | 4000 | Gateway | Failed | pi_3EvalSeedmostafaDeclined0001 |\n' +
+          '\\| 2026-11-27 10:59 | Layla Magdy (55-09841) | B458CAF4 | 8 | 6400 | Wallet | Refunded | WAL-D5176E71240D |'
+        }
+      />,
+    );
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('Mostafa Adel (61-12094)')).toBeTruthy();
+    expect(screen.getByText('EGP 4,000.00')).toBeTruthy();
+    expect(screen.getByText('Card (online)')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getAllByText('Created (Cairo)')).toHaveLength(2);
+    expect(container.textContent).not.toContain('pi_');
+    expect(container.textContent).not.toContain('WAL-');
+    expect(container.textContent).not.toContain('B458CAE4');
+    expect(container.textContent).not.toContain('|---|');
+  });
+
+  it('hides payment references in older saved prose answers', () => {
+    const { container } = render(
+      <AnswerText text="The payment pi_3EvalSeedkareemDeclined0001 failed; request B458CAE4 and DEF-97B53845C28F are deferred." />,
+    );
+    expect(container.textContent).toContain('card payment');
+    expect(container.textContent).toContain('deferred charge');
+    expect(container.textContent).toContain('extra-hours request');
+    expect(container.textContent).not.toContain('pi_');
+    expect(container.textContent).not.toContain('DEF-');
+    expect(container.textContent).not.toContain('B458CAE4');
+  });
 });
