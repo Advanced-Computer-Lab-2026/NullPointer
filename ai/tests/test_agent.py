@@ -62,6 +62,19 @@ class AgentTests(unittest.TestCase):
                 self.assertNotIn("What Ask Wovn can currently access", guide)
         self.assertEqual(role_context("../../secrets"), "")
 
+    def test_role_suggestions_are_available_as_ai_context(self):
+        expected = {
+            "normal_student": "Show my available swap destinations.",
+            "advising_student": "Show my approved extra hours.",
+            "advisor": "Which of my students are awaiting a payment choice?",
+            "coordinator": "What's waiting for me today?",
+            "administrator": "Which accounts are inactive?",
+        }
+        for role, question in expected.items():
+            with self.subTest(role=role):
+                messages = build_messages([{"type": "user", "content": "What can I do?"}], role=role)
+                self.assertIn(question, messages[0].content)
+
     @patch("ai.agent.ChatAnthropic")
     @patch("ai.agent.load_config")
     def test_claude_chooses_tool(self, config, anthropic):

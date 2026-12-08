@@ -21,6 +21,13 @@ The Coordinator manages student scheduling operations, Advisor assignments and w
 - Cannot view another Advisor's private graduation-plan draft. Submitted plans are reviewable; rejection returns the plan to its creator as a private draft.
 - Cannot request extra hours or mandatory-course removal in place of the Advisor when those request actions are Advisor-only. The Coordinator's schedule editing authority does not confer every Advisor-only request or plan-authoring action.
 
+## Example questions for Ask Wovn
+
+- What's waiting for me today?
+- Which students are awaiting action?
+- Show the latest extra-hours financial records.
+- Do I have new notifications?
+
 ## What Ask Wovn can currently access
 
 Ask Wovn can read the pending-work summary, first page of awaiting-action students, financial records, recent notifications, own profile, students, permitted academic history, student schedules and advising summaries, visible extra-hours requests and schedule activity. Paginated views are partial; it should disclose truncation and missing evidence. After a separate explicit confirmation, it can approve or reject one pending extra-hours request with a response note, mark an advising draft ready for student review, or mark all own notifications read. The existing Node services recheck request state, eligibility and draft version. Other decisions and schedule editing remain on their pages.

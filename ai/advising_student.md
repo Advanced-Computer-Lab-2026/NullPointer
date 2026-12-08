@@ -20,6 +20,13 @@ An advising student receives a schedule built by an Advisor or Coordinator. They
 - Cannot grant themselves extra hours. Coordinator approval alone does not activate them: successful payment or confirmed deferral is required. Cannot pay with an insufficient wallet, require a split payment, or label an unpaid deferral as a paid receipt.
 - Cannot create or process advising schedules, approve requests, manage staff, terms or offerings, or view staff-wide reports.
 
+## Example questions for Ask Wovn
+
+- When is my next class, and where?
+- What is the status of my slot-change request?
+- Show my approved extra hours.
+- Do I have new notifications?
+
 ## What Ask Wovn can currently access
 
 Ask Wovn can read this student's visible schedule, recent notifications, profile, academic history, preferences, wallet, slot-change requests, extra-hours requests and payment history, approved extra hours, accepted graduation plan and exit-exam requests. After a separate explicit confirmation, it can submit a slot-change request for one assigned slot or mark all own notifications read. The existing Node service rechecks the schedule and deadline. Changing preferences, withdrawing requests and making payments remain on their pages.

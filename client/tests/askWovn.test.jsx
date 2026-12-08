@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AskWovnPage from '../src/pages/askWovn/AskWovnPage';
 import { askWovn, confirmAskWovn } from '../src/api/askWovn';
 
@@ -12,12 +12,20 @@ vi.mock('../src/hooks/useAuth', () => ({
   default: () => ({ user: { id: auth.id, role: auth.role } }),
 }));
 
-const renderPage = () =>
-  render(
+const renderPage = () => {
+  const page = render(
     <MemoryRouter>
       <AskWovnPage />
     </MemoryRouter>,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Open Ask Wovn chat' }));
+  return page;
+};
+
+function BackgroundPage() {
+  const location = useLocation();
+  return <div data-testid="background-page">{location.pathname}</div>;
+}
 
 describe('Ask Wovn page', () => {
   beforeEach(() => {
@@ -27,16 +35,28 @@ describe('Ask Wovn page', () => {
     auth.id = 'user-1';
   });
 
-  it('suggests questions for the role', () => {
+  it('shows one role suggestion as a light input hint', () => {
     renderPage();
-    expect(
-      screen.getByRole('button', { name: 'Which of my students are blocked on payment?' }),
-    ).toBeTruthy();
+    const hint = screen.getByRole('textbox', { name: 'Your question' }).getAttribute('placeholder');
+    expect([
+      'Which of my students are awaiting a payment choice?',
+      'Find an advising student by name.',
+      'What extra-hours requests can I see?',
+      'Do I have new notifications?',
+    ]).toContain(hint);
+    expect(screen.queryByRole('button', { name: hint })).toBeNull();
   });
 
-  it('keeps Send disabled until there is a question', () => {
+  it('lets Enter send the suggested question without typing', async () => {
+    askWovn.mockResolvedValue({ answer: 'Here is your answer.', sources: [] });
     renderPage();
-    expect(screen.getByRole('button', { name: /send/i }).disabled).toBe(true);
+    const input = screen.getByRole('textbox', { name: 'Your question' });
+    const hint = input.getAttribute('placeholder');
+    expect(screen.getByRole('button', { name: /send/i }).disabled).toBe(false);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText('Here is your answer.')).toBeTruthy();
+    expect(askWovn).toHaveBeenCalledWith(hint, []);
+    expect(input.getAttribute('placeholder')).toBe('Ask Wovn a question');
   });
 
   it('sends a typed question and shows the answer with a link to its page', async () => {
@@ -58,11 +78,39 @@ describe('Ask Wovn page', () => {
     );
   });
 
-  it('sends a suggestion when it is clicked', async () => {
+  it('keeps the chat open when a source changes the background page', async () => {
+    askWovn.mockResolvedValue({
+      answer: 'Two students are blocked.',
+      sources: ['/advising-students'],
+    });
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<BackgroundPage />} />
+          <Route path="/advising-students" element={<BackgroundPage />} />
+        </Routes>
+        <AskWovnPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open Ask Wovn chat' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
+      target: { value: 'Who is blocked?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Advising students' }));
+    expect(screen.getByTestId('background-page').textContent).toBe('/advising-students');
+    expect(screen.getByText('Two students are blocked.')).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Ask Wovn chat' })).toBeTruthy();
+  });
+
+  it('uses typed text instead of the suggestion', async () => {
     askWovn.mockResolvedValue({ answer: 'Nothing is waiting.', sources: [] });
     auth.role = 'coordinator';
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: "What's waiting for me today?" }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
+      target: { value: "What's waiting for me today?" },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Nothing is waiting.')).toBeTruthy();
     expect(askWovn).toHaveBeenCalledWith("What's waiting for me today?", []);
   });
@@ -93,9 +141,7 @@ describe('Ask Wovn page', () => {
   it('keeps the conversation when the user leaves the page and comes back', async () => {
     askWovn.mockResolvedValue({ answer: 'Two students are blocked.', sources: [] });
     const first = renderPage();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Which of my students are blocked on payment?' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Two students are blocked.')).toBeTruthy();
     first.unmount();
 
@@ -134,9 +180,7 @@ describe('Ask Wovn page', () => {
   it('does not show one user the conversation of another', async () => {
     askWovn.mockResolvedValue({ answer: 'Two students are blocked.', sources: [] });
     const first = renderPage();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Which of my students are blocked on payment?' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Two students are blocked.')).toBeTruthy();
     first.unmount();
 

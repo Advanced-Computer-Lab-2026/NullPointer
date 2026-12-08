@@ -19,6 +19,13 @@ A normal student uses a processed standard schedule built from the published tem
 - Cannot create or edit terms, offerings, templates or advising schedules; assign groups; decide requests; or access staff reports and financial records.
 - Cannot use the advising student's preferences, slot-change, extra-hours, wallet, transcript or graduation-plan workflows solely by holding this role.
 
+## Example questions for Ask Wovn
+
+- When is my next class, and where?
+- Show my available swap destinations.
+- Do I have new notifications?
+- What is my weekly schedule?
+
 ## What Ask Wovn can currently access
 
 Ask Wovn can read this student's visible schedule, recent notifications, own profile, available swap terms and swap destinations. After a separate explicit confirmation, it can submit a whole-schedule swap request for eligible destination groups or mark all own notifications read. The existing Node service rechecks swap rules when confirmed. Swap request lists are unavailable through chat because their current GET services also expire requests as a side effect. Completing or withdrawing a swap remains on the swap page.

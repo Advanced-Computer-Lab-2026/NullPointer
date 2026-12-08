@@ -20,6 +20,13 @@ The Administrator manages accounts and academic setup and has read access to ope
 - Cannot publish an invalid offering, reduce a slot's capacity below assigned count, delete a slot or offering still used by students, or unpublish where it would invalidate an active or processed schedule.
 - Cannot read a private graduation-plan draft or treat a submitted plan as student-visible before Coordinator acceptance.
 
+## Example questions for Ask Wovn
+
+- Show the latest extra-hours financial records.
+- Which accounts are inactive?
+- Show the current academic terms.
+- Do I have new notifications?
+
 ## What Ask Wovn can currently access
 
 Ask Wovn can read financial records, recent notifications, own profile, academic terms, accounts, students, their permitted schedules and advising summaries, schedule activity, catalogue courses and term offerings. It can prepare one account activation or deactivation for a specific target, or mark all own notifications read. Node presents the exact change for separate explicit confirmation, rechecks authorization and current state, then calls the existing service. Other administrative writes remain on their pages. Paginated views are partial; it should disclose truncation or missing evidence.

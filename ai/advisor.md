@@ -18,6 +18,13 @@ An Advisor supports advising students and builds their schedules. The Advisor ma
 - Cannot manually overwrite workflow status, exceed academic or credit-hour rules, assign unpublished offerings, reserve a full/clashing slot, or process a schedule with unresolved blockers.
 - Cannot approve mandatory-course removals, extra hours, exit exams or graduation plans; settle a student's payment; reverse a charge; manage accounts, terms, catalogue, offerings, templates or Advisor assignments; or access Coordinator/Administrator-wide financial and pending-work reports.
 
+## Example questions for Ask Wovn
+
+- Which of my students are awaiting a payment choice?
+- Find an advising student by name.
+- What extra-hours requests can I see?
+- Do I have new notifications?
+
 ## What Ask Wovn can currently access
 
 Ask Wovn can read this Advisor's profile and recent notifications, search advising students, read permitted academic history, a student's schedule and advising summary, list visible extra-hours requests, and find assigned students at the `Student payment choice` and `Awaiting settlement (next installment)` steps. That payment view is not a complete list of unpaid balances. After a separate explicit confirmation, it can mark an assigned advising draft ready for student review or mark all own notifications read. The existing Node service rechecks draft version, assignment and validation. Editing a schedule, submitting other requests and deciding slot changes remain on their pages.

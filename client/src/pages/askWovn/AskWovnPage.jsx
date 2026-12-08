@@ -1,43 +1,52 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Button, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import { askWovn, confirmAskWovn } from '../../api/askWovn';
 import { getErrorMessage } from '../../api/http';
 import useAuth from '../../hooks/useAuth';
 import { ROLES } from '../../utils/constants';
-import {
-  ConfirmDialog,
-  EmptyState,
-  InlineAlert,
-  PageContainer,
-  PageHeader,
-  SectionCard,
-  useNotify,
-} from '../../ui';
+import { ConfirmDialog, InlineAlert, useNotify } from '../../ui';
 import AnswerText from './AnswerText';
 
 const MAX_LENGTH = 1000;
 const MAX_SAVED_MESSAGES = 50;
 const MAX_CONTEXT_MESSAGES = 12;
 const MAX_CONTEXT_LENGTH = 2000;
-const MIN_CHAT_HEIGHT = 440; // never shorter than this; on a short window the page scrolls instead
-const BOTTOM_GAP = 56; // the card's own padding and the page's bottom space; a bigger number makes the chat shorter
 
-const STUDENT_QUESTIONS = ['When is my next lab, and where?', 'Do I have new notifications?'];
 const SUGGESTIONS = {
-  [ROLES.NORMAL_STUDENT]: STUDENT_QUESTIONS,
-  [ROLES.ADVISING_STUDENT]: STUDENT_QUESTIONS,
-  [ROLES.ADVISOR]: ['Which of my students are blocked on payment?', 'Do I have new notifications?'],
+  [ROLES.NORMAL_STUDENT]: [
+    'When is my next class, and where?',
+    'Show my available swap destinations.',
+    'Do I have new notifications?',
+    'What is my weekly schedule?',
+  ],
+  [ROLES.ADVISING_STUDENT]: [
+    'When is my next class, and where?',
+    'What is the status of my slot-change request?',
+    'Show my approved extra hours.',
+    'Do I have new notifications?',
+  ],
+  [ROLES.ADVISOR]: [
+    'Which of my students are awaiting a payment choice?',
+    'Find an advising student by name.',
+    'What extra-hours requests can I see?',
+    'Do I have new notifications?',
+  ],
   [ROLES.COORDINATOR]: [
     "What's waiting for me today?",
     'Which students are awaiting action?',
     'Show the latest extra-hours financial records.',
+    'Do I have new notifications?',
   ],
   [ROLES.ADMINISTRATOR]: [
     'Show the latest extra-hours financial records.',
+    'Which accounts are inactive?',
+    'Show the current academic terms.',
     'Do I have new notifications?',
   ],
 };
@@ -110,43 +119,73 @@ function saveMessages(key, messages) {
   }
 }
 
-// Makes the chat as tall as what is left of the window below its top edge, so the question box sits at the bottom.
-// `watch` re-measures when the content above it changes size (the Clear button appearing).
-function useFillHeight(watch) {
-  const [node, setNode] = useState(null);
-  const [height, setHeight] = useState(null);
-  useLayoutEffect(() => {
-    if (!node) return undefined;
-    const measure = () => {
-      const top = node.getBoundingClientRect().top;
-      setHeight(Math.max(MIN_CHAT_HEIGHT, Math.floor(window.innerHeight - top - BOTTOM_GAP)));
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [node, watch]);
-  return [setNode, height];
-}
-
 // Mount a fresh chat for each signed-in account so proposals never cross accounts.
-export default function AskWovnPage() {
+export default function AskWovnPage({ open = false, onOpen, onClose }) {
   const { user } = useAuth();
-  return <AskWovnConversation key={storageKey(user)} user={user} />;
+  const [localOpen, setLocalOpen] = useState(false);
+  const isOpen = onOpen ? open : localOpen;
+  return (
+    <>
+      {!isOpen && (
+        <Button
+          variant="contained"
+          startIcon={<AutoAwesomeOutlinedIcon />}
+          onClick={onOpen ?? (() => setLocalOpen(true))}
+          aria-label="Open Ask Wovn chat"
+          sx={{
+            position: 'fixed',
+            right: { xs: 16, sm: 24 },
+            bottom: { xs: 16, sm: 24 },
+            zIndex: 'fab',
+            borderRadius: 8,
+            boxShadow: 8,
+          }}
+        >
+          Chat
+        </Button>
+      )}
+      <Paper
+        component="aside"
+        aria-label="Ask Wovn chat"
+        elevation={8}
+        sx={{
+          display: isOpen ? 'flex' : 'none',
+          flexDirection: 'column',
+          position: 'fixed',
+          zIndex: 'drawer',
+          right: { xs: 0, md: 16 },
+          bottom: { xs: 0, md: 16 },
+          top: { xs: 60, md: 80 },
+          width: { xs: '100%', md: 368 },
+          borderRadius: { xs: 0, md: 3 },
+          overflow: 'hidden',
+        }}
+      >
+        <AskWovnConversation
+          key={storageKey(user)}
+          user={user}
+          onClose={onClose ?? (() => setLocalOpen(false))}
+        />
+      </Paper>
+    </>
+  );
 }
 
 // Ask Wovn: send a bounded chat history with each question; actions require separate confirmation.
-function AskWovnConversation({ user }) {
+function AskWovnConversation({ user, onClose }) {
   const notify = useNotify();
   const key = storageKey(user);
   const [messages, setMessages] = useState(() => loadMessages(key));
   const [question, setQuestion] = useState('');
+  const [suggestionIndex, setSuggestionIndex] = useState(() =>
+    Math.floor(Math.random() * (SUGGESTIONS[user?.role]?.length ?? 1)),
+  );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const listRef = useRef(null);
-  const [chatRef, chatHeight] = useFillHeight(messages.length > 0);
 
   useEffect(() => {
     saveMessages(key, messages);
@@ -159,7 +198,9 @@ function AskWovnConversation({ user }) {
   }, [messages, sending, error]);
 
   const suggestions = SUGGESTIONS[user?.role] ?? [];
-  const canSend = question.trim().length > 0 && !sending;
+  const suggestion = suggestions[suggestionIndex] ?? '';
+  const suggestedQuestion = messages.length === 0 ? suggestion : '';
+  const canSend = (question.trim().length > 0 || Boolean(suggestedQuestion)) && !sending;
 
   async function send(text) {
     const asked = text.trim();
@@ -228,189 +269,180 @@ function AskWovnConversation({ user }) {
 
   function clear() {
     setMessages([]);
+    setQuestion('');
+    setSuggestionIndex((current) => (current + 1) % suggestions.length);
     setError('');
     setPendingConfirmation(null);
     setConfirmOpen(false);
   }
 
-  // One set of suggested questions: centred in the empty state, in a row above the box once the chat has started.
-  const renderSuggestions = (centered) =>
-    suggestions.length > 0 ? (
+  return (
+    <>
       <Stack
         direction="row"
         spacing={1}
-        useFlexGap
-        sx={{ flexWrap: 'wrap', justifyContent: centered ? 'center' : 'flex-start' }}
+        sx={{ alignItems: 'center', px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
       >
-        {suggestions.map((text) => (
+        <AutoAwesomeOutlinedIcon color="primary" />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            Ask Wovn
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Answers link to their source pages
+          </Typography>
+        </Box>
+        {messages.length > 0 && (
           <Button
-            key={text}
-            variant="outlined"
-            color="inherit"
+            size="small"
+            aria-label="Clear conversation"
+            startIcon={<DeleteSweepOutlinedIcon fontSize="small" />}
+            onClick={clear}
             disabled={sending}
-            onClick={() => send(text)}
-            sx={{ borderColor: 'divider' }}
           >
-            {text}
+            Clear
           </Button>
-        ))}
+        )}
+        <IconButton aria-label="Close Ask Wovn chat" onClick={onClose} size="small">
+          <CloseIcon />
+        </IconButton>
       </Stack>
-    ) : null;
-
-  return (
-    <PageContainer>
-      <PageHeader
-        title="Ask Wovn"
-        description="Ask about the information and actions available to your role. Answers link to their source pages, and changes require your confirmation."
-        actions={
-          messages.length > 0 ? (
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<DeleteSweepOutlinedIcon />}
-              onClick={clear}
-              disabled={sending}
-              sx={{ borderColor: 'divider' }}
-            >
-              Clear conversation
-            </Button>
-          ) : undefined
-        }
-      />
-      <SectionCard>
-        <Stack ref={chatRef} sx={{ height: chatHeight ?? MIN_CHAT_HEIGHT }}>
-          <Stack
-            ref={listRef}
-            spacing={2.5}
-            sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1, pb: 2 }}
-          >
-            {messages.length === 0 && (
-              <EmptyState
-                title="Ask Wovn anything about your work"
-                description="Pick a question below or type your own. Wovn can read data you are allowed to see and ask you to confirm a proposed change."
-                action={renderSuggestions(true)}
-              />
-            )}
-            {messages.map((message) => {
-              const mine = message.from === 'user';
-              return (
-                <Stack
-                  key={message.id}
-                  spacing={0.5}
-                  sx={{ alignItems: mine ? 'flex-end' : 'flex-start' }}
-                >
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      {mine ? 'You' : 'Wovn'}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {dayjs(message.at).format('HH:mm')}
-                    </Typography>
-                  </Stack>
-                  <Stack
-                    sx={{
-                      maxWidth: { xs: '92%', md: '72%' },
-                      px: 2,
-                      py: 1.5,
-                      borderRadius: mine ? USER_BUBBLE_RADIUS : WOVN_BUBBLE_RADIUS,
-                      bgcolor: mine ? 'primary.main' : 'action.hover',
-                      color: mine ? 'primary.contrastText' : 'text.primary',
-                    }}
-                  >
-                    {mine ? (
-                      <Typography sx={{ whiteSpace: 'pre-wrap' }}>{message.text}</Typography>
-                    ) : (
-                      <AnswerText text={message.text} />
-                    )}
-                  </Stack>
-                  {message.sources?.length > 0 && (
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      useFlexGap
-                      sx={{ alignItems: 'center', flexWrap: 'wrap' }}
-                    >
-                      <Typography variant="body2" color="text.secondary">
-                        Source:
-                      </Typography>
-                      {message.sources.map((path) => (
-                        <Button key={path} size="small" component={RouterLink} to={path}>
-                          {sourceLabel(path)}
-                        </Button>
-                      ))}
-                    </Stack>
-                  )}
-                  {!mine && pendingConfirmation?.messageId === message.id && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setConfirmOpen(true)}
-                      disabled={sending || confirming}
-                    >
-                      Review change
-                    </Button>
-                  )}
-                </Stack>
-              );
-            })}
-            {sending && (
-              <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  Wovn
-                </Typography>
-                <Stack
-                  sx={{ px: 2, py: 1.5, borderRadius: WOVN_BUBBLE_RADIUS, bgcolor: 'action.hover' }}
-                >
-                  <Typography color="text.secondary">Looking this up...</Typography>
-                </Stack>
-              </Stack>
-            )}
-            {error && <InlineAlert severity="error">{error}</InlineAlert>}
-          </Stack>
-
-          <Stack
-            component="form"
-            spacing={1.5}
-            onSubmit={(event) => {
-              event.preventDefault();
-              send(question);
-            }}
-            sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}
-          >
-            {messages.length > 0 && renderSuggestions(false)}
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
-              <TextField
-                fullWidth
-                multiline
-                maxRows={4}
-                placeholder="Ask Wovn a question"
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    send(question);
-                  }
-                }}
-                slotProps={{ htmlInput: { maxLength: MAX_LENGTH, 'aria-label': 'Your question' } }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: 3 } }}
-              />
-              <Button
-                type="submit"
-                variant="contained"
-                endIcon={<SendOutlinedIcon />}
-                disabled={!canSend}
-                sx={{ minHeight: 56, px: 3, borderRadius: 3 }}
-              >
-                Send
-              </Button>
+      <Stack sx={{ flex: 1, minHeight: 0, px: 2, pt: 2, pb: 1 }}>
+        <Stack
+          ref={listRef}
+          spacing={2.5}
+          sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1, pb: 2 }}
+        >
+          {messages.length === 0 && (
+            <Stack spacing={2} sx={{ my: 'auto', textAlign: 'center' }}>
+              <Typography variant="h6">Ask Wovn anything about your work</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Type a question, or press Enter to ask the suggested question. Changes require
+                confirmation.
+              </Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary">
-              Enter sends, Shift+Enter adds a new line. Up to {MAX_LENGTH} characters.
-            </Typography>
-          </Stack>
+          )}
+          {messages.map((message) => {
+            const mine = message.from === 'user';
+            return (
+              <Stack
+                key={message.id}
+                spacing={0.5}
+                sx={{ alignItems: mine ? 'flex-end' : 'flex-start' }}
+              >
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {mine ? 'You' : 'Wovn'}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {dayjs(message.at).format('HH:mm')}
+                  </Typography>
+                </Stack>
+                <Stack
+                  sx={{
+                    maxWidth: '92%',
+                    px: 2,
+                    py: 1.5,
+                    borderRadius: mine ? USER_BUBBLE_RADIUS : WOVN_BUBBLE_RADIUS,
+                    bgcolor: mine ? 'primary.main' : 'action.hover',
+                    color: mine ? 'primary.contrastText' : 'text.primary',
+                  }}
+                >
+                  {mine ? (
+                    <Typography sx={{ whiteSpace: 'pre-wrap' }}>{message.text}</Typography>
+                  ) : (
+                    <AnswerText text={message.text} />
+                  )}
+                </Stack>
+                {message.sources?.length > 0 && (
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                  >
+                    <Typography variant="body2" color="text.secondary">
+                      Source:
+                    </Typography>
+                    {message.sources.map((path) => (
+                      <Button key={path} size="small" component={RouterLink} to={path}>
+                        {sourceLabel(path)}
+                      </Button>
+                    ))}
+                  </Stack>
+                )}
+                {!mine && pendingConfirmation?.messageId === message.id && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setConfirmOpen(true)}
+                    disabled={sending || confirming}
+                  >
+                    Review change
+                  </Button>
+                )}
+              </Stack>
+            );
+          })}
+          {sending && (
+            <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                Wovn
+              </Typography>
+              <Stack
+                sx={{ px: 2, py: 1.5, borderRadius: WOVN_BUBBLE_RADIUS, bgcolor: 'action.hover' }}
+              >
+                <Typography color="text.secondary">Looking this up...</Typography>
+              </Stack>
+            </Stack>
+          )}
+          {error && <InlineAlert severity="error">{error}</InlineAlert>}
         </Stack>
-      </SectionCard>
+
+        <Stack
+          component="form"
+          spacing={1.5}
+          onSubmit={(event) => {
+            event.preventDefault();
+            send(question.trim() ? question : suggestedQuestion);
+          }}
+          sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}
+        >
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
+            <TextField
+              fullWidth
+              multiline
+              maxRows={4}
+              placeholder={suggestedQuestion || 'Ask Wovn a question'}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  send(question.trim() ? question : suggestedQuestion);
+                }
+              }}
+              slotProps={{ htmlInput: { maxLength: MAX_LENGTH, 'aria-label': 'Your question' } }}
+              sx={{
+                '& .MuiOutlinedInput-root': { borderRadius: 3 },
+                '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
+              }}
+            />
+            <Button
+              type="submit"
+              variant="contained"
+              endIcon={<SendOutlinedIcon />}
+              disabled={!canSend}
+              sx={{ minHeight: 56, px: 2, borderRadius: 3 }}
+            >
+              Send
+            </Button>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            Enter sends, Shift+Enter adds a new line. Up to {MAX_LENGTH} characters.
+          </Typography>
+        </Stack>
+      </Stack>
       <ConfirmDialog
         open={confirmOpen && Boolean(pendingConfirmation)}
         title="Confirm this change?"
@@ -420,6 +452,6 @@ function AskWovnConversation({ user }) {
         onClose={() => setConfirmOpen(false)}
         onConfirm={confirmAction}
       />
-    </PageContainer>
+    </>
   );
 }
