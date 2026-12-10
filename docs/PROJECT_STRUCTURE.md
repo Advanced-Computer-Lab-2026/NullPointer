@@ -906,6 +906,36 @@ for the viewer's role (`utils/notificationLinks.js`, keyed by `Notification.even
 | `server/tests/notify-event.test.js`, `probation-standing.service.test.js`, `term-standings.test.js`, `probation-warning.job.test.js`, `probation-seed.test.js`, `send-email.test.js` | Server tests. |
 | `client/tests/notificationsPage.test.jsx`, `termStandings.test.jsx`, `advisorManagement.test.jsx`, `students.test.jsx` | Client tests. |
 
+## Final exam schedule (Sprint 3)
+
+Owner: Omar Elhousseiny. The Coordinator generates one final exam timetable per term from the counted enrolments, moves exams
+by hand, and publishes it; students then see their own exams. Rules, fields and the API: `docs/schema.md`, "Implemented exam
+schedule contract". No notification, calendar sync or workflow rule.
+
+| Method / endpoint | Roles | What it does |
+| --- | --- | --- |
+| `GET /api/exam-schedules?term=` | Coordinator, administrator | The term, the suggested settings (`defaults`) and the saved timetable (or `null`), with `stale` when enrolments changed since it was generated. |
+| `POST /api/exam-schedules/generate` | Coordinator | Builds the timetable and creates or replaces the term's draft (409 when published). |
+| `PATCH /api/exam-schedules/:id/exams/:examId` | Coordinator | Moves (and optionally locks) one exam of a draft; the summary is recomputed. |
+| `POST /api/exam-schedules/:id/publish`, `/unpublish` | Coordinator | Publish (clashes need `acceptClashes: true`) or take it back to a draft. |
+| `GET /api/exam-schedules/:id/conflicts?type&page&limit` | Coordinator, administrator | Students with a clash, two exams on one day, or exams on consecutive days, with the exams involved. |
+| `GET /api/exam-schedules/:id/conflicts/export?type` | Coordinator, administrator | CSV of the conflict report, every kind (or one with `type`): one row per student and kind with the exams involved (`exam-conflicts-<year>-<season>.csv`). |
+| `GET /api/exam-schedules/:id/export` | Coordinator, administrator | CSV download (`exam-schedule-<year>-<season>.csv`). |
+| `GET /api/my-exams?term=` | Normal and advising students | The student's own exams once the timetable is published. |
+
+| Path | What it is |
+| --- | --- |
+| `server/src/config/examSchedule.js` | The feature's constants (statuses, weekdays, default periods, limits, penalties). To be moved into `constants.js` by the Scrum Master. |
+| `server/src/models/ExamSchedule.js` | One timetable per term (see `schema.md`). |
+| `server/src/services/examTimetable/solver.js` | The pure timetabling solver (DSatur start, late-acceptance hill climbing, seeded, deterministic) and `evaluate()`. |
+| `server/src/services/examTimetable/enrolments.js` | Who sits which exam: the only database reads of enrolments (`buildTermEnrolments`, `countedOfferingIdsOf`). |
+| `server/src/services/examTimetable/examWindow.js` | Usable days, slots and the default window (pure). |
+| `server/src/services/examTimetable/present.js` | The reply shape and the CSV columns (pure). |
+| `server/src/services/examSchedule.service.js`, `myExams.service.js` | The Coordinator actions and the student view. |
+| `server/src/controllers/examSchedule.controller.js`, `myExams.controller.js` | Call the services and send `{ success: true, data }` (CSV for the export). |
+| `server/src/routes/exam-schedules.routes.js`, `my-exams.routes.js` | URLs, role checks and Joi validation. |
+| `server/tests/examSolver.test.js`, `examSchedule.test.js`, `myExams.test.js`, `tests/helpers/examScheduleWorld.js` | Tests (solver, Coordinator routes, student route) and their shared fake data. |
+
 ## Sprint 2: shared foundation, ownership and file map
 
 Sprint 2 adds 82 requirements (REQ-062, 074, 080 and 081 are already in). So that ten people can work without editing each

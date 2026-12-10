@@ -21,6 +21,7 @@ const ADVISING = Object.freeze([ROLES.ADVISING_STUDENT]);
 const ADVISOR = Object.freeze([ROLES.ADVISOR]);
 const COORDINATOR = Object.freeze([ROLES.COORDINATOR]);
 const STAFF_REMINDED = Object.freeze([ROLES.ADVISOR, ROLES.COORDINATOR]);
+const STUDENTS = Object.freeze([ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT]);
 
 const text = (value, fallback = '') => (value === undefined || value === null || value === '' ? fallback : String(value));
 const forCourse = (p) => (p.courseCode ? ` for ${p.courseCode}` : '');
@@ -99,6 +100,12 @@ export const NOTIFICATION_EVENTS = Object.freeze({
     audience: ADVISING, type: 'graduation', recipients: USERS, ref: ref('ExitExamRequest'),
     title: (p) => `Exit exam ${decision(p)}`,
     message: (p) => `The exit-exam request${forCourse(p)} was ${decision(p)}.${withNote(p)}`,
+  },
+  'examSchedule.published': {
+    audience: STUDENTS, type: 'schedule', recipients: USERS, ref: ref('ExamSchedule'),
+    title: () => 'Your final exam timetable is out',
+    message: (p) =>
+      `The final exam timetable${p.termLabel ? ` for ${p.termLabel}` : ''} is published. Open My exams to see your dates and rooms, and sync them to Google Calendar from there.`,
   },
 
   // ---- Advisors (REQ-119) ----

@@ -171,7 +171,7 @@ export default function CalendarSyncDialog({ onClose, callback = null }) {
   }[view];
 
   const whatIsSynced = [
-    { label: 'What is added', value: 'Each lecture, tutorial and lab as a weekly repeating event' },
+    { label: 'What is added', value: 'Each lecture, tutorial and lab as a weekly repeating event, and each final exam once it is published' },
     { label: 'Teaching period', value: teachingPeriod(schedule?.term) },
     { label: 'Time zone', value: `Cairo time (${status?.timezone ?? 'Africa/Cairo'})` },
     { label: 'Calendar', value: 'Your main Google calendar' },
@@ -214,7 +214,7 @@ export default function CalendarSyncDialog({ onClose, callback = null }) {
               <StatusChip status="not_connected" label="Not connected" />
             </Stack>
             <Typography color="text.secondary">
-              Add your processed schedule to Google Calendar. You sign in on Google&apos;s own page; this app never
+              Add your processed schedule and your final exams to Google Calendar. You sign in on Google&apos;s own page; this app never
               sees or stores your Google password.
             </Typography>
             <DetailsList items={whatIsSynced} />
