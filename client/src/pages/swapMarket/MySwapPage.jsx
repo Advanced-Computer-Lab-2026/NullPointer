@@ -6,7 +6,8 @@ import FormatListNumberedOutlinedIcon from '@mui/icons-material/FormatListNumber
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import { getErrorMessage } from '../../api/http';
-import { getMySwapEntry, withdrawMySwapEntry } from '../../api/swapMarket';
+import { getEligibleSwapGroups, getMySwapEntry, withdrawMySwapEntry } from '../../api/swapMarket';
+import { getSwapTerms } from '../../api/swapDestinations';
 import {
   ConfirmDialog,
   EmptyState,
@@ -177,6 +178,15 @@ function Timeline({ history }) {
 export default function MySwapPage() {
   const notify = useNotify();
   const entry = useLoad(() => getMySwapEntry(), 'my-swap-entry');
+  // The term (and its swap deadline) for a student who has not joined: their newest term with a schedule.
+  const newestTerm = useLoad(
+    async () => {
+      const terms = await getSwapTerms();
+      return terms.length ? (await getEligibleSwapGroups(terms[0]._id)).term : null;
+    },
+    'my-swap-term',
+    { skip: entry.loading || Boolean(entry.data) },
+  );
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
 
@@ -208,6 +218,7 @@ export default function MySwapPage() {
   };
 
   const chip = data ? entryChip(data.displayStatus) : null;
+  const term = data?.term?.swapDeadline ? data.term : newestTerm.data;
   const status = data ? statusOf(data) : null;
   const step = data ? entryStep(data.displayStatus) : null;
   const match = data?.currentMatch;
@@ -272,7 +283,19 @@ export default function MySwapPage() {
       <PageHeader
         title="My swap"
         description={status?.text}
-        meta={chip ? <StatusChip status={chip.status} label={chip.label} /> : null}
+        meta={
+          <>
+            {chip && <StatusChip status={chip.status} label={chip.label} />}
+            {term?.swapDeadline && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color={isPast(term.swapDeadline) ? 'error' : 'default'}
+                label={`${isPast(term.swapDeadline) ? 'Swap deadline passed' : 'Swap deadline'} ${when(term.swapDeadline)}`}
+              />
+            )}
+          </>
+        }
         actions={actions}
       />
 
@@ -301,7 +324,7 @@ export default function MySwapPage() {
             <SectionCard
               icon={FormatListNumberedOutlinedIcon}
               title="My choices"
-              description={`${termLabel(data.term)} · swap deadline ${when(data.term?.swapDeadline)}`}
+              description={`${termLabel(data.term)} · first is the one you want most`}
             >
               <Stack component="ol" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
                 <ChoiceRow

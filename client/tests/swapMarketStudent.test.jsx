@@ -244,6 +244,21 @@ describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
     expect(screen.queryByText(/\(MET, semester/)).toBeNull();
   });
 
+  it('says so when Auto switch swaps the student at once', async () => {
+    joinSwapMarket.mockResolvedValue(
+      entry({
+        status: 'completed',
+        displayStatus: 'completed',
+        currentMatch: { _id: 'm1', type: 'direct', toGroup: 4, confirmed: true },
+      }),
+    );
+    renderAt('/swap-market/join');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 4' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto switch for Group 4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Join marketplace' }));
+    expect(await screen.findByText('Swapped at once: you are now in group 4')).toBeTruthy();
+  });
+
   it('asks for at least one group', async () => {
     renderAt('/swap-market/join');
     fireEvent.click(await screen.findByRole('button', { name: 'Join marketplace' }));
@@ -288,10 +303,11 @@ describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
 });
 
 describe('MySwapPage (SM-07)', () => {
-  it('invites a student who never joined', async () => {
+  it('invites a student who never joined, with the swap deadline of their term', async () => {
     renderAt('/swap-market');
     expect(await screen.findByText('You are not in the swap marketplace')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Join the marketplace' })).toBeTruthy();
+    expect(await screen.findByText(/^Swap deadline 1 Jan 2099/)).toBeTruthy();
   });
 
   it('shows Searching, the stepper, the ranked choices and the history', async () => {
@@ -311,6 +327,7 @@ describe('MySwapPage (SM-07)', () => {
       'step',
     );
     expect(screen.getByRole('heading', { name: 'My choices' })).toBeTruthy();
+    expect(screen.getByText(/^Swap deadline 1 Jan 2099/)).toBeTruthy();
     expect(screen.getByText('Your group now')).toBeTruthy();
     expect(screen.getByText('Group 2')).toBeTruthy();
     expect(screen.getByText('Asks you first')).toBeTruthy();

@@ -439,10 +439,15 @@ export default function JoinSwapMarketPage() {
       const result = editing
         ? await updateMySwapEntry({ preferences: choices })
         : await joinSwapMarket({ term: termId, preferences: choices });
-      const matched = result?.displayStatus === 'match_found';
+      // Matching runs as soon as the entry is saved, so the reply can already be a match or even a finished swap.
       let message = 'You joined the swap marketplace. We are searching for a match';
       if (editing) message = 'Your groups were saved. We keep searching for a match';
-      if (matched) message = 'A match was found. Open it to confirm or decline';
+      if (result?.displayStatus === 'match_found')
+        message = 'A match was found. Open it to confirm or decline';
+      if (result?.displayStatus === 'waiting_for_others')
+        message = 'A match was found and Auto switch confirmed it. We wait for the others';
+      if (result?.displayStatus === 'completed')
+        message = `Swapped at once: you are now in group ${result.currentMatch?.toGroup}`;
       notify.success(message);
       navigate('/swap-market');
     } catch (error) {
