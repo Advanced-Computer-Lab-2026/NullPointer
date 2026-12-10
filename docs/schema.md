@@ -466,6 +466,55 @@ Priorities: the base schedule rules have priority 10; a rule for an open request
 that returns a result wins. The Sprint 1 code that writes these two fields directly (`recordWorkflow` in the advising schedule service,
 the schedule assignment service) stays as it is; new Sprint 2 actions call `recomputeWorkflowState` instead.
 
+### Implemented Smart Swap Marketplace contract (Sprint 3)
+
+Normal students rank up to three groups they would move to; the system finds direct swaps and three-student cycles
+("double switches"), asks every member to confirm, then moves them all at once. It runs beside the manual swap flow
+(REQ-035 to 039), which is unchanged. Constants: the Sprint 3 block at the end of `constants.js`.
+
+`SwapEntry` (collection `swapentries`): one per student and term while active.
+
+| Field | Rule |
+| --- | --- |
+| `student`, `term` | Required references. Unique together while `status` is `searching` or `on_hold`. |
+| `fromTemplate`, `fromGroup` | The student's group (published `ScheduleTemplate`) when the entry was made. |
+| `preferences[]` | 1 to 3 of `{ template, groupNumber, rank (1-3), autoAccept }`, distinct groups and ranks. Groups are templates, because a group number alone is not unique across majors and semesters. |
+| `status` | `searching`, `on_hold` (in a pending match), `completed`, `withdrawn`, `expired`. |
+| `currentMatch` | The pending `SwapMatch` while on hold. |
+| `history[]` | Append-only `{ event, at, match, note }`; events in `SWAP_ENTRY_EVENTS`. |
+
+`SwapMatch` (collection `swapmatches`):
+
+| Field | Rule |
+| --- | --- |
+| `term`, `type` | `direct` (2 members) or `cycle3` (3 members). |
+| `members[]` | `{ entry, student, user, fromTemplate, fromGroup, toTemplate, toGroup, rank, confirmed, autoAccepted, confirmedAt }`; each member gets the next member's group. |
+| `memberKey` | Sorted student ids joined with `-`. A set that was cancelled or expired is never matched again in that term. |
+| `status` | `pending`, `completed`, `cancelled`, `expired`. |
+| `expiresAt` | 24 hours after the match, never later than `Term.swapDeadline`. |
+| `cancelReason`, `cancelledBy`, `completedAt`, `endedAt` | How it ended. |
+
+- Matching (`swapMatching.service.js`): `findSwapMatches` is pure (direct swaps first, then the lowest total rank, then
+  the oldest entry); `runMatching(termId)` claims each entry only while it is still `searching`, so no student is in two
+  matches. It runs when an entry is created, edited or released, from "Run matching now", and in the background sweep
+  every 15 minutes (`jobs/index.js`). Entries whose student moved to another group meanwhile are closed.
+- Lifecycle (`swapMatch.service.js`): `confirmMatch`, `declineMatch` (also used to withdraw while on hold),
+  `completeMatch`, `releaseMatch`, `expireDueMatches`, `expireTermEntries`. Completion revalidates the deadline, each
+  schedule (processed, still in `fromTemplate`) and eligibility (REQ-034), then in one transaction moves every
+  `Schedule` and `Student.groupNumber`, completes the entries and closes any open REQ-035 request of the members.
+  Group sizes never change. Any failure cancels the match: members whose group changed are closed, the rest search again.
+- Workflow: `workflowRules/swapMarket.rule.js` (priority 55). An active entry shows `Swap Request Open`; the latest
+  finished entry shows its outcome unless a newer manual swap request exists.
+- Notifications: `swapMarket.matchFound`, `swapMarket.completed`, `swapMarket.cancelled`, `swapMarket.expired`,
+  `swapMarket.entryClosed`.
+- Student side (`swapEntry.service.js`, routes under `/api/swap-market`): `eligible-groups` (REQ-034 destinations),
+  `POST entries` (join: 403 after the deadline, 409 with an open REQ-035 request or an active entry; the list order is
+  the rank), `GET|PATCH entries/me` (edit only while `searching`), `POST entries/me/withdraw` (on hold: cancels the
+  match for everyone), and `matches/:id` with `confirm` and `decline` (`keepSearching`). Matching runs after every join
+  and edit. The status shown to the student adds `match_found` / `waiting_for_others` (on hold, before / after their
+  own confirmation) and `cancelled` (withdrawn by the system, with a note).
+- No emails: every marketplace event is an in-app notification only (decided for Sprint 3; the demo shows the bell).
+
 ## Relationships
 
 ```mermaid
@@ -488,6 +537,9 @@ erDiagram
   Offering ||--o{ AdvisingSchedule : "entries point to its slots"
   Student ||--o| Wallet : "owns"
   Student ||--o{ WalletTransaction : "history"
+  Student ||--o{ SwapEntry : "marketplace entry"
+  SwapEntry }o--o| SwapMatch : "current match"
+  Term ||--o{ SwapMatch : "for"
   User ||--o{ Notification : "receives"
   User ||--o{ RevokedToken : "logged-out tokens"
   Student ||--o{ SwapRequest : "requests"
