@@ -1,35 +1,33 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import FormatListNumberedIcon from '@mui/icons-material/FormatListNumbered';
-import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import FormatListNumberedOutlinedIcon from '@mui/icons-material/FormatListNumberedOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import { getErrorMessage } from '../../api/http';
 import { getMySwapEntry, withdrawMySwapEntry } from '../../api/swapMarket';
 import {
   ConfirmDialog,
-  DetailsList,
   EmptyState,
   ErrorState,
-  InlineAlert,
   LoadingState,
   PageContainer,
   PageHeader,
   SectionCard,
+  SectionGrid,
   StatusChip,
   WorkflowStepper,
   useNotify,
 } from '../../ui';
+import { palette } from '../../ui/themeVars';
 import useLoad from '../dashboard/useLoad';
 import {
   ENTRY_STEPS,
-  choiceText,
   entryChip,
   entryStep,
   eventLabel,
   isActiveEntry,
-  students,
   termLabel,
   timeLeft,
   typeLabel,
@@ -37,88 +35,145 @@ import {
 } from './studentSwapOptions';
 import { isPast } from './swapMarketOptions';
 
-// "1 student wants your group and 3 students are in groups you want. ..." (counts only, nobody named).
-function demandText(demand) {
-  const want = demand?.wantMyGroup ?? 0;
-  const inGroups = demand?.inGroupsIWant ?? 0;
-  return `${students(want)} ${want === 1 ? 'wants' : 'want'} your group and ${students(inGroups)} in the marketplace ${
-    inGroups === 1 ? 'is' : 'are'
-  } in groups you want. We check again every time someone joins and every 15 minutes.`;
-}
-
 // Events whose label already says what the note says ("Confirmed automatically", "Declined ... and kept searching").
 const NOTE_IN_LABEL = new Set(['confirmed', 'declined']);
 
-// What the student should do now, under the status.
-function StatusAlert({ entry }) {
+// Where the swap stands, in one line under the title, and the header button for it (the match itself opens from its
+// row in My choices).
+function statusOf(entry) {
   const match = entry.currentMatch;
-  const openMatch = match ? (
-    <Button component={RouterLink} to={`/swap-market/matches/${match._id}`} size="small">
-      Open match
-    </Button>
-  ) : null;
   switch (entry.displayStatus) {
     case 'searching':
-      return (
-        <InlineAlert severity="info" title="We are searching for a match">
-          {demandText(entry.demand)}
-        </InlineAlert>
-      );
+      return {
+        text: 'Searching for a match. We tell you as soon as a swap into one of your groups comes up.',
+      };
     case 'match_found':
-      return (
-        <InlineAlert severity="warning" title="A match was found" action={openMatch}>
-          {`A spot in group ${match.toGroup} (${choiceText(match.rank)}) is available through a ${typeLabel(
-            match.type,
-          ).toLowerCase()}. Confirm by ${when(match.expiresAt)} (${timeLeft(match.expiresAt)}).`}
-        </InlineAlert>
-      );
+      return {
+        text: `A place in group ${match.toGroup} is waiting for you (${typeLabel(match.type).toLowerCase()}). Answer within ${timeLeft(match.expiresAt).replace(' left', '')}.`,
+      };
     case 'waiting_for_others':
-      return (
-        <InlineAlert severity="info" title="Waiting for the other students" action={openMatch}>
-          {`You confirmed your move to group ${match.toGroup}. ${match.confirmedCount} of ${match.membersCount} students confirmed; the match ends ${when(
-            match.expiresAt,
-          )} if someone does not answer.`}
-        </InlineAlert>
-      );
+      return {
+        text: `You confirmed group ${match.toGroup}. ${match.confirmedCount} of ${match.membersCount} students confirmed so far.`,
+      };
     case 'completed':
-      return (
-        <InlineAlert
-          severity="success"
-          title="Your swap is complete"
-          action={
-            <Button component={RouterLink} to="/my-schedule" size="small">
-              Open my schedule
-            </Button>
-          }
-        >
-          Your whole schedule moved to your new group. Join again if you want another group.
-        </InlineAlert>
-      );
+      return {
+        text: match?.toGroup
+          ? `You are now in group ${match.toGroup}. Your whole week moved with you.`
+          : 'Your swap is complete. Your whole week moved with you.',
+        action: { label: 'Open my schedule', to: '/my-schedule', variant: 'contained' },
+      };
     case 'expired':
-      return (
-        <InlineAlert severity="warning" title="Your entry expired">
-          The swap deadline passed before a swap was completed.
-        </InlineAlert>
-      );
+      return { text: 'Your entry expired: the swap deadline passed before a swap came up.' };
     case 'cancelled':
-      return (
-        <InlineAlert severity="warning" title="Your entry was closed">
-          {entry.history.at(-1)?.note || 'The system closed your entry.'} You can join again before
-          the swap deadline.
-        </InlineAlert>
-      );
+      return { text: entry.history.at(-1)?.note || 'The system closed your entry.' };
     default:
-      return (
-        <InlineAlert severity="info" title="You left the marketplace">
-          You can join again before the swap deadline.
-        </InlineAlert>
-      );
+      return { text: 'You left the marketplace. You can join again before the swap deadline.' };
   }
 }
 
-// Sprint 3, Smart Swap Marketplace, SM-07 (and SM-02 withdraw). The student always sees where their swap stands:
-// the status (Searching, Match found, Waiting for others, Completed, Cancelled, Expired, Withdrawn), their ranked
-// groups, how many students want their group or are in groups they want (counts only), and every event so far.
+// One row of the ranked list: the rank, the group and how it is handled when a swap comes up.
+function ChoiceRow({ rank, title, caption, chip, muted = false }) {
+  return (
+    <Box
+      component="li"
+      sx={(t) => ({
+        display: 'flex',
+        alignItems: 'center',
+        gap: 2,
+        px: 2,
+        py: 1.5,
+        borderRadius: 1,
+        border: '1.5px dashed',
+        borderColor: palette(t).seam ?? palette(t).divider,
+        bgcolor: muted ? 'transparent' : 'background.paper',
+      })}
+    >
+      <Box
+        aria-hidden
+        sx={(t) => ({
+          width: 32,
+          height: 32,
+          flexShrink: 0,
+          borderRadius: '50%',
+          display: 'grid',
+          placeItems: 'center',
+          fontWeight: 700,
+          fontSize: 14,
+          bgcolor: muted ? 'action.hover' : (palette(t).thread?.soft ?? 'action.hover'),
+          color: muted ? 'text.secondary' : (palette(t).thread?.ink ?? palette(t).secondary.main),
+        })}
+      >
+        {rank}
+      </Box>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography sx={{ fontWeight: 600 }}>{title}</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {caption}
+        </Typography>
+      </Box>
+      {chip}
+    </Box>
+  );
+}
+
+// The history, newest first, on a line with a dot per event; the newest dot is filled.
+function Timeline({ history }) {
+  const events = [...history].reverse();
+  return (
+    <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none' }} aria-label="History">
+      {events.map((event, index) => {
+        const latest = index === 0;
+        const last = index === events.length - 1;
+        return (
+          <Box
+            component="li"
+            key={`${event.event}-${event.at}-${index}`}
+            sx={{ display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 1.5 }}
+          >
+            <Box sx={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
+              {!last && (
+                <Box
+                  aria-hidden
+                  sx={{
+                    position: 'absolute',
+                    top: 14,
+                    bottom: 0,
+                    width: '2px',
+                    bgcolor: 'divider',
+                  }}
+                />
+              )}
+              <Box
+                aria-hidden
+                sx={(t) => ({
+                  mt: '5px',
+                  width: latest ? 12 : 9,
+                  height: latest ? 12 : 9,
+                  borderRadius: '50%',
+                  zIndex: 1,
+                  bgcolor: latest ? 'primary.main' : 'background.default',
+                  border: `2px solid ${latest ? palette(t).primary.main : palette(t).divider}`,
+                })}
+              />
+            </Box>
+            <Box sx={{ pb: last ? 0 : 2 }}>
+              <Typography variant="body2" sx={{ fontWeight: latest ? 700 : 500 }}>
+                {eventLabel(event)}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {when(event.at)}
+                {event.note && !NOTE_IN_LABEL.has(event.event) ? ` · ${event.note}` : ''}
+              </Typography>
+            </Box>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+// Sprint 3, Smart Swap Marketplace, SM-07 (and SM-02 withdraw). Built like the other Wovn pages: the header says
+// where the swap stands and holds the buttons, the stepper shows the flow, then the ranked groups next to the history.
 export default function MySwapPage() {
   const notify = useNotify();
   const entry = useLoad(() => getMySwapEntry(), 'my-swap-entry');
@@ -126,7 +181,7 @@ export default function MySwapPage() {
   const [withdrawing, setWithdrawing] = useState(false);
 
   if (entry.loading) {
-    return <LoadingState header={{ meta: 1, actions: 2 }} sections={['details', 'list', 'list']} />;
+    return <LoadingState header={{ meta: 1, actions: 2 }} sections={['details', 'list']} />;
   }
 
   const data = entry.data;
@@ -143,46 +198,80 @@ export default function MySwapPage() {
           ? 'You left the swap marketplace. The match was cancelled for everyone'
           : 'You left the swap marketplace',
       );
-      setWithdrawOpen(false);
-      entry.reload();
     } catch (error) {
       notify.error(getErrorMessage(error));
-      setWithdrawOpen(false);
-      entry.reload();
     } finally {
+      setWithdrawOpen(false);
       setWithdrawing(false);
+      entry.reload();
     }
   };
 
-  let actions = null;
-  if (active) {
-    actions = (
-      <>
-        {data.status === 'searching' && !deadlinePassed && (
-          <Button component={RouterLink} to="/swap-market/join" variant="outlined">
-            Edit my groups
-          </Button>
-        )}
-        <Button color="error" variant="outlined" onClick={() => setWithdrawOpen(true)}>
+  const chip = data ? entryChip(data.displayStatus) : null;
+  const status = data ? statusOf(data) : null;
+  const step = data ? entryStep(data.displayStatus) : null;
+  const match = data?.currentMatch;
+  const movedTo = data?.displayStatus === 'completed' ? match?.toGroup : null;
+
+  const actions = data ? (
+    <>
+      {active && (
+        <Button color="error" onClick={() => setWithdrawOpen(true)}>
           Leave marketplace
         </Button>
-      </>
-    );
-  } else if (!entry.error) {
-    actions = (
-      <Button component={RouterLink} to="/swap-market/join" variant="contained">
-        Join the marketplace
-      </Button>
-    );
-  }
+      )}
+      {active && data.status === 'searching' && !deadlinePassed && (
+        <Button component={RouterLink} to="/swap-market/join" variant="outlined">
+          Edit my choices
+        </Button>
+      )}
+      {!active && !deadlinePassed && (
+        <Button
+          component={RouterLink}
+          to="/swap-market/join"
+          variant={status.action ? 'outlined' : 'contained'}
+        >
+          Join again
+        </Button>
+      )}
+      {status.action && (
+        <Button component={RouterLink} to={status.action.to} variant={status.action.variant}>
+          {status.action.label}
+        </Button>
+      )}
+    </>
+  ) : null;
 
-  const chip = data ? entryChip(data.displayStatus) : null;
-  const step = data ? entryStep(data.displayStatus) : null;
+  const choiceChip = (groupNumber) => {
+    if (movedTo === groupNumber) return <Chip size="small" color="success" label="Moved here" />;
+    if (match && onHold && match.toGroup === groupNumber) {
+      const waiting = data.displayStatus === 'waiting_for_others';
+      return (
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+          <Chip
+            size="small"
+            color={waiting ? 'info' : 'warning'}
+            label={waiting ? 'You confirmed' : 'Matched'}
+          />
+          <Button
+            component={RouterLink}
+            to={`/swap-market/matches/${match._id}`}
+            size="small"
+            variant={waiting ? 'outlined' : 'contained'}
+          >
+            Open match
+          </Button>
+        </Stack>
+      );
+    }
+    return null;
+  };
+
   return (
     <PageContainer>
       <PageHeader
         title="My swap"
-        description="Where your swap marketplace entry stands, from searching to your new group."
+        description={status?.text}
         meta={chip ? <StatusChip status={chip.status} label={chip.label} /> : null}
         actions={actions}
       />
@@ -195,120 +284,51 @@ export default function MySwapPage() {
         <EmptyState
           icon={StorefrontOutlinedIcon}
           title="You are not in the swap marketplace"
-          description="Rank up to three groups you would move to. The system finds a direct swap or a three-student switch and asks you before anything changes."
+          description="Pick up to three groups you would move to. We find a swap and ask you before anything changes."
+          action={
+            <Button component={RouterLink} to="/swap-market/join" variant="contained">
+              Join the marketplace
+            </Button>
+          }
         />
       )}
 
       {data && (
-        <Stack spacing={3}>
-          <SectionCard icon={InfoOutlinedIcon} title="Status">
-            <Stack spacing={2.5}>
-              <WorkflowStepper
-                steps={ENTRY_STEPS}
-                activeStep={step.activeStep}
-                failed={step.failed}
-              />
-              <StatusAlert entry={data} />
-              <DetailsList
-                columns={3}
-                items={[
-                  {
-                    label: 'Status',
-                    value: <StatusChip status={chip.status} label={chip.label} />,
-                  },
-                  { label: 'Term', value: termLabel(data.term) },
-                  { label: 'Group you leave', value: `Group ${data.fromGroup}` },
-                  { label: 'Joined', value: when(data.createdAt) },
-                  { label: 'Swap deadline', value: when(data.term?.swapDeadline) },
-                  {
-                    label: 'Current match',
-                    value: data.currentMatch
-                      ? `${typeLabel(data.currentMatch.type)} to group ${data.currentMatch.toGroup}`
-                      : 'None',
-                  },
-                ]}
-              />
-            </Stack>
-          </SectionCard>
+        <>
+          <WorkflowStepper steps={ENTRY_STEPS} activeStep={step.activeStep} failed={step.failed} />
 
-          <SectionCard
-            icon={FormatListNumberedIcon}
-            title="Your ranked groups"
-            description="1 is the group you want most."
-          >
-            <Stack spacing={1}>
-              {data.preferences.map((p) => (
-                <Stack
-                  key={p.templateId}
-                  direction="row"
-                  spacing={1.5}
-                  sx={{
-                    alignItems: 'center',
-                    border: '1px solid',
-                    borderColor: 'divider',
-                    borderRadius: 1,
-                    px: 1.5,
-                    py: 1,
-                  }}
-                >
-                  <Chip size="small" color="primary" label={`#${p.rank}`} />
-                  <Typography sx={{ fontWeight: 600, flex: 1 }}>Group {p.groupNumber}</Typography>
-                  {p.autoAccept && (
-                    <Chip size="small" variant="outlined" label="Switch without asking" />
-                  )}
-                </Stack>
-              ))}
-            </Stack>
-          </SectionCard>
+          <SectionGrid>
+            <SectionCard
+              icon={FormatListNumberedOutlinedIcon}
+              title="My choices"
+              description={`${termLabel(data.term)} · swap deadline ${when(data.term?.swapDeadline)}`}
+            >
+              <Stack component="ol" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                <ChoiceRow
+                  muted
+                  rank={<LocationOnOutlinedIcon sx={{ fontSize: 18 }} />}
+                  title={`Group ${data.fromGroup}`}
+                  caption={movedTo ? 'Your old group' : 'Your group now'}
+                />
+                {data.preferences.map((p) => (
+                  <ChoiceRow
+                    key={p.templateId}
+                    rank={p.rank}
+                    title={`Group ${p.groupNumber}`}
+                    caption={
+                      p.autoAccept ? 'Auto switch: moves you without asking' : 'Asks you first'
+                    }
+                    chip={choiceChip(p.groupNumber)}
+                  />
+                ))}
+              </Stack>
+            </SectionCard>
 
-          <SectionCard
-            icon={TimelineOutlinedIcon}
-            title="Timeline"
-            description="Every change to your entry, newest first."
-          >
-            <Stack component="ol" spacing={1.5} sx={{ m: 0, pl: 0, listStyle: 'none' }}>
-              {[...data.history].reverse().map((event, index) => (
-                <Box
-                  component="li"
-                  key={`${event.event}-${event.at}-${index}`}
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '170px minmax(0, 1fr)' },
-                    gap: 1,
-                  }}
-                >
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={(t) => ({ fontFamily: t.typography.fontFamilyMono })}
-                  >
-                    {when(event.at)}
-                  </Typography>
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {eventLabel(event)}
-                    </Typography>
-                    {event.note && !NOTE_IN_LABEL.has(event.event) && (
-                      <Typography variant="body2" color="text.secondary">
-                        {event.note}
-                      </Typography>
-                    )}
-                    {event.match && event.event === 'matched' && (
-                      <Button
-                        component={RouterLink}
-                        to={`/swap-market/matches/${event.match}`}
-                        size="small"
-                        sx={{ px: 0, minWidth: 0 }}
-                      >
-                        View match
-                      </Button>
-                    )}
-                  </Box>
-                </Box>
-              ))}
-            </Stack>
-          </SectionCard>
-        </Stack>
+            <SectionCard icon={HistoryOutlinedIcon} title="History">
+              <Timeline history={data.history} />
+            </SectionCard>
+          </SectionGrid>
+        </>
       )}
 
       <ConfirmDialog

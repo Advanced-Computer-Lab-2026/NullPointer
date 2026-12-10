@@ -21,7 +21,9 @@ import {
   entryStep,
   eventLabel,
   move,
+  reorder,
   timeLeft,
+  weekHint,
 } from '../src/pages/swapMarket/studentSwapOptions';
 import { notificationLink } from '../src/utils/notificationLinks';
 
@@ -60,8 +62,20 @@ const currentGroup = {
   semester: 5,
   sessions: [session('CSEN501', 'Sunday')],
 };
-const g2 = { templateId: 'g2', groupNumber: 2, major: 'MET', semester: 5, sessions: [session('CSEN501', 'Monday')] };
-const g4 = { templateId: 'g4', groupNumber: 4, major: 'MET', semester: 5, sessions: [session('CSEN501', 'Tuesday')] };
+const g2 = {
+  templateId: 'g2',
+  groupNumber: 2,
+  major: 'MET',
+  semester: 5,
+  sessions: [session('CSEN501', 'Monday')],
+};
+const g4 = {
+  templateId: 'g4',
+  groupNumber: 4,
+  major: 'MET',
+  semester: 5,
+  sessions: [session('CSEN501', 'Tuesday')],
+};
 const eligible = (overrides = {}) => ({
   term,
   deadlinePassed: false,
@@ -132,16 +146,30 @@ describe('studentSwapOptions', () => {
   });
 
   it('words the timeline and the countdown', () => {
-    expect(eventLabel({ event: 'confirmed', note: 'Auto-accepted' })).toBe('Confirmed automatically');
+    expect(eventLabel({ event: 'confirmed', note: 'Auto-accepted' })).toBe(
+      'Confirmed automatically',
+    );
     expect(eventLabel({ event: 'released', note: '' })).toBe('Match cancelled, back to searching');
     const now = Date.parse('2026-12-07T10:00:00Z');
     expect(timeLeft('2026-12-07T15:20:00Z', now)).toBe('5 h 20 min left');
     expect(timeLeft('2026-12-07T09:00:00Z', now)).toBe('Time is up');
   });
 
-  it('moves a ranked group up and down', () => {
+  it('describes a week by its free days and sessions', () => {
+    const at = (day) => ({ day, startTime: '08:15' });
+    expect(weekHint(['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday'].map(at))).toBe(
+      'Thursday off · 5 sessions',
+    );
+    expect(
+      weekHint(['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'].map(at)),
+    ).toBe('No day off · 6 sessions');
+  });
+
+  it('moves a ranked group up and down, and to any place', () => {
     expect(move(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
     expect(move(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
+    expect(reorder(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b']);
+    expect(reorder(['a', 'b', 'c'], 0, 2)).toEqual(['b', 'c', 'a']);
   });
 
   it('links marketplace notifications to the match page or My swap', () => {
@@ -155,15 +183,25 @@ describe('studentSwapOptions', () => {
 });
 
 describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
-  it('ranks groups, ticks auto-accept, reorders and joins', async () => {
+  const choiceRows = () =>
+    within(screen.getByRole('list', { name: 'Your ranked groups' })).getAllByRole('listitem');
+
+  it('adds groups, reorders them, turns on Auto switch and joins', async () => {
     joinSwapMarket.mockResolvedValue(entry());
     renderAt('/swap-market/join');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 2 (MET, semester 5)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add Group 4 (MET, semester 5)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Move Group 4 (MET, semester 5) up' }));
-    const ranking = screen.getByRole('list', { name: 'Your ranked groups' });
-    const boxes = within(ranking).getAllByRole('checkbox');
-    fireEvent.click(boxes[1]); // auto-accept for group 2, now #2
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Group 4' }));
+    expect(screen.getByText('Choice 1')).toBeTruthy();
+    expect(screen.getByText('Choice 2')).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'Groups with your courses' })).getByRole('button', {
+        name: 'Show the week of Group 1',
+      }),
+    ).toBeTruthy();
+    // move Group 4 (row 2) to the top (dragging itself is checked in the browser: jsdom has no layout)
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Reorder Group 4/ }), { key: 'ArrowUp' });
+    expect(within(choiceRows()[0]).getByText('Group 4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto switch for Group 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Join marketplace' }));
     await waitFor(() =>
       expect(joinSwapMarket).toHaveBeenCalledWith({
@@ -177,27 +215,49 @@ describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
     expect(await screen.findByText(/You joined the swap marketplace/)).toBeTruthy();
   });
 
-  it('shows the week of a group before adding it', async () => {
+  it('reorders with the arrow keys on the drag handle', async () => {
     renderAt('/swap-market/join');
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'View the week of Group 4 (MET, semester 5)' }),
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Group 4' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: /Reorder Group 4/ }), { key: 'ArrowUp' });
+    expect(within(choiceRows()[0]).getByText('Group 4')).toBeTruthy();
+  });
+
+  it("shows a group's week on the right and adds it from there", async () => {
+    renderAt('/swap-market/join');
+    expect(await screen.findByRole('heading', { name: 'Group 1, your group now' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Add as choice/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the week of Group 4' }));
+    expect(screen.getByRole('heading', { name: 'Group 4' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add as choice 1' }));
+    expect(within(choiceRows()[0]).getByText('Group 4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove from my choices' })).toBeTruthy();
+  });
+
+  it('names the major only for a group of another cohort', async () => {
+    getEligibleSwapGroups.mockResolvedValue(
+      eligible({ destinations: [g2, { ...g4, major: 'DMET', semester: 5 }] }),
     );
-    expect(screen.getByRole('heading', { name: 'Group 4 (MET, semester 5)' })).toBeTruthy();
+    renderAt('/swap-market/join');
+    expect(await screen.findByRole('button', { name: 'Add Group 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add Group 4 (DMET, semester 5)' })).toBeTruthy();
+    expect(screen.queryByText(/\(MET, semester/)).toBeNull();
   });
 
   it('asks for at least one group', async () => {
     renderAt('/swap-market/join');
     fireEvent.click(await screen.findByRole('button', { name: 'Join marketplace' }));
-    expect(await screen.findByText('Add at least one group to your ranking')).toBeTruthy();
+    expect(await screen.findByText('Add at least one group')).toBeTruthy();
     expect(joinSwapMarket).not.toHaveBeenCalled();
   });
 
-  it('edits a searching entry, starting from the saved ranking', async () => {
+  it('edits a searching entry, starting from the saved choices', async () => {
     getMySwapEntry.mockResolvedValue(entry());
     updateMySwapEntry.mockResolvedValue(entry());
     renderAt('/swap-market/join');
-    expect(await screen.findByRole('heading', { name: 'Edit my swap groups' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Group 2 (MET, semester 5)' }));
+    expect(await screen.findByRole('heading', { name: 'Edit my swap choices' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Auto switch for Group 4' }).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Group 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(updateMySwapEntry).toHaveBeenCalledWith({
@@ -211,6 +271,7 @@ describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
     renderAt('/swap-market/join');
     expect(await screen.findByText('You have an open swap request')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Join marketplace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add Group 2' })).toBeNull();
   });
 
   it('shows the server reason when joining fails', async () => {
@@ -218,7 +279,7 @@ describe('JoinSwapMarketPage (SM-01, SM-02)', () => {
       response: { data: { message: 'The swap deadline for 2026/2027 Winter has passed' } },
     });
     renderAt('/swap-market/join');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 2 (MET, semester 5)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Group 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Join marketplace' }));
     expect(
       (await screen.findAllByText('The swap deadline for 2026/2027 Winter has passed')).length,
@@ -233,13 +294,57 @@ describe('MySwapPage (SM-07)', () => {
     expect(screen.getByRole('link', { name: 'Join the marketplace' })).toBeTruthy();
   });
 
-  it('shows Searching with the demand counts, the ranking and the timeline', async () => {
-    getMySwapEntry.mockResolvedValue(entry());
+  it('shows Searching, the stepper, the ranked choices and the history', async () => {
+    getMySwapEntry.mockResolvedValue(
+      entry({
+        history: [
+          { event: 'joined', at: '2026-12-07T08:00:00.000Z', match: null, note: '' },
+          { event: 'edited', at: '2026-12-07T09:00:00.000Z', match: null, note: '' },
+        ],
+      }),
+    );
     renderAt('/swap-market');
-    expect(await screen.findByText(/1 student wants your group/)).toBeTruthy();
-    expect(screen.getAllByText('Searching').length).toBeGreaterThan(0);
-    expect(screen.getByText('Switch without asking')).toBeTruthy();
-    expect(screen.getByText('Joined the marketplace')).toBeTruthy();
+    expect(await screen.findByText(/^Searching for a match\./)).toBeTruthy();
+    expect(screen.queryByText(/wants your group/)).toBeNull();
+    const progress = screen.getByRole('list', { name: 'Progress' });
+    expect(within(progress).getByText('Searching').closest('li').getAttribute('aria-current')).toBe(
+      'step',
+    );
+    expect(screen.getByRole('heading', { name: 'My choices' })).toBeTruthy();
+    expect(screen.getByText('Your group now')).toBeTruthy();
+    expect(screen.getByText('Group 2')).toBeTruthy();
+    expect(screen.getByText('Asks you first')).toBeTruthy();
+    expect(screen.getByText('Auto switch: moves you without asking')).toBeTruthy();
+    const history = within(screen.getByRole('list', { name: 'History' })).getAllByRole('listitem');
+    expect(history[0].textContent).toMatch(/Changed my groups/); // newest first
+    expect(history[1].textContent).toMatch(/Joined the marketplace/);
+    expect(screen.getByRole('link', { name: 'Edit my choices' })).toBeTruthy();
+  });
+
+  it('shows the new group once the swap is complete', async () => {
+    getMySwapEntry.mockResolvedValue(
+      entry({
+        status: 'completed',
+        displayStatus: 'completed',
+        demand: null,
+        currentMatch: {
+          _id: 'm1',
+          type: 'direct',
+          toGroup: 2,
+          rank: 1,
+          confirmed: true,
+          membersCount: 2,
+          confirmedCount: 2,
+        },
+      }),
+    );
+    renderAt('/swap-market');
+    expect(await screen.findByText(/^You are now in group 2\./)).toBeTruthy();
+    expect(screen.getByText('Moved here')).toBeTruthy();
+    expect(screen.getByText('Your old group')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open my schedule' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Join again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Leave marketplace' })).toBeNull();
   });
 
   it('points to the match when one is found', async () => {
@@ -261,8 +366,13 @@ describe('MySwapPage (SM-07)', () => {
       }),
     );
     renderAt('/swap-market');
-    expect(await screen.findByText(/A spot in group 2 \(your #1 choice\)/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open match' }).getAttribute('href')).toBe(
+    expect(
+      await screen.findByText(/^A place in group 2 is waiting for you \(double switch\)/),
+    ).toBeTruthy();
+    const row = screen.getByText('Matched').closest('li');
+    expect(row.textContent).toMatch(/Group 2/);
+    expect(screen.getAllByRole('link', { name: 'Open match' })).toHaveLength(1);
+    expect(within(row).getByRole('link', { name: 'Open match' }).getAttribute('href')).toBe(
       '/swap-market/matches/m1',
     );
   });
@@ -287,16 +397,28 @@ describe('MySwapPage (SM-07)', () => {
 });
 
 describe('SwapMatchPage (SM-04)', () => {
-  it('shows the move, the choice, the type, the confirmations and the countdown', async () => {
+  it('shows the status, where the student is and goes, the time left and the type', async () => {
     getMySwapMatch.mockResolvedValue(pendingMatch());
     renderAt('/swap-market/matches/m1');
-    expect(await screen.findByRole('heading', { name: 'Group 2, your #1 choice' })).toBeTruthy();
-    expect(screen.getByText('Group 1 → group 2')).toBeTruthy();
-    expect(screen.getByText('1 of 3 students')).toBeTruthy();
-    expect(screen.getByText('Double switch: three students move at once')).toBeTruthy();
-    expect(screen.getByLabelText(/Time left: 5 h (29|30) min left/)).toBeTruthy();
-    expect(screen.getByText('Now: group 1')).toBeTruthy();
-    expect(screen.getByText('After: Group 2 (MET, semester 5)')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Swap match' })).toBeTruthy();
+    expect(screen.getByText(/^Confirm to move, or decline/)).toBeTruthy();
+    expect(screen.getByText('You are in')).toBeTruthy();
+    expect(screen.getByText('Group 1')).toBeTruthy();
+    expect(screen.getByText('You would move to')).toBeTruthy();
+    expect(screen.getByText('Choice 1 on your list')).toBeTruthy();
+    expect(screen.getByText(/^5 h (29|30) min$/)).toBeTruthy();
+    expect(screen.getByText('Double switch')).toBeTruthy();
+    expect(screen.getByText('Three students move at once · 1 of 3 confirmed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm swap' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  });
+
+  it("switches the week between the new group and the student's own", async () => {
+    getMySwapMatch.mockResolvedValue(pendingMatch());
+    renderAt('/swap-market/matches/m1');
+    expect(await screen.findByRole('heading', { name: 'Your week in Group 2' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Now: group 1' }));
+    expect(screen.getByRole('heading', { name: 'Your week now, group 1' })).toBeTruthy();
   });
 
   it('confirms after a confirmation dialog', async () => {
@@ -326,7 +448,7 @@ describe('SwapMatchPage (SM-04)', () => {
   it('waits for the others once confirmed (no second Confirm)', async () => {
     getMySwapMatch.mockResolvedValue(pendingMatch({ confirmed: true, confirmedAt: FUTURE }));
     renderAt('/swap-market/matches/m1');
-    expect(await screen.findByText('Waiting for the other students')).toBeTruthy();
+    expect(await screen.findByText(/^You confirmed\. Waiting for 2 more students/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm swap' })).toBeNull();
   });
 
@@ -338,7 +460,9 @@ describe('SwapMatchPage (SM-04)', () => {
       groups: null,
     });
     renderAt('/swap-market/matches/m1');
-    expect(await screen.findByText('You are now in group 2')).toBeTruthy();
+    expect(await screen.findByText(/^Everyone confirmed\. You moved on/)).toBeTruthy();
+    expect(screen.getByText('You moved to')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open my schedule' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 });

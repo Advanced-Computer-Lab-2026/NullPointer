@@ -4,24 +4,36 @@ import {
   Box,
   Button,
   ButtonBase,
-  Checkbox,
   Chip,
-  FormControlLabel,
   FormHelperText,
   IconButton,
   MenuItem,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import CloseIcon from '@mui/icons-material/Close';
-import AddIcon from '@mui/icons-material/Add';
-import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
-import FormatListNumberedIcon from '@mui/icons-material/FormatListNumbered';
-import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
+import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutlineOutlined';
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers';
+import { CSS } from '@dnd-kit/utilities';
 import { getErrorMessage } from '../../api/http';
 import { getFieldErrors } from '../../utils/formErrors';
 import { getSwapTerms } from '../../api/swapDestinations';
@@ -36,18 +48,24 @@ import { toScheduleSessions } from '../../utils/swapSessions';
 import {
   EmptyState,
   ErrorState,
-  FormActions,
   InlineAlert,
   LoadingState,
   PageContainer,
   PageHeader,
-  SectionCard,
   useNotify,
   useUrlListState,
 } from '../../ui';
 import { palette } from '../../ui/themeVars';
 import useLoad from '../dashboard/useLoad';
-import { MAX_CHOICES, groupLabel, move, termLabel, weekHint, when } from './studentSwapOptions';
+import {
+  MAX_CHOICES,
+  groupLabel,
+  move,
+  reorder,
+  termLabel,
+  weekHint,
+  when,
+} from './studentSwapOptions';
 
 // Loads what the form needs for one term: the eligible groups and my entry in that term (if any).
 async function loadTerm(term) {
@@ -58,46 +76,299 @@ async function loadTerm(term) {
   return { groups, entry };
 }
 
-// One eligible group: the row opens its week on the right, the button adds it to the ranking.
-function GroupRow({ group, viewed, onView, action }) {
+// One group in the list. The whole row shows its week on the right; the end of the row says what it is to the
+// student: their own group, their choice number, or an add button.
+function GroupRow({ group, label, selected, onSelect, end }) {
   return (
     <Box
       sx={(t) => ({
         display: 'flex',
         alignItems: 'center',
         gap: 1,
-        pl: 1.5,
         pr: 1,
         borderRadius: 1,
         border: '1px solid',
-        borderColor: viewed ? palette(t).primary.main : 'divider',
-        bgcolor: 'background.paper',
+        borderColor: selected ? palette(t).primary.main : 'transparent',
+        bgcolor: selected ? 'action.selected' : 'transparent',
+        '&:hover': { bgcolor: selected ? 'action.selected' : 'action.hover' },
       })}
     >
       <ButtonBase
-        onClick={onView}
-        aria-pressed={viewed}
-        aria-label={`View the week of ${groupLabel(group)}`}
-        sx={{ flex: 1, justifyContent: 'flex-start', textAlign: 'left', py: 1.1, minWidth: 0 }}
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`Show the week of ${label}`}
+        sx={{
+          flex: 1,
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          py: 1.1,
+          pl: 1.5,
+          minWidth: 0,
+        }}
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography sx={{ fontWeight: 600, fontSize: 14 }} noWrap>
-            {groupLabel(group)}
+            {label}
           </Typography>
           <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
             {weekHint(group.sessions)}
           </Typography>
         </Box>
       </ButtonBase>
-      {action}
+      {end}
     </Box>
   );
 }
 
-// Sprint 3, Smart Swap Marketplace, SM-01 and SM-02. The student ranks 1 to 3 groups with exactly their courses
-// (the REQ-034 groups, own group excluded), ticks "switch me without asking" per group and joins. With a searching
-// entry the same page edits it. Every group's full week can be opened before submitting. Matching runs as soon as the
-// entry is saved, so the student lands on "My swap" with Searching or Match found.
+// What one ranked row shows: the drag handle, the rank, the group, Auto switch and remove. Used for the row in the list
+// and for the lifted copy that follows the pointer while dragging (`overlay`, not interactive).
+function ChoiceRowBody({
+  rank,
+  label,
+  choice,
+  handle,
+  onSelect,
+  onAuto,
+  onRemove,
+  overlay = false,
+}) {
+  return (
+    <>
+      {handle ?? (
+        <Box sx={{ display: 'grid', placeItems: 'center', width: 34, color: 'text.secondary' }}>
+          <DragIndicatorIcon fontSize="small" />
+        </Box>
+      )}
+      <Typography
+        component="span"
+        sx={(t) => ({
+          fontFamily: t.typography.fontFamilyMono,
+          fontWeight: 700,
+          fontSize: 13,
+          color: 'primary.main',
+          width: 22,
+        })}
+      >
+        {rank}
+      </Typography>
+      <ButtonBase
+        onClick={onSelect}
+        disabled={overlay}
+        tabIndex={overlay ? -1 : 0}
+        sx={{ flex: 1, justifyContent: 'flex-start', minWidth: 0, py: 0.75 }}
+        aria-label={overlay ? undefined : `Show the week of ${label}`}
+      >
+        <Typography sx={{ fontWeight: 600, fontSize: 14 }} noWrap>
+          {label}
+        </Typography>
+      </ButtonBase>
+      <Tooltip title={overlay ? '' : 'Move without confirmation'}>
+        <Stack direction="row" sx={{ alignItems: 'center' }}>
+          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+            Auto switch
+          </Typography>
+          <Switch
+            size="small"
+            checked={choice.autoAccept}
+            disabled={overlay}
+            slotProps={{
+              input: overlay ? { tabIndex: -1 } : { 'aria-label': `Auto switch for ${label}` },
+            }}
+            onChange={(e) => onAuto?.(e.target.checked)}
+          />
+        </Stack>
+      </Tooltip>
+      <Tooltip title={overlay ? '' : 'Remove'}>
+        <span>
+          <IconButton
+            size="small"
+            aria-label={overlay ? undefined : `Remove ${label}`}
+            tabIndex={overlay ? -1 : 0}
+            onClick={onRemove}
+            sx={{ color: 'text.secondary' }}
+          >
+            <DeleteOutlineIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+    </>
+  );
+}
+
+const rowSx = () => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.5,
+  pl: 0.25,
+  pr: 0.5,
+  py: 0.25,
+  borderRadius: 1,
+  border: '1px solid',
+  borderColor: 'divider',
+  bgcolor: 'background.paper',
+});
+
+// One sortable row. The whole row can be dragged with the mouse or a finger (after a few pixels, so a tap on the
+// switch or the bin is still a tap); the handle is the keyboard way in: Space picks the row up, the arrows move it,
+// Space drops it. The arrow keys alone on the handle also move it one place.
+function SortableChoice({ choice, index, label, choices, onChange, onSelect }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: choice.templateId });
+  return (
+    <Box
+      ref={setNodeRef}
+      role="listitem"
+      onPointerDown={listeners?.onPointerDown}
+      sx={(t) => ({
+        ...rowSx(t),
+        position: 'relative',
+        touchAction: 'none',
+        cursor: 'grab',
+        transform: CSS.Translate.toString(transform),
+        transition,
+        ...(isDragging && {
+          borderStyle: 'dashed',
+          borderColor: palette(t).primary.main,
+          bgcolor: 'action.hover',
+          '& > *': { opacity: 0.25 },
+        }),
+      })}
+    >
+      <ChoiceRowBody
+        rank={index + 1}
+        label={label}
+        choice={choice}
+        handle={
+          <Tooltip title="Drag to reorder">
+            <IconButton
+              ref={setActivatorNodeRef}
+              {...attributes}
+              size="small"
+              aria-label={`Reorder ${label}: drag, or press the up and down arrow keys`}
+              aria-roledescription="sortable"
+              sx={{ cursor: 'grab', color: 'text.secondary', touchAction: 'none' }}
+              onKeyDown={(e) => {
+                listeners?.onKeyDown?.(e);
+                if (!isDragging && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                  e.preventDefault();
+                  onChange(move(choices, index, e.key === 'ArrowUp' ? -1 : 1));
+                }
+              }}
+            >
+              <DragIndicatorIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        }
+        onSelect={() => onSelect(choice.templateId)}
+        onAuto={(on) =>
+          onChange(choices.map((c, i) => (i === index ? { ...c, autoAccept: on } : c)))
+        }
+        onRemove={() => onChange(choices.filter((_, i) => i !== index))}
+      />
+    </Box>
+  );
+}
+
+// The ranked choices (dnd-kit): the other rows slide out of the way while one is dragged, a lifted copy follows the
+// pointer, and it settles into its new place on drop. Screen readers hear where the group is picked up, moved and
+// dropped.
+function ChoiceList({ choices, labelOf, onChange, onSelect }) {
+  const [activeId, setActiveId] = useState(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  if (choices.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+        No groups yet. Pick a group on the left and add it.
+      </Typography>
+    );
+  }
+  const ids = choices.map((c) => c.templateId);
+  const place = (id) => ids.indexOf(id) + 1;
+  const announcements = {
+    onDragStart: ({ active }) => `Picked up ${labelOf(active.id)}, choice ${place(active.id)}.`,
+    onDragOver: ({ active, over }) =>
+      over ? `${labelOf(active.id)} is now at place ${place(over.id)}.` : undefined,
+    onDragEnd: ({ active, over }) =>
+      over ? `${labelOf(active.id)} dropped at place ${place(over.id)}.` : undefined,
+    onDragCancel: ({ active }) =>
+      `Cancelled. ${labelOf(active.id)} stays at place ${place(active.id)}.`,
+  };
+  const active = choices.find((c) => c.templateId === activeId);
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: {
+          draggable:
+            'Press Space to pick the group up, the up and down arrow keys to move it, Space to drop it or Escape to cancel.',
+        },
+      }}
+      onDragStart={({ active: a }) => setActiveId(a.id)}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={({ active: a, over }) => {
+        setActiveId(null);
+        if (over && a.id !== over.id) {
+          onChange(reorder(choices, ids.indexOf(a.id), ids.indexOf(over.id)));
+        }
+      }}
+    >
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <Stack role="list" aria-label="Your ranked groups" spacing={0.75}>
+          {choices.map((choice, index) => (
+            <SortableChoice
+              key={choice.templateId}
+              choice={choice}
+              index={index}
+              label={labelOf(choice.templateId)}
+              choices={choices}
+              onChange={onChange}
+              onSelect={onSelect}
+            />
+          ))}
+        </Stack>
+      </SortableContext>
+      <DragOverlay>
+        {active ? (
+          <Box
+            aria-hidden
+            sx={(t) => ({
+              ...rowSx(t),
+              cursor: 'grabbing',
+              borderColor: palette(t).primary.main,
+              boxShadow: t.shadows[8],
+              transform: 'scale(1.02)',
+            })}
+          >
+            <ChoiceRowBody
+              overlay
+              rank={place(active.templateId)}
+              label={labelOf(active.templateId)}
+              choice={active}
+            />
+          </Box>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+// Sprint 3, Smart Swap Marketplace, SM-01 and SM-02. On the left the groups with exactly the student's courses (their
+// own first) and, under them, the student's ranked choices with the Join button. On the right the week of the group
+// the student is looking at, with the one action for it (add or remove). With a searching entry the same page edits
+// it. Matching runs as soon as the entry is saved, so the student lands on My swap with Searching or Match found.
 export default function JoinSwapMarketPage() {
   const notify = useNotify();
   const navigate = useNavigate();
@@ -118,7 +389,9 @@ export default function JoinSwapMarketPage() {
   const editing = entry?.status === 'searching';
   const onHold = entry?.status === 'on_hold';
   const destinations = groups?.destinations ?? [];
+  const currentGroup = groups?.currentGroup;
   const byTemplate = new Map(destinations.map((g) => [g.templateId, g]));
+  const labelOf = (templateId) => groupLabel(byTemplate.get(templateId), currentGroup);
 
   // The ranking belongs to one term and one version of the entry; it starts from the saved ranking when editing.
   const draftKey = `${termId}|${entry?._id ?? 'new'}|${entry?.updatedAt ?? ''}`;
@@ -142,20 +415,23 @@ export default function JoinSwapMarketPage() {
   const canEdit = Boolean(groups) && !blocker;
 
   const viewedKey = viewed.key === termId ? viewed.templateId : 'current';
-  const viewedGroup = byTemplate.get(viewedKey) ?? groups?.currentGroup ?? null;
+  const viewedGroup = byTemplate.get(viewedKey) ?? currentGroup ?? null;
+  const viewingCurrent = viewedKey === 'current' || !byTemplate.has(viewedKey);
   const view = (templateId) => setViewed({ key: termId, templateId });
+  const rankOf = (templateId) => choices.findIndex((c) => c.templateId === templateId) + 1;
 
   const add = (templateId) => {
-    if (choices.length >= MAX_CHOICES || choices.some((c) => c.templateId === templateId)) return;
+    if (choices.length >= MAX_CHOICES || rankOf(templateId)) return;
     setChoices([...choices, { templateId, autoAccept: false }]);
     view(templateId);
   };
+  const remove = (templateId) => setChoices(choices.filter((c) => c.templateId !== templateId));
 
   const submit = async (event) => {
     event.preventDefault();
     setFormError('');
     if (choices.length === 0) {
-      setFieldError('Add at least one group to your ranking');
+      setFieldError('Add at least one group');
       return;
     }
     setSaving(true);
@@ -174,7 +450,7 @@ export default function JoinSwapMarketPage() {
       if (errors.preferences) setFieldError(errors.preferences);
       else setFormError(getErrorMessage(error));
       notify.error(
-        errors.preferences ? 'Could not save. Check your ranking.' : getErrorMessage(error),
+        errors.preferences ? 'Could not save. Check your groups.' : getErrorMessage(error),
       );
     } finally {
       setSaving(false);
@@ -185,23 +461,40 @@ export default function JoinSwapMarketPage() {
     return <LoadingState header={{ meta: 2 }} sections={['list', 'timetable']} />;
   }
 
-  const currentGroup = groups?.currentGroup;
+  // What the student can do with the group they are looking at, shown above its week.
+  let previewAction = null;
+  if (viewingCurrent) {
+    previewAction = null;
+  } else if (canEdit && rankOf(viewedKey)) {
+    previewAction = (
+      <Button variant="outlined" onClick={() => remove(viewedKey)}>
+        Remove from my choices
+      </Button>
+    );
+  } else if (canEdit) {
+    previewAction = (
+      <Button
+        variant="contained"
+        startIcon={<AddCircleOutlineIcon />}
+        disabled={choices.length >= MAX_CHOICES}
+        onClick={() => add(viewedKey)}
+      >
+        {choices.length >= MAX_CHOICES
+          ? 'You have 3 choices'
+          : `Add as choice ${choices.length + 1}`}
+      </Button>
+    );
+  }
+
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
-        title={editing ? 'Edit my swap groups' : 'Join the swap marketplace'}
-        description="Rank up to three groups you would move to. We look for a direct swap or a three-student switch and ask you before anything changes."
+        title={editing ? 'Edit my swap choices' : 'Join the swap marketplace'}
+        description="Pick up to three groups you would move to. We find a swap and ask you before anything changes."
         meta={
           groups ? (
             <>
               <Chip size="small" variant="outlined" label={termLabel(groups.term)} />
-              {currentGroup && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`Your group: ${currentGroup.groupNumber}`}
-                />
-              )}
               <Chip
                 size="small"
                 variant="outlined"
@@ -231,7 +524,11 @@ export default function JoinSwapMarketPage() {
       />
 
       {terms.error && (
-        <ErrorState title="Could not load your terms" message={terms.error} onRetry={terms.reload} />
+        <ErrorState
+          title="Could not load your terms"
+          message={terms.error}
+          onRetry={terms.reload}
+        />
       )}
 
       {!terms.error && termList.length === 0 && (
@@ -266,8 +563,8 @@ export default function JoinSwapMarketPage() {
             </Button>
           }
         >
-          While a match waits for confirmations your groups cannot change. You can confirm,
-          decline or withdraw from My swap.
+          While a match waits for confirmations your groups cannot change. You can confirm, decline
+          or withdraw from My swap.
         </InlineAlert>
       )}
       {blocker === 'openRequest' && (
@@ -303,175 +600,134 @@ export default function JoinSwapMarketPage() {
           noValidate
           sx={{
             display: 'grid',
-            gap: 3,
-            gridTemplateColumns: { xs: '1fr', lg: '380px minmax(0, 1fr)' },
+            gap: 4,
+            gridTemplateColumns: { xs: '1fr', lg: '340px minmax(0, 1fr)' },
             alignItems: 'start',
           }}
         >
           <Stack spacing={3}>
-            {canEdit && (
-              <SectionCard
-                icon={FormatListNumberedIcon}
-                title="Your ranking"
-                description="1 is the group you want most. Tick a group to switch without being asked when it comes up."
+            <Stack spacing={1.25}>
+              <Stack
+                direction="row"
+                sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}
               >
-                <Stack spacing={1} role="list" aria-label="Your ranked groups">
-                  {formError && <InlineAlert severity="error">{formError}</InlineAlert>}
-                  {choices.length === 0 && (
-                    <Typography variant="body2" color="text.secondary">
-                      No group yet. Add one from the list below.
-                    </Typography>
-                  )}
-                  {choices.map((choice, index) => {
-                    const group = byTemplate.get(choice.templateId);
-                    const label = groupLabel(group);
-                    return (
-                      <Box
-                        key={choice.templateId}
-                        role="listitem"
-                        sx={{
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          borderRadius: 1,
-                          px: 1.5,
-                          py: 1,
-                        }}
-                      >
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                          <Chip size="small" color="primary" label={`#${index + 1}`} />
-                          <ButtonBase
-                            onClick={() => view(choice.templateId)}
-                            aria-label={`View the week of ${label}`}
-                            sx={{ flex: 1, justifyContent: 'flex-start', minWidth: 0 }}
-                          >
-                            <Typography sx={{ fontWeight: 600, fontSize: 14 }} noWrap>
-                              {label}
-                            </Typography>
-                          </ButtonBase>
-                          <Tooltip title="Move up">
-                            <span>
-                              <IconButton
-                                size="small"
-                                aria-label={`Move ${label} up`}
-                                disabled={index === 0}
-                                onClick={() => setChoices(move(choices, index, -1))}
-                              >
-                                <ArrowUpwardIcon fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title="Move down">
-                            <span>
-                              <IconButton
-                                size="small"
-                                aria-label={`Move ${label} down`}
-                                disabled={index === choices.length - 1}
-                                onClick={() => setChoices(move(choices, index, 1))}
-                              >
-                                <ArrowDownwardIcon fontSize="small" />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title="Remove">
-                            <IconButton
-                              size="small"
-                              aria-label={`Remove ${label}`}
-                              onClick={() =>
-                                setChoices(choices.filter((_, i) => i !== index))
-                              }
-                            >
-                              <CloseIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        </Stack>
-                        <FormControlLabel
-                          sx={{ ml: 0.5, mt: 0.5 }}
-                          control={
-                            <Checkbox
-                              size="small"
-                              checked={choice.autoAccept}
-                              onChange={(e) =>
-                                setChoices(
-                                  choices.map((c, i) =>
-                                    i === index ? { ...c, autoAccept: e.target.checked } : c,
-                                  ),
-                                )
-                              }
-                            />
-                          }
-                          label={
-                            <Typography variant="body2">
-                              If this group comes up, switch me without asking
-                            </Typography>
-                          }
-                        />
-                      </Box>
-                    );
-                  })}
-                  <FormHelperText error={Boolean(fieldError)} sx={{ mx: 0.5 }}>
-                    {fieldError ||
-                      `${choices.length} of ${MAX_CHOICES} chosen. You can change them while we search.`}
-                  </FormHelperText>
-                  <FormActions
-                    onCancel={() => navigate('/swap-market')}
-                    submitLabel={editing ? 'Save changes' : 'Join marketplace'}
-                    loading={saving}
-                  />
-                </Stack>
-              </SectionCard>
-            )}
-
-            <SectionCard
-              icon={GroupsOutlinedIcon}
-              title="Groups with exactly your courses"
-              description="Select a group to see its week."
-            >
-              <Stack spacing={1}>
+                <Typography variant="overline" color="text.secondary">
+                  Groups with your courses
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {`${destinations.length + 1} groups`}
+                </Typography>
+              </Stack>
+              <Stack
+                role="group"
+                aria-label="Groups with your courses"
+                spacing={0.5}
+                sx={(t) => ({
+                  p: 0.5,
+                  borderRadius: 1,
+                  border: '1.5px dashed',
+                  borderColor: palette(t).seam ?? palette(t).divider,
+                  // Four groups fit; more scroll inside the list. On a short window the list gets shorter too.
+                  maxHeight: { xs: 268, lg: 'min(268px, max(136px, calc(100vh - 560px)))' },
+                  overflowY: 'auto',
+                  overscrollBehavior: 'contain',
+                })}
+              >
                 <GroupRow
-                  group={{ ...currentGroup, major: undefined }}
-                  viewed={viewedKey === 'current'}
-                  onView={() => view('current')}
-                  action={<Chip size="small" variant="outlined" label="Your group" />}
+                  group={currentGroup}
+                  label={`Group ${currentGroup.groupNumber}`}
+                  selected={viewingCurrent}
+                  onSelect={() => view('current')}
+                  end={<Chip size="small" variant="outlined" label="Yours" />}
                 />
                 {destinations.map((group) => {
-                  const chosen = choices.some((c) => c.templateId === group.templateId);
+                  const rank = rankOf(group.templateId);
+                  const label = groupLabel(group, currentGroup);
+                  let end = null;
+                  if (rank) end = <Chip size="small" color="primary" label={`Choice ${rank}`} />;
+                  else if (canEdit)
+                    end = (
+                      <Tooltip title={choices.length >= MAX_CHOICES ? 'You have 3 choices' : 'Add'}>
+                        <span>
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            aria-label={`Add ${label}`}
+                            disabled={choices.length >= MAX_CHOICES}
+                            onClick={() => add(group.templateId)}
+                          >
+                            <AddCircleOutlineIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    );
                   return (
                     <GroupRow
                       key={group.templateId}
                       group={group}
-                      viewed={viewedKey === group.templateId}
-                      onView={() => view(group.templateId)}
-                      action={
-                        canEdit ? (
-                          <Button
-                            size="small"
-                            startIcon={<AddIcon />}
-                            disabled={chosen || choices.length >= MAX_CHOICES}
-                            onClick={() => add(group.templateId)}
-                            aria-label={`Add ${groupLabel(group)}`}
-                          >
-                            {chosen ? 'Added' : 'Add'}
-                          </Button>
-                        ) : null
-                      }
+                      label={label}
+                      selected={viewedKey === group.templateId}
+                      onSelect={() => view(group.templateId)}
+                      end={end}
                     />
                   );
                 })}
               </Stack>
-            </SectionCard>
+            </Stack>
+
+            {canEdit && (
+              <Stack spacing={1}>
+                <Stack
+                  direction="row"
+                  sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}
+                >
+                  <Typography variant="overline" color="text.secondary">
+                    My choices
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {`${choices.length} of ${MAX_CHOICES} · first = most wanted`}
+                  </Typography>
+                </Stack>
+                {formError && <InlineAlert severity="error">{formError}</InlineAlert>}
+                <ChoiceList
+                  choices={choices}
+                  labelOf={labelOf}
+                  onChange={setChoices}
+                  onSelect={view}
+                />
+                {fieldError && <FormHelperText error>{fieldError}</FormHelperText>}
+                <Stack direction="row" spacing={1} sx={{ pt: 1 }}>
+                  <Button type="submit" variant="contained" loading={saving} sx={{ flex: 1 }}>
+                    {editing ? 'Save changes' : 'Join marketplace'}
+                  </Button>
+                  <Button onClick={() => navigate('/swap-market')} disabled={saving}>
+                    Cancel
+                  </Button>
+                </Stack>
+              </Stack>
+            )}
           </Stack>
 
-          <SectionCard
-            icon={CalendarViewWeekOutlinedIcon}
-            title={
-              viewedGroup === currentGroup
-                ? `Your group ${currentGroup.groupNumber} (current)`
-                : groupLabel(viewedGroup)
-            }
-            description="Every lecture, tutorial and lab of the group. A swap moves your whole schedule."
-          >
-            {viewedGroup && <WeeklySchedule sessions={toScheduleSessions(viewedGroup.sessions)} />}
-          </SectionCard>
+          <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
+            >
+              <Box>
+                <Typography variant="h6" component="h2">
+                  {viewingCurrent
+                    ? `Group ${currentGroup.groupNumber}, your group now`
+                    : groupLabel(viewedGroup, currentGroup)}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {weekHint(viewedGroup.sessions)} · a swap moves your whole week
+                </Typography>
+              </Box>
+              {previewAction}
+            </Stack>
+            <WeeklySchedule sessions={toScheduleSessions(viewedGroup.sessions)} />
+          </Stack>
         </Box>
       )}
     </PageContainer>

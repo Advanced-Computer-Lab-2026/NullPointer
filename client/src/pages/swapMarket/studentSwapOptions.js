@@ -56,7 +56,8 @@ const EVENT_LABELS = Object.freeze({
 
 // One timeline line: what happened, in plain words.
 export function eventLabel(event) {
-  if (event.event === 'confirmed' && event.note === 'Auto-accepted') return 'Confirmed automatically';
+  if (event.event === 'confirmed' && event.note === 'Auto-accepted')
+    return 'Confirmed automatically';
   if (event.event === 'withdrawn' && event.note) return 'Entry closed';
   if (event.event === 'declined' && event.note) return 'Declined the match and kept searching';
   return EVENT_LABELS[event.event] ?? event.event;
@@ -64,21 +65,29 @@ export function eventLabel(event) {
 
 export const typeLabel = (type) => MATCH_TYPE_LABELS[type] ?? type;
 export const choiceText = (rank) => `your #${rank} choice`;
-export const termLabel = (term) => (term?.academicYear ? `${term.academicYear} ${term.season}` : '');
+export const termLabel = (term) =>
+  term?.academicYear ? `${term.academicYear} ${term.season}` : '';
 export const when = (date) => (date ? dayjs(date).format('D MMM YYYY, HH:mm') : '-');
 
-// "Group 2 (MET, semester 5)": majors are named because another major can have the same courses.
-export const groupLabel = (group) =>
-  group?.major
-    ? `Group ${group.groupNumber} (${group.major}, semester ${group.semester})`
-    : `Group ${group?.groupNumber ?? '-'}`;
+// "Group 2". The major and semester are added only when they differ from the student's own group (`own`), which
+// happens when another cohort has exactly the same courses: "Group 2 (DMET, semester 5)".
+export function groupLabel(group, own = null) {
+  const base = `Group ${group?.groupNumber ?? '-'}`;
+  const other =
+    group?.major && own?.major && (group.major !== own.major || group.semester !== own.semester);
+  return other ? `${base} (${group.major}, semester ${group.semester})` : base;
+}
 
-// "2 days off · starts 08:15": a one-line hint about a group's week.
+// A one-line hint about a group's week: which days are free ("Thursday off", "Sunday and Thursday off",
+// "No day off") and how many sessions it has.
 export function weekHint(sessions = []) {
   const days = new Set(sessions.map((s) => s.day));
-  const off = WEEK_DAYS.filter((d) => !days.has(d)).length;
-  const starts = sessions.map((s) => s.startTime).sort();
-  return `${off} day${off === 1 ? '' : 's'} off${starts.length ? ` · starts ${starts[0]}` : ''}`;
+  const off = WEEK_DAYS.filter((d) => !days.has(d));
+  let free = 'No day off';
+  if (off.length === 1) free = `${off[0]} off`;
+  else if (off.length === 2) free = `${off[0]} and ${off[1]} off`;
+  else if (off.length > 2) free = `${off.length} days off`;
+  return `${free} · ${sessions.length} session${sessions.length === 1 ? '' : 's'}`;
 }
 
 // "5 h 20 min left", "12 min left" or "Time is up" until a deadline.
@@ -91,6 +100,15 @@ export function timeLeft(deadline, now = Date.now()) {
 
 // "1 student" / "3 students"
 export const students = (count) => `${count} student${count === 1 ? '' : 's'}`;
+
+// Moves the item at `from` to `to` (drag and drop); the others keep their order.
+export function reorder(list, from, to) {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
 
 // Moves one item of a list up (-1) or down (+1); out of range leaves it as it is.
 export function move(list, index, step) {
