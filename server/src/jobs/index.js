@@ -1,5 +1,6 @@
 import { runAdvisingDeadlineReminders } from './reminders.job.js';
 import { runProbationWarnings } from './probationWarning.job.js';
+import { runAdvisorMeetingReminders } from './advisorMeetingReminders.job.js';
 
 const JOB_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -7,8 +8,17 @@ const JOB_INTERVAL_MS = 60 * 60 * 1000;
 // its outcome is { error } and the failure is logged.
 export async function runJobs(now = new Date()) {
   return {
-    advisingDeadlineReminders: await runOne('advisingDeadlineReminders', runAdvisingDeadlineReminders, now),
+    advisingDeadlineReminders: await runOne(
+      'advisingDeadlineReminders',
+      runAdvisingDeadlineReminders,
+      now,
+    ),
     probationWarnings: await runOne('probationWarnings', runProbationWarnings, now),
+    advisorMeetingReminders: await runOne(
+      'advisorMeetingReminders',
+      runAdvisorMeetingReminders,
+      now,
+    ),
   };
 }
 
