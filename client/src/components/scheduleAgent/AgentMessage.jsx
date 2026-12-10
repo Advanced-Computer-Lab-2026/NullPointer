@@ -33,7 +33,7 @@ function Answer({ answer }) {
         </Box>
       )}
       {answer.suggestion && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           Next: {answer.suggestion}
         </Typography>
       )}
@@ -46,8 +46,7 @@ export default function AgentMessage({ message }) {
     return (
       <Typography
         variant="caption"
-        color="text.secondary"
-        sx={{ textAlign: 'center', display: 'block' }}
+        sx={{ color: 'text.secondary', textAlign: 'center', display: 'block' }}
       >
         {message.text}
       </Typography>

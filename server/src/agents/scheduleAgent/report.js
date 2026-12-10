@@ -41,49 +41,10 @@ export function templateSummary(proposal) {
   return text.replace(/\.\.$/, '.');
 }
 
-// Wording a summary must never have: an empty value ("the student note is null"), a double negative ("No student
-// preferences were not met"), a sentence about something that is not there ("No action is stated"), or a tool name.
-const BAD_WORDING = [
-  /\b(?:null|undefined|N\/A|NaN)\b/i,
-  /\bno\b[^.!?]{0,60}?\b(?:is|are|was|were|do|does|did|can|could|has|have|had)\s*(?:not|n't)\b/i,
-  /\b(?:is|are|was|were)\s+(?:not\s+)?(?:stated|specified|provided|given|mentioned|listed)\b/i,
-  /\b[a-z]+_[a-z_]+\b/,
-];
-export const hasBadWording = (text) => BAD_WORDING.some((re) => re.test(text));
-
-// The facts of a proposal, with only what is really there: no empty fields, preferences already split into met and
-// not met, and the action needed only when there is one.
-export function summaryFacts(proposal) {
-  const facts = {
-    status: proposal.status,
-    hours: { used: proposal.hours.used, allowed: proposal.hours.cap },
-    courses: proposal.courses.map((c) => ({
-      code: c.code,
-      hours: c.creditHours,
-      kind: c.kindLabel,
-      reason: c.reason,
-    })),
-  };
-  if (proposal.skipped.length) facts.couldNotAdd = proposal.skipped;
-  if (proposal.removedCodes?.length) facts.takenOutOfTheDraft = proposal.removedCodes;
-  if (proposal.alternatives.length) facts.alternatives = proposal.alternatives;
-  if (proposal.preferences.length) {
-    const missed = proposal.preferences.filter((p) => p.status !== 'met');
-    if (missed.length)
-      facts.preferencesNotFollowed = missed.map((p) => ({ preference: p.text, why: p.why }));
-    else facts.everyPreferenceMet = true;
-  }
-  // no preferences submitted: nothing about preferences at all, so the summary does not mention them
-  if (proposal.studentNote) facts.studentNote = proposal.studentNote;
-  if (proposal.warnings.length) facts.warnings = proposal.warnings.map((w) => w.message);
-  if (proposal.blockers.length) facts.actionNeeded = proposal.blockers.map((b) => b.message);
-  return facts;
-}
-
 /**
  * The summary of a proposal: always the template, so it never states a wrong fact.
- * Returns { text, source: 'template' }. It stays async so the callers' `await` keeps working.
+ * Returns { text, source: 'template' }. A plain function: callers that `await` it still work.
  */
-export async function writeSummary(proposal) {
+export function writeSummary(proposal) {
   return { text: templateSummary(proposal), source: 'template' };
 }

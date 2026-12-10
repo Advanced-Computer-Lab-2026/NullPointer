@@ -96,12 +96,65 @@ function picksToSessions(course, picks) {
 export function courseOptions(course) {
   if (course.fixedPicks?.length) return { options: [picksToSessions(course, course.fixedPicks)] };
   const result = planOptions(course);
-  // Every other slot is full, but the student already holds seats in this course: those seats stay theirs.
+  // A slot type is full, but the student already holds seats in this course: those seats stay theirs.
   if (result.problem?.code === 'NO_CAPACITY' && course.heldPicks?.length) {
-    const sessions = picksToSessions(course, course.heldPicks);
-    if (sessions.length && clashFree(sessions)) return { options: [sessions] };
+    const options = heldSeatsOptions(course);
+    if (options.length) return { options };
   }
   return result;
+}
+
+// The ways to take one slot type: every clash-free choice of `need` slots among its free (or already held) slots.
+function typeOptionsFor(course, type, need) {
+  const usable = course.slots.filter(
+    (s) => s.type === type && (s.remaining > 0 || course.heldSlotIds?.has(s.id)),
+  );
+  const typeOptions = [];
+  for (const weekly of combinations(usable, need.weekly)) {
+    const rest = usable.filter((s) => !weekly.includes(s));
+    for (const alternating of combinations(rest, need.alternating)) {
+      for (const weeks of weekChoices(alternating.length)) {
+        const sessions = [
+          ...weekly.map((s) => toSession(course, s, null)),
+          ...alternating.map((s, i) => toSession(course, s, weeks[i])),
+        ];
+        if (clashFree(sessions)) typeOptions.push(sessions);
+        if (typeOptions.length >= MAX_OPTIONS_PER_TYPE) return typeOptions;
+      }
+    }
+  }
+  return typeOptions;
+}
+
+// Every clash-free way to add one of `typeOptions` to one of `options` (at most MAX_OPTIONS_PER_COURSE).
+function combine(options, typeOptions) {
+  const next = [];
+  for (const base of options) {
+    for (const add of typeOptions) {
+      const combined = [...base, ...add];
+      if (clashFree(combined)) next.push(combined);
+      if (next.length >= MAX_OPTIONS_PER_COURSE) return next;
+    }
+  }
+  return next;
+}
+
+// The fallback when a slot type of the course is full: the seats the student already holds are kept as they are, and
+// every type the student holds no seat in is still planned from its free slots (clash-free with the held seats). A
+// type that is full too stays without a slot. [] when the held seats themselves cannot be used.
+function heldSeatsOptions(course) {
+  const held = picksToSessions(course, course.heldPicks);
+  if (!held.length || !clashFree(held)) return [];
+  const heldTypes = new Set(held.map((s) => s.type));
+  let options = [held];
+  for (const type of SLOT_TYPES) {
+    if (heldTypes.has(type)) continue;
+    const need = course.needs?.[type] ?? { weekly: 0, alternating: 0 };
+    if (need.weekly + need.alternating === 0) continue;
+    const next = combine(options, typeOptionsFor(course, type, need));
+    if (next.length) options = next;
+  }
+  return options;
 }
 
 // Every legal set of slots for one course, planned from its free (or already held) slots.
@@ -119,35 +172,9 @@ function planOptions(course) {
   for (const type of SLOT_TYPES) {
     const need = course.needs[type] ?? { weekly: 0, alternating: 0 };
     if (need.weekly + need.alternating === 0) continue;
-    const usable = course.slots.filter(
-      (s) => s.type === type && (s.remaining > 0 || course.heldSlotIds?.has(s.id)),
-    );
-    const typeOptions = [];
-    for (const weekly of combinations(usable, need.weekly)) {
-      const rest = usable.filter((s) => !weekly.includes(s));
-      for (const alternating of combinations(rest, need.alternating)) {
-        for (const weeks of weekChoices(alternating.length)) {
-          const sessions = [
-            ...weekly.map((s) => toSession(course, s, null)),
-            ...alternating.map((s, i) => toSession(course, s, weeks[i])),
-          ];
-          if (clashFree(sessions)) typeOptions.push(sessions);
-          if (typeOptions.length >= MAX_OPTIONS_PER_TYPE) break;
-        }
-        if (typeOptions.length >= MAX_OPTIONS_PER_TYPE) break;
-      }
-      if (typeOptions.length >= MAX_OPTIONS_PER_TYPE) break;
-    }
+    const typeOptions = typeOptionsFor(course, type, need);
     if (!typeOptions.length) return { options: [], problem: typeProblem(course, type, need) };
-    const next = [];
-    for (const base of options) {
-      for (const add of typeOptions) {
-        const combined = [...base, ...add];
-        if (clashFree(combined)) next.push(combined);
-        if (next.length >= MAX_OPTIONS_PER_COURSE) break;
-      }
-      if (next.length >= MAX_OPTIONS_PER_COURSE) break;
-    }
+    const next = combine(options, typeOptions);
     if (!next.length) {
       return {
         options: [],

@@ -102,7 +102,14 @@ export async function applyProposal(viewer, studentId, proposal) {
     // Mandatory courses first (REQ-063), then the other courses (REQ-071), then every slot in one save (REQ-074 to 078).
     await saveMandatoryCourses(viewer, studentId, { termId, courseCodes: proposal.mandatoryCodes });
     wrote = true;
-    const already = new Set((facts.schedule?.addedCourses ?? []).map(keyOf));
+    // A course is already in the draft when it was added OR when only its slots are saved (drafts saved before courses
+    // were listed separately): adding it again would be refused as "already in the draft" after the first write.
+    const already = new Set(
+      [
+        ...(facts.schedule?.addedCourses ?? []),
+        ...(facts.schedule?.entries ?? []).map((e) => e.courseCode),
+      ].map(keyOf),
+    );
     for (const code of proposal.addedCodes) {
       if (!already.has(keyOf(code)))
         await addCourseToDraft(viewer, studentId, { termId, courseCode: code });

@@ -10,12 +10,7 @@ import {
   systemPrompt,
 } from '../src/agents/scheduleAgent/graph.js';
 import { explainCourse } from '../src/agents/scheduleAgent/tools.js';
-import {
-  hasBadWording,
-  summaryFacts,
-  templateSummary,
-  writeSummary,
-} from '../src/agents/scheduleAgent/report.js';
+import { templateSummary, writeSummary } from '../src/agents/scheduleAgent/report.js';
 import { setChatModelFactory } from '../src/services/ai/llm.js';
 import { approvedExtraHours, makeFacts } from './helpers/scheduleAgentFacts.js';
 
@@ -128,7 +123,11 @@ describe("bug 2: the student's own held seat is not counted against them", () =>
       expect(p.courses.find((c) => c.code === 'HUMA 101')).toMatchObject({ kind: 'kept' });
       expect(p.removedCodes).not.toContain('HUMA 101');
       expect(JSON.stringify(p.skipped)).not.toMatch(/full/);
-      expect(p.entries.some((e) => e.slotId === p.courses.find((c) => c.code === 'HUMA 101').sessions[0].slotId)).toBe(true);
+      expect(
+        p.entries.some(
+          (e) => e.slotId === p.courses.find((c) => c.code === 'HUMA 101').sessions[0].slotId,
+        ),
+      ).toBe(true);
     }
   });
 
@@ -193,7 +192,9 @@ describe('bug 3: tool names never reach the advisor', () => {
       JSON.stringify({
         verdict: 'info',
         answer: 'You can use propose_changes to remove CSEN 501.',
-        reasons: [{ rule: 'check_course', detail: 'I ran `build_proposal` and the check_swap tool' }],
+        reasons: [
+          { rule: 'check_course', detail: 'I ran `build_proposal` and the check_swap tool' },
+        ],
         suggestion: 'Call explain_credit_hours next. The status is needs_action.',
       }),
     );
@@ -216,37 +217,28 @@ describe('bug 3: tool names never reach the advisor', () => {
   });
 });
 
+// Wording a summary must never have: an empty value ("the student note is null"), a double negative ("No student
+// preferences were not met"), a sentence about something that is not there ("No action is stated"), or a tool name.
+const BAD_WORDING = [
+  /\b(?:null|undefined|N\/A|NaN)\b/i,
+  /\bno\b[^.!?]{0,60}?\b(?:is|are|was|were|do|does|did|can|could|has|have|had)\s*(?:not|n't)\b/i,
+  /\b(?:is|are|was|were)\s+(?:not\s+)?(?:stated|specified|provided|given|mentioned|listed)\b/i,
+  /\b[a-z]+_[a-z_]+\b/,
+];
+const hasBadWording = (text) => BAD_WORDING.some((re) => re.test(text));
+
 describe('bug 4: plain summary text', () => {
-  it('flags null, double negatives and "not stated" sentences', () => {
+  it('the bad-wording check flags null, double negatives and "not stated" sentences', () => {
     expect(hasBadWording('The student note is null.')).toBe(true);
     expect(hasBadWording('No student preferences were not met.')).toBe(true);
     expect(hasBadWording('No action is stated.')).toBe(true);
     expect(hasBadWording('I included CSEN 301 first. Every preference is met.')).toBe(false);
   });
 
-  it('gives the writer only the facts that exist, said positively', () => {
-    const p = buildProposal(
-      makeFacts({ preferences: [{ priority: 1, type: 'desiredDayOff', day: 'Sunday' }] }),
-    );
-    const facts = summaryFacts(p);
-    expect(JSON.stringify(facts)).not.toMatch(/null/);
-    expect(facts).not.toHaveProperty('studentNote');
-    expect(facts).not.toHaveProperty('actionNeeded');
-    expect(facts.everyPreferenceMet).toBe(true);
-  });
-
-  it('uses the template when the AI writes a bad sentence', async () => {
+  it('the summary shown is always the template, never AI text', () => {
     const p = buildProposal(makeFacts());
-    setChatModelFactory(() =>
-      fakeModel([
-        new AIMessage(
-          'I included CSEN 301 first. The student note is null. No student preferences were not met. No action is stated.',
-        ),
-      ]),
-    );
-    const summary = await writeSummary(p);
-    expect(summary.source).toBe('template');
-    expect(hasBadWording(summary.text)).toBe(false);
+    const summary = writeSummary(p);
+    expect(summary).toEqual({ text: templateSummary(p), source: 'template' });
   });
 
   it('the template itself is always plain', () => {
@@ -320,24 +312,6 @@ describe('summary: no preferences submitted means no word about preferences', ()
     expect(text).toContain('of 30 allowed hours');
   });
 
-  it('the report writer gets no preference field at all', () => {
-    const facts = summaryFacts(buildProposal(makeFacts()));
-    expect(JSON.stringify(facts)).not.toMatch(/preferen/i);
-  });
-
-  it('an AI summary that mentions preferences anyway is replaced by the template', async () => {
-    const p = buildProposal(makeFacts());
-    for (const reply of [
-      'I included CSEN 301 first. Every preference is met because the student submitted no preferences.',
-      'I included CSEN 301 first. Not every preference was followed because of clashes.',
-    ]) {
-      setChatModelFactory(() => fakeModel([new AIMessage(reply)]));
-      const summary = await writeSummary(p);
-      expect(summary.source).toBe('template');
-      expect(summary.text).not.toMatch(/preferen/i);
-    }
-  });
-
   it('still reports preferences when the student submitted some', () => {
     const p = buildProposal(
       makeFacts({ preferences: [{ priority: 1, type: 'desiredDayOff', day: 'Sunday' }] }),
@@ -352,7 +326,9 @@ describe('nothing the advisor sees refers to the project requirements', () => {
 
   it('removes the pointer and keeps the rule', () => {
     expect(
-      stripRefs('As mentioned in the project requirements, students on probation cannot receive extra hours.'),
+      stripRefs(
+        'As mentioned in the project requirements, students on probation cannot receive extra hours.',
+      ),
     ).toBe('Students on probation cannot receive extra hours.');
     expect(stripRefs('Per the spec, a student may take at most 34 hours.')).toBe(
       'A student may take at most 34 hours.',
@@ -373,8 +349,11 @@ describe('nothing the advisor sees refers to the project requirements', () => {
     const a = parseAnswer(
       JSON.stringify({
         verdict: 'no',
-        answer: 'No. As mentioned in the project requirements (REQ-083), students on probation cannot receive extra hours.',
-        reasons: [{ rule: 'REQ-059', detail: 'Per the requirements sheet, the allowance is 18 hours.' }],
+        answer:
+          'No. As mentioned in the project requirements (REQ-083), students on probation cannot receive extra hours.',
+        reasons: [
+          { rule: 'REQ-059', detail: 'Per the requirements sheet, the allowance is 18 hours.' },
+        ],
         suggestion: 'See the project requirements for removals.',
       }),
     );
@@ -389,8 +368,13 @@ describe('nothing the advisor sees refers to the project requirements', () => {
       makeFacts({ allowance: 6, mandatory: ['CSEN 301', 'CSEN 501'] }),
       makeFacts({ allowance: 6, onProbation: true, mandatory: ['CSEN 301', 'CSEN 501'] }),
       makeFacts({ mandatory: [], removed: ['CSEN 301'] }),
-      makeFacts({ allowance: 4, extraHours: [approvedExtraHours(['CSEN 601'], { paymentPending: true })] }),
-      makeFacts({ bachelor: { allowedCodes: ['CSEN 601'], courseCodes: ['CSEN 601'], projectHours: 4 } }),
+      makeFacts({
+        allowance: 4,
+        extraHours: [approvedExtraHours(['CSEN 601'], { paymentPending: true })],
+      }),
+      makeFacts({
+        bachelor: { allowedCodes: ['CSEN 601'], courseCodes: ['CSEN 601'], projectHours: 4 },
+      }),
     ];
     for (const facts of cases) {
       const p = buildProposal(facts, { include: ['CSEN 401'], exclude: ['CSEN 301', 'CSEN 601'] });
@@ -399,7 +383,8 @@ describe('nothing the advisor sees refers to the project requirements', () => {
       const tools = buildTools({ facts, pendingProposal: null, lastProposal: p, state: {} });
       for (const t of tools) {
         expect(t.description).not.toMatch(REQUIREMENT_TALK);
-        const args = t.name === 'check_swap' ? { remove: 'CSEN 501', add: 'CSEN 401' } : { code: 'CSEN 401' };
+        const args =
+          t.name === 'check_swap' ? { remove: 'CSEN 501', add: 'CSEN 401' } : { code: 'CSEN 401' };
         expect(String(await t.invoke(args))).not.toMatch(REQUIREMENT_TALK);
       }
     }
@@ -408,7 +393,10 @@ describe('nothing the advisor sees refers to the project requirements', () => {
   it('the source messages themselves carry no requirement numbers (comments and ref fields may)', async () => {
     const { readFileSync } = await import('node:fs');
     for (const file of ['engine.js', 'rules.js', 'tools.js', 'report.js']) {
-      const source = readFileSync(new URL(`../src/agents/scheduleAgent/${file}`, import.meta.url), 'utf8');
+      const source = readFileSync(
+        new URL(`../src/agents/scheduleAgent/${file}`, import.meta.url),
+        'utf8',
+      );
       const offending = source
         .split(/\r?\n/)
         .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
@@ -421,16 +409,13 @@ describe('nothing the advisor sees refers to the project requirements', () => {
     expect(systemPrompt({})).toMatch(/Never refer to the project requirements/);
   });
 
-  it('an AI summary that points to the requirements is cleaned before it is shown', async () => {
-    const p = buildProposal(makeFacts());
-    setChatModelFactory(() =>
-      fakeModel([
-        new AIMessage(
-          'I included CSEN 301 first, as mentioned in the project requirements (REQ-063). The schedule uses 30 of 30 allowed hours.',
-        ),
-      ]),
-    );
-    const summary = await writeSummary(p);
-    expect(summary.text).not.toMatch(REQUIREMENT_TALK);
+  it('the summary never points to the requirements', () => {
+    for (const facts of [
+      makeFacts(),
+      makeFacts({ preferences: [{ priority: 1, type: 'desiredDayOff', day: 'Sunday' }] }),
+      makeFacts({ allowance: 6, mandatory: ['CSEN 301', 'CSEN 501'] }),
+    ]) {
+      expect(writeSummary(buildProposal(facts)).text).not.toMatch(REQUIREMENT_TALK);
+    }
   });
 });

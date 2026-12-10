@@ -178,6 +178,29 @@ describe('applying a proposal', () => {
     expect(error.message).toContain('A slot has no seats left');
   });
 
+  it('does not add again a kept course that is in the draft only through its saved slots', async () => {
+    // HUMA 101 has a saved slot but is not listed in addedCourses (a draft saved before courses were listed)
+    const facts = draftWith(['CSEN 301', 'HUMA 101'], { mandatory: ['CSEN 301'], added: [] });
+    const proposal = buildProposal(facts, { fillEligible: false });
+    expect(proposal.courses.find((c) => c.code === 'HUMA 101')).toMatchObject({ kind: 'kept' });
+    expect(proposal.addedCodes).toContain('HUMA 101');
+    loadFacts.mockResolvedValue(facts);
+    saveMandatoryCourses.mockResolvedValue({});
+    saveDraft.mockResolvedValue({
+      schedule: { status: 'draft' },
+      registered: { courseCount: 2, totalCreditHours: 6 },
+      readiness: { issues: [] },
+    });
+    // the real draft editor refuses a course that is already in the draft
+    addCourseToDraft.mockRejectedValue(ApiError.conflict('HUMA 101 is already in the draft'));
+
+    const result = await applyProposal(viewer, '64-10001', proposal);
+    expect(addCourseToDraft).not.toHaveBeenCalled();
+    expect(saveMandatoryCourses).toHaveBeenCalledTimes(1);
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: 'draft', courses: 2, creditHours: 6 });
+  });
+
   it('does not call a failure partial when nothing was written yet', async () => {
     const facts = draftWith(['CSEN 301'], { mandatory: ['CSEN 301'] });
     const proposal = buildProposal(facts);

@@ -30,9 +30,10 @@ vi.mock('../src/services/advisingCourses.service.js', async (importOriginal) => 
   })),
   termFor: vi.fn(async () => ({ _id: 't1', season: 'Spring', academicYear: '2026/2027' })),
 }));
+const gemini = vi.hoisted(() => ({ configured: true }));
 vi.mock('../src/config/env.js', async (importOriginal) => {
   const real = await importOriginal();
-  return { ...real, isGeminiConfigured: () => true };
+  return { ...real, isGeminiConfigured: () => gemini.configured };
 });
 
 const viewer = { _id: 'adv1', role: 'advisor' };
@@ -72,7 +73,11 @@ beforeEach(() => {
     return saved;
   });
 });
-afterEach(() => setChatModelFactory(null));
+afterEach(() => {
+  setChatModelFactory(null);
+  gemini.configured = true;
+  vi.restoreAllMocks();
+});
 
 describe('answers', () => {
   it('reads the structured answer and always uses the polite text out of scope', () => {
@@ -268,5 +273,32 @@ describe('conversation service', () => {
     const view = await service.decideAction(viewer, '64-10001', 'a1', 'cancel');
     expect(view.applied).toBe(false);
     expect(applyProposal).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendMessage when the model cannot answer', () => {
+  it('answers 503 when the Gemini key is missing, before loading or saving anything', async () => {
+    gemini.configured = false;
+    await expect(
+      service.sendMessage(viewer, '64-10001', 'Can the student take CSEN 401?'),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'The schedule agent is not set up: a Gemini API key is missing on the server',
+    });
+    expect(loadFacts).not.toHaveBeenCalled();
+    expect(AgentConversation.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the model times out, and saves nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const timeout = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' });
+    setChatModelFactory(() => ({ invoke: vi.fn(async () => Promise.reject(timeout)) }));
+    await expect(
+      service.sendMessage(viewer, '64-10001', 'What does the student still need?'),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'The agent took too long to answer. Please try again.',
+    });
+    expect(AgentConversation.findByIdAndUpdate).not.toHaveBeenCalled();
   });
 });

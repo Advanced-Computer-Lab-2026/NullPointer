@@ -66,7 +66,8 @@ export default function useScheduleAgent(studentId, { onDraftChanged } = {}) {
       notify[notice.kind](notice.text);
     } catch (err) {
       notify.error(getErrorMessage(err));
-      if (!view.conversation) load();
+      // Always reload: `view` in this closure is from before the build started, so it cannot tell what is shown now.
+      load();
     } finally {
       setBusy('');
     }

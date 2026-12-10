@@ -16,10 +16,9 @@ vi.mock('../src/api/scheduleAgent', () => ({
   getConversation: vi.fn(),
 }));
 
-const { autoBuildDraft } = await import('../src/api/scheduleAgent');
-const { default: useScheduleAgent, autoBuildNotice } = await import(
-  '../src/components/scheduleAgent/useScheduleAgent'
-);
+const { autoBuildDraft, getConversation } = await import('../src/api/scheduleAgent');
+const { default: useScheduleAgent, autoBuildNotice } =
+  await import('../src/components/scheduleAgent/useScheduleAgent');
 
 const conversationWith = (status, pendingAction) => ({
   messages: [
@@ -60,5 +59,25 @@ describe('auto-build pop-up', () => {
     });
     expect(notify.success).not.toHaveBeenCalled();
     expect(notify.info).toHaveBeenCalledWith('No legal schedule. See what needs your action.');
+  });
+
+  it('reloads the conversation after a failed automatic draft, even when one is already shown', async () => {
+    const shown = conversationWith('complete', null);
+    getConversation.mockResolvedValue(shown);
+    autoBuildDraft.mockRejectedValue(new Error('Network down'));
+    const { result } = renderHook(() => useScheduleAgent('64-10001'));
+    await act(async () => {
+      result.current.openPanel();
+    });
+    expect(result.current.conversation).toEqual(shown);
+    expect(getConversation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.autoBuild();
+    });
+    expect(notify.error).toHaveBeenCalledTimes(1);
+    expect(getConversation).toHaveBeenCalledTimes(2);
+    expect(result.current.conversation).toEqual(shown);
+    expect(result.current.busy).toBe('');
   });
 });

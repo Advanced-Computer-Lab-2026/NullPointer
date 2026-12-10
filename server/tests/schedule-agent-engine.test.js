@@ -78,6 +78,33 @@ describe('slot solver', () => {
     expect(result.problems[0].code).toBe('NO_CAPACITY');
   });
 
+  it('keeps a held lecture and still picks a free lab when the tutorial is full', () => {
+    const result = solve({
+      courses: [
+        {
+          code: 'A 1',
+          offeringId: 'o1',
+          needs: {
+            lecture: { weekly: 1, alternating: 0 },
+            tutorial: { weekly: 1, alternating: 0 },
+            lab: { weekly: 1, alternating: 0 },
+          },
+          slots: [
+            s('lec', 'lecture', 'Sunday', '08:30', '10:30', { remaining: 0 }),
+            s('tut', 'tutorial', 'Sunday', '10:45', '12:45', { remaining: 0 }),
+            s('labClash', 'lab', 'Sunday', '08:30', '10:30'),
+            s('lab', 'lab', 'Monday', '08:30', '10:30'),
+          ],
+          heldSlotIds: new Set(['lec']),
+          heldPicks: [{ slotId: 'lec', week: null }],
+        },
+      ],
+    });
+    expect(result.feasible).toBe(true);
+    // The held lecture stays, the full tutorial is left out, and the free lab that does not clash is picked.
+    expect(result.byCourse.get('A 1').map((x) => x.slotId)).toEqual(['lec', 'lab']);
+  });
+
   it('says when an offering has fewer slots than the course needs', () => {
     const result = solve({
       courses: [
