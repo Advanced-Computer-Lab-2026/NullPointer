@@ -82,10 +82,11 @@ async function remind(meeting, now) {
   return 'sent';
 }
 
-// Sends every reminder that is due. Returns { found, sent, failed }.
-export async function sendAdvisorMeetingReminders(now = new Date()) {
+// Sends every reminder that is due, or only the one of `meetingId` when given. Returns { found, sent, failed }.
+export async function sendAdvisorMeetingReminders(now = new Date(), { meetingId } = {}) {
   const until = new Date(now.getTime() + ADVISOR_MEETING_RULES.reminderHoursBefore * HOUR_MS);
   const meetings = await AdvisorMeeting.find({
+    ...(meetingId ? { _id: meetingId } : {}),
     status: BOOKED,
     reminderSentAt: null,
     startAt: { $gt: now, $lte: until },
@@ -107,4 +108,11 @@ export async function sendAdvisorMeetingReminders(now = new Date()) {
     }
   }
   return summary;
+}
+
+// The reminder of one meeting, for a booking or reschedule that is already inside the reminder window. Same rules as
+// the job; a meeting further away sends nothing. Without an id it does nothing, never "all meetings".
+export async function sendAdvisorMeetingReminder(meetingId, now = new Date()) {
+  if (!meetingId) return { found: 0, sent: 0, failed: 0 };
+  return sendAdvisorMeetingReminders(now, { meetingId });
 }

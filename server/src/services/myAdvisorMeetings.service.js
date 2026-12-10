@@ -12,6 +12,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { startOfLocalDay } from '../utils/localDay.js';
 import { paginate } from '../utils/pagination.js';
 import { findAdvisorWindows, toMinutes } from './advisorAvailability.service.js';
+import { sendAdvisorMeetingReminder } from './advisorMeetingReminders.service.js';
 
 // Advisor office hours: an advising student sees their advisor's free 15-minute times, books one, and cancels or
 // reschedules it until 2 hours before it starts. There is no check against the student's classes (agreed rule).
@@ -146,6 +147,14 @@ export function presentMeeting(meeting, now = new Date()) {
 
 const withAdvisor = (query) => query.populate({ path: 'advisor', select: 'fullName email' }).lean();
 
+// A meeting booked or moved to within the reminder window is reminded at once. Not awaited: a failed email never
+// fails or delays the booking, and the hourly job retries it.
+const remindIfDue = (meetingId, now) => {
+  sendAdvisorMeetingReminder(meetingId, now).catch((error) => {
+    console.error(`Reminder for advisor meeting ${meetingId} failed:`, error?.message);
+  });
+};
+
 // The student's booked meeting that has not started yet, if any.
 const findUpcoming = (student, now) =>
   withAdvisor(
@@ -229,6 +238,7 @@ export async function bookMeeting(user, { startAt }, now = new Date()) {
     throw error;
   }
   const plain = typeof meeting.toObject === 'function' ? meeting.toObject() : meeting;
+  remindIfDue(plain._id, now);
   return presentMeeting({ ...plain, advisor }, now);
 }
 
@@ -303,5 +313,6 @@ export async function rescheduleMeeting(user, id, { startAt }, now = new Date())
     throw error;
   }
   if (!updated) throw changed();
+  remindIfDue(updated._id, now);
   return presentMeeting(updated, now);
 }
