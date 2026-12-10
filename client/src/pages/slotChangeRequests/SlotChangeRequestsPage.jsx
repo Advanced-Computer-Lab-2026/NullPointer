@@ -35,7 +35,7 @@ import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 // Formats a date as "6 Nov 2026, 14:00" (UI_GUIDE copy rules).
 const formatDate = (value) => (value ? dayjs(value).format('D MMM YYYY, HH:mm') : '-');
 
-// "Monday 10:00-11:30, C5.201", with the group when known; '-' when the slot no longer exists.
+// "Monday 10:45-12:45, C5.201", with the group when known; '-' when the slot no longer exists.
 const slotText = (slot) =>
   slot
     ? `${slot.day} ${slot.startTime}-${slot.endTime}, ${slot.room}${slot.groupNumber ? ` (group ${slot.groupNumber})` : ''}`

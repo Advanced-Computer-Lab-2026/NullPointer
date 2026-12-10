@@ -16,7 +16,7 @@ const overlapsRange = (pref, s) => s.startTime < pref.endTime && pref.startTime 
 // True when the session lies completely inside the preference's time range.
 const insideRange = (pref, s) => s.startTime >= pref.startTime && s.endTime <= pref.endTime;
 
-// A preference in plain words, for the report: "Thursday off", "Avoid Sunday 08:15-10:00".
+// A preference in plain words, for the report: "Thursday off", "Avoid Sunday 08:30-10:30".
 export function describePreference(pref) {
   const range = pref.startTime && pref.endTime ? `${pref.startTime}-${pref.endTime}` : '';
   const day = pref.day ? `${pref.day} ` : '';
