@@ -456,8 +456,7 @@ Normal students rank up to three groups they would move to; the system finds dir
   match for everyone), and `matches/:id` with `confirm` and `decline` (`keepSearching`). Matching runs after every join
   and edit. The status shown to the student adds `match_found` / `waiting_for_others` (on hold, before / after their
   own confirmation) and `cancelled` (withdrawn by the system, with a note).
-- Emails (`swapMarketEmail.service.js`): match found and swap completed, to every member, sent after the change is
-  saved and never blocking it; skipped when `EMAIL_USER` is not set.
+- No emails: every marketplace event is an in-app notification only (decided for Sprint 3; the demo shows the bell).
 
 ## Relationships
 

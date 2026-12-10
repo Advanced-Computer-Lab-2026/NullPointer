@@ -22,6 +22,9 @@ import Offering from '../../src/models/Offering.js';
 import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
 import Schedule from '../../src/models/Schedule.js';
+import ScheduleTemplate from '../../src/models/ScheduleTemplate.js';
+import SwapEntry from '../../src/models/SwapEntry.js';
+import SwapMatch from '../../src/models/SwapMatch.js';
 import SwapRequest from '../../src/models/SwapRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
@@ -35,6 +38,8 @@ import {
   withdrawSwapRequest,
 } from '../../src/services/swapRequest.service.js';
 import { recomputeWorkflowState } from '../../src/services/workflowState.service.js';
+import { createEntry, withdrawMyEntry } from '../../src/services/swapEntry.service.js';
+import { confirmMatch, declineMatch } from '../../src/services/swapMatch.service.js';
 import { runAdvisingDeadlineReminders } from '../../src/jobs/reminders.job.js';
 import { evalCourses, validateEvalCourses } from './curriculum.js';
 import { buildTimetable } from './timetable.js';
@@ -52,7 +57,9 @@ import {
   pastOfferingCodes,
   pastTerm,
   NOT_OFFERED_ELECTIVE,
+  MARKET_HISTORY_DAYS_AGO,
   staffAccounts,
+  swapMarketCast,
   templates,
 } from './data.js';
 
@@ -387,6 +394,110 @@ async function swaps() {
   return '5 swap requests (2 open, completed, withdrawn, expired)';
 }
 
+// 9b. Smart Swap Marketplace (Sprint 3), through the real marketplace services: two earlier matches (one completed,
+// one declined), then Hazem searching with auto-accept for the live double switch. The marketplace sends no email.
+async function swapMarketplace() {
+  const term = String(ctx.term._id);
+  const student = (market) => normalStudents.find((s) => s.market === market);
+  const templateOf = async (groupNumber) => {
+    const template = await ScheduleTemplate.findOne({
+      term: ctx.term._id,
+      major: 'CS',
+      semester: 7,
+      groupNumber,
+      status: 'published',
+    })
+      .select('_id')
+      .lean();
+    if (!template) throw new Error(`CS 7 group ${groupNumber} has no published template`);
+    return String(template._id);
+  };
+  const join = async (market) => {
+    const { wants, auto = [] } = swapMarketCast[market];
+    const preferences = [];
+    for (const group of wants) {
+      preferences.push({ templateId: await templateOf(group), autoAccept: auto.includes(group) });
+    }
+    return createEntry(userOf(student(market).email), { term, preferences });
+  };
+  const pendingMatchOf = async (market) => {
+    const match = await SwapMatch.findOne({
+      status: 'pending',
+      'members.student': studentOf(student(market).email)._id,
+    }).lean();
+    if (!match) throw new Error(`No pending marketplace match for ${student(market).fullName}`);
+    return match._id;
+  };
+
+  // Declined: Nadine and Mazen are matched, Nadine declines and leaves, then Mazen leaves too.
+  await join('cancelledA');
+  await join('cancelledB');
+  const declined = await pendingMatchOf('cancelledA');
+  await declineMatch(userOf(student('cancelledA').email), declined, { keepSearching: false });
+  await withdrawMyEntry(userOf(student('cancelledB').email), { term });
+
+  // Completed: Seif (group 1) and Dina (group 2) swap.
+  await join('swappedA');
+  await join('swappedB');
+  const swapped = await pendingMatchOf('swappedA');
+  await confirmMatch(userOf(student('swappedA').email), swapped);
+  await confirmMatch(userOf(student('swappedB').email), swapped);
+
+  // Both happened two days ago.
+  await backdateMarketplace([declined, swapped], MARKET_HISTORY_DAYS_AGO * DAY);
+
+  // Hazem searches for group 4 with auto-accept: Rawan and Nada close the double switch live.
+  const ziad = await join('demoB');
+  if (ziad.status !== 'searching')
+    throw new Error('Hazem should still be searching after the seed');
+
+  const left = await SwapEntry.countDocuments({ status: { $in: ['searching', 'on_hold'] } });
+  if (left !== 1)
+    throw new Error(`Expected only Hazem in the marketplace, found ${left} active entries`);
+  return '2 earlier matches (completed, declined), 1 student searching with auto-accept';
+}
+
+// Moves the given matches, their members' entries and the notifications about them `ms` into the past.
+async function backdateMarketplace(matchIds, ms) {
+  const back = (date) => (date ? new Date(new Date(date).getTime() - ms) : date);
+  for (const id of matchIds) {
+    const match = await SwapMatch.findById(id).lean();
+    await SwapMatch.collection.updateOne(
+      { _id: match._id },
+      {
+        $set: {
+          createdAt: back(match.createdAt),
+          updatedAt: back(match.updatedAt),
+          expiresAt: back(match.expiresAt),
+          completedAt: back(match.completedAt),
+          endedAt: back(match.endedAt),
+          members: match.members.map((m) => ({ ...m, confirmedAt: back(m.confirmedAt) })),
+        },
+      },
+    );
+    for (const member of match.members) {
+      const entry = await SwapEntry.findById(member.entry).lean();
+      await SwapEntry.collection.updateOne(
+        { _id: entry._id },
+        {
+          $set: {
+            createdAt: back(entry.createdAt),
+            updatedAt: back(entry.updatedAt),
+            history: entry.history.map((h) => ({ ...h, at: back(h.at) })),
+          },
+        },
+      );
+      const recent = await Notification.find({ user: member.user, event: /^swapMarket\./ }).lean();
+      for (const n of recent) {
+        await Notification.collection.updateOne(
+          { _id: n._id },
+          { $set: { createdAt: back(n.createdAt), updatedAt: back(n.updatedAt) } },
+        );
+      }
+    }
+  }
+}
+
 // 10. Wallets with their earlier history (REQ-089); balances are calculated, never typed. The payments and refunds of
 // this term are added by the real payment services in workflow.js.
 async function wallets() {
@@ -461,6 +572,7 @@ export const steps = [
   ['schedule templates', standardTemplates],
   ['standard group assignment', standardGroups],
   ['swap requests', swaps],
+  ['swap marketplace', swapMarketplace],
   ['wallets', wallets],
   ['preferences', preferences],
   ...workflowSteps,
