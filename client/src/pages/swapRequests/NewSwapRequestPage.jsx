@@ -61,7 +61,7 @@ async function loadTermDetails(term) {
   return { destinations, current };
 }
 
-// "2 days off · starts 08:15": a one-line hint about a group's week, so groups can be compared before opening them.
+// "2 days off · starts 08:30": a one-line hint about a group's week, so groups can be compared before opening them.
 function weekHint(sessions = []) {
   const days = new Set(sessions.map((s) => s.day));
   const off = WEEK_DAYS.filter((d) => !days.has(d)).length;

@@ -1,12 +1,11 @@
 // Shared by the schedule pages and components (REQ-031, REQ-032, REQ-033).
 
-// GUC teaching slots: the columns of the weekly calendar
+// GUC teaching slots: the columns of the weekly calendar. Four 2-hour slots (2 hours = 1 lecture, tutorial or lab).
 export const TIME_SLOTS = [
-  { label: '1st', start: '08:15', end: '09:45' },
-  { label: '2nd', start: '10:00', end: '11:30' },
-  { label: '3rd', start: '11:45', end: '13:15' },
-  { label: '4th', start: '13:45', end: '15:15' },
-  { label: '5th', start: '15:45', end: '17:15' },
+  { label: '1st', start: '08:30', end: '10:30' },
+  { label: '2nd', start: '10:45', end: '12:45' },
+  { label: '3rd', start: '13:00', end: '15:00' },
+  { label: '4th', start: '15:15', end: '17:15' },
 ];
 
 export const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];

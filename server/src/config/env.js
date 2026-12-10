@@ -34,6 +34,24 @@ export const env = {
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY || '',
   },
+  // Schedule agent (extra feature): Google Gemini. Optional: without a key the server runs and the agent says it is not
+  // set up. GEMINI_MODEL answers the advisor; GEMINI_FAST_MODEL writes short summaries; GEMINI_FALLBACK_MODELS (comma
+  // separated) are tried in order when a model is busy or unavailable. Never log the key.
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+    fastModel: process.env.GEMINI_FAST_MODEL || 'gemini-3.5-flash-lite',
+    fallbackModels: (process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.5-flash-lite,gemini-3.5-flash')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean),
+    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 25000,
+  },
+  // MongoDB connection pool: a few connections stay open, so a request does not wait for a new one.
+  mongoPool: {
+    minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE) || 5,
+    maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE) || 50,
+  },
 };
 
 // True when the Google Calendar OAuth client is filled in (REQ-116).
@@ -42,3 +60,6 @@ export const isGoogleCalendarConfigured = () =>
 
 // True when a Stripe TEST key is filled in (REQ-091: "The gateway is a sandbox"). A live key (sk_live_) is refused.
 export const isStripeConfigured = () => /^(sk|rk)_test_/.test(env.stripe.secretKey);
+
+// True when a Gemini API key is filled in (schedule agent).
+export const isGeminiConfigured = () => Boolean(env.gemini.apiKey);

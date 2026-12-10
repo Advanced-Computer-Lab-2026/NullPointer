@@ -6,7 +6,7 @@ import { palette } from './themeVars';
 
 // THE weekly timetable of Wovn. Every schedule in the app (my schedule, a student's schedule, the draft editor,
 // schedule templates, swap groups) renders through this one component, so they all look the same:
-// the six GUC days (Saturday to Thursday) as rows on the left and the five GUC slots as columns across the top.
+// the six GUC days (Saturday to Thursday) as rows on the left and the four GUC slots as columns across the top.
 //
 //   days = [{ day: 'Sunday', isDayOff, sessions: [session] }]   (every day you pass is shown, in WEEK_DAYS order)
 //   session = { key, code, detail, type: 'lecture' | 'tutorial' | 'lab', week: 'A' | 'B' | null,

@@ -5,6 +5,7 @@ import User from '../src/models/User.js';
 import { signToken } from '../src/utils/jwt.js';
 import { findStudentByUserId, findSchedules } from '../src/services/scheduleLookup.js';
 import {
+  PDF_TIME_SLOTS,
   placeSessionsInGrid,
   renderSchedulePdf,
   scheduleFileName,
@@ -31,20 +32,50 @@ const session = (courseCode, day, startTime, endTime, extra = {}) => ({
 });
 
 describe('REQ-049 PDF layout', () => {
-  it('places sessions in the matching day and time-slot cell', () => {
+  it('uses the four 2-hour GUC slots as its columns', () => {
+    expect(PDF_TIME_SLOTS).toEqual([
+      { label: '1st', start: '08:30', end: '10:30' },
+      { label: '2nd', start: '10:45', end: '12:45' },
+      { label: '3rd', start: '13:00', end: '15:00' },
+      { label: '4th', start: '15:15', end: '17:15' },
+    ]);
+  });
+
+  it('places each 2-hour class in its own slot column', () => {
     const { cells, unplaced } = placeSessionsInGrid([
       {
         day: 'Saturday',
         sessions: [
-          session('CSEN 301', 'Saturday', '08:15', '09:45'),
-          session('MATH 301', 'Saturday', '11:45', '13:15'),
+          session('CSEN 301', 'Saturday', '08:30', '10:30'),
+          session('MATH 301', 'Saturday', '10:45', '12:45'),
+          session('PHYS 301', 'Saturday', '13:00', '15:00'),
+          session('ELCT 301', 'Saturday', '15:15', '17:15'),
         ],
       },
-      { day: 'Sunday', sessions: [session('ELCT 301', 'Sunday', '18:00', '19:30')] },
     ]);
     expect(cells.get('Saturday|0').map((s) => s.courseCode)).toEqual(['CSEN 301']);
-    expect(cells.get('Saturday|2').map((s) => s.courseCode)).toEqual(['MATH 301']);
-    expect(unplaced.map((s) => s.courseCode)).toEqual(['ELCT 301']);
+    expect(cells.get('Saturday|1').map((s) => s.courseCode)).toEqual(['MATH 301']);
+    expect(cells.get('Saturday|2').map((s) => s.courseCode)).toEqual(['PHYS 301']);
+    expect(cells.get('Saturday|3').map((s) => s.courseCode)).toEqual(['ELCT 301']);
+    expect(unplaced).toEqual([]);
+  });
+
+  it('still shows a class at an unusual time: in the first slot it overlaps, or listed outside the grid', () => {
+    const { cells, unplaced } = placeSessionsInGrid([
+      {
+        day: 'Sunday',
+        sessions: [
+          session('CSEN 401', 'Sunday', '09:00', '10:00'), // inside the 1st slot
+          session('CSEN 402', 'Sunday', '12:00', '13:30'), // across the 2nd and 3rd slots: shown once, in the 2nd
+          session('CSEN 403', 'Sunday', '07:00', '08:30'), // ends as the 1st slot starts: outside the grid
+          session('CSEN 404', 'Sunday', '18:00', '19:30'), // after the last slot: outside the grid
+        ],
+      },
+    ]);
+    expect(cells.get('Sunday|0').map((s) => s.courseCode)).toEqual(['CSEN 401']);
+    expect(cells.get('Sunday|1').map((s) => s.courseCode)).toEqual(['CSEN 402']);
+    expect(cells.has('Sunday|2')).toBe(false);
+    expect(unplaced.map((s) => s.courseCode)).toEqual(['CSEN 403', 'CSEN 404']);
   });
 
   it('builds a safe file name', () => {
@@ -61,7 +92,7 @@ describe('REQ-049 PDF layout', () => {
       (day) => ({
         day,
         isDayOff: day !== 'Saturday',
-        sessions: day === 'Saturday' ? [session('CSEN 301', 'Saturday', '08:15', '09:45')] : [],
+        sessions: day === 'Saturday' ? [session('CSEN 301', 'Saturday', '08:30', '10:30')] : [],
       }),
     );
     const pdf = await renderSchedulePdf({
@@ -100,8 +131,8 @@ const offerings = new Map([
           type: 'lecture',
           groupNumber: 1,
           day: 'Saturday',
-          startTime: '08:15',
-          endTime: '09:45',
+          startTime: '08:30',
+          endTime: '10:30',
           room: 'H1',
         },
       ],

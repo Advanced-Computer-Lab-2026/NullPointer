@@ -27,7 +27,7 @@ const day = Joi.string()
   .messages({ 'any.only': 'Day must be Saturday to Thursday' });
 const time = Joi.string()
   .pattern(TIME_REGEX)
-  .messages({ 'string.pattern.base': 'Times use HH:mm, for example 08:15' });
+  .messages({ 'string.pattern.base': 'Times use HH:mm, for example 08:30' });
 const isDay = Joi.valid(T.PREFERRED_DAY, T.AVOIDED_DAY, T.DESIRED_DAY_OFF);
 const isRange = Joi.valid(T.PREFERRED_TIME_RANGE, T.AVOIDED_TIME_RANGE);
 
