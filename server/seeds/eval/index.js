@@ -17,6 +17,7 @@ import {
   evalTerm,
   normalStudents,
   pendingAdvisor,
+  swapMarketCast,
 } from './data.js';
 import User from '../../src/models/User.js';
 import Course from '../../src/models/Course.js';
@@ -117,6 +118,14 @@ for (const [role, email, note] of rows)
 console.log('\nWhat each advising student is for:');
 for (const s of advisingStudents)
   console.log(`  ${s.fullName.padEnd(14)} ${s.studentId}  ${s.story}`);
+
+console.log(
+  '\nSwap marketplace (Sprint 3), CS 7 groups 1, 2 and 4. Live demo in this order: Rawan, Nada, then the pairs:',
+);
+for (const s of normalStudents.filter((x) => x.market))
+  console.log(
+    `  ${s.fullName.padEnd(14)} group ${s.groupNumber}  ${swapMarketCast[s.market].story}`,
+  );
 
 await disconnectDB();
 console.log('\nEvaluation seeding finished.');

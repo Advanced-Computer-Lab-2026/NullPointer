@@ -108,7 +108,7 @@ export const pendingAdvisor = {
 export const staffAccounts = [administrator, coordinator, ...advisors, pendingAdvisor];
 
 // ---------------------------------------------------------------------------------------------
-// Normal students. CS 7 has two published groups with the same courses, so its students can swap (REQ-034 to 039).
+// Normal students. CS 7 has three published groups (1, 2 and 4) with the same courses, so its students can swap (REQ-034 to 039).
 //   swap      what the seed does with the student's swap request (built through the real swap service):
 //             open        a request that is still open (group 2 asking for group 1)
 //             requester   submitted a request that `completer` then completed: both moved group
@@ -186,11 +186,162 @@ export const normalStudents = [
     currentSemester: 5,
     groupNumber: null,
   },
+  // The Smart Swap Marketplace cast (Sprint 3), all CS 7: see `swapMarketCast` below for what each one is for.
+  {
+    fullName: 'Rawan Hany',
+    studentId: '58-10101',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    market: 'demoA',
+  },
+  {
+    fullName: 'Hazem Mostafa',
+    studentId: '58-10102',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
+    market: 'demoB',
+  },
+  {
+    fullName: 'Nada Kamal',
+    studentId: '58-10103',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 4,
+    market: 'demoC',
+  },
+  {
+    fullName: 'Tamer Adel',
+    studentId: '58-10104',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    market: 'pairA',
+  },
+  {
+    fullName: 'Rana Sameh',
+    studentId: '58-10105',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
+    market: 'pairB',
+  },
+  {
+    fullName: 'Yara Nabil',
+    studentId: '58-10106',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    market: 'declineA',
+  },
+  {
+    fullName: 'Adam Wael',
+    studentId: '58-10107',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 4,
+    market: 'declineB',
+  },
+  {
+    fullName: 'Seif Hassan',
+    studentId: '58-10108',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    market: 'swappedA',
+  },
+  {
+    fullName: 'Dina Magdy',
+    studentId: '58-10109',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 2,
+    market: 'swappedB',
+  },
+  {
+    fullName: 'Nadine Fathy',
+    studentId: '58-10110',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 1,
+    market: 'cancelledA',
+  },
+  {
+    fullName: 'Mazen Ali',
+    studentId: '58-10111',
+    major: 'CS',
+    currentSemester: 7,
+    groupNumber: 4,
+    market: 'cancelledB',
+  },
 ].map((s) => ({
   ...s,
   email: `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
   role: ROLES.NORMAL_STUDENT,
 }));
+
+// ---------------------------------------------------------------------------------------------
+// Smart Swap Marketplace (Sprint 3). CS 7 group 4 is published with the same courses as groups 1 and 2, so three
+// groups can swap and a double switch is possible. The seed builds these states through the real marketplace
+// services and sends NO email. Nobody else is in the marketplace, so the live steps below match only as described.
+//   wants   the groups the student ranks, in order (null = joins live, nothing seeded)
+//   auto    groups with "switch me without asking"
+//   state   what the seed leaves: searching | completed | withdrawn | none (not in the marketplace)
+// Live demo, in this order (the order matters, because every new entry is matched at once):
+//   1. Rawan (group 1) joins wanting group 2: she stays Searching (nobody in group 2 wants group 1).
+//   2. Nada (group 4) joins wanting group 1: the double switch closes at once (Rawan -> 2, Hazem -> 4, Nada -> 1).
+//      Hazem is already confirmed (auto-accept); Rawan and Nada confirm, and all three move.
+//   3. Tamer (group 1) and Rana (group 2) join wanting each other's group: a direct swap.
+//   4. Yara (group 1) and Adam (group 4) join wanting each other's group: decline, leave or let it expire.
+// ---------------------------------------------------------------------------------------------
+export const swapMarketCast = {
+  demoA: {
+    wants: null,
+    story: 'Demo A: joins live wanting group 2, then confirms the double switch',
+  },
+  demoB: {
+    wants: [4],
+    auto: [4],
+    state: 'searching',
+    story: 'Demo B: already searching for group 4, auto-accept on',
+  },
+  demoC: {
+    wants: null,
+    story: 'Demo C: joins live wanting group 1, which closes the double switch',
+  },
+  pairA: { wants: null, story: 'Direct swap: joins live wanting group 2 (pairs with Rana)' },
+  pairB: { wants: null, story: 'Direct swap: joins live wanting group 1 (pairs with Tamer)' },
+  declineA: {
+    wants: null,
+    story: 'Decline or leave: joins live wanting group 4 (pairs with Adam)',
+  },
+  declineB: {
+    wants: null,
+    story: 'Decline or leave: joins live wanting group 1 (pairs with Yara)',
+  },
+  swappedA: {
+    wants: [2],
+    state: 'completed',
+    story: 'History: swapped from group 1 to 2 two days ago',
+  },
+  swappedB: {
+    wants: [1],
+    state: 'completed',
+    story: 'History: swapped from group 2 to 1 two days ago',
+  },
+  cancelledA: {
+    wants: [4],
+    state: 'withdrawn',
+    story: 'History: declined a match two days ago and left',
+  },
+  cancelledB: {
+    wants: [1],
+    state: 'withdrawn',
+    story: 'History: his match was declined, then he left too',
+  },
+};
+export const MARKET_HISTORY_DAYS_AGO = 2;
 
 // ---------------------------------------------------------------------------------------------
 // The 10 advising students. What each one is for is in `story`; the steps that build it are in workflow.js.
@@ -683,7 +834,8 @@ export const graduationPlans = [
 
 // ---------------------------------------------------------------------------------------------
 // Cohorts with offerings in the evaluation term (all odd semesters, both majors) and their study groups.
-// CS 7 has three groups: 1 and 2 have published templates (the swap groups), 3 a draft template.
+// CS 7 has four groups: 1, 2 and 4 have published templates with the same courses (the swap groups), 3 a draft
+// template.
 // ---------------------------------------------------------------------------------------------
 export const cohorts = [
   { major: 'CS', semester: 1, groups: 2 },
@@ -692,7 +844,7 @@ export const cohorts = [
   { major: 'DMET', semester: 3, groups: 2 },
   { major: 'CS', semester: 5, groups: 2 },
   { major: 'DMET', semester: 5, groups: 2 },
-  { major: 'CS', semester: 7, groups: 3 },
+  { major: 'CS', semester: 7, groups: 4 },
   { major: 'DMET', semester: 7, groups: 2 },
   { major: 'CS', semester: 9, groups: 1 },
   { major: 'DMET', semester: 9, groups: 1 },
@@ -753,6 +905,7 @@ export const templates = [
     onlyCourses: ['CSEN 701', 'CSEN 703'],
   },
   { major: 'DMET', semester: 7, groupNumber: 1, publish: true },
+  { major: 'CS', semester: 7, groupNumber: 4, publish: true }, // the third swap group (Smart Swap Marketplace)
 ];
 
 // The exact numbers of the workbook's Evaluation DB sheet, checked by the runner after seeding.
