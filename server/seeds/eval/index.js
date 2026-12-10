@@ -16,6 +16,7 @@ import {
   coordinator,
   evalTerm,
   normalStudents,
+  DOUBLE_SWITCH_GROUPS,
   pendingAdvisor,
   swapMarketCast,
 } from './data.js';
@@ -91,6 +92,9 @@ for (const student of await Student.find({}, 'studentId workflowStatus').lean())
   statusOf.set(student.studentId, student.workflowStatus ?? 'no schedule yet');
 }
 
+// Searching and pending marketplace students (not the demo students or the history pairs).
+const isCrowd = (s) => ['searching', 'pending'].includes(swapMarketCast[s.market]?.state);
+
 console.log(`\nLogins (password for every account: SEED_PASSWORD from server/.env)`);
 const rows = [
   ['Administrator', administrator.email, administrator.fullName],
@@ -101,11 +105,14 @@ const rows = [
     pendingAdvisor.email,
     `${pendingAdvisor.fullName}: NOT in the advising system yet (REQ-011/013, real inbox)`,
   ],
-  ...normalStudents.map((s) => [
-    'Normal student',
-    s.email,
-    `${s.major} ${s.currentSemester}, ${statusOf.get(s.studentId)}`,
-  ]),
+  // The marketplace crowd is listed in the demo guide at the end instead.
+  ...normalStudents
+    .filter((s) => !isCrowd(s))
+    .map((s) => [
+      'Normal student',
+      s.email,
+      `${s.major} ${s.currentSemester}, ${statusOf.get(s.studentId)}`,
+    ]),
   ...advisingStudents.map((s) => [
     'Advising student',
     s.email,
@@ -119,13 +126,28 @@ console.log('\nWhat each advising student is for:');
 for (const s of advisingStudents)
   console.log(`  ${s.fullName.padEnd(14)} ${s.studentId}  ${s.story}`);
 
+const castOf = (market) => normalStudents.find((s) => s.market === market);
+const login = (market) => `${castOf(market).fullName} (${castOf(market).email})`;
 console.log(
-  '\nSwap marketplace (Sprint 3), CS 7 groups 1, 2 and 4. Live demo in this order: Rawan, Nada, then the pairs:',
+  `\nSwap marketplace (Sprint 3): CS 7 has 20 groups with the same courses; ${
+    Object.values(swapMarketCast).filter((c) => c.state === 'searching').length
+  } students are searching and 2 matches are pending.`,
 );
-for (const s of normalStudents.filter((x) => x.market))
-  console.log(
-    `  ${s.fullName.padEnd(14)} group ${s.groupNumber}  ${swapMarketCast[s.market].story}`,
-  );
+console.log(
+  `  Double switch: log in as ${login('demo')}, join and put any of groups 2, 4 to 12 first.`,
+);
+console.log(
+  "    One partner is confirmed automatically; confirm, then log in as that group's searcher and confirm:",
+);
+for (const group of DOUBLE_SWITCH_GROUPS)
+  console.log(`      group ${String(group).padEnd(3)} ${login(`via-${group}`)}`);
+console.log(
+  `  Auto swap: log in as ${login('auto')}, join wanting any of groups 13 to 21 with Auto switch on: moved at once.`,
+);
+console.log(`  Spare (second run, or decline a match): ${login('spare')}`);
+console.log(
+  '  Already there: a direct swap 20 <-> 21 waiting on one student, a double switch 18 -> 19 -> 20, and a completed and a declined match from two days ago. Matches expire after 24 hours: seed on the day of the demo.',
+);
 
 await disconnectDB();
 console.log('\nEvaluation seeding finished.');

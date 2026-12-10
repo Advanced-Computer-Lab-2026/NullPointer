@@ -394,12 +394,15 @@ async function swaps() {
   return '5 swap requests (2 open, completed, withdrawn, expired)';
 }
 
-// 9b. Smart Swap Marketplace (Sprint 3), through the real marketplace services: two earlier matches (one completed,
-// one declined), then Hazem searching with auto-accept for the live double switch. The marketplace sends no email.
+// 9b. Smart Swap Marketplace (Sprint 3), through the real marketplace services (see `swapMarketCast` in data.js):
+// two earlier matches (one completed, one declined), two pending matches for the Coordinator page, then the
+// searching crowd that makes the live double switch and auto swap work. The marketplace sends no email.
 async function swapMarketplace() {
   const term = String(ctx.term._id);
   const student = (market) => normalStudents.find((s) => s.market === market);
+  const templates = new Map();
   const templateOf = async (groupNumber) => {
+    if (templates.has(groupNumber)) return templates.get(groupNumber);
     const template = await ScheduleTemplate.findOne({
       term: ctx.term._id,
       major: 'CS',
@@ -410,6 +413,7 @@ async function swapMarketplace() {
       .select('_id')
       .lean();
     if (!template) throw new Error(`CS 7 group ${groupNumber} has no published template`);
+    templates.set(groupNumber, String(template._id));
     return String(template._id);
   };
   const join = async (market) => {
@@ -446,15 +450,60 @@ async function swapMarketplace() {
   // Both happened two days ago.
   await backdateMarketplace([declined, swapped], MARKET_HISTORY_DAYS_AGO * DAY);
 
-  // Hazem searches for group 4 with auto-accept: Rawan and Nada close the double switch live.
-  const ziad = await join('demoB');
-  if (ziad.status !== 'searching')
-    throw new Error('Hazem should still be searching after the seed');
+  // Two pending matches: a direct swap 20 <-> 21 that Ahmed has confirmed, and a double switch 18 -> 19 -> 20 where
+  // Ziad switches without asking. They are made before the crowd joins, so they match only each other.
+  await join('pairA');
+  await join('pairB');
+  await confirmMatch(userOf(student('pairA').email), await pendingMatchOf('pairA'));
+  await join('cycleA');
+  await join('cycleB');
+  await join('cycleC');
+  await pendingMatchOf('cycleA');
 
-  const left = await SwapEntry.countDocuments({ status: { $in: ['searching', 'on_hold'] } });
-  if (left !== 1)
-    throw new Error(`Expected only Hazem in the marketplace, found ${left} active entries`);
-  return '2 earlier matches (completed, declined), 1 student searching with auto-accept';
+  // The searching crowd. Every one wants groups further down the order 2, 4 ... 12, 13 ... 21, 1 and nobody in group
+  // 1 searches, so none of them matches; they joined over the last three days.
+  const crowd = Object.keys(swapMarketCast).filter(
+    (market) => swapMarketCast[market].state === 'searching',
+  );
+  const joined = [];
+  for (const market of crowd) {
+    const entry = await join(market);
+    if (entry.status !== 'searching')
+      throw new Error(
+        `${student(market).fullName} matched while the seed was filling the marketplace`,
+      );
+    joined.push(entry._id);
+  }
+  await spreadJoinTimes(joined, 3 * DAY);
+
+  const pending = await SwapMatch.countDocuments({ status: 'pending' });
+  const searching = await SwapEntry.countDocuments({ status: 'searching' });
+  if (pending !== 2 || searching !== crowd.length)
+    throw new Error(
+      `Expected 2 pending matches and ${crowd.length} searching students, found ${pending} and ${searching}`,
+    );
+  return `${crowd.length} students searching in 20 groups, 2 pending matches, 2 earlier matches (completed, declined)`;
+}
+
+// Spreads the join time of searching entries over the last `ms` (newest joined an hour ago), so the marketplace looks
+// like it filled up over a few days. The order stays the order they joined in.
+async function spreadJoinTimes(entryIds, ms) {
+  const now = Date.now();
+  const step = (ms - 60 * 60 * 1000) / Math.max(entryIds.length - 1, 1);
+  for (const [index, id] of entryIds.entries()) {
+    const at = new Date(now - ms + index * step);
+    const entry = await SwapEntry.findById(id).lean();
+    await SwapEntry.collection.updateOne(
+      { _id: id },
+      {
+        $set: {
+          createdAt: at,
+          updatedAt: at,
+          history: entry.history.map((h) => ({ ...h, at })),
+        },
+      },
+    );
+  }
 }
 
 // Moves the given matches, their members' entries and the notifications about them `ms` into the past.

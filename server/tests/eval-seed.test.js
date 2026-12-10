@@ -33,7 +33,10 @@ import {
   pickCourses,
 } from '../seeds/eval/plan.js';
 import { shiftDates } from '../seeds/eval/timeline.js';
+import { findSwapMatches } from '../src/services/swapMatching.service.js';
 import {
+  DIRECT_SWAP_GROUPS,
+  DOUBLE_SWITCH_GROUPS,
   SHEET_COUNTS,
   advisingStudents,
   advisors,
@@ -52,6 +55,7 @@ import {
   studentByKey,
   swapMarketCast,
   templates,
+  viaGroupOf,
 } from '../seeds/eval/data.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -226,7 +230,7 @@ describe('evaluation seed data', () => {
     }
   });
 
-  it('builds templates that pass the REQ-028 rules, with three published CS 7 groups to swap between', () => {
+  it('builds templates that pass the REQ-028 rules, with 20 published CS 7 groups to swap between', () => {
     for (const t of templates) {
       const cohortOfferings = offerings.filter(
         (o) =>
@@ -248,7 +252,7 @@ describe('evaluation seed data', () => {
       templates
         .filter((t) => t.publish && t.major === major && t.semester === semester)
         .map((t) => t.groupNumber);
-    expect(published('CS', 7)).toEqual([1, 2, 4]);
+    expect(published('CS', 7)).toEqual([1, 2, ...Array.from({ length: 18 }, (_, i) => i + 4)]);
   });
 
   it('puts every assigned normal student in a published group and covers every swap status (REQ-035 to 039)', () => {
@@ -281,25 +285,90 @@ describe('evaluation seed data', () => {
     expect(normalStudents.filter((s) => !s.groupNumber)).toHaveLength(2);
   });
 
-  it('has a swap marketplace cast that closes the live double switch exactly as the demo says (Sprint 3)', () => {
+  describe('swap marketplace (Sprint 3), run through the real matching rules', () => {
     const cast = normalStudents.filter((s) => s.market);
-    expect(cast.map((s) => s.market).sort()).toEqual(Object.keys(swapMarketCast).sort());
-    // nobody in the cast has a manual swap request (that would block joining the marketplace)
-    expect(cast.every((s) => !s.swap && s.major === 'CS' && s.currentSemester === 7)).toBe(true);
-    const at = (market) => cast.find((s) => s.market === market).groupNumber;
-    // Rawan (1) -> 2, Hazem (2) -> 4 with auto-accept, Nada (4) -> 1
-    expect([at('demoA'), at('demoB'), at('demoC')]).toEqual([1, 2, 4]);
-    expect(swapMarketCast.demoB).toMatchObject({ wants: [4], auto: [4], state: 'searching' });
-    // the live pairs want each other's group
-    expect([at('pairA'), at('pairB')]).toEqual([1, 2]);
-    expect([at('declineA'), at('declineB')]).toEqual([1, 4]);
-    // the history pairs want each other's group too
-    expect(swapMarketCast.swappedA.wants).toEqual([at('swappedB')]);
-    expect(swapMarketCast.swappedB.wants).toEqual([at('swappedA')]);
-    expect(swapMarketCast.cancelledA.wants).toEqual([at('cancelledB')]);
-    expect(swapMarketCast.cancelledB.wants).toEqual([at('cancelledA')]);
-    // only Hazem is left searching after the seed
-    expect(Object.values(swapMarketCast).filter((c) => c.state === 'searching')).toHaveLength(1);
+    const groupOf = (market) => cast.find((s) => s.market === market).groupNumber;
+    const nameOf = (market) => cast.find((s) => s.market === market).fullName;
+    // An entry as findSwapMatches takes it; the template of group N is "tN". Older entries come first.
+    let clock = 0;
+    const entryOf = (
+      market,
+      wants = swapMarketCast[market].wants,
+      auto = swapMarketCast[market].auto ?? [],
+    ) => ({
+      _id: `e${String((clock += 1)).padStart(3, '0')}-${market}`,
+      student: market,
+      fromTemplate: `t${groupOf(market)}`,
+      fromGroup: groupOf(market),
+      preferences: wants.map((g, i) => ({
+        template: `t${g}`,
+        groupNumber: g,
+        rank: i + 1,
+        autoAccept: auto.includes(g),
+      })),
+      createdAt: new Date(clock * 1000),
+    });
+    const searching = () =>
+      Object.entries(swapMarketCast)
+        .filter(([, c]) => c.state === 'searching')
+        .map(([market]) => entryOf(market));
+
+    it('casts CS 7 students in published groups, with nobody holding a manual swap request', () => {
+      expect(cast.map((s) => s.market).sort()).toEqual(Object.keys(swapMarketCast).sort());
+      expect(cast.every((s) => !s.swap && s.major === 'CS' && s.currentSemester === 7)).toBe(true);
+      expect([groupOf('demo'), groupOf('auto'), groupOf('spare')]).toEqual([1, 1, 1]);
+      // nobody in group 1 is searching, so nothing can match before the demo
+      const active = Object.entries(swapMarketCast).filter(([, c]) =>
+        ['searching', 'pending'].includes(c.state),
+      );
+      expect(active.every(([market]) => groupOf(market) !== 1)).toBe(true);
+      expect(active.length).toBeGreaterThanOrEqual(30);
+    });
+
+    it('builds the history pairs and the two pending matches from students who want each other', () => {
+      expect(swapMarketCast.swappedA.wants).toEqual([groupOf('swappedB')]);
+      expect(swapMarketCast.swappedB.wants).toEqual([groupOf('swappedA')]);
+      expect(swapMarketCast.cancelledA.wants).toEqual([groupOf('cancelledB')]);
+      expect(swapMarketCast.cancelledB.wants).toEqual([groupOf('cancelledA')]);
+      const pending = findSwapMatches(
+        ['pairA', 'pairB', 'cycleA', 'cycleB', 'cycleC'].map((m) => entryOf(m)),
+      );
+      expect(pending.map((m) => m.type).sort()).toEqual(['cycle3', 'direct']);
+    });
+
+    it('leaves the searching crowd with no possible match', () => {
+      expect(findSwapMatches(searching())).toEqual([]);
+    });
+
+    it.each(DOUBLE_SWITCH_GROUPS)(
+      'closes a double switch when a group-1 student picks group %i',
+      (group) => {
+        const [match] = findSwapMatches([...searching(), entryOf('demo', [group])]);
+        expect(match.type).toBe('cycle3');
+        const members = match.members.map((m) => m.entry.student);
+        expect(members).toContain('demo');
+        expect(members).toContain(`via-${group}`);
+        const other = match.members.find(
+          (m) => !['demo', `via-${group}`].includes(m.entry.student),
+        );
+        expect(other.entry.fromGroup).toBe(viaGroupOf(group));
+        expect(other.autoAccept).toBe(true); // already confirmed: the demo student and the via student confirm
+        expect(match.members.find((m) => m.entry.student === `via-${group}`).autoAccept).toBe(
+          false,
+        );
+        expect(nameOf(`via-${group}`)).toBeTruthy();
+      },
+    );
+
+    it.each(DIRECT_SWAP_GROUPS)(
+      'swaps a group-1 student into group %i at once when both sides switch without asking',
+      (group) => {
+        const [match] = findSwapMatches([...searching(), entryOf('auto', [group], [group])]);
+        expect(match.type).toBe('direct');
+        expect(match.members.every((m) => m.autoAccept)).toBe(true);
+        expect(match.members.find((m) => m.entry.student !== 'auto').entry.fromGroup).toBe(group);
+      },
+    );
   });
 
   it('offers last Winter courses that a copy into the current term must skip, and one it must copy (REQ-024)', () => {
