@@ -41,6 +41,10 @@ function SessionBlock({ session, compact, onClick }) {
           minWidth: 0,
           overflow: 'hidden',
           width: '100%',
+          // Fill the cell (with the cell's own padding as the margin all round); two sessions in one cell share it.
+          flex: '1 1 0',
+          display: 'flex',
+          flexDirection: 'column',
           textAlign: 'left',
           font: 'inherit',
           cursor: clickable ? 'pointer' : 'default',
@@ -82,20 +86,6 @@ function SessionBlock({ session, compact, onClick }) {
           })}
         >
           {session.detail}
-        </Typography>
-      )}
-      {!compact && session.startTime && (
-        <Typography
-          variant="caption"
-          sx={(t) => ({
-            display: 'block',
-            fontFamily: t.typography.fontFamilyMono,
-            fontSize: 10.5,
-            color: 'text.secondary',
-            lineHeight: 1.35,
-          })}
-        >
-          {session.startTime}–{session.endTime}
         </Typography>
       )}
     </Box>
