@@ -22,6 +22,20 @@ export const navItems = [
     roles: [ROLES.ADVISOR],
     group: 'Scheduling',
     icon: ScheduleOutlinedIcon,
+    tabGroup: 'office-hours',
+    tabLabel: 'Availability',
+    tabOrder: 1,
+  },
+  // The page and its route are in advisorMeetingOutcomes.jsx.
+  {
+    label: 'Meetings',
+    path: '/meetings',
+    roles: [ROLES.ADVISOR],
+    group: 'Scheduling',
+    icon: ScheduleOutlinedIcon,
+    tabGroup: 'office-hours',
+    tabLabel: 'Meetings',
+    tabOrder: 2,
   },
   {
     label: 'Advisor meetings',
