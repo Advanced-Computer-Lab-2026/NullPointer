@@ -16,6 +16,7 @@ import SendIcon from '@mui/icons-material/Send';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import { ConfirmDialog, EmptyState, ErrorState, InlineAlert, LoadingState } from '../../ui';
 import AgentMessage from './AgentMessage';
+import { PANEL_WIDTH, clampPanelWidth } from './panelWidth';
 
 // Schedule agent window, docked on the right of the draft editor (Advisor only). It is NOT the system helper bot:
 // it only talks about this student's schedule, it is reached only from this page, and it changes the draft only when
@@ -27,17 +28,12 @@ const SUGGESTIONS = [
   'Why is a mandatory course missing?',
 ];
 
-// Width of the window: the advisor drags its left edge (or uses the arrow keys on it) to make it wider or narrower.
-const DEFAULT_WIDTH = 460;
-const MIN_WIDTH = 360;
-const MAX_WIDTH = 900;
-const KEY_STEP = 20;
-const PAGE_MIN = 200; // the page keeps at least this much room on the left
-
-const clampWidth = (w) => {
-  const max = Math.min(MAX_WIDTH, window.innerWidth - PAGE_MIN);
-  return Math.round(Math.max(MIN_WIDTH, Math.min(max, w)));
-};
+// Width of the window (panelWidth.js): the advisor drags its left edge (or uses the arrow keys on it) to make it wider
+// or narrower. The page that docks the window owns the width (`width` + `onWidthChange`) so it can make room for it.
+const { DEFAULT: DEFAULT_WIDTH, MIN: MIN_WIDTH, MAX: MAX_WIDTH, KEY_STEP } = PANEL_WIDTH;
+// From sm up the window starts below the app's top bar (AppLayout: a 64px toolbar and its 1px bottom border), so the
+// notifications and the user menu stay visible beside it. Below sm it is full screen, as before.
+const TOP_BAR_HEIGHT = 65;
 
 // The change the agent prepared, with Cancel and Save to draft (which asks to confirm first). While the page has
 // changes that are not saved, saving the proposal is off: reloading the draft would drop them.
@@ -96,14 +92,17 @@ function PendingAction({ action, busy, dirty, onDecide }) {
 }
 
 // The thin bar on the left edge of the window. Drag it, or focus it and press the left or right arrow.
-// A double click puts the window back to its normal width.
-function ResizeHandle({ width, onResize }) {
+// A double click puts the window back to its normal width. `onResizing` says when a drag starts and ends (the page's
+// margin follows the drag without an animation).
+function ResizeHandle({ width, onResize, onResizing }) {
   const startDrag = (e) => {
     e.preventDefault();
     const handle = e.currentTarget;
     handle.setPointerCapture?.(e.pointerId);
-    const onMove = (ev) => onResize(clampWidth(window.innerWidth - ev.clientX));
+    onResizing?.(true);
+    const onMove = (ev) => onResize(window.innerWidth - ev.clientX);
     const onUp = () => {
+      onResizing?.(false);
       handle.removeEventListener('pointermove', onMove);
       handle.removeEventListener('pointerup', onUp);
       handle.removeEventListener('pointercancel', onUp);
@@ -116,10 +115,10 @@ function ResizeHandle({ width, onResize }) {
   const onKeyDown = (e) => {
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      onResize(clampWidth(width + KEY_STEP));
+      onResize(width + KEY_STEP);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      onResize(clampWidth(width - KEY_STEP));
+      onResize(width - KEY_STEP);
     }
   };
 
@@ -135,7 +134,7 @@ function ResizeHandle({ width, onResize }) {
         tabIndex={0}
         onPointerDown={startDrag}
         onKeyDown={onKeyDown}
-        onDoubleClick={() => onResize(clampWidth(DEFAULT_WIDTH))}
+        onDoubleClick={() => onResize(DEFAULT_WIDTH)}
         sx={{
           display: { xs: 'none', sm: 'block' },
           position: 'absolute',
@@ -155,10 +154,26 @@ function ResizeHandle({ width, onResize }) {
   );
 }
 
-export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
+/**
+ * `width` + `onWidthChange` (optional): the page owns the width (useAgentPanelWidth) to make room for the window;
+ * `onWidthChange` receives the wanted width and the page clamps it. Without them the window keeps its own width.
+ * `onResizingChange(true | false)`: a drag of the edge starts or ends.
+ */
+export default function ScheduleAgentPanel({
+  agent,
+  canBuild,
+  dirty = false,
+  width: controlledWidth,
+  onWidthChange,
+  onResizingChange,
+}) {
   const [text, setText] = useState('');
   const [clearing, setClearing] = useState(false);
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [ownWidth, setOwnWidth] = useState(DEFAULT_WIDTH);
+  const controlled = controlledWidth !== undefined && Boolean(onWidthChange);
+  const width = controlled ? controlledWidth : ownWidth;
+  // the min/max rules always apply; the page owning the width may narrow it further (its own left edge)
+  const resize = (w) => (controlled ? onWidthChange : setOwnWidth)(clampPanelWidth(w));
   const endRef = useRef(null);
   const { conversation, loading, error, busy } = agent;
   const messages = conversation?.messages ?? [];
@@ -168,12 +183,13 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages.length, busy]);
 
-  // Keeps the window inside the screen when the browser gets smaller.
+  // Keeps the window inside the screen when the browser gets smaller (the page owning the width does this itself).
   useEffect(() => {
-    const onWindowResize = () => setWidth((w) => clampWidth(w));
+    if (controlled) return undefined;
+    const onWindowResize = () => setOwnWidth((w) => clampPanelWidth(w));
     window.addEventListener('resize', onWindowResize);
     return () => window.removeEventListener('resize', onWindowResize);
-  }, []);
+  }, [controlled]);
 
   // Sends the typed question and empties the box when it was sent.
   const send = async () => {
@@ -186,9 +202,16 @@ export default function ScheduleAgentPanel({ agent, canBuild, dirty = false }) {
       anchor="right"
       variant="persistent"
       open={agent.open}
-      sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: width }, boxSizing: 'border-box' } }}
+      sx={{
+        '& .MuiDrawer-paper': {
+          width: { xs: '100%', sm: width },
+          boxSizing: 'border-box',
+          top: { xs: 0, sm: TOP_BAR_HEIGHT },
+          height: { xs: '100%', sm: `calc(100% - ${TOP_BAR_HEIGHT}px)` },
+        },
+      }}
     >
-      <ResizeHandle width={width} onResize={setWidth} />
+      <ResizeHandle width={width} onResize={resize} onResizing={onResizingChange} />
       <Stack sx={{ height: '100%' }}>
         <Stack direction="row" spacing={1} sx={{ p: 2, pb: 1, alignItems: 'flex-start' }}>
           <EventAvailableOutlinedIcon color="primary" sx={{ mt: 0.5 }} />
