@@ -11,7 +11,7 @@ export const routes = [
 
 export const navItems = [
   {
-    label: 'Meeting load',
+    label: 'Advising meetings',
     path: '/meeting-load',
     roles: VIEWER_ROLES,
     group: 'Scheduling',

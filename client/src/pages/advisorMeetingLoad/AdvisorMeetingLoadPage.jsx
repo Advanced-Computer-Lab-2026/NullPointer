@@ -56,7 +56,7 @@ export default function AdvisorMeetingLoadPage() {
   return (
     <PageContainer maxWidth="xl">
       <PageHeader
-        title="Meeting load"
+        title="Advising meetings"
         description="The advisor meetings of each advisor. Pick dates to count only the meetings between them."
         count={recordCount({ loading, meta: data?.meta, rows: data?.items, noun: 'advisor' })}
       />

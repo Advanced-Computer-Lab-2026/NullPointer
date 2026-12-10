@@ -33,6 +33,13 @@ const WHEN_OPTIONS = [
   { value: 'past', label: 'Past' },
 ];
 
+// statusTone.js has no colour for these two yet, so each borrows the tone of a known status (green, red) and keeps its
+// own label. Remove once "attended" and "no show" are added there.
+const OUTCOME_CHIPS = {
+  [MEETING_STATUS.ATTENDED]: { status: 'completed', label: 'Attended' },
+  [MEETING_STATUS.NO_SHOW]: { status: 'failed', label: 'No-show' },
+};
+
 // Advisor office hours, advisor side (recipe: list page): the meetings students booked with this advisor. After a
 // meeting has started the advisor marks it attended or no-show, and keeps a short private note on it.
 export default function AdvisorMeetingsListPage() {
@@ -82,7 +89,11 @@ export default function AdvisorMeetingsListPage() {
     { key: 'startAt', header: 'Date and time', render: (row) => formatWhen(row.startAt) },
     { key: 'student', header: 'Student', render: (row) => row.student.name ?? '-' },
     { key: 'studentId', header: 'GUC ID', render: (row) => row.student.studentId ?? '-' },
-    { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => <StatusChip {...(OUTCOME_CHIPS[row.status] ?? { status: row.status })} />,
+    },
     {
       key: 'note',
       header: 'Note',
