@@ -70,6 +70,7 @@ const match = {
       rank: 1,
       confirmed: true,
       autoAccepted: false,
+      state: 'confirmed',
     },
     {
       studentId: '58-1002',
@@ -79,6 +80,7 @@ const match = {
       rank: 2,
       confirmed: false,
       autoAccepted: true,
+      state: 'waiting',
     },
     {
       studentId: '58-1003',
@@ -88,6 +90,7 @@ const match = {
       rank: 1,
       confirmed: false,
       autoAccepted: false,
+      state: 'waiting',
     },
   ],
 };
@@ -144,7 +147,10 @@ describe('SwapMarketPage (SM-08)', () => {
     expect(screen.getByText('1 direct swap, 1 double switch')).toBeTruthy();
     expect(screen.getByText('Plus 3 in a pending match')).toBeTruthy();
     expect(screen.getByText('Double switch')).toBeTruthy();
-    expect(screen.getByText('group 2 → 3 (choice #2, auto)')).toBeTruthy();
+    expect(screen.getByText('group 2 → 3 · auto switch')).toBeTruthy();
+    expect(screen.queryByText(/choice #/)).toBeNull();
+    expect(screen.getByLabelText('Confirmed')).toBeTruthy();
+    expect(screen.getAllByLabelText('Not confirmed yet')).toHaveLength(2);
     expect(screen.getByText('Pending')).toBeTruthy();
   });
 

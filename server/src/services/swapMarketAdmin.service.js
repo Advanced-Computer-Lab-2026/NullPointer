@@ -68,6 +68,13 @@ export async function getSwapMarketOverview(termId) {
   };
 }
 
+// What one member did in a match: the member who ended it by declining or leaving is 'declined', a member who
+// confirmed (or auto-accepted) is 'confirmed', everyone else is 'waiting'.
+function memberState(match, member) {
+  if (match.cancelledBy && key(match.cancelledBy) === key(member.student)) return 'declined';
+  return member.confirmed ? 'confirmed' : 'waiting';
+}
+
 // SM-08: the matches of a term, newest first, filtered by status and type, with each member's student ID and name.
 export async function listSwapMatches(termId, { status, type, page, limit }) {
   await findTerm(termId);
@@ -110,6 +117,8 @@ export async function listSwapMatches(termId, { status, type, page, limit }) {
           rank: member.rank,
           confirmed: member.confirmed,
           autoAccepted: member.autoAccepted,
+          // confirmed | declined (declined the match or left the marketplace) | waiting (has not confirmed)
+          state: memberState(match, member),
         };
       }),
     })),

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
 import HourglassTopOutlinedIcon from '@mui/icons-material/HourglassTopOutlined';
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlineOutlined';
+import HighlightOffIcon from '@mui/icons-material/HighlightOff';
 import dayjs from 'dayjs';
 import {
   getSwapMarketOverview,
@@ -44,15 +45,30 @@ import {
 const mono = (t) => ({ fontFamily: t.typography.fontFamilyMono });
 const when = (date) => (date ? dayjs(date).format('D MMM YYYY, HH:mm') : '-');
 
-// One member of a match on one line: "58-1001 Sara Ali  1 -> 2 (#1)" with a tick when they confirmed.
-function MemberLine({ member }) {
-  const Icon = member.confirmed ? CheckCircleOutlineIcon : RadioButtonUncheckedIcon;
+// The mark before each student: confirmed, declined or left (the student who ended the match), or not confirmed.
+const MEMBER_STATE = {
+  confirmed: { icon: CheckCircleOutlineIcon, color: 'success.main', label: 'Confirmed' },
+  declined: {
+    icon: HighlightOffIcon,
+    color: 'error.main',
+    label: 'Declined the match or left the marketplace',
+  },
+  waiting: { icon: RemoveCircleOutlineIcon, color: 'text.disabled', label: 'Did not confirm' },
+};
+
+// One member of a match on one line: the mark, "58-1001 Sara Ali  group 1 -> 2".
+function MemberLine({ member, pending }) {
+  const {
+    icon: Icon,
+    color,
+    label: doneLabel,
+  } = MEMBER_STATE[member.state] ?? MEMBER_STATE.waiting;
+  const label = member.state === 'waiting' && pending ? 'Not confirmed yet' : doneLabel;
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', whiteSpace: 'nowrap' }}>
-      <Icon
-        fontSize="inherit"
-        sx={{ color: member.confirmed ? 'success.main' : 'text.disabled' }}
-      />
+      <Tooltip title={label}>
+        <Icon fontSize="inherit" aria-label={label} sx={{ color }} />
+      </Tooltip>
       <Box component="span" sx={mono}>
         {member.studentId ?? '-'}
       </Box>
@@ -60,7 +76,7 @@ function MemberLine({ member }) {
         {member.fullName ?? ''}
       </Typography>
       <Typography variant="body2" component="span" color="text.secondary">
-        {`group ${member.fromGroup} → ${member.toGroup} (choice #${member.rank}${member.autoAccepted ? ', auto' : ''})`}
+        {`group ${member.fromGroup} → ${member.toGroup}${member.autoAccepted ? ' · auto switch' : ''}`}
       </Typography>
     </Stack>
   );
@@ -92,7 +108,11 @@ const matchColumns = [
     render: (row) => (
       <Stack spacing={0.5}>
         {row.members.map((member) => (
-          <MemberLine key={`${row._id}-${member.studentId}-${member.fromGroup}`} member={member} />
+          <MemberLine
+            key={`${row._id}-${member.studentId}-${member.fromGroup}`}
+            member={member}
+            pending={row.status === 'pending'}
+          />
         ))}
       </Stack>
     ),

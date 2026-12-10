@@ -227,7 +227,21 @@ describe('GET /api/swap-market/matches (SM-08)', () => {
       fromGroup: 1,
       toGroup: 2,
       confirmed: true,
+      state: 'confirmed',
     });
+    expect(res.body.data.items[0].members[1].state).toBe('waiting');
+  });
+
+  it('marks the member who declined or left a cancelled match', async () => {
+    SwapMatch.find.mockReturnValue(chain([{ ...directMatch('cancelled'), cancelledBy: S2 }]));
+    SwapMatch.countDocuments.mockResolvedValue(1);
+    Student.find.mockReturnValue(chain([]));
+    User.find.mockReturnValue(chain([]));
+    const res = await request(app)
+      .get(`${BASE}/matches`)
+      .query({ term: String(TERM_ID) })
+      .set('Authorization', loginAs(ROLES.COORDINATOR));
+    expect(res.body.data.items[0].members.map((m) => m.state)).toEqual(['confirmed', 'declined']);
   });
 
   it('rejects an unknown status', async () => {
