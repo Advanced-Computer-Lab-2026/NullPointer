@@ -4,10 +4,24 @@ from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from ai.agent import build_messages, clean_answer, financial_record_answer, next_turn, role_context
+from ai.agent import build_messages, clean_answer, financial_record_answer, log_model_result, next_turn, role_context
 
 
 class AgentTests(unittest.TestCase):
+    def test_model_trace_reports_stop_reason_without_content(self):
+        result = Mock(
+            response_metadata={"stop_reason": "max_tokens"},
+            usage_metadata={"input_tokens": 100, "output_tokens": 1024},
+            content=[{"type": "text", "text": "private answer"}],
+            tool_calls=[],
+        )
+        with patch("builtins.print") as output:
+            log_model_result({"traceId": "trace-123"}, "anthropic", result, 250)
+        line = output.call_args.args[0]
+        self.assertIn('"stopReason": "max_tokens"', line)
+        self.assertIn('"outputTokens": 1024', line)
+        self.assertNotIn("private answer", line)
+
     def test_rebuilds_tool_history(self):
         messages = build_messages([
             {"type": "user", "content": "Where is my lab?"},
@@ -30,7 +44,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(messages[2].content, "Ziad Emad is inactive.")
         self.assertEqual(messages[3].content, "Reactivate that account")
         self.assertIn("look up the current record again", messages[0].content)
-        self.assertIn("For courses in a named academic term", messages[0].content)
+        self.assertIn("For a course list in an academic term", messages[0].content)
         self.assertIn("same plain-language labels as its source page", messages[0].content)
         self.assertIn("the chat displays each row as a record card", messages[0].content)
         self.assertIn("Do not add fields absent from the tool result", messages[0].content)
@@ -126,6 +140,7 @@ class AgentTests(unittest.TestCase):
             "tools": [{"name": "my_schedule", "description": "Read schedule", "parameters": {"type": "object", "properties": {}}}],
         })
         self.assertEqual(result, {"type": "tool", "name": "my_schedule", "id": "call_1", "arguments": {"day": "Sunday"}})
+        self.assertEqual(anthropic.call_args.kwargs["max_tokens"], 4096)
         anthropic.return_value.bind_tools.assert_called_once()
 
     @patch("ai.agent.ChatOpenAI")

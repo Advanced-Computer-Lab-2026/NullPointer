@@ -78,6 +78,48 @@ describe('Ask Wovn page', () => {
     );
   });
 
+  it('drops a saved blank assistant message from the next request history', async () => {
+    sessionStorage.setItem(
+      'ask-wovn:user-1',
+      JSON.stringify([
+        { id: 'old-user', from: 'user', text: 'Earlier question', at: 1 },
+        { id: 'old-empty', from: 'assistant', text: '', at: 2 },
+      ]),
+    );
+    askWovn.mockResolvedValue({ answer: 'Done.', sources: [] });
+    renderPage();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
+      target: { value: 'Try again' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(askWovn).toHaveBeenCalledWith('Try again', [
+        { type: 'user', content: 'Earlier question' },
+      ]),
+    );
+  });
+
+  it('shows an error instead of saving an empty answer as chat history', async () => {
+    askWovn
+      .mockResolvedValueOnce({
+        answer: '\n\nSources: [Open page](/offerings)',
+        sources: ['/offerings'],
+      })
+      .mockResolvedValueOnce({ answer: 'Done.', sources: [] });
+    renderPage();
+    const input = screen.getByRole('textbox', { name: 'Your question' });
+    fireEvent.change(input, { target: { value: 'First question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Ask Wovn returned an empty answer. Try again.')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'Second question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(askWovn).toHaveBeenLastCalledWith('Second question', [
+        { type: 'user', content: 'First question' },
+      ]),
+    );
+  });
+
   it('keeps the chat open when a source changes the background page', async () => {
     askWovn.mockResolvedValue({
       answer: 'Two students are blocked.',
@@ -136,6 +178,18 @@ describe('Ask Wovn page', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
     expect(await screen.findByText('The assistant is unavailable')).toBeTruthy();
+  });
+
+  it('shows the trace reference when a chat request fails', async () => {
+    const error = new Error('Ask Wovn is unavailable');
+    error.response = { headers: { 'x-ask-wovn-trace-id': 'trace-123' } };
+    askWovn.mockRejectedValue(error);
+    renderPage();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), {
+      target: { value: 'List courses' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Ask Wovn is unavailable Reference: trace-123')).toBeTruthy();
   });
 
   it('keeps the conversation when the user leaves the page and comes back', async () => {

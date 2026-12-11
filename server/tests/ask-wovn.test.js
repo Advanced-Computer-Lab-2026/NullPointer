@@ -108,6 +108,19 @@ describe('Ask Wovn route', () => {
     ).toBe(400);
   });
 
+  // Keep a trace ID and field path when stored chat history fails before model execution.
+  it('traces invalid blank assistant history at the route boundary', async () => {
+    const response = await request(app)
+      .post('/api/ask-wovn')
+      .set('Authorization', token())
+      .send({ question: 'Try again', history: [{ type: 'assistant', content: '' }] });
+    expect(response.status).toBe(400);
+    expect(response.headers['x-ask-wovn-trace-id']).toBeTruthy();
+    expect(response.body.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'history.0.content' })]),
+    );
+  });
+
   it('executes a permitted read service and returns its page link', async () => {
     getMyWeeklySchedule.mockResolvedValue({ days: [] });
     const fetchMock = vi
@@ -130,6 +143,9 @@ describe('Ask Wovn route', () => {
     );
     expect(response.body.data.sources).toEqual(['/my-schedule']);
     expect(response.body.data.answer).toContain('(/my-schedule)');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).traceId).toBe(
+      response.headers['x-ask-wovn-trace-id'],
+    );
     fetchMock.mockRestore();
   });
 
@@ -144,6 +160,55 @@ describe('Ask Wovn route', () => {
       .send({ question: 'Show finances' });
     expect(response.status).toBe(503);
     expect(getMyWeeklySchedule).not.toHaveBeenCalled();
+    fetchMock.mockRestore();
+  });
+
+  // Keep the provider's structured failure available to the caller for diagnosis.
+  it('includes upstream provider diagnostics when the AI service fails', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        error: 'model_unavailable',
+        provider: 'anthropic',
+        status: 400,
+        code: 'invalid_request_error',
+        description: 'Unknown model',
+      }),
+    });
+    const response = await request(app)
+      .post('/api/ask-wovn')
+      .set('Authorization', token())
+      .send({ question: 'List the current term courses' });
+    expect(response.status).toBe(503);
+    expect(response.body.details).toEqual({
+      traceId: response.headers['x-ask-wovn-trace-id'],
+      aiServiceStatus: 503,
+      error: 'model_unavailable',
+      provider: 'anthropic',
+      providerStatus: 400,
+      code: 'invalid_request_error',
+      description: 'Unknown model',
+    });
+    fetchMock.mockRestore();
+  });
+
+  // Reject blank model output before it can become an empty success bubble and invalid history.
+  it('reports an empty model answer with its trace ID', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ type: 'answer', content: '   ' }),
+    });
+    const response = await request(app)
+      .post('/api/ask-wovn')
+      .set('Authorization', token())
+      .send({ question: 'List courses' });
+    expect(response.status).toBe(503);
+    expect(response.body.details).toEqual({
+      traceId: response.headers['x-ask-wovn-trace-id'],
+      code: 'empty_model_answer',
+      step: 1,
+    });
     fetchMock.mockRestore();
   });
 
@@ -376,8 +441,55 @@ describe('Ask Wovn route', () => {
       .send({ question: `What courses are present in the ${label} term?` });
     expect(response.status).toBe(200);
     expect(termLookup).toHaveBeenCalledWith({ season, academicYear });
-    expect(listOfferings).toHaveBeenCalledWith({ term: termId, page: 1, limit: 20 });
+    expect(listOfferings).toHaveBeenCalledWith({ term: termId, page: 1, limit: 100 });
     expect(response.body.data.sources).toEqual(['/offerings']);
+    fetchMock.mockRestore();
+    termLookup.mockRestore();
+  });
+
+  // Keep term course lists compact while retaining full offering details on explicit request.
+  it.each([
+    ['summary', 100],
+    ['full', 20],
+  ])('returns %s offering detail to the model', async (detail, limit) => {
+    user.role = 'administrator';
+    const termId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    const offering = {
+      course: { code: 'CSEN 401', name: 'Computer Architecture' },
+      isPublished: true,
+      instructors: ['Dr Example'],
+      slots: [{ type: 'lecture', room: 'C1.101' }],
+    };
+    const termLookup = vi.spyOn(Term, 'findOne').mockResolvedValue({ _id: termId });
+    listOfferings.mockResolvedValue({
+      offerings: [offering],
+      meta: { page: 1, limit, total: 1, pages: 1 },
+    });
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          type: 'tool',
+          name: 'offerings',
+          id: 'call_offerings',
+          arguments: { term: 'Winter 2026/2027', detail },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ type: 'answer', content: 'Found one offering.' }),
+      });
+    const response = await request(app)
+      .post('/api/ask-wovn')
+      .set('Authorization', token())
+      .send({ question: 'Show offerings' });
+    expect(response.status).toBe(200);
+    expect(listOfferings).toHaveBeenCalledWith({ term: termId, page: 1, limit });
+    const modelPayload = JSON.parse(fetchMock.mock.calls[1][1].body);
+    const toolData = JSON.parse(modelPayload.messages[2].content);
+    expect(toolData.offerings[0].course).toEqual(offering.course);
+    expect(toolData.offerings[0].slots).toEqual(detail === 'full' ? offering.slots : undefined);
     fetchMock.mockRestore();
     termLookup.mockRestore();
   });

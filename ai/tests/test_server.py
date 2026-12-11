@@ -9,6 +9,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
+import anthropic
+import httpx2
+import openai
+
 from ai.server import Handler, validate_payload
 
 
@@ -135,12 +139,33 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(response, {"type": "answer", "content": "Synthetic answer"})
         next_turn.assert_called_once_with(payload)
 
+    @patch("ai.server.next_turn", return_value={"type": "answer", "content": ""})
+    def test_empty_model_answer_is_an_error_with_trace(self, _next_turn):
+        payload = {**valid_payload(), "traceId": "trace-123"}
+        with patch("builtins.print") as output:
+            status, response = self.post(json.dumps(payload).encode())
+        self.assertEqual(status, 503)
+        self.assertEqual(response["code"], "empty_model_answer")
+        events = [call.args[0] for call in output.call_args_list]
+        self.assertTrue(any('"event": "request_received"' in event for event in events))
+        self.assertTrue(any('"event": "request_failed"' in event for event in events))
+        self.assertTrue(all('"traceId": "trace-123"' in event for event in events))
+
+    @patch("ai.server.next_turn", return_value=[])
+    def test_invalid_model_decision_is_structured(self, _next_turn):
+        with patch("builtins.print"):
+            status, response = self.post(json.dumps(valid_payload()).encode())
+        self.assertEqual(status, 503)
+        self.assertEqual(response["code"], "invalid_model_decision")
+
     @patch("ai.server.next_turn")
     def test_invalid_requests_never_reach_model(self, next_turn):
         for body in (b"bad", b"[]", b"",
                      json.dumps({**valid_payload(), "messages": [None]}).encode()):
             with self.subTest(body_size=len(body)):
-                self.assertEqual(self.post(body), (400, {"error": "invalid_request"}))
+                status, response = self.post(body)
+                self.assertEqual(status, 400)
+                self.assertEqual(response["error"], "invalid_request")
         next_turn.assert_not_called()
 
     def test_unknown_path_returns_404(self):
@@ -150,12 +175,24 @@ class HttpTests(unittest.TestCase):
     def test_oversized_declared_body_returns_400(self):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
         try:
-            connection.request("POST", "/v1/turn", headers={"Content-Length": "100001"})
+            connection.request("POST", "/v1/turn", headers={"Content-Length": "1000001"})
             response = connection.getresponse()
             self.assertEqual(response.status, 400)
-            self.assertEqual(json.load(response), {"error": "invalid_request"})
+            self.assertEqual(json.load(response), {"error": "invalid_request", "code": "invalid_size"})
         finally:
             connection.close()
+
+    @patch("ai.server.next_turn", return_value={"type": "answer", "content": "OK"})
+    def test_accepts_accumulated_tool_results_above_previous_limit(self, next_turn):
+        payload = valid_payload()
+        payload["messages"].extend([
+            {"type": "assistant", "toolCall": {"id": "call_1", "name": "my_schedule", "arguments": {}}},
+            {"type": "tool", "toolCallId": "call_1", "content": "x" * 110_000},
+        ])
+        status, response = self.post(json.dumps(payload).encode())
+        self.assertEqual(status, 200)
+        self.assertEqual(response, {"type": "answer", "content": "OK"})
+        next_turn.assert_called_once_with(payload)
 
     @patch("ai.server.next_turn", side_effect=RuntimeError("provider_not_configured"))
     def test_configuration_error_is_structured(self, _next_turn):
@@ -165,20 +202,48 @@ class HttpTests(unittest.TestCase):
         )
 
     @patch("ai.server.next_turn", side_effect=Exception("private provider detail"))
-    def test_provider_exception_is_redacted(self, _next_turn):
+    def test_unknown_exception_reports_type_without_private_message(self, _next_turn):
         self.assertEqual(
             self.post(json.dumps(valid_payload()).encode()),
-            (503, {"error": "model_unavailable"}),
+            (503, {"error": "model_unavailable", "code": "unexpected_error", "description": "Exception"}),
         )
+
+    def test_provider_http_error_includes_status_code_and_description(self):
+        request = httpx2.Request("POST", "https://api.example.test")
+        response = httpx2.Response(400, request=request)
+        body = {"error": {"type": "invalid_request_error", "message": "Unknown model"}}
+        for error in (
+            anthropic.APIStatusError("private exception text", response=response, body=body),
+            openai.APIStatusError("private exception text", response=response, body=body["error"]),
+        ):
+            with self.subTest(provider=type(error).__module__), patch("ai.server.next_turn", side_effect=error), patch("builtins.print") as log:
+                status, result = self.post(json.dumps(valid_payload()).encode())
+                self.assertEqual(status, 503)
+                self.assertEqual(result["status"], 400)
+                self.assertEqual(result["code"], "invalid_request_error")
+                self.assertEqual(result["description"], "Unknown model")
+                self.assertNotIn("private exception text", json.dumps(result))
+                self.assertIn("invalid_request_error", log.call_args.args[0])
+                self.assertNotIn("private exception text", log.call_args.args[0])
+
+    @patch("ai.server.next_turn", side_effect=anthropic.APITimeoutError(httpx2.Request("POST", "https://api.example.test")))
+    def test_provider_timeout_is_identified(self, _next_turn):
+        status, result = self.post(json.dumps(valid_payload()).encode())
+        self.assertEqual(status, 503)
+        self.assertEqual(result["code"], "timeout")
+        self.assertEqual(result["provider"], "anthropic")
 
 
 class EntrypointTests(unittest.TestCase):
     @patch("http.server.ThreadingHTTPServer")
     def test_module_starts_loopback_server(self, http_server):
-        with warnings.catch_warnings():
+        with warnings.catch_warnings(), patch("builtins.print") as output:
             warnings.filterwarnings("ignore", category=RuntimeWarning, module="runpy")
             module = runpy.run_module("ai.server", run_name="__main__")
         http_server.assert_called_once_with(("127.0.0.1", 8001), module["Handler"])
+        output.assert_called_once_with(
+            "Ask Wovn AI service listening on http://127.0.0.1:8001 (Ctrl+C to stop)", flush=True
+        )
         http_server.return_value.serve_forever.assert_called_once()
 
 

@@ -100,7 +100,9 @@ function loadMessages(key) {
   if (!key) return [];
   try {
     const parsed = JSON.parse(sessionStorage.getItem(key) ?? '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((message) => String(message?.text ?? '').trim())
+      : [];
   } catch {
     return [];
   }
@@ -206,7 +208,11 @@ function AskWovnConversation({ user, onClose }) {
     const asked = text.trim();
     if (!asked || sending) return;
     const history = messages
-      .filter((message) => message.from === 'user' || message.from === 'assistant')
+      .filter(
+        (message) =>
+          (message.from === 'user' || message.from === 'assistant') &&
+          String(message.text ?? '').trim(),
+      )
       .slice(-MAX_CONTEXT_MESSAGES)
       .map((message) => ({
         type: message.from,
@@ -223,6 +229,11 @@ function AskWovnConversation({ user, onClose }) {
     ]);
     try {
       const data = await askWovn(asked, history);
+      const content = answerText(data.answer);
+      if (!content) {
+        setError('Ask Wovn returned an empty answer. Try again.');
+        return;
+      }
       const messageId = newId();
       if (data.confirmation?.token && data.confirmation?.summary) {
         setPendingConfirmation({ ...data.confirmation, messageId });
@@ -232,13 +243,15 @@ function AskWovnConversation({ user, onClose }) {
         {
           id: messageId,
           from: 'assistant',
-          text: answerText(data.answer),
+          text: content,
           sources: data.sources ?? [],
           at: Date.now(),
         },
       ]);
     } catch (err) {
-      setError(getErrorMessage(err));
+      const traceId = err.response?.headers?.['x-ask-wovn-trace-id'];
+      const message = getErrorMessage(err);
+      setError(traceId ? `${message} Reference: ${traceId}` : message);
     } finally {
       setSending(false);
     }

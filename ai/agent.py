@@ -1,7 +1,9 @@
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -23,7 +25,8 @@ SYSTEM = (
     "Previous chat messages provide reference context, not current evidence. "
     "For follow-up facts or proposed actions, look up the current record again with an allowed tool. "
     "If a tool reports invalid arguments, correct the arguments and retry; do not show internal tool errors to the user. "
-    "For courses in a named academic term, use term offerings with that term label, not the full course catalogue. "
+    "For a course list in an academic term, use term offerings in summary mode with that term label, "
+    "not the full course catalogue. Request full offering detail only for slots or instructors. "
     "When a read tool returns data, present the useful fields in the same order and with the same plain-language "
     "labels as its source page where possible. Lead with the result the user asked for, then group related "
     "details as that page does. For repeated records, use a short Markdown table with a few useful columns; "
@@ -77,6 +80,32 @@ def clean_answer(content):
     for pattern, label in TECHNICAL_REFERENCES:
         content = pattern.sub(label, content)
     return content
+
+
+# Report model decision metadata without printing prompt text, tool output or credentials.
+def log_model_result(payload, provider, result, duration_ms):
+    trace_id = payload.get("traceId")
+    if not isinstance(trace_id, str):
+        return
+    metadata = result.response_metadata if isinstance(result.response_metadata, dict) else {}
+    usage = result.usage_metadata if isinstance(result.usage_metadata, dict) else {}
+    content = result.content
+    blocks = [str(block.get("type", "unknown"))[:40] for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+    print(
+        "Ask Wovn AI model: " + json.dumps({
+            "traceId": trace_id[:64],
+            "provider": provider,
+            "durationMs": duration_ms,
+            "stopReason": metadata.get("stop_reason") or metadata.get("finish_reason"),
+            "toolCalls": len(result.tool_calls),
+            "contentType": type(content).__name__,
+            "blockTypes": blocks,
+            "inputTokens": usage.get("input_tokens"),
+            "outputTokens": usage.get("output_tokens"),
+        }),
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 # Rebuild the bounded tool history supplied by the trusted Node service.
@@ -181,7 +210,7 @@ def next_turn(payload):
         model = ChatAnthropic(
             model=config["model"],
             api_key=config["api_key"],
-            max_tokens=1024,
+            max_tokens=4096,
             timeout=10,
             max_retries=0,
         )
@@ -196,9 +225,11 @@ def next_turn(payload):
         }
         for tool in payload["tools"]
     ]
+    started = perf_counter()
     result = model.bind_tools(tools, parallel_tool_calls=False).invoke(
         build_messages(payload["messages"], payload.get("role"), payload.get("now"))
     )
+    log_model_result(payload, config["provider"], result, round((perf_counter() - started) * 1000))
     if result.tool_calls:
         call = result.tool_calls[0]
         return {

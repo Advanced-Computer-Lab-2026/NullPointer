@@ -100,6 +100,7 @@ const schemas = {
   offerings: paged.keys({
     term: termReference.required(),
     search: Joi.string().trim().min(1).max(100),
+    detail: Joi.string().valid('summary', 'full').default('summary'),
   }),
   student_schedule: Joi.object({
     studentId: Joi.string()
@@ -269,13 +270,14 @@ const definitions = {
   },
   offerings: {
     description:
-      'Read courses offered in one academic term. Use the term ID or a label such as Winter 2026/2027.',
+      'Read courses offered in one academic term. Summary mode lists course codes, names and publication status. Use full detail only for questions about slots or instructors.',
     parameters: {
       type: 'object',
       properties: {
         ...pageProperties,
         term: { type: 'string', description: 'Term ID or label, for example Winter 2026/2027' },
         search: { type: 'string' },
+        detail: { type: 'string', enum: ['summary', 'full'] },
       },
       required: ['term'],
     },
@@ -427,6 +429,18 @@ const byRole = {
   ],
 };
 
+// Retain the course facts needed for a list without sending every slot to the model.
+function summarizeOfferings(result) {
+  const offerings = [];
+  for (const offering of result.offerings) {
+    offerings.push({
+      course: { code: offering.course?.code, name: offering.course?.name },
+      isPublished: offering.isPublished,
+    });
+  }
+  return { offerings, meta: result.meta };
+}
+
 // Resolve a user-facing term label to the stored term ID before reading its offerings.
 async function resolveOfferingTerm(reference) {
   if (/^[a-f\d]{24}$/i.test(reference)) return reference;
@@ -539,17 +553,24 @@ async function execute(name, user, args) {
     if (args.term) {
       const term = await resolveOfferingTerm(args.term);
       return {
-        data: await listOfferings({ term, page: args.page, limit: 20 }),
+        data: summarizeOfferings(await listOfferings({ term, page: args.page, limit: 100 })),
         source: '/offerings',
       };
     }
     return { data: await listCourses({ page: args.page, limit: 20 }), source: '/courses' };
   }
-  if (name === 'offerings')
+  if (name === 'offerings') {
+    const { detail, ...query } = args;
+    const result = await listOfferings({
+      ...query,
+      term: await resolveOfferingTerm(args.term),
+      limit: detail === 'full' ? 20 : 100,
+    });
     return {
-      data: await listOfferings({ ...args, term: await resolveOfferingTerm(args.term), limit: 20 }),
+      data: detail === 'full' ? result : summarizeOfferings(result),
       source: '/offerings',
     };
+  }
   if (name === 'student_schedule')
     return { data: await getStudentWeeklySchedule(user, args.studentId), source: '/students' };
   if (name === 'academic_history')
@@ -746,31 +767,92 @@ export async function confirmAskWovnAction(user, token) {
   };
 }
 
+// Log bounded agent progress with one trace ID and no question or result content.
+function traceAskWovn(traceId, event, fields = {}) {
+  if (!env.isTest) console.info('Ask Wovn trace:', JSON.stringify({ traceId, event, ...fields }));
+}
+
 // Ask the Python model for one decision, with a short timeout and no credential forwarding.
-async function decide(messages, tools, role) {
+async function decide(messages, tools, role, traceId, step) {
+  const body = JSON.stringify({
+    version: 1,
+    traceId,
+    role,
+    now: new Date().toISOString(),
+    messages,
+    tools,
+  });
+  const started = Date.now();
+  traceAskWovn(traceId, 'model_request', {
+    step,
+    bytes: Buffer.byteLength(body),
+    messages: messages.length,
+    tools: tools.length,
+  });
   let response;
   try {
     response = await fetch(`${env.aiUrl}/v1/turn`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ version: 1, role, now: new Date().toISOString(), messages, tools }),
+      body,
       signal: AbortSignal.timeout(15000),
     });
-  } catch {
-    throw new ApiError(503, 'Ask Wovn is unavailable');
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError';
+    traceAskWovn(traceId, 'model_transport_error', {
+      step,
+      durationMs: Date.now() - started,
+      code: timedOut ? 'ai_timeout' : 'ai_connection_error',
+    });
+    throw new ApiError(503, 'Ask Wovn is unavailable', {
+      traceId,
+      code: timedOut ? 'ai_timeout' : 'ai_connection_error',
+      description: timedOut ? 'AI service request timed out' : 'Could not connect to AI service',
+    });
   }
-  if (!response.ok) throw new ApiError(503, 'Ask Wovn is unavailable');
+  if (!response.ok) {
+    let upstream = {};
+    try {
+      upstream = await response.json();
+    } catch {
+      // The HTTP status still identifies an upstream failure when its body is not JSON.
+    }
+    const details = { traceId, aiServiceStatus: response.status };
+    for (const key of ['error', 'provider', 'code', 'description']) {
+      if (typeof upstream?.[key] === 'string') details[key] = upstream[key].slice(0, 300);
+    }
+    if (Number.isInteger(upstream?.status)) details.providerStatus = upstream.status;
+    traceAskWovn(traceId, 'model_rejected', {
+      step,
+      durationMs: Date.now() - started,
+      ...details,
+    });
+    throw new ApiError(503, 'Ask Wovn is unavailable', details);
+  }
   try {
-    return await response.json();
+    const decision = await response.json();
+    traceAskWovn(traceId, 'model_decision', {
+      step,
+      durationMs: Date.now() - started,
+      type: decision?.type,
+      tool: decision?.type === 'tool' ? decision.name : undefined,
+      answerChars: decision?.type === 'answer' ? decision.content?.length : undefined,
+    });
+    return decision;
   } catch {
-    throw new ApiError(503, 'Ask Wovn returned an invalid response');
+    traceAskWovn(traceId, 'model_invalid_response', { step, durationMs: Date.now() - started });
+    throw new ApiError(503, 'Ask Wovn returned an invalid response', {
+      traceId,
+      code: 'invalid_ai_response',
+    });
   }
 }
 
 // Run at most four bounded service queries or prepare one confirmation as the authenticated user.
-export async function askWovn(user, question, history = []) {
+export async function askWovn(user, question, history = [], traceId = randomUUID()) {
   const allowed = byRole[user.role];
   if (!allowed) throw ApiError.forbidden();
+  traceAskWovn(traceId, 'request_started', { role: user.role, historyMessages: history.length });
   const tools = allowed.map((name) => ({ name, ...definitions[name] }));
   const messages = [
     ...history.map((item) => ({
@@ -781,8 +863,21 @@ export async function askWovn(user, question, history = []) {
   ];
   const sources = new Set();
   for (let step = 0; step < 5; step += 1) {
-    const decision = await decide(messages, tools, user.role);
-    if (decision.type === 'answer' && typeof decision.content === 'string') {
+    const decision = await decide(messages, tools, user.role, traceId, step + 1);
+    if (decision?.type === 'answer' && typeof decision.content === 'string') {
+      if (!decision.content.trim()) {
+        traceAskWovn(traceId, 'empty_answer', { step: step + 1, sources: sources.size });
+        throw new ApiError(503, 'Ask Wovn returned an empty answer', {
+          traceId,
+          code: 'empty_model_answer',
+          step: step + 1,
+        });
+      }
+      traceAskWovn(traceId, 'request_completed', {
+        step: step + 1,
+        answerChars: decision.content.length,
+        sources: sources.size,
+      });
       return {
         answer: sources.size
           ? `${decision.content}\n\nSources: ${[...sources].map((path) => `[Open page](${path})`).join(', ')}`
@@ -790,11 +885,25 @@ export async function askWovn(user, question, history = []) {
         sources: [...sources],
       };
     }
-    if (decision.type !== 'tool' || !allowed.includes(decision.name) || step === 4) {
-      throw new ApiError(503, 'Ask Wovn could not complete this request');
+    if (decision?.type !== 'tool' || !allowed.includes(decision.name) || step === 4) {
+      traceAskWovn(traceId, 'invalid_decision', {
+        step: step + 1,
+        type: decision?.type,
+        tool: decision?.name,
+      });
+      throw new ApiError(503, 'Ask Wovn could not complete this request', {
+        traceId,
+        code: 'invalid_model_decision',
+        step: step + 1,
+      });
     }
     const { value: args, error } = schemas[decision.name].validate(decision.arguments ?? {});
     if (error) {
+      traceAskWovn(traceId, 'invalid_tool_arguments', {
+        step: step + 1,
+        tool: decision.name,
+        issues: error.details.length,
+      });
       messages.push({
         type: 'assistant',
         toolCall: {
@@ -819,18 +928,43 @@ export async function askWovn(user, question, history = []) {
       continue;
     }
     if (decision.name === 'propose_account_status') {
+      traceAskWovn(traceId, 'action_proposed', { step: step + 1, tool: decision.name });
       return proposeAccountStatus(user, args, [...sources]);
     }
     if (decision.name.startsWith('propose_')) {
+      traceAskWovn(traceId, 'action_proposed', { step: step + 1, tool: decision.name });
       return proposeCommonAction(decision.name, user, args, [...sources]);
     }
-    const result = await execute(decision.name, user, args);
+    let result;
+    try {
+      result = await execute(decision.name, user, args);
+    } catch (error) {
+      traceAskWovn(traceId, 'tool_failed', {
+        step: step + 1,
+        tool: decision.name,
+        errorType: error.name,
+        statusCode: error.statusCode,
+      });
+      throw error;
+    }
+    const resultContent = JSON.stringify(result.data);
+    traceAskWovn(traceId, 'tool_completed', {
+      step: step + 1,
+      tool: decision.name,
+      bytes: Buffer.byteLength(resultContent),
+      total: result.data?.meta?.total,
+      pages: result.data?.meta?.pages,
+    });
     sources.add(result.source);
     messages.push({
       type: 'assistant',
       toolCall: { id: decision.id, name: decision.name, arguments: args },
     });
-    messages.push({ type: 'tool', toolCallId: decision.id, content: JSON.stringify(result.data) });
+    messages.push({ type: 'tool', toolCallId: decision.id, content: resultContent });
   }
-  throw new ApiError(503, 'Ask Wovn could not complete this request');
+  traceAskWovn(traceId, 'step_limit_reached');
+  throw new ApiError(503, 'Ask Wovn could not complete this request', {
+    traceId,
+    code: 'step_limit_reached',
+  });
 }
