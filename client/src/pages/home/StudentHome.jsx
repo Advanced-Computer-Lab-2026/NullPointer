@@ -27,7 +27,7 @@ import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined';
 
 // Home for normal and advising students (UI revamp, third pass):
 //   header - the profile (no stat tiles: today's list and the attention list already say what matters)
-//   left   - today's five slots, with what is on now and what is next
+//   left   - today's four slots, with what is on now and what is next
 //   right  - what the student should act on now, each item opening the page where it is handled
 // Advising students also see where their advising stands (one stepper) and how to reach their advisor.
 
@@ -63,7 +63,7 @@ const egp = (amount) =>
 const nowHHmm = () => dayjs().format('HH:mm');
 const longDate = (value) => dayjs(value).format('D MMM, HH:mm');
 
-// Today's classes as the day's five GUC slots.
+// Today's classes as the day's four GUC slots.
 function TodaySection({ schedule }) {
   const { loading, data, status } = schedule;
   const todayName = dayjs().format('dddd');
@@ -76,10 +76,10 @@ function TodaySection({ schedule }) {
   if (loading) {
     return (
       <SectionCard icon={TodayOutlinedIcon} title={title} actions={action} flush>
-        {/* The day's five slots: time on the left, two lines beside it, like the loaded rows. */}
-        {[0, 1, 2, 3, 4].map((i) => (
+        {/* The day's four slots: time on the left, two lines beside it, like the loaded rows. */}
+        {TIME_SLOTS.map((slot) => (
           <Stack
-            key={i}
+            key={slot.label}
             direction="row"
             spacing={2}
             sx={{ alignItems: 'center', py: 1.25, borderBottom: 1, borderColor: 'divider' }}

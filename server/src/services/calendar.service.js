@@ -6,7 +6,8 @@ import { CALENDAR_PROVIDERS, CALENDAR_PROVIDER_VALUES, UNIVERSITY_TIMEZONE } fro
 import { ApiError } from '../utils/ApiError.js';
 import { encryptToken, decryptToken } from '../utils/tokenCrypto.js';
 import { getMyProcessedScheduleForExport } from './schedule.service.js';
-import { buildCalendarEvents } from './calendarEvents.js';
+import { buildCalendarEvents, buildExamEvents } from './calendarEvents.js';
+import { getMyExams } from './myExams.service.js';
 import * as google from './calendar/google.provider.js';
 import { CalendarAuthError } from './calendar/google.provider.js';
 
@@ -14,6 +15,7 @@ import { CalendarAuthError } from './calendar/google.provider.js';
 // The student signs in on the provider's own page; the platform only keeps the OAuth tokens (encrypted, hidden by
 // default) and never asks for or stores the calendar password. Syncing creates one recurring event per session
 // (calendarEvents.js); a later sync updates the same events, adds new ones and deletes the ones that are gone.
+// The student's published final exams (Sprint 3) are synced too, one event per exam.
 
 const ADAPTERS = { [CALENDAR_PROVIDERS.GOOGLE]: google };
 const LABELS = { [CALENDAR_PROVIDERS.GOOGLE]: 'Google Calendar', [CALENDAR_PROVIDERS.OUTLOOK]: 'Outlook Calendar' };
@@ -89,15 +91,27 @@ async function processedScheduleOrNull(user) {
   }
 }
 
+// The student's published final exams of the current term; null when the timetable is not published or unreadable.
+async function publishedExamsOrNull(user) {
+  try {
+    const mine = await getMyExams(user);
+    return mine.published && mine.exams.length ? mine : null;
+  } catch (err) {
+    if (err?.statusCode === 404) return null;
+    throw err;
+  }
+}
+
 const statusOf = (connection) => {
   if (!connection) return CONNECTION_STATUS.NOT_CONNECTED;
   return connection.needsReconnect ? CONNECTION_STATUS.NEEDS_RECONNECT : CONNECTION_STATUS.CONNECTED;
 };
 
-function summary(provider, connection, schedule) {
+function summary(provider, connection, schedule, exams = null) {
   const adapter = ADAPTERS[provider];
   const lastSyncedAt = connection?.lastSyncedAt ?? null;
-  const scheduleUpdatedAt = schedule?.updatedAt ? new Date(schedule.updatedAt) : null;
+  const updates = [schedule?.updatedAt, exams?.publishedAt].filter(Boolean).map((d) => new Date(d).getTime());
+  const scheduleUpdatedAt = updates.length ? new Date(Math.max(...updates)) : null;
   return {
     provider,
     label: labelOf(provider),
@@ -118,9 +132,10 @@ function summary(provider, connection, schedule) {
 
 /** GET /api/calendar: every provider with the student's connection, and whether a processed schedule exists. */
 export async function getCalendarStatus(user) {
-  const [connections, schedule] = await Promise.all([
+  const [connections, schedule, exams] = await Promise.all([
     CalendarConnection.find({ user: user._id }).lean(),
     processedScheduleOrNull(user),
+    publishedExamsOrNull(user),
   ]);
   const byProvider = new Map(connections.map((c) => [c.provider, c]));
   return {
@@ -130,7 +145,8 @@ export async function getCalendarStatus(user) {
       term: schedule?.term ?? null,
       updatedAt: schedule?.updatedAt ?? null,
     },
-    providers: CALENDAR_PROVIDER_VALUES.map((p) => summary(p, byProvider.get(p), schedule)),
+    exams: { available: Boolean(exams), count: exams?.exams.length ?? 0, publishedAt: exams?.publishedAt ?? null },
+    providers: CALENDAR_PROVIDER_VALUES.map((p) => summary(p, byProvider.get(p), schedule, exams)),
   };
 }
 
@@ -174,7 +190,8 @@ export async function connectCalendar(user, provider, { code, state }) {
     { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true },
   ).lean();
 
-  return summary(provider, connection, await processedScheduleOrNull(user));
+  const [schedule, exams] = await Promise.all([processedScheduleOrNull(user), publishedExamsOrNull(user)]);
+  return summary(provider, connection, schedule, exams);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -214,19 +231,22 @@ async function connectedOrThrow(user, provider) {
   return connection;
 }
 
-/** POST /api/calendar/:provider/sync: puts the processed schedule into the calendar. */
+/** POST /api/calendar/:provider/sync: puts the processed schedule and the published final exams into the calendar. */
 export async function syncCalendar(user, provider) {
   const adapter = configuredAdapter(provider);
   const connection = await connectedOrThrow(user, provider);
   if (connection.needsReconnect) throw new CalendarAuthError();
 
-  const schedule = await processedScheduleOrNull(user);
-  if (!schedule) {
+  const [schedule, exams] = await Promise.all([processedScheduleOrNull(user), publishedExamsOrNull(user)]);
+  if (!schedule && !exams) {
     throw ApiError.conflict(
-      'Your processed schedule is not available yet. You can add it to your calendar once it is processed.',
+      'Your processed schedule and exam timetable are not available yet. You can add them to your calendar once they are ready.',
     );
   }
-  const { events, skipped } = buildCalendarEvents(schedule);
+  const classes = schedule ? buildCalendarEvents(schedule) : { events: [], skipped: 0 };
+  const finals = buildExamEvents(exams);
+  const events = [...classes.events, ...finals.events];
+  const skipped = classes.skipped + finals.skipped;
 
   // Only one sync at a time for a connection.
   const now = new Date();
@@ -280,7 +300,7 @@ export async function syncCalendar(user, provider) {
     if (finished) counts.lastSyncedAt = lastSyncedAt;
   }
 
-  return { ...counts, total: events.length, skipped, lastSyncedAt: counts.lastSyncedAt };
+  return { ...counts, total: events.length, exams: finals.events.length, skipped, lastSyncedAt: counts.lastSyncedAt };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

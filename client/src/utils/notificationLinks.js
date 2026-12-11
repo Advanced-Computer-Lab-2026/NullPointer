@@ -11,6 +11,12 @@ const LINKS = {
   'swap.requested': () => '/swap-requests',
   'swap.completed': () => '/swap-requests',
   'swap.expired': () => '/swap-requests',
+  // Smart Swap Marketplace (Sprint 3): a match opens its page, a closed entry opens My swap
+  'swapMarket.matchFound': withId('/swap-market/matches'),
+  'swapMarket.completed': withId('/swap-market/matches'),
+  'swapMarket.cancelled': withId('/swap-market/matches'),
+  'swapMarket.expired': withId('/swap-market/matches'),
+  'swapMarket.entryClosed': () => '/swap-market',
   // Advising students (REQ-117)
   'advising.readyForReview': () => '/my-schedule',
   'schedule.processed': () => '/my-schedule',

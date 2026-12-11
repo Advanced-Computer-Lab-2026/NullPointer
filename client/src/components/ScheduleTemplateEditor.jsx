@@ -122,7 +122,7 @@ function SlotRow({ course, slot, picks, placed, onPick, readOnly }) {
         onChange={(e) => onPick(slot._id, e.target.value)}
         sx={{ width: { xs: '100%', sm: 'auto' }, flexBasis: { sm: '40%' }, flexShrink: 0 }}
         slotProps={{
-          // The choice is named after its slot ("Use as Lecture: Saturday 08:15-09:45"), not only "Use as".
+          // The choice is named after its slot ("Use as Lecture: Saturday 08:30-10:30"), not only "Use as".
           select: {
             displayEmpty: true,
             SelectDisplayProps: {

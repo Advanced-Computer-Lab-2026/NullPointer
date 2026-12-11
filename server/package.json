@@ -19,6 +19,9 @@
     "test:offerings:live": "node tests/offering-atlas.live.js"
   },
   "dependencies": {
+    "@langchain/core": "^1.5.2",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/langgraph": "^1.7.7",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
@@ -33,7 +36,8 @@
     "multer": "^2.4.0",
     "nodemailer": "^10.0.13",
     "pdfkit": "^0.20.2",
-    "stripe": "^23.1.0"
+    "stripe": "^23.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.0.2",
