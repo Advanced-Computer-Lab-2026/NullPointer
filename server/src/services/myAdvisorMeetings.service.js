@@ -48,7 +48,7 @@ const weekdayOf = (date) => {
 
 const timeOf = (minutes) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
-// Every 15-minute start inside the windows, from now to the end of the booking window (today + 13 days), Saturday to
+// Every 15-minute start inside the windows, from now to the end of the booking window (today + 6 days), Saturday to
 // Thursday, Cairo time. A time that has already started is left out.
 export function buildSlots(windows, now = new Date()) {
   const step = ADVISOR_MEETING_RULES.slotMinutes;
@@ -147,7 +147,7 @@ export function presentMeeting(meeting, now = new Date()) {
 
 const withAdvisor = (query) => query.populate({ path: 'advisor', select: 'fullName email' }).lean();
 
-// A meeting booked or moved to within the reminder window is reminded at once. Not awaited: a failed email never
+// A meeting booked or moved to within the reminder window is reminded at once. Not awaited: a failed reminder never
 // fails or delays the booking, and the hourly job retries it.
 const remindIfDue = (meetingId, now) => {
   sendAdvisorMeetingReminder(meetingId, now).catch((error) => {

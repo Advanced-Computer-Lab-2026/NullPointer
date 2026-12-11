@@ -43,12 +43,12 @@ beforeEach(() => {
 describe('Office hours (advisor)', () => {
   const sunday = { day: 'Sunday', startTime: '10:00', endTime: '11:00' };
 
-  it('lists the weekly windows with the number of 15-minute meetings', async () => {
+  it('lists one row for each 15-minute slot of a window', async () => {
     getMyAvailability.mockResolvedValue({ windows: [sunday], slotMinutes: 15, updatedAt: null });
     renderPage(<OfficeHoursPage />);
-    expect(await screen.findByText('Sunday')).toBeTruthy();
+    expect(await screen.findAllByText('Sunday')).toHaveLength(4);
     expect(screen.getByRole('heading', { name: 'Office hours' })).toBeTruthy();
-    expect(screen.getByText('4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove Sunday 10:45-11:00' })).toBeTruthy();
   });
 
   it('shows an empty state when there are no windows', async () => {
@@ -61,29 +61,73 @@ describe('Office hours (advisor)', () => {
     getMyAvailability.mockResolvedValue({ windows: [sunday], slotMinutes: 15, updatedAt: null });
     saveMyAvailability.mockResolvedValue({});
     renderPage(<OfficeHoursPage />);
-    await screen.findByText('Sunday');
+    await screen.findAllByText('Sunday');
     fireEvent.click(screen.getByRole('button', { name: 'Add time' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/From/), { target: { value: '12:00' } });
-    fireEvent.change(within(dialog).getByLabelText(/To/), { target: { value: '13:30' } });
+    expect(within(dialog).queryByLabelText(/^To/)).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(/Start time/), { target: { value: '12:45' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
     await waitFor(() =>
       expect(saveMyAvailability).toHaveBeenCalledWith([
         sunday,
-        { day: 'Sunday', startTime: '12:00', endTime: '13:30' },
+        { day: 'Sunday', startTime: '12:45', endTime: '13:00' },
       ]),
     );
-    expect(await screen.findByText(/Added Sunday 12:00-13:30/)).toBeTruthy();
+    expect(await screen.findByText(/Added Sunday 12:45-13:00/)).toBeTruthy();
+  });
+
+  it('adds several slots at once, each starting after the one above', async () => {
+    getMyAvailability.mockResolvedValue({ windows: [], slotMinutes: 15, updatedAt: null });
+    saveMyAvailability.mockResolvedValue({});
+    renderPage(<OfficeHoursPage />);
+    await screen.findByText('No office hours yet');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add time' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add another slot' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add another slot' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove slot 3' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
+    await waitFor(() =>
+      expect(saveMyAvailability).toHaveBeenCalledWith([
+        { day: 'Sunday', startTime: '10:00', endTime: '10:15' },
+        { day: 'Sunday', startTime: '10:15', endTime: '10:30' },
+      ]),
+    );
+    expect(await screen.findByText(/Added 2 slots on Sunday/)).toBeTruthy();
+  });
+
+  it('does not save two new slots at the same time', async () => {
+    getMyAvailability.mockResolvedValue({ windows: [], slotMinutes: 15, updatedAt: null });
+    renderPage(<OfficeHoursPage />);
+    await screen.findByText('No office hours yet');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add time' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add another slot' }));
+    fireEvent.change(within(dialog).getByLabelText(/Start time 2/), { target: { value: '10:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
+    expect(await within(dialog).findByText('This overlaps Sunday 10:00-10:15.')).toBeTruthy();
+    expect(saveMyAvailability).not.toHaveBeenCalled();
+  });
+
+  it('refuses a start that would end after midnight', async () => {
+    getMyAvailability.mockResolvedValue({ windows: [sunday], slotMinutes: 15, updatedAt: null });
+    renderPage(<OfficeHoursPage />);
+    await screen.findAllByText('Sunday');
+    fireEvent.click(screen.getByRole('button', { name: 'Add time' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Start time/), { target: { value: '23:45' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
+    expect(await within(dialog).findByText('The latest start time is 23:30.')).toBeTruthy();
+    expect(saveMyAvailability).not.toHaveBeenCalled();
   });
 
   it('does not save an overlapping window and says why', async () => {
     getMyAvailability.mockResolvedValue({ windows: [sunday], slotMinutes: 15, updatedAt: null });
     renderPage(<OfficeHoursPage />);
-    await screen.findByText('Sunday');
+    await screen.findAllByText('Sunday');
     fireEvent.click(screen.getByRole('button', { name: 'Add time' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/From/), { target: { value: '10:30' } });
-    fireEvent.change(within(dialog).getByLabelText(/To/), { target: { value: '11:30' } });
+    fireEvent.change(within(dialog).getByLabelText(/Start time/), { target: { value: '10:30' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
     expect(await within(dialog).findByText('This overlaps Sunday 10:00-11:00.')).toBeTruthy();
     expect(saveMyAvailability).not.toHaveBeenCalled();
@@ -95,21 +139,26 @@ describe('Office hours (advisor)', () => {
     await screen.findByText('No office hours yet');
     fireEvent.click(screen.getAllByRole('button', { name: 'Add time' })[0]);
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/From/), { target: { value: '10:10' } });
+    fireEvent.change(within(dialog).getByLabelText(/Start time/), { target: { value: '10:10' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add time' }));
     expect(await within(dialog).findByText(/Use quarter hours/)).toBeTruthy();
     expect(saveMyAvailability).not.toHaveBeenCalled();
   });
 
-  it('removes a window after confirming', async () => {
+  it('removes only the chosen slot after confirming, keeping the rest of its window', async () => {
     getMyAvailability.mockResolvedValue({ windows: [sunday], slotMinutes: 15, updatedAt: null });
     saveMyAvailability.mockResolvedValue({});
     renderPage(<OfficeHoursPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Sunday 10:00-11:00' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Sunday 10:15-10:30' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Meetings already booked in it stay booked/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove time' }));
-    await waitFor(() => expect(saveMyAvailability).toHaveBeenCalledWith([]));
+    await waitFor(() =>
+      expect(saveMyAvailability).toHaveBeenCalledWith([
+        { day: 'Sunday', startTime: '10:00', endTime: '10:15' },
+        { day: 'Sunday', startTime: '10:30', endTime: '11:00' },
+      ]),
+    );
   });
 });
 

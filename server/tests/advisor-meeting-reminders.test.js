@@ -1,26 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AdvisorMeeting from '../src/models/AdvisorMeeting.js';
-import { sendEmail } from '../src/utils/sendEmail.js';
+import { notifyEvent } from '../src/services/notification.service.js';
 import { runAdvisorMeetingReminders } from '../src/jobs/advisorMeetingReminders.job.js';
+import { NOTIFICATION_EVENTS } from '../src/config/notificationEvents.js';
 import {
   formatMeetingTime,
-  reminderEmail,
   sendAdvisorMeetingReminder,
   sendAdvisorMeetingReminders,
 } from '../src/services/advisorMeetingReminders.service.js';
 
-// The reminder email about 24 hours before a booked advisor meeting. No email is really sent.
+// The in-app reminder to the student and the advisor about 24 hours before a booked advisor meeting.
 vi.mock('../src/models/AdvisorMeeting.js', () => ({
   default: { find: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn() },
 }));
-vi.mock('../src/utils/sendEmail.js', () => ({ sendEmail: vi.fn() }));
+vi.mock('../src/services/notification.service.js', () => ({ notifyEvent: vi.fn() }));
 
 const NOW = new Date('2026-12-12T08:00:00Z');
 const meeting = (id = 'm1') => ({
   _id: id,
   startAt: new Date('2026-12-13T08:00:00Z'), // Sunday 10:00 in Cairo
-  studentUser: { fullName: 'Ahmed Hassan', email: `${id}@student.guc.edu.eg` },
-  advisor: { fullName: 'Hana Adel' },
+  studentUser: { _id: 'student-user', fullName: 'Ahmed Hassan' },
+  advisor: { _id: 'advisor-user', fullName: 'Hana Adel' },
   note: 'private note',
 });
 
@@ -34,26 +34,20 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   AdvisorMeeting.findOneAndUpdate.mockResolvedValue({});
-  sendEmail.mockResolvedValue({});
+  notifyEvent.mockResolvedValue({ sent: 1 });
 });
 
-describe('the reminder email', () => {
+describe('the reminder notification', () => {
   it('says the date and time in Cairo time', () => {
     expect(formatMeetingTime('2026-12-13T08:00:00Z')).toBe('Sunday 13 Dec 2026, 10:00');
   });
 
-  it('names the advisor, the length and how to change the meeting, without the note', () => {
-    const { subject, text } = reminderEmail({
-      studentName: 'Ahmed Hassan',
-      advisorName: 'Hana Adel',
-      startAt: '2026-12-13T08:00:00Z',
-    });
-    expect(subject).toContain('Hana Adel');
-    expect(text).toContain('Sunday 13 Dec 2026, 10:00 (Cairo time)');
-    expect(text).toContain('15 minutes');
-    expect(text).toContain('until 2 hours before');
-    expect(text).toContain('Advisor meetings');
-    expect(text).not.toMatch(/note/i);
+  it('is meant for advising students and advisors', () => {
+    const event = NOTIFICATION_EVENTS['advisorMeeting.reminder'];
+    expect(event.audience).toEqual(['advising_student', 'advisor']);
+    expect(event.message({ withName: 'Hana Adel', when: 'Sunday 13 Dec 2026, 10:00' })).toBe(
+      'Your meeting with Hana Adel is on Sunday 13 Dec 2026, 10:00 (Cairo time).',
+    );
   });
 });
 
@@ -72,7 +66,7 @@ describe('sendAdvisorMeetingReminders', () => {
     });
   });
 
-  it('claims a meeting before sending to the student only', async () => {
+  it('claims a meeting, then notifies the student and the advisor without the note', async () => {
     dueAre([meeting()]);
     const result = await sendAdvisorMeetingReminders(NOW);
 
@@ -82,10 +76,28 @@ describe('sendAdvisorMeetingReminders', () => {
       { $set: { reminderSentAt: NOW } },
     );
     expect(AdvisorMeeting.findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
-      sendEmail.mock.invocationCallOrder[0],
+      notifyEvent.mock.invocationCallOrder[0],
     );
-    expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect(sendEmail.mock.calls[0][0].to).toBe('m1@student.guc.edu.eg');
+    expect(notifyEvent.mock.calls).toEqual([
+      [
+        'advisorMeeting.reminder',
+        {
+          users: ['student-user'],
+          requestId: 'm1',
+          withName: 'Hana Adel',
+          when: 'Sunday 13 Dec 2026, 10:00',
+        },
+      ],
+      [
+        'advisorMeeting.reminder',
+        {
+          users: ['advisor-user'],
+          requestId: 'm1',
+          withName: 'Ahmed Hassan',
+          when: 'Sunday 13 Dec 2026, 10:00',
+        },
+      ],
+    ]);
   });
 
   it('sends nothing when another run took the meeting', async () => {
@@ -94,12 +106,21 @@ describe('sendAdvisorMeetingReminders', () => {
 
     const result = await sendAdvisorMeetingReminders(NOW);
     expect(result).toEqual({ found: 1, sent: 0, failed: 0 });
-    expect(sendEmail).not.toHaveBeenCalled();
+    expect(notifyEvent).not.toHaveBeenCalled();
   });
 
-  it('releases the claim of a failed email and carries on with the others', async () => {
+  it('keeps the claim when one of the two was notified, so nobody gets it twice', async () => {
+    dueAre([meeting()]);
+    notifyEvent.mockResolvedValueOnce({ sent: 0 });
+
+    const result = await sendAdvisorMeetingReminders(NOW);
+    expect(result).toEqual({ found: 1, sent: 1, failed: 0 });
+    expect(AdvisorMeeting.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim when nobody could be notified and carries on', async () => {
     dueAre([meeting('m1'), meeting('m2')]);
-    sendEmail.mockRejectedValueOnce(new Error('smtp down'));
+    notifyEvent.mockResolvedValueOnce({ sent: 0 }).mockResolvedValueOnce({ sent: 0 });
 
     const result = await sendAdvisorMeetingReminders(NOW);
     expect(result).toEqual({ found: 2, sent: 1, failed: 1 });
