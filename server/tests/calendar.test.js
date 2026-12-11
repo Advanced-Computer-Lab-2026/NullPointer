@@ -11,6 +11,7 @@ import { encryptToken, decryptToken } from '../src/utils/tokenCrypto.js';
 import { ROLES } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
 import { getMyProcessedScheduleForExport } from '../src/services/schedule.service.js';
+import { getMyExams } from '../src/services/myExams.service.js';
 import * as google from '../src/services/calendar/google.provider.js';
 import { signState } from '../src/services/calendar.service.js';
 import { ApiError } from '../src/utils/ApiError.js';
@@ -24,6 +25,9 @@ vi.mock('../src/models/CalendarConnection.js', () => ({
   default: { find: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn(), updateOne: vi.fn(), deleteOne: vi.fn() },
 }));
 vi.mock('../src/services/schedule.service.js', () => ({ getMyProcessedScheduleForExport: vi.fn() }));
+vi.mock('../src/services/myExams.service.js', () => ({
+  getMyExams: vi.fn(async () => ({ published: false, term: null, exams: [] })),
+}));
 vi.mock('../src/services/calendar/google.provider.js', async (importOriginal) => ({
   ...(await importOriginal()),
   exchangeCode: vi.fn(),
@@ -351,6 +355,41 @@ describe('POST /api/calendar/:provider/sync (REQ-116)', () => {
     expect(savedSet()).toMatchObject({ syncingUntil: null, lastSyncedAt: expect.any(Date) });
   });
 
+  it('adds the published final exams as single events next to the classes', async () => {
+    CalendarConnection.findOne.mockReturnValue(chain(connection()));
+    getMyExams.mockResolvedValueOnce({
+      published: true,
+      term: { id: 'term1', academicYear: '2026/2027', season: 'Winter' },
+      publishedAt: '2027-01-01T10:00:00.000Z',
+      exams: [
+        { offeringId: 'off1', courseCode: 'CSEN 102', courseName: 'Introduction to Computer Science', date: '2027-01-10T00:00:00.000Z', startTime: '09:00', endTime: '11:00', rooms: [{ name: 'H12', seats: 40 }] },
+      ],
+    });
+    const res = await sync();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ created: 3, total: 3, exams: 1 });
+    const examCall = google.insertEvent.mock.calls.find((call) => call[3] === 'exam:term1:off1');
+    expect(examCall[2]).toMatchObject({
+      summary: 'Final exam: CSEN 102 Introduction to Computer Science',
+      location: 'H12',
+      start: { dateTime: '2027-01-10T09:00:00', timeZone: 'Africa/Cairo' },
+    });
+    expect(examCall[2].recurrence).toBeUndefined();
+  });
+
+  it('syncs only the exams when the schedule is not processed but the exam timetable is published', async () => {
+    CalendarConnection.findOne.mockReturnValue(chain(connection()));
+    getMyProcessedScheduleForExport.mockRejectedValueOnce(ApiError.notFound('Your processed schedule is not available yet'));
+    getMyExams.mockResolvedValueOnce({
+      published: true,
+      term: { id: 'term1' },
+      exams: [{ offeringId: 'off1', courseCode: 'CSEN 102', courseName: 'Intro', date: '2027-01-10T00:00:00.000Z', startTime: '09:00', endTime: '11:00', rooms: [] }],
+    });
+    const res = await sync();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ created: 1, total: 1, exams: 1 });
+  });
+
   it('works the same for an advising student with a processed schedule', async () => {
     CalendarConnection.findOne.mockReturnValue(chain(connection()));
     const res = await sync(ROLES.ADVISING_STUDENT);
@@ -436,7 +475,7 @@ describe('POST /api/calendar/:provider/sync (REQ-116)', () => {
     getMyProcessedScheduleForExport.mockRejectedValue(ApiError.notFound('Your processed schedule is not available yet'));
     const res = await sync(ROLES.ADVISING_STUDENT);
     expect(res.status).toBe(409);
-    expect(res.body.message).toMatch(/processed schedule is not available yet/);
+    expect(res.body.message).toMatch(/processed schedule and exam timetable are not available yet/);
     expect(google.insertEvent).not.toHaveBeenCalled();
   });
 

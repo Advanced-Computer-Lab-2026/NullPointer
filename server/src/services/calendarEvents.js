@@ -129,3 +129,44 @@ export function buildCalendarEvents(schedule, { timeZone = UNIVERSITY_TIMEZONE }
   }
   return { events, skipped };
 }
+
+/** The stable name of one final exam, so a later sync updates the same event: exam:term:offering. */
+export const examKey = (termId, exam) => ['exam', termId, exam.offeringId].join(':');
+
+/**
+ * The events for a student's published final exams (getMyExams() in myExams.service.js): one single event per exam.
+ * Exams with no time are skipped.
+ */
+export function buildExamEvents(myExams, { timeZone = UNIVERSITY_TIMEZONE } = {}) {
+  if (!myExams?.published) return { events: [], skipped: 0 };
+  const term = myExams.term ?? {};
+  const events = [];
+  let skipped = 0;
+  for (const exam of myExams.exams ?? []) {
+    if (!exam.date || !exam.startTime || !exam.endTime) {
+      skipped += 1;
+      continue;
+    }
+    const date = String(exam.date).slice(0, 10);
+    const rooms = (exam.rooms ?? []).map((r) => r.name).join(', ');
+    const lines = [
+      `Final exam: ${exam.courseCode} ${exam.courseName}`.trim(),
+      `Time: ${date} ${exam.startTime}-${exam.endTime} (${timeZone})`,
+      rooms ? `Room: ${rooms}` : null,
+      termLabel(term) ? `Term: ${termLabel(term)}` : null,
+      '',
+      'Added by the GUC scheduling system. Sync again from My exams after the exam timetable changes.',
+    ];
+    events.push({
+      key: examKey(term.id, exam),
+      event: {
+        summary: `Final exam: ${exam.courseCode} ${exam.courseName}`.replace(/\s+/g, ' ').trim(),
+        location: rooms,
+        description: lines.filter((l) => l !== null).join('\n'),
+        start: { dateTime: `${date}T${exam.startTime}:00`, timeZone },
+        end: { dateTime: `${date}T${exam.endTime}:00`, timeZone },
+      },
+    });
+  }
+  return { events, skipped };
+}

@@ -277,3 +277,49 @@ export const CREDIT_HOUR_LIMITS = Object.freeze({
   // A student who will not graduate within a year may take at most this many hours above the allowance.
   extraHoursMaxNotGraduatingWithinYear: 3,
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sprint 3: Smart Swap Marketplace (normal students). A ranked marketplace entry per student and term, and the
+// matches the system finds between entries (a direct swap or a three-student cycle, the "double switch").
+// ---------------------------------------------------------------------------------------------------------------
+export const SWAP_ENTRY_STATUS = Object.freeze({
+  SEARCHING: 'searching',
+  ON_HOLD: 'on_hold', // part of a pending match: cannot be edited or join another match
+  COMPLETED: 'completed',
+  WITHDRAWN: 'withdrawn',
+  EXPIRED: 'expired',
+});
+export const SWAP_ENTRY_STATUS_VALUES = Object.values(SWAP_ENTRY_STATUS);
+// Entry statuses that still count as the student's one active entry.
+export const SWAP_ENTRY_ACTIVE_STATUSES = Object.freeze([SWAP_ENTRY_STATUS.SEARCHING, SWAP_ENTRY_STATUS.ON_HOLD]);
+
+// What happened to an entry, kept in SwapEntry.history (append-only).
+export const SWAP_ENTRY_EVENTS = Object.freeze({
+  JOINED: 'joined',
+  EDITED: 'edited',
+  MATCHED: 'matched',
+  CONFIRMED: 'confirmed',
+  DECLINED: 'declined',
+  RELEASED: 'released', // the match was cancelled or expired and the entry went back to searching
+  COMPLETED: 'completed',
+  WITHDRAWN: 'withdrawn',
+  EXPIRED: 'expired',
+});
+export const SWAP_ENTRY_EVENT_VALUES = Object.values(SWAP_ENTRY_EVENTS);
+
+export const SWAP_MATCH_STATUS = Object.freeze({
+  PENDING: 'pending',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+  EXPIRED: 'expired',
+});
+export const SWAP_MATCH_STATUS_VALUES = Object.values(SWAP_MATCH_STATUS);
+
+export const SWAP_MATCH_TYPES = Object.freeze({ DIRECT: 'direct', CYCLE3: 'cycle3' });
+export const SWAP_MATCH_TYPE_VALUES = Object.values(SWAP_MATCH_TYPES);
+
+export const SWAP_MARKET = Object.freeze({
+  MAX_PREFERENCES: 3, // a student ranks 1 to 3 groups
+  CONFIRM_HOURS: 24, // a match waits this long for confirmations (never past the term's swap deadline)
+  SWEEP_MINUTES: 15, // how often the background sweep expires matches and runs matching again
+});

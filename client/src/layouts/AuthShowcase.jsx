@@ -60,7 +60,7 @@ const Label = ({ children }) => (
   </Typography>
 );
 
-// The week: 6 days by 5 slots, with a few sessions in the lecture / tutorial / lab colours.
+// The week: 6 days by 4 slots, with a few sessions in the lecture / tutorial / lab colours.
 const DAYS = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
 const WEEK = {
   'Sat-1': ['CSEN 701', 'lecture'],
@@ -68,12 +68,12 @@ const WEEK = {
   'Sun-0': ['DMET 502', 'lecture'],
   'Sun-3': ['CSEN 704', 'lab'],
   'Mon-1': ['CSEN 703', 'tutorial'],
-  'Mon-4': ['CSEN 702', 'lecture'],
+  'Mon-3': ['CSEN 702', 'lecture'],
   'Tue-2': ['DMET 502', 'lab'],
   'Wed-0': ['CSEN 701', 'tutorial'],
   'Wed-3': ['CSEN 703', 'lecture'],
   'Thu-1': ['CSEN 704', 'lecture'],
-  'Thu-4': ['CSEN 701', 'lab'],
+  'Thu-3': ['CSEN 701', 'lab'],
 };
 
 function WeekCard() {
@@ -87,7 +87,7 @@ function WeekCard() {
         <Typography sx={{ fontWeight: 700, fontSize: 15 }}>My schedule</Typography>
         <Label>Winter 2026/2027</Label>
       </Stack>
-      <Box sx={{ display: 'grid', gridTemplateColumns: '30px repeat(5, 1fr)', gap: 0.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '30px repeat(4, 1fr)', gap: 0.5 }}>
         {DAYS.map((day) => [
           <Typography
             key={day}
@@ -95,7 +95,7 @@ function WeekCard() {
           >
             {day}
           </Typography>,
-          ...[0, 1, 2, 3, 4].map((slot) => {
+          ...[0, 1, 2, 3].map((slot) => {
             const session = WEEK[`${day}-${slot}`];
             if (!session)
               return (
