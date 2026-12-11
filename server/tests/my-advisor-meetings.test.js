@@ -100,19 +100,19 @@ afterEach(() => {
 });
 
 describe('buildSlots', () => {
-  it('cuts each window into 15-minute times for 14 days, skipping times that started', () => {
+  it('cuts each window into 15-minute times for 7 days, skipping times that started', () => {
     const slots = buildSlots(WINDOWS, NOW);
-    // Sunday 6 Dec: 10:15, 10:30, 10:45 (10:00 is now). Monday 7 and 14 Dec: 09:00, 09:15. Sunday 13 Dec: 4.
-    expect(slots).toHaveLength(11);
+    // Sunday 6 Dec: 10:15, 10:30, 10:45 (10:00 is now). Monday 7 Dec: 09:00, 09:15.
+    expect(slots).toHaveLength(5);
     expect(slots[0]).toMatchObject({ date: '2026-12-06', day: 'Sunday', time: '10:15' });
     expect(slots[0].startAt.toISOString()).toBe('2026-12-06T08:15:00.000Z');
     expect(slots[0].endAt.toISOString()).toBe('2026-12-06T08:30:00.000Z');
-    expect(slots.at(-1)).toMatchObject({ date: '2026-12-14', time: '09:15' });
+    expect(slots.at(-1)).toMatchObject({ date: '2026-12-07', time: '09:15' });
   });
 
   it('leaves out a last part shorter than 15 minutes and days outside Saturday to Thursday', () => {
     const slots = buildSlots([{ day: 'Tuesday', startTime: '12:00', endTime: '12:15' }], NOW);
-    expect(slots.map((s) => s.date)).toEqual(['2026-12-08', '2026-12-15']);
+    expect(slots.map((s) => s.date)).toEqual(['2026-12-08']);
     expect(slots.every((s) => s.day !== 'Friday')).toBe(true);
   });
 });
@@ -143,7 +143,7 @@ describe('GET /api/my-advisor-meetings/slots', () => {
     const data = res.body.data;
     expect(data).toMatchObject({
       slotMinutes: 15,
-      bookingWindowDays: 14,
+      bookingWindowDays: 7,
       changeCutoffHours: 2,
       advisor: { name: 'Hana Adel', email: 'hana@guc.edu.eg' },
       canBook: true,
@@ -152,12 +152,7 @@ describe('GET /api/my-advisor-meetings/slots', () => {
     });
     expect(data.days[0]).toMatchObject({ date: '2026-12-06', day: 'Sunday' });
     expect(data.days[0].slots.map((s) => s.time)).toEqual(['10:15', '10:45']);
-    expect(data.days.map((d) => d.date)).toEqual([
-      '2026-12-06',
-      '2026-12-07',
-      '2026-12-13',
-      '2026-12-14',
-    ]);
+    expect(data.days.map((d) => d.date)).toEqual(['2026-12-06', '2026-12-07']);
     expect(AdvisorAvailability.findOne).toHaveBeenCalledWith({ advisor: ADVISOR_ID });
     expect(AdvisorMeeting.find.mock.calls[0][0]).toMatchObject({
       advisor: ADVISOR_ID,
@@ -443,8 +438,8 @@ describe('POST /api/my-advisor-meetings/:id/reschedule', () => {
 
   it('refuses a booked time', async () => {
     meetingIs(booked());
-    takenAre([{ startAt: at('2026-12-13T08:00:00Z') }]);
-    const res = await send('post', URL, { startAt: '2026-12-13T08:00:00.000Z' });
+    takenAre([{ startAt: at('2026-12-07T07:15:00Z') }]);
+    const res = await send('post', URL, { startAt: '2026-12-07T07:15:00.000Z' });
     expect(res.status).toBe(409);
     expect(AdvisorMeeting.findOneAndUpdate).not.toHaveBeenCalled();
   });

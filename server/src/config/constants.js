@@ -290,7 +290,7 @@ export const ADVISOR_MEETING_STATUS_VALUES = Object.values(ADVISOR_MEETING_STATU
 export const ADVISOR_MEETING_RULES = Object.freeze({
   slotMinutes: 15, // every meeting is 15 minutes; availability windows start and end on a quarter hour
   changeCutoffHours: 2, // a student can cancel or reschedule until 2 hours before the meeting starts
-  bookingWindowDays: 14, // a student sees and books times from today to 13 days ahead
+  bookingWindowDays: 7, // a student sees and books times from today to 6 days ahead
   maxUpcomingPerStudent: 1, // a student holds at most one booked meeting that has not started yet
   reminderHoursBefore: 24, // the reminder email goes out about 24 hours before the meeting
   maxWindowsPerAdvisor: 30,

@@ -118,6 +118,13 @@ export const NOTIFICATION_EVENTS = Object.freeze({
     message: (p) => `${text(p.studentName, 'Your student')} withdrew a slot-change request${forCourse(p)}.`,
   },
 
+  // ---- Advisor office hours: sent about 24 hours before a booked meeting, to the student and to the advisor ----
+  'advisorMeeting.reminder': {
+    audience: Object.freeze([...ADVISING, ...ADVISOR]), type: 'advising', recipients: USERS, ref: ref('AdvisorMeeting'),
+    title: () => 'Advisor meeting reminder',
+    message: (p) => `Your meeting with ${text(p.withName, 'your advisor')} is on ${text(p.when, 'the booked time')} (Cairo time).`,
+  },
+
   // ---- Coordinators (REQ-120) ----
   'graduationPlan.submitted': {
     audience: COORDINATOR, type: 'graduation', recipients: COORDINATORS, ref: ref('GraduationPlan'),

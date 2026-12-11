@@ -30,6 +30,8 @@ const LINKS = {
   'advisor.studentAssigned': () => '/advising-students',
   'slotChange.submitted': withId('/slot-change-reviews'),
   'slotChange.withdrawn': withId('/slot-change-reviews'),
+  // Advisor meeting reminder, sent to the student and to the advisor
+  'advisorMeeting.reminder': (_id, role) => (role === ROLES.ADVISOR ? '/meetings' : '/advisor-meetings'),
   // Coordinators (REQ-120)
   'graduationPlan.submitted': withId('/graduation-reviews'),
   'exitExam.requested': () => '/exit-exam-reviews',

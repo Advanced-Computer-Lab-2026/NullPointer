@@ -16,30 +16,71 @@ import {
   useNotify,
 } from '../../ui';
 import useRemoteData from '../extraHours/useRemoteData';
-import { minutesBetween } from './format';
 
 const SLOT_MINUTES = 15;
-const EMPTY = { day: 'Sunday', startTime: '10:00', endTime: '11:00' };
+const EMPTY = { day: 'Sunday', startTimes: ['10:00'] };
+const LAST_START = '23:30'; // the meeting has to end on the same day
+
+// "10:45" -> "11:00": every time added is one meeting long.
+const endOf = (startTime) => {
+  const [h, m] = startTime.split(':').map(Number);
+  const end = h * 60 + m + SLOT_MINUTES;
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+};
 const label = (w) => `${w.day} ${w.startTime}-${w.endTime}`;
 const isQuarter = (time) => Number(String(time).split(':')[1]) % SLOT_MINUTES === 0;
 
-// Checks one new window against the rules the server applies, so the advisor sees the problem in the dialog.
-function checkWindow(form, windows) {
-  if (!form.startTime || !form.endTime)
-    return { field: 'startTime', message: 'Enter a start and an end time.' };
-  if (minutesBetween(form.startTime, form.endTime) <= 0) {
-    return { field: 'endTime', message: 'The end time must be after the start time.' };
-  }
-  if (!isQuarter(form.startTime) || !isQuarter(form.endTime)) {
-    return {
-      field: 'startTime',
-      message: 'Use quarter hours, for example 10:00, 10:15, 10:30 or 10:45.',
-    };
-  }
+// The window a start time stands for.
+const slotAt = (day, startTime) => ({ day, startTime, endTime: endOf(startTime) });
+
+// The 15-minute slots of the saved windows (a window can be longer), by day and time. Each keeps its window.
+const slotsOf = (windows) =>
+  windows
+    .flatMap((window) => {
+      const slots = [];
+      for (let time = window.startTime; time < window.endTime; time = endOf(time)) {
+        slots.push({ ...slotAt(window.day, time), window });
+      }
+      return slots;
+    })
+    .sort(
+      (a, b) =>
+        SLOT_DAYS.indexOf(a.day) - SLOT_DAYS.indexOf(b.day) ||
+        a.startTime.localeCompare(b.startTime),
+    );
+
+// The windows without one slot: its window is cut into what is before and after the slot.
+const withoutSlot = (windows, slot) =>
+  windows.flatMap((window) => {
+    if (window !== slot.window) return [window];
+    const { day, startTime, endTime } = window;
+    return [
+      { day, startTime, endTime: slot.startTime },
+      { day, startTime: slot.endTime, endTime },
+    ].filter((piece) => piece.startTime < piece.endTime);
+  });
+
+// Checks one new start time against the rules the server applies. Returns the problem as a text, or null.
+function checkStart(day, startTime, windows) {
+  if (!startTime) return 'Enter a start time.';
+  if (!isQuarter(startTime)) return 'Use quarter hours, for example 10:00, 10:15, 10:30 or 10:45.';
+  if (startTime > LAST_START) return `The latest start time is ${LAST_START}.`;
+  const endTime = endOf(startTime);
   const clash = windows.find(
-    (w) => w.day === form.day && form.startTime < w.endTime && w.startTime < form.endTime,
+    (w) => w.day === day && startTime < w.endTime && w.startTime < endTime,
   );
-  if (clash) return { field: 'startTime', message: `This overlaps ${label(clash)}.` };
+  return clash ? `This overlaps ${label(clash)}.` : null;
+}
+
+// The first problem among the new start times, so the advisor sees it on the right field. Each one is also checked
+// against the ones above it.
+function checkSlots({ day, startTimes }, windows) {
+  const taken = [...windows];
+  for (const [index, startTime] of startTimes.entries()) {
+    const message = checkStart(day, startTime, taken);
+    if (message) return { index, message };
+    taken.push(slotAt(day, startTime));
+  }
   return null;
 }
 
@@ -65,17 +106,35 @@ export default function OfficeHoursPage() {
     setAdding(true);
   };
   const closeAdd = () => !saving && setAdding(false);
-  const change = (field) => (event) => setForm((f) => ({ ...f, [field]: event.target.value }));
+  const changeDay = (event) => setForm((f) => ({ ...f, day: event.target.value }));
+  const setStartTimes = (next) => {
+    setFieldError(null);
+    setForm((f) => ({ ...f, startTimes: next(f.startTimes) }));
+  };
+  const changeStart = (index) => (event) => {
+    const { value } = event.target;
+    setStartTimes((times) => times.map((time, i) => (i === index ? value : time)));
+  };
+  // The new field starts right after the last one.
+  const addSlot = () =>
+    setStartTimes((times) => {
+      const last = times[times.length - 1];
+      const next = last ? endOf(last) : '';
+      return [...times, next > LAST_START ? '' : next];
+    });
+  const removeSlot = (index) => () => setStartTimes((times) => times.filter((_, i) => i !== index));
 
   const add = async () => {
-    const problem = checkWindow(form, windows);
+    const problem = checkSlots(form, windows);
     setFieldError(problem);
     if (problem) return;
     setSaving(true);
     setFormError('');
+    const added = form.startTimes.map((startTime) => slotAt(form.day, startTime));
     try {
-      await saveMyAvailability([...windows, form]);
-      notify.success(`Added ${label(form)}. Your students can book it now.`);
+      await saveMyAvailability([...windows, ...added]);
+      const what = added.length === 1 ? label(added[0]) : `${added.length} slots on ${form.day}`;
+      notify.success(`Added ${what}. Your students can book now.`);
       setAdding(false);
       reload();
     } catch (err) {
@@ -90,7 +149,7 @@ export default function OfficeHoursPage() {
   const remove = async () => {
     setRemoveBusy(true);
     try {
-      await saveMyAvailability(windows.filter((w) => w !== removing));
+      await saveMyAvailability(withoutSlot(windows, removing));
       notify.success(`Removed ${label(removing)}. Meetings already booked in it stay booked.`);
       setRemoving(null);
       reload();
@@ -116,12 +175,6 @@ export default function OfficeHoursPage() {
     { key: 'day', header: 'Day' },
     { key: 'startTime', header: 'From' },
     { key: 'endTime', header: 'To' },
-    {
-      key: 'meetings',
-      header: '15-minute meetings',
-      align: 'right',
-      render: (w) => Math.floor(minutesBetween(w.startTime, w.endTime) / SLOT_MINUTES),
-    },
     {
       key: 'actions',
       header: '',
@@ -149,12 +202,12 @@ export default function OfficeHoursPage() {
       <SectionCard
         icon={ScheduleOutlinedIcon}
         title="Weekly availability"
-        description="Saturday to Thursday, Cairo time. Students see these times for the next 14 days."
+        description="Saturday to Thursday, Cairo time. Students see these times for the next 7 days."
         flush
       >
         <DataTable
           columns={columns}
-          rows={windows}
+          rows={slotsOf(windows)}
           getRowId={label}
           loading={loading}
           error={error}
@@ -172,42 +225,49 @@ export default function OfficeHoursPage() {
         error={formError}
         onClose={closeAdd}
         onSubmit={add}
+        startAction={
+          <Button startIcon={<AddIcon />} onClick={addSlot} disabled={saving}>
+            Add another slot
+          </Button>
+        }
       >
-        <TextField select label="Day" value={form.day} onChange={change('day')} required>
+        <TextField select label="Day" value={form.day} onChange={changeDay} required>
           {SLOT_DAYS.map((day) => (
             <MenuItem key={day} value={day}>
               {day}
             </MenuItem>
           ))}
         </TextField>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField
-            label="From"
-            type="time"
-            value={form.startTime}
-            onChange={change('startTime')}
-            required
-            fullWidth
-            slotProps={{ htmlInput: { step: SLOT_MINUTES * 60 }, inputLabel: { shrink: true } }}
-            error={fieldError?.field === 'startTime'}
-            helperText={
-              fieldError?.field === 'startTime'
-                ? fieldError.message
-                : 'Quarter hours, for example 10:15.'
-            }
-          />
-          <TextField
-            label="To"
-            type="time"
-            value={form.endTime}
-            onChange={change('endTime')}
-            required
-            fullWidth
-            slotProps={{ htmlInput: { step: SLOT_MINUTES * 60 }, inputLabel: { shrink: true } }}
-            error={fieldError?.field === 'endTime'}
-            helperText={fieldError?.field === 'endTime' ? fieldError.message : ' '}
-          />
-        </Stack>
+        {form.startTimes.map((startTime, index) => (
+          // The fields are controlled and only identified by their place in the list.
+          <Stack key={index} direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <TextField
+              label={index === 0 ? 'Start time' : `Start time ${index + 1}`}
+              type="time"
+              value={startTime}
+              onChange={changeStart(index)}
+              required
+              fullWidth
+              slotProps={{ htmlInput: { step: SLOT_MINUTES * 60 }, inputLabel: { shrink: true } }}
+              error={fieldError?.index === index}
+              helperText={
+                fieldError?.index === index
+                  ? fieldError.message
+                  : `One ${SLOT_MINUTES}-minute meeting. Quarter hours, for example 10:15.`
+              }
+            />
+            {form.startTimes.length > 1 && (
+              <Button
+                color="error"
+                onClick={removeSlot(index)}
+                disabled={saving}
+                aria-label={`Remove slot ${index + 1}`}
+              >
+                Remove
+              </Button>
+            )}
+          </Stack>
+        ))}
       </FormDialog>
 
       <ConfirmDialog
