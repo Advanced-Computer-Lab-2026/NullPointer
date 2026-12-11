@@ -17,6 +17,21 @@ const MAX_LENGTH = 1000;
 const MAX_SAVED_MESSAGES = 50;
 const MAX_CONTEXT_MESSAGES = 12;
 const MAX_CONTEXT_LENGTH = 2000;
+const DEFAULT_CHAT_WIDTH = 368;
+const MIN_CHAT_WIDTH = 320;
+const CHAT_WIDTH_KEY = 'ask-wovn:width';
+
+// Keep the chosen desktop width for this browser tab's session.
+function loadChatWidth() {
+  try {
+    const width = Number(sessionStorage.getItem(CHAT_WIDTH_KEY));
+    return Number.isFinite(width) && width >= MIN_CHAT_WIDTH && width <= 3000
+      ? width
+      : DEFAULT_CHAT_WIDTH;
+  } catch {
+    return DEFAULT_CHAT_WIDTH;
+  }
+}
 
 const SUGGESTIONS = {
   [ROLES.NORMAL_STUDENT]: [
@@ -125,7 +140,42 @@ function saveMessages(key, messages) {
 export default function AskWovnPage({ open = false, onOpen, onClose }) {
   const { user } = useAuth();
   const [localOpen, setLocalOpen] = useState(false);
+  const [chatWidth, setChatWidth] = useState(loadChatWidth);
+  const resizeStart = useRef(null);
   const isOpen = onOpen ? open : localOpen;
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(CHAT_WIDTH_KEY, String(chatWidth));
+    } catch {
+      // Storage may be unavailable; resizing still works until the tab closes.
+    }
+  }, [chatWidth]);
+
+  // Drag the left edge while keeping the chat anchored to the right side.
+  function startResize(event) {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    event.preventDefault();
+    resizeStart.current = {
+      x: event.clientX,
+      width: Math.min(chatWidth, Math.max(MIN_CHAT_WIDTH, window.innerWidth - 32)),
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  // Change only the desktop width; the fixed top and bottom stay in place.
+  function moveResize(event) {
+    if (!resizeStart.current) return;
+    const maximum = Math.max(MIN_CHAT_WIDTH, window.innerWidth - 32);
+    const next = resizeStart.current.width + resizeStart.current.x - event.clientX;
+    setChatWidth(Math.min(maximum, Math.max(MIN_CHAT_WIDTH, next)));
+  }
+
+  // Release the drag when the mouse button is released or pointer capture is canceled.
+  function stopResize() {
+    resizeStart.current = null;
+  }
+
   return (
     <>
       {!isOpen && (
@@ -158,11 +208,45 @@ export default function AskWovnPage({ open = false, onOpen, onClose }) {
           right: { xs: 0, md: 16 },
           bottom: { xs: 0, md: 16 },
           top: { xs: 60, md: 80 },
-          width: { xs: '100%', md: 368 },
+          width: { xs: '100%', md: chatWidth },
+          maxWidth: { md: 'calc(100vw - 32px)' },
           borderRadius: { xs: 0, md: 3 },
           overflow: 'hidden',
         }}
       >
+        <Box
+          role="separator"
+          aria-label="Resize Ask Wovn chat width"
+          aria-orientation="vertical"
+          title="Drag to resize chat width"
+          onPointerDown={startResize}
+          onPointerMove={moveResize}
+          onPointerUp={stopResize}
+          onPointerCancel={stopResize}
+          sx={{
+            display: { xs: 'none', md: 'block' },
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 10,
+            zIndex: 1,
+            cursor: 'ew-resize',
+            touchAction: 'none',
+            userSelect: 'none',
+            '&:hover': { bgcolor: 'action.hover' },
+            '&::after': {
+              content: '""',
+              position: 'absolute',
+              left: 4,
+              top: 'calc(50% - 24px)',
+              width: 2,
+              height: 48,
+              borderRadius: 1,
+              bgcolor: 'divider',
+            },
+          }}
+        />
         <AskWovnConversation
           key={storageKey(user)}
           user={user}

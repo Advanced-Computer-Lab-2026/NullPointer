@@ -35,6 +35,28 @@ describe('Ask Wovn page', () => {
     auth.id = 'user-1';
   });
 
+  it('resizes only the desktop width by mouse and remembers it for this tab', async () => {
+    const first = renderPage();
+    const handle = screen.getByRole('separator', { name: 'Resize Ask Wovn chat width' });
+    fireEvent.pointerDown(handle, { pointerType: 'mouse', button: 0, clientX: 400, pointerId: 1 });
+    fireEvent.pointerMove(handle, { pointerType: 'mouse', clientX: 300, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerType: 'mouse', pointerId: 1 });
+    await waitFor(() => expect(sessionStorage.getItem('ask-wovn:width')).toBe('468'));
+    first.unmount();
+
+    renderPage();
+    const restoredHandle = screen.getByRole('separator', { name: 'Resize Ask Wovn chat width' });
+    fireEvent.pointerDown(restoredHandle, {
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 400,
+      pointerId: 2,
+    });
+    fireEvent.pointerMove(restoredHandle, { pointerType: 'mouse', clientX: 350, pointerId: 2 });
+    fireEvent.pointerUp(restoredHandle, { pointerType: 'mouse', pointerId: 2 });
+    await waitFor(() => expect(sessionStorage.getItem('ask-wovn:width')).toBe('518'));
+  });
+
   it('shows one role suggestion as a light input hint', () => {
     renderPage();
     const hint = screen.getByRole('textbox', { name: 'Your question' }).getAttribute('placeholder');
