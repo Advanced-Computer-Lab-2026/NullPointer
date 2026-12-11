@@ -13,9 +13,17 @@ vi.mock('../src/services/probationStanding.service.js', async (importOriginal) =
   recordSemesterStanding: vi.fn(),
 }));
 vi.mock('../src/jobs/reminders.job.js', () => ({ runAdvisingDeadlineReminders: vi.fn() }));
+vi.mock('../src/jobs/advisorMeetingReminders.job.js', () => ({
+  runAdvisorMeetingReminders: vi.fn(async () => ({ found: 0, sent: 0, failed: 0 })),
+}));
 
 const NOW = new Date('2026-06-20T10:00:00.000Z');
-const spring = { _id: 'term-s26', season: 'Spring', academicYear: '2025/2026', termEnd: new Date('2026-06-10') };
+const spring = {
+  _id: 'term-s26',
+  season: 'Spring',
+  academicYear: '2025/2026',
+  termEnd: new Date('2026-06-10'),
+};
 
 let query;
 beforeEach(() => {
@@ -23,14 +31,21 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   query = { sort: vi.fn(() => query), lean: vi.fn(async () => spring) };
   Term.findOne.mockReturnValue(query);
-  recordSemesterStanding.mockResolvedValue({ recorded: 3, warned: [{ studentId: '64-1001' }], failed: [] });
+  recordSemesterStanding.mockResolvedValue({
+    recorded: 3,
+    warned: [{ studentId: '64-1001' }],
+    failed: [],
+  });
   runAdvisingDeadlineReminders.mockResolvedValue({ term: null, sent: 0 });
 });
 
 describe('runProbationWarnings', () => {
   it('records the latest Winter or Spring semester that has ended', async () => {
     const result = await runProbationWarnings(NOW);
-    expect(Term.findOne).toHaveBeenCalledWith({ season: { $in: ['Winter', 'Spring'] }, termEnd: { $lte: NOW } });
+    expect(Term.findOne).toHaveBeenCalledWith({
+      season: { $in: ['Winter', 'Spring'] },
+      termEnd: { $lte: NOW },
+    });
     expect(query.sort).toHaveBeenCalledWith({ termEnd: -1 });
     expect(recordSemesterStanding).toHaveBeenCalledWith(spring, NOW);
     expect(result.warned).toEqual([{ studentId: '64-1001' }]);
@@ -51,6 +66,7 @@ describe('runJobs', () => {
     expect(outcomes).toEqual({
       advisingDeadlineReminders: { term: null, sent: 0 },
       probationWarnings: { recorded: 3, warned: [{ studentId: '64-1001' }], failed: [] },
+      advisorMeetingReminders: { found: 0, sent: 0, failed: 0 },
     });
   });
 
