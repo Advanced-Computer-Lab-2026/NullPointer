@@ -20,6 +20,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import NotificationBell from '../components/NotificationBell';
+import AskWovnPage from '../pages/askWovn/AskWovnPage';
 import useAuth from '../hooks/useAuth';
 import ColorModeToggle from './ColorModeToggle';
 import CommandPalette from './CommandPalette';
@@ -42,6 +43,11 @@ export default function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [wovnOpen, setWovnOpen] = useState(false);
+
+  useEffect(() => {
+    if (location.state?.openWovn) setWovnOpen(true);
+  }, [location.state]);
 
   // Every page this role may open (for the page search), and the ones that are sidebar pages (links and tabs).
   const visibleItems = useMemo(() => itemsForRole(user.role), [user.role]);
@@ -80,7 +86,10 @@ export default function AppLayout() {
     if (!current?.tabGroup) return null;
     const tabs = groupTabs(current.tabGroup, visibleItems);
     if (tabs.length < 2) return null;
-    return { value: current.path, tabs: tabs.map((tab) => ({ ...tab, to: withRememberedSearch(tab.path) })) };
+    return {
+      value: current.path,
+      tabs: tabs.map((tab) => ({ ...tab, to: withRememberedSearch(tab.path) })),
+    };
     // location.search is listed so a remembered query string is picked up after a filter change.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [pageItems, visibleItems, location.pathname, location.search]);
@@ -331,6 +340,12 @@ export default function AppLayout() {
           </PageTabsContext.Provider>
         </Box>
       </Box>
+
+      <AskWovnPage
+        open={wovnOpen}
+        onOpen={() => setWovnOpen(true)}
+        onClose={() => setWovnOpen(false)}
+      />
 
       <CommandPalette
         open={paletteOpen}

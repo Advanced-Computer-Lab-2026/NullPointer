@@ -1,61 +1,55 @@
-# AGENTS.md - rules for every AI tool working in this repo
+# AGENTS.md - core rules (always read; kept short on purpose)
 
-Read this file first. It applies to Claude Code, Copilot, Cursor, Gemma and any other assistant. Humans follow it too.
-Project: Wovn, the University Scheduling System (USS), MERN, plain JavaScript. Full structure: `docs/PROJECT_STRUCTURE.md`.
-Database: `docs/schema.md`. UI: `docs/UI_GUIDE.md`.
+Applies to Claude Code, Copilot, Cursor, Codex, Gemma and humans.
+Project: University Scheduling System (USS). The main app is MERN, plain JavaScript (ES modules, no TypeScript). The separate AI backend lives in `ai/` and uses Python.
+
+## Load only what your task needs
+
+Read this file, then ONLY the row(s) matching your task. Do not read other files "just in case". Use grep and read the relevant section of a doc, not the whole doc. Do not re-read a file already in context.
+
+| Your task | Also read |
+| --- | --- |
+| Small fix or question | Nothing else |
+| Backend code (`server/`) | `docs/agents/backend.md`; `docs/SERVER_HELPERS.md` only for the helper you use; `docs/schema.md` only for the model you touch |
+| AI backend (`ai/`) | `docs/agents/ai.md` |
+| Node-to-AI integration (`server/` and `ai/`) | `docs/agents/backend.md` and `docs/agents/ai.md`; each owner reads only the parts needed for their side |
+| Terms, deadlines, term admin | `docs/agents/domain-rules.md` |
+| Frontend code (`client/`) | `docs/agents/frontend.md`; only the needed recipe in `docs/UI_GUIDE.md` |
+| Tests, QA run, QA log | `docs/agents/qa.md` |
+| Multi-agent work, `FFAT:`, review, handoff | `docs/agents/pipeline.md` |
+| Database connection | `docs/ATLAS_SETUP.md` |
+| Continuing or changing an existing feature | `codex-agent-notes/context.md` and that feature's log in `codex-agent-notes/features/` only |
+| Cannot find where a file lives | `docs/PROJECT_STRUCTURE.md` |
+
+Priority: current user instruction > approvals recorded in `context.md` > these docs. Notes can be stale; verify against source.
 
 ## Hard rules
 
-1. Do not run `git add`, `git commit`, `git checkout`, `git push` or any command that changes git history. The developer makes the commits.
-2. Do not touch `.env` files, run seeds, or change the database unless the task says so.
-3. Work only inside the files your task names. Shared files (`constants.js`, `notificationEvents.js`, `notification.service.js`, `workflowState.service.js`, `theme.js`, `src/ui/*`, `App.jsx`, `navItems.js`) belong to the Scrum Master (Wave 0). If you need a change there, say so instead of editing.
-4. New files use LF line endings. If an edit fails once, rewrite the whole file.
-5. Finish by running the verify commands below and report the result. Stop and report if something fails; do not paper over it.
+1. No git commands that change state (`add`, `commit`, `checkout`, `push`, `revert`, `reset`, ...). The developer commits.
+2. No `.env` edits, seeds, DB changes or resets unless the task says so. Never open or expose secrets. Node reads config through `server/src/config/env.js`; Python reads its own environment through a config module in `ai/`. The existing `ai/.env` is private runtime configuration, not an agent instruction file.
+3. Edit only files the task names. Default scope is `server/`; `ai/` belongs to the AI backend owner and `client/` to frontend work. Do not edit `docs/` unless asked. No refactors or dependency changes.
+4. Shared files belong to the Scrum Master (Wave 0): `constants.js` (including its Sprint 2 block), `notificationEvents.js`, `notification.service.js`, `workflowState.service.js`, `theme.js`, `src/ui/*`, `App.jsx`, `navItems.js`. Need a change? Say so, do not edit.
+5. Unclear business rule: ask the user before coding. Reuse approvals already recorded; do not ask twice.
+6. New files use LF endings. If an edit fails once, rewrite the whole file.
+7. No emojis or emoticons in code, logs, docs or UI text.
+8. On any failure: stop, report the evidence, never mark a skipped or unrun check as passed.
 
-## Backend rules (server/)
+## Style and commands
 
-- Flow: route -> middleware (`authenticate`, `authorize`, `validate`) -> controller -> service -> model. No `req`/`res` in services.
-- A route file `server/src/routes/<name>.routes.js` is mounted at `/api/<name>`. One owner per route file.
-- Reply shape is `{ success, data, meta? }`; errors use `ApiError`. Lists return `meta: { page, limit, total, pages }`.
-- Validate input with Joi. Check the role on the server for every endpoint.
-- Seat counts change atomically on `Offering.slots` (`assignedCount`). A change that touches several documents (swap, slot change, payment, refund) runs inside `runInTransaction()`.
-- A change a user must hear about calls `notifyEvent('<event.key>', { users, actor, requestId, ... })` AFTER it is saved and outside any transaction. Events live in `config/notificationEvents.js`; ask the Scrum Master for a new one.
-- Never write `workflowStatus` or `blockingStep` by hand. Add one rule file in `services/workflowRules/` for your area and call `recomputeWorkflowState(studentId)` after your action.
-- Lists use `parsePage()` and `paginate()` from `utils/pagination.js` and reply `{ items, meta: { page, limit, total, pages } }`.
-- Bachelor term (REQ-060): anything that adds a course to a student's term or counts its hours calls `bachelorTermOf()` (`services/bachelorTerm.js`). In that term the schedule holds only the bachelor project and its approved courses. Rule: `docs/schema.md`, decision 22.
-- Constants and statuses come from `server/src/config/constants.js`; never repeat the strings. Do not edit the Sprint 2 block there; ask.
-- Usage and test snippets for all of these helpers: `docs/SERVER_HELPERS.md`.
-- Every endpoint gets a Vitest test in `server/tests/`.
+Node 20+. `npm run dev:server` for development. Prettier: 2 spaces, single quotes, semicolons, trailing commas, 100 columns. Format only changed files (the root format command also writes `docs/`).
 
-## Frontend rules (client/)
+For AI features, one AI backend owner handles `ai/`. The existing backend developer owns any `server/` endpoint that calls it. Agree on a small request/response contract before cross-service implementation; hand off a summary, not source files. Do not create extra agents for AI-only work.
 
-The UI/UX is graded in Sprint 2 (UX 60, UI 20 and 20 for a flow where every earlier requirement still works), and a Product Manager judges it by eye.
-So the rules below are strict.
+## Verify before finishing
 
-1. Import UI pieces ONLY from `src/ui` (`import { PageHeader, DataTable, StatusChip } from '../../ui'`). Do not build your own table, dialog, snackbar or status colour.
-2. Colours, fonts and spacing come from `src/theme.js`. No hex colours, no `style={{ }}`, no colour literals in `sx`. Use theme names: `primary.main`, `text.secondary`, `success.main`, `divider`.
-3. Every page: `PageContainer` > `PageHeader` (title, one-line description, actions) > `SectionCard`s (flat, numbered sections). Pick the recipe in `docs/UI_GUIDE.md` (list, details, form, request and decision, dashboard) and copy its structure.
-4. Every data view handles loading, empty and error. `DataTable` does it for tables; use `LoadingState`, `EmptyState`, `ErrorState` (with retry) otherwise.
-5. Every action that changes data ends with `useNotify()` success or error, and disables its button while it runs (`loading` prop).
-6. Every destructive or irreversible action (delete, reject, withdraw, reverse, pay) uses `ConfirmDialog` that says what will happen. Never `alert()` or `window.confirm()`.
-7. Every status shown to a user is a `<StatusChip status="..." />`.
-8. Navigation: the layout adds breadcrumbs automatically (there is no Back button; the breadcrumb is the way back) and the tab strip of a tab group. Every dialog and form has a visible Cancel. Do not rely on the browser Back button. Read `docs/UI_GUIDE.md` 2.1 (UI revamp rules) before changing a page.
-9. A page is added in your own area file `src/areas/<area>.jsx` (`routes`, `navItems`, optional `homeWidgets`). Do not edit `App.jsx` or `navItems.js`.
-10. Server errors shown to users use `getErrorMessage()` (`api/http.js`); field errors use `getFieldErrors()` (`utils/formErrors.js`).
-11. Texts: sentence case, plain words, say what happened and what to do next ("Could not save. Check the highlighted fields."). No "Error 400".
-12. Open `/ui-kit` in development to see every component. It is hidden by default: add `VITE_SHOW_UI_KIT=true` to
-    `client/.env.local` and restart `npm run dev`.
-13. Weekly schedules are drawn ONLY by the shared timetable (`WeeklyCalendar`, `WeeklySchedule` or `Timetable` from `src/ui`). Never build another grid of days and slots.
-14. The product is called Wovn. Use `APP_NAME` / `APP_TAGLINE` from `src/ui` instead of typing the name, and never show "University Scheduling System" in the UI.
-
-## Verify before you finish
+Run the checks for the area you changed and report each real result:
 
 ```
-npm --prefix client run lint
-npm --prefix client run check:ui
-npm --prefix client test
-npm --prefix client run build
-npm --prefix server test
+Backend:  node --check <changed file>;  npm --prefix server test
+Frontend: npm --prefix client run lint; npm --prefix client run check:ui; npm --prefix client test; npm --prefix client run build
+AI backend: run the configured syntax, lint and test checks in `ai/`; report any check that is not yet configured as unrun
 ```
 
-All must pass. In the pull request, add a screenshot of every new or changed page (light mode) and fill the whole template.
+Run all of them for `FFAT:` or cross-area work. All must pass. For a PR, attach a light-mode screenshot of every new or changed page and fill the whole template.
+
+Finish by stating fulfilled requirements, checks run, and unresolved limitations.
