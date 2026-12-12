@@ -9,13 +9,13 @@ const TONES = {
   warning: [
     'pending', 'pending approval', 'awaiting payment choice', 'change request pending', 'swap request open',
     'ready for student review', 'ready_for_review', 'ready to process', 'deferred to next installment', 'deferred', 'reopened',
-    'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting', 'needs reconnect',
+    'probation', 'open', 'submitted', 'in review', 'under review', 'awaiting', 'needs reconnect', 'on hold',
   ],
   error: [
     'rejected', 'declined', 'failed', 'expired', 'swap expired', 'cancelled', 'canceled', 'overdue', 'blocked',
     'inactive', 'revoked', 'unattended', 'reversed', 'error', 'not eligible', 'full',
   ],
-  info: ['current', 'in progress', 'draft', 'not started', 'swap withdrawn', 'withdrawn', 'new'],
+  info: ['current', 'in progress', 'draft', 'not started', 'swap withdrawn', 'withdrawn', 'new', 'searching'],
 };
 
 const LOOKUP = new Map(Object.entries(TONES).flatMap(([tone, names]) => names.map((name) => [name, tone])));

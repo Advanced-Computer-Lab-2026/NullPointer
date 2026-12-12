@@ -1,4 +1,7 @@
 node_modules/
+/ai/.venv/
+__pycache__/
+*.pyc
 .env
 .env.*
 !.env.example

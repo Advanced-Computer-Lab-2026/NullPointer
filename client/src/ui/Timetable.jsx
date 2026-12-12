@@ -6,7 +6,7 @@ import { palette } from './themeVars';
 
 // THE weekly timetable of Wovn. Every schedule in the app (my schedule, a student's schedule, the draft editor,
 // schedule templates, swap groups) renders through this one component, so they all look the same:
-// the six GUC days (Saturday to Thursday) as rows on the left and the five GUC slots as columns across the top.
+// the six GUC days (Saturday to Thursday) as rows on the left and the four GUC slots as columns across the top.
 //
 //   days = [{ day: 'Sunday', isDayOff, sessions: [session] }]   (every day you pass is shown, in WEEK_DAYS order)
 //   session = { key, code, detail, type: 'lecture' | 'tutorial' | 'lab', week: 'A' | 'B' | null,
@@ -41,6 +41,10 @@ function SessionBlock({ session, compact, onClick }) {
           minWidth: 0,
           overflow: 'hidden',
           width: '100%',
+          // Fill the cell (with the cell's own padding as the margin all round); two sessions in one cell share it.
+          flex: '1 1 0',
+          display: 'flex',
+          flexDirection: 'column',
           textAlign: 'left',
           font: 'inherit',
           cursor: clickable ? 'pointer' : 'default',
@@ -82,20 +86,6 @@ function SessionBlock({ session, compact, onClick }) {
           })}
         >
           {session.detail}
-        </Typography>
-      )}
-      {!compact && session.startTime && (
-        <Typography
-          variant="caption"
-          sx={(t) => ({
-            display: 'block',
-            fontFamily: t.typography.fontFamilyMono,
-            fontSize: 10.5,
-            color: 'text.secondary',
-            lineHeight: 1.35,
-          })}
-        >
-          {session.startTime}–{session.endTime}
         </Typography>
       )}
     </Box>

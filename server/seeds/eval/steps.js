@@ -9,7 +9,11 @@ import { env } from '../../src/config/env.js';
 import {
   ADVISING_WORKFLOW_STATUSES,
   APP_NAME,
+  EXTRA_HOURS_DECISION,
+  EXTRA_HOURS_RATES,
+  MANDATORY_REMOVAL_REASONS,
   ROLES,
+  SETTLEMENT_STATUS,
   SWAP_REQUEST_STATUS,
 } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
@@ -22,6 +26,9 @@ import Offering from '../../src/models/Offering.js';
 import AcademicRecord from '../../src/models/AcademicRecord.js';
 import Notification from '../../src/models/Notification.js';
 import Schedule from '../../src/models/Schedule.js';
+import ScheduleTemplate from '../../src/models/ScheduleTemplate.js';
+import SwapEntry from '../../src/models/SwapEntry.js';
+import SwapMatch from '../../src/models/SwapMatch.js';
 import SwapRequest from '../../src/models/SwapRequest.js';
 import Wallet from '../../src/models/Wallet.js';
 import WalletTransaction from '../../src/models/WalletTransaction.js';
@@ -35,6 +42,12 @@ import {
   withdrawSwapRequest,
 } from '../../src/services/swapRequest.service.js';
 import { recomputeWorkflowState } from '../../src/services/workflowState.service.js';
+import ExtraHoursRequest from '../../src/models/ExtraHoursRequest.js';
+import { createRemovalRequest } from '../../src/services/mandatoryRemoval.service.js';
+import { decideRemovalRequest } from '../../src/services/mandatoryRemovalReview.service.js';
+import { checkEligibility, hoursPicture } from '../../src/services/extraHours.service.js';
+import { createEntry, withdrawMyEntry } from '../../src/services/swapEntry.service.js';
+import { confirmMatch, declineMatch } from '../../src/services/swapMatch.service.js';
 import { runAdvisingDeadlineReminders } from '../../src/jobs/reminders.job.js';
 import { evalCourses, validateEvalCourses } from './curriculum.js';
 import { buildTimetable } from './timetable.js';
@@ -44,7 +57,8 @@ import { workflowSteps } from './workflow.js';
 import { datingSteps } from './timeline.js';
 import {
   administrator,
-  advisingStudents,
+  advisingStudents as sheetAdvisingStudents,
+  agentDemoStudents,
   advisors,
   coordinator,
   evalTerm,
@@ -52,11 +66,16 @@ import {
   pastOfferingCodes,
   pastTerm,
   NOT_OFFERED_ELECTIVE,
+  MARKET_HISTORY_DAYS_AGO,
   staffAccounts,
+  swapMarketCast,
   templates,
 } from './data.js';
 
 const SEEDED_AT = new Date('2026-09-01T09:00:00+03:00'); // when the advisors and assignments "happened"
+// The 10 advising students of the Evaluation DB sheet plus the 6 schedule-agent demo students (Sprint 3): accounts,
+// advisors, academic history and preferences are built the same way for both.
+const advisingStudents = [...sheetAdvisingStudents, ...agentDemoStudents];
 
 // 1. Accounts and student profiles. Every account gets SEED_PASSWORD (hashed by the User model).
 async function accounts() {
@@ -387,6 +406,159 @@ async function swaps() {
   return '5 swap requests (2 open, completed, withdrawn, expired)';
 }
 
+// 9b. Smart Swap Marketplace (Sprint 3), through the real marketplace services (see `swapMarketCast` in data.js):
+// two earlier matches (one completed, one declined), two pending matches for the Coordinator page, then the
+// searching crowd that makes the live double switch and auto swap work. The marketplace sends no email.
+async function swapMarketplace() {
+  const term = String(ctx.term._id);
+  const student = (market) => normalStudents.find((s) => s.market === market);
+  const templates = new Map();
+  const templateOf = async (groupNumber) => {
+    if (templates.has(groupNumber)) return templates.get(groupNumber);
+    const template = await ScheduleTemplate.findOne({
+      term: ctx.term._id,
+      major: 'CS',
+      semester: 7,
+      groupNumber,
+      status: 'published',
+    })
+      .select('_id')
+      .lean();
+    if (!template) throw new Error(`CS 7 group ${groupNumber} has no published template`);
+    templates.set(groupNumber, String(template._id));
+    return String(template._id);
+  };
+  const join = async (market) => {
+    const { wants, auto = [] } = swapMarketCast[market];
+    const preferences = [];
+    for (const group of wants) {
+      preferences.push({ templateId: await templateOf(group), autoAccept: auto.includes(group) });
+    }
+    return createEntry(userOf(student(market).email), { term, preferences });
+  };
+  const pendingMatchOf = async (market) => {
+    const match = await SwapMatch.findOne({
+      status: 'pending',
+      'members.student': studentOf(student(market).email)._id,
+    }).lean();
+    if (!match) throw new Error(`No pending marketplace match for ${student(market).fullName}`);
+    return match._id;
+  };
+
+  // Declined: Nadine and Mazen are matched, Nadine declines and leaves, then Mazen leaves too.
+  await join('cancelledA');
+  await join('cancelledB');
+  const declined = await pendingMatchOf('cancelledA');
+  await declineMatch(userOf(student('cancelledA').email), declined, { keepSearching: false });
+  await withdrawMyEntry(userOf(student('cancelledB').email), { term });
+
+  // Completed: Seif (group 1) and Dina (group 2) swap.
+  await join('swappedA');
+  await join('swappedB');
+  const swapped = await pendingMatchOf('swappedA');
+  await confirmMatch(userOf(student('swappedA').email), swapped);
+  await confirmMatch(userOf(student('swappedB').email), swapped);
+
+  // Both happened two days ago.
+  await backdateMarketplace([declined, swapped], MARKET_HISTORY_DAYS_AGO * DAY);
+
+  // Two pending matches: a direct swap 20 <-> 21 that Ahmed has confirmed, and a double switch 18 -> 19 -> 20 where
+  // Ziad switches without asking. They are made before the crowd joins, so they match only each other.
+  await join('pairA');
+  await join('pairB');
+  await confirmMatch(userOf(student('pairA').email), await pendingMatchOf('pairA'));
+  await join('cycleA');
+  await join('cycleB');
+  await join('cycleC');
+  await pendingMatchOf('cycleA');
+
+  // The searching crowd. Every one wants groups further down the order 2, 4 ... 12, 13 ... 21, 1 and nobody in group
+  // 1 searches, so none of them matches; they joined over the last three days.
+  const crowd = Object.keys(swapMarketCast).filter(
+    (market) => swapMarketCast[market].state === 'searching',
+  );
+  const joined = [];
+  for (const market of crowd) {
+    const entry = await join(market);
+    if (entry.status !== 'searching')
+      throw new Error(
+        `${student(market).fullName} matched while the seed was filling the marketplace`,
+      );
+    joined.push(entry._id);
+  }
+  await spreadJoinTimes(joined, 3 * DAY);
+
+  const pending = await SwapMatch.countDocuments({ status: 'pending' });
+  const searching = await SwapEntry.countDocuments({ status: 'searching' });
+  if (pending !== 2 || searching !== crowd.length)
+    throw new Error(
+      `Expected 2 pending matches and ${crowd.length} searching students, found ${pending} and ${searching}`,
+    );
+  return `${crowd.length} students searching in 20 groups, 2 pending matches, 2 earlier matches (completed, declined)`;
+}
+
+// Spreads the join time of searching entries over the last `ms` (newest joined an hour ago), so the marketplace looks
+// like it filled up over a few days. The order stays the order they joined in.
+async function spreadJoinTimes(entryIds, ms) {
+  const now = Date.now();
+  const step = (ms - 60 * 60 * 1000) / Math.max(entryIds.length - 1, 1);
+  for (const [index, id] of entryIds.entries()) {
+    const at = new Date(now - ms + index * step);
+    const entry = await SwapEntry.findById(id).lean();
+    await SwapEntry.collection.updateOne(
+      { _id: id },
+      {
+        $set: {
+          createdAt: at,
+          updatedAt: at,
+          history: entry.history.map((h) => ({ ...h, at })),
+        },
+      },
+    );
+  }
+}
+
+// Moves the given matches, their members' entries and the notifications about them `ms` into the past.
+async function backdateMarketplace(matchIds, ms) {
+  const back = (date) => (date ? new Date(new Date(date).getTime() - ms) : date);
+  for (const id of matchIds) {
+    const match = await SwapMatch.findById(id).lean();
+    await SwapMatch.collection.updateOne(
+      { _id: match._id },
+      {
+        $set: {
+          createdAt: back(match.createdAt),
+          updatedAt: back(match.updatedAt),
+          expiresAt: back(match.expiresAt),
+          completedAt: back(match.completedAt),
+          endedAt: back(match.endedAt),
+          members: match.members.map((m) => ({ ...m, confirmedAt: back(m.confirmedAt) })),
+        },
+      },
+    );
+    for (const member of match.members) {
+      const entry = await SwapEntry.findById(member.entry).lean();
+      await SwapEntry.collection.updateOne(
+        { _id: entry._id },
+        {
+          $set: {
+            createdAt: back(entry.createdAt),
+            updatedAt: back(entry.updatedAt),
+            history: entry.history.map((h) => ({ ...h, at: back(h.at) })),
+          },
+        },
+      );
+      const recent = await Notification.find({ user: member.user, event: /^swapMarket\./ }).lean();
+      for (const n of recent) {
+        await Notification.collection.updateOne(
+          { _id: n._id },
+          { $set: { createdAt: back(n.createdAt), updatedAt: back(n.updatedAt) } },
+        );
+      }
+    }
+  }
+}
+
 // 10. Wallets with their earlier history (REQ-089); balances are calculated, never typed. The payments and refunds of
 // this term are added by the real payment services in workflow.js.
 async function wallets() {
@@ -420,6 +592,92 @@ async function preferences() {
     await saveMyPreferences(userOf(s.email), { termId: String(ctx.term._id), ...s.preferences });
   }
   return `${withPreferences.length} preference sets`;
+}
+
+// Schedule agent (Sprint 3 extra feature): what seeds/21-schedule-agent-demo.seed.js adds on top of the students'
+// records (see `agentDemoStudents` in data.js). Their preferences come from the preferences step.
+async function scheduleAgentDemo() {
+  const term = ctx.term;
+  const coordinatorUser = userOf(coordinator.email);
+  const done = [];
+  for (const s of agentDemoStudents.filter((x) => x.agent)) {
+    const student = studentOf(s.email);
+    const advisorUser = userOf(advisors[s.advisor].email);
+
+    // An approved extra-hours request whose payment choice is still pending (built like the dev seed builds it: the
+    // request service needs a draft above the allowance, and the agent is what builds the draft).
+    if (s.agent.extraHours) {
+      const courses = s.agent.extraHours.map((code) => ctx.courses.get(code));
+      const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
+      const totalHours = courses.reduce((sum, c) => sum + c.creditHours, 0);
+      const fresh = await Student.findById(student._id).lean();
+      const picture = await hoursPicture(fresh, term);
+      const { eligibility } = checkEligibility(fresh, picture, totalHours, { onRequest: false });
+      const asked = new Date(Date.now() - 6 * DAY);
+      const decided = new Date(Date.now() - 4 * DAY);
+      const note = 'Approved: the student graduates soon and needs this course.';
+      await ExtraHoursRequest.create({
+        student: student._id,
+        term: term._id,
+        requestedBy: advisorUser._id,
+        courses: courses.map((c) => ({
+          course: c._id,
+          courseCode: c.code,
+          hours: c.creditHours,
+          isRepeat: false,
+          rate,
+          subtotal: c.creditHours * rate,
+        })),
+        totalHours,
+        totalCost: totalHours * rate,
+        eligibility,
+        status: EXTRA_HOURS_DECISION.APPROVED,
+        decidedBy: coordinatorUser._id,
+        decidedAt: decided,
+        responseNote: note,
+        settlement: { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE },
+        history: [
+          { status: EXTRA_HOURS_DECISION.PENDING, by: advisorUser._id, at: asked },
+          { status: EXTRA_HOURS_DECISION.APPROVED, by: coordinatorUser._id, at: decided, note },
+          { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, at: decided },
+        ],
+        createdAt: asked,
+      });
+      done.push(
+        `${s.fullName}: approved extra hours for ${s.agent.extraHours.join(', ')}, payment pending`,
+      );
+    }
+
+    // A removal of one mandatory course, requested by the advisor and approved by the Coordinator (REQ-064, 069).
+    if (s.agent.removal) {
+      const created = await createRemovalRequest(advisorUser, {
+        studentId: s.studentId,
+        termId: String(term._id),
+        courseCode: s.agent.removal,
+        reason: MANDATORY_REMOVAL_REASONS.MAKEUP_ELIGIBILITY,
+        note: 'First makeup applies: the course was marked mandatory by mistake.',
+      });
+      await decideRemovalRequest(coordinatorUser, created.id, {
+        decision: 'approved',
+        note: 'Approved.',
+      });
+      done.push(`${s.fullName}: removal of ${s.agent.removal} approved`);
+    }
+
+    // Every slot of the mandatory course is full: it has one group, so no legal schedule can include it.
+    if (s.agent.fullCourse) {
+      const offering = await Offering.findOne({
+        course: ctx.courses.get(s.agent.fullCourse)._id,
+        term: term._id,
+      });
+      if (!offering) throw new Error(`${s.agent.fullCourse} is not offered this term`);
+      for (const slot of offering.slots) slot.assignedCount = slot.maxCapacity;
+      await offering.save();
+      done.push(`${s.fullName}: every ${s.agent.fullCourse} slot is full`);
+    }
+    await recomputeWorkflowState(student._id);
+  }
+  return `${agentDemoStudents.length} schedule-agent students (${done.join('; ')})`;
 }
 
 // Last: a welcome notification for everybody (read), under the notifications the real services created above (unread).
@@ -461,9 +719,11 @@ export const steps = [
   ['schedule templates', standardTemplates],
   ['standard group assignment', standardGroups],
   ['swap requests', swaps],
+  ['swap marketplace', swapMarketplace],
   ['wallets', wallets],
   ['preferences', preferences],
   ...workflowSteps,
+  ['schedule agent demo (Sprint 3)', scheduleAgentDemo],
   ...datingSteps,
   ['welcome notifications', welcomeNotifications],
   ['advising-deadline reminders', deadlineReminders],

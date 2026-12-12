@@ -452,8 +452,38 @@ Then load the data and start:
 
 ```bash
 npm run seed:eval    # DROPS the database in MONGODB_URI and builds the evaluation data (see below)
-npm run dev          # API on http://localhost:5000, client on http://localhost:5173
+npm run dev          # API, client, and Ask Wovn AI service
 ```
+
+### Run Ask Wovn without the frontend
+
+Ask Wovn currently has a Node API and a separate Python AI service; no chat UI has been added. From the repository
+root, install the backend dependencies and create an AI environment with the default Python 3.14 interpreter:
+
+```powershell
+npm --prefix server install
+python -m venv ai/.venv
+.\ai\.venv\Scripts\python.exe -m pip install -r ai/requirements.txt
+```
+
+Put `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the private `ai/.env`. Keep `server/.env` configured for MongoDB and JWT.
+See [the Ask Wovn guide](docs/ASK_WOVN.md) for provider selection and model settings.
+
+`npm run dev` starts the API, client, and AI service together. To run only the AI service from the repository root:
+
+```powershell
+npm run dev:ai
+```
+
+To run only the Node API:
+
+```powershell
+npm run dev:server
+```
+
+Send authenticated requests to `POST http://localhost:5000/api/ask-wovn` with JSON such as
+`{ "question": "When is my next lab and where?" }`. Use the logged-in user's bearer token. `npm run dev` also starts
+the frontend, so use `npm run dev:server` for backend-only work.
 
 `npm run seed:eval` refuses to run unless the database name contains `eval`, so it can never wipe a development
 database. For day-to-day development use `npm run seed` instead (it only adds data).

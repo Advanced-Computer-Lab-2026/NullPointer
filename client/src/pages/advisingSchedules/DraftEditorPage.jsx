@@ -10,6 +10,8 @@ import {
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import CloseIcon from '@mui/icons-material/Close';
@@ -50,6 +52,12 @@ import {
   WorkflowStepper,
 } from '../../ui';
 import SlotPickerDialog from './SlotPickerDialog';
+import useAuth from '../../hooks/useAuth';
+import { ROLES } from '../../utils/constants';
+import useScheduleAgent from '../../components/scheduleAgent/useScheduleAgent';
+import AgentHeaderActions from '../../components/scheduleAgent/AgentHeaderActions';
+import ScheduleAgentPanel from '../../components/scheduleAgent/ScheduleAgentPanel';
+import { useAgentPanelWidth } from '../../components/scheduleAgent/panelWidth';
 import CalendarViewWeekOutlinedIcon from '@mui/icons-material/CalendarViewWeekOutlined';
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
@@ -216,6 +224,28 @@ export default function DraftEditorPage() {
     };
   }, [fetchDraft]);
 
+  // Schedule agent (extra feature, Advisor only). After it saves a change, the draft and the courses panel reload.
+  const { user } = useAuth() ?? {};
+  const [agentRevision, setAgentRevision] = useState(0);
+  const agent = useScheduleAgent(studentId, {
+    onDraftChanged: () => {
+      setAgentRevision((n) => n + 1);
+      fetchDraft();
+    },
+  });
+  // The agent window and the page share the screen from sm up: the page gets a right margin of the window's width,
+  // follows it live while the advisor drags the edge, and gets it back when the window closes. Below sm the window
+  // covers the page (full screen), as before.
+  const theme = useTheme();
+  const docked = useMediaQuery(theme.breakpoints.up('sm'));
+  const {
+    width: agentWidth,
+    setWidth: setAgentWidth,
+    resizing: agentResizing,
+    setResizing: setAgentResizing,
+    pageRef,
+  } = useAgentPanelWidth();
+
   const { loading, data, error } = load;
   const offerings = useMemo(() => data?.offerings ?? [], [data]);
   const sessions = useMemo(() => sessionsFromPicks(offerings, picks), [offerings, picks]);
@@ -290,6 +320,8 @@ export default function DraftEditorPage() {
   }
 
   const { student, term, schedule } = data;
+  // the agent works on the term open for advising, so it is offered only while that term is open (Advisor only)
+  const showAgent = user?.role === ROLES.ADVISOR && data.isOpen;
   const credits = new Map(sessions.map((s) => [s.offeringId, s.creditHours]));
   const totalCredits = [...credits.values()].reduce((sum, c) => sum + c, 0);
   const clashes = days.flatMap((d) => d.sessions.filter((s) => s.hasClash));
@@ -397,319 +429,350 @@ export default function DraftEditorPage() {
     setRemoving(null);
   };
 
+  // The page's right margin while the agent window is docked (0 when it is closed, or below sm where it covers the page).
+  const agentRoom = showAgent && agent.open && docked ? agentWidth : 0;
+  const pageShift = {
+    marginRight: `${agentRoom}px`,
+    // a smooth margin when the window opens or closes (the same timing as the window), none while the edge is dragged
+    transition: agentResizing
+      ? 'none'
+      : theme.transitions.create('margin-right', {
+          easing: agent.open ? theme.transitions.easing.easeOut : theme.transitions.easing.sharp,
+          duration: agent.open
+            ? theme.transitions.duration.enteringScreen
+            : theme.transitions.duration.leavingScreen,
+        }),
+  };
+
   return (
-    <PageContainer maxWidth="xl">
-      <PageHeader
-        title={schedule.status === 'draft' ? 'Edit draft schedule' : 'Advising schedule'}
-        description={`${student.fullName} · ${student.studentId} · ${term.season} ${term.academicYear}`}
-        meta={
-          <StatusChip
-            status={schedule.reopened ? 'reopened' : schedule.status}
-            label={
-              schedule.reopened
-                ? 'Reopened draft'
-                : (STATUS_LABELS[schedule.status] ?? schedule.status)
-            }
-          />
-        }
-        actions={
-          <Button
-            variant="contained"
-            onClick={handleSave}
-            disabled={!editable || !dirty || clashes.length > 0}
-            loading={saving}
-            startIcon={<SaveOutlinedIcon />}
-          >
-            Save draft
-          </Button>
-        }
-      />
-
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        {saving ? (
-          <Typography variant="body2" color="textSecondary" role="status">
-            Saving…
-          </Typography>
-        ) : dirty ? (
-          <Chip
-            label={
-              clashes.length
-                ? 'Not saved: fix the overlapping slots'
-                : picks === failedPicks
-                  ? 'Not saved: check the message and try again'
-                  : 'Unsaved changes'
-            }
-            color="warning"
-            variant="outlined"
-          />
-        ) : (
-          <Typography variant="body2" color="textSecondary">
-            Saved {dayjs(schedule.updatedAt).format(DATE_TIME)}
-          </Typography>
-        )}
-        <Typography variant="body2" color="textSecondary" sx={{ ml: { sm: 'auto' } }}>
-          {credits.size} {credits.size === 1 ? 'course' : 'courses'} · {totalCredits} credit hours ·{' '}
-          {sessions.length} {sessions.length === 1 ? 'slot' : 'slots'}
-        </Typography>
-      </Stack>
-
-      <WorkflowStepper steps={FLOW} activeStep={FLOW_STEP[schedule.status] ?? 0} />
-
-      {schedule.reopened && (
-        <InlineAlert severity="warning" title="Reopened schedule">
-          Reopened {dayjs(schedule.reopened.at).format(DATE_TIME)}. Reason:{' '}
-          {schedule.reopened.reason}. The student cannot see it until it is marked ready for review
-          again.
-        </InlineAlert>
-      )}
-      {!editable && (
-        <InlineAlert severity="info">
-          {schedule.status === 'draft'
-            ? schedule.reopened
-              ? 'After the advising deadline, only the Coordinator can edit a reopened schedule.'
-              : 'The advising deadline has passed, so this draft can no longer be edited.'
-            : schedule.status === 'ready_for_review'
-              ? "This schedule is ready for the student's review, so it can no longer be edited here."
-              : schedule.status === 'processed'
-                ? `This schedule is processed (final)${schedule.processedAt ? ` since ${dayjs(schedule.processedAt).format(DATE_TIME)}` : ''}.`
-                : 'Only a draft can be edited. Reopen the schedule first.'}
-        </InlineAlert>
-      )}
-      {clashes.length > 0 && (
-        <InlineAlert severity="error" title="Overlapping slots">
-          {clashes
-            .map(
-              (s) => `${s.courseCode} ${typeLabel(s.type).toLowerCase()} (${s.day} ${s.startTime})`,
-            )
-            .join(', ')}{' '}
-          overlap. Change or remove one of them before saving.
-        </InlineAlert>
-      )}
-
-      {/* 01: REQ-063/064 mandatory courses, REQ-070/071/072 eligible and added courses, REQ-073 hours */}
-      <DraftCoursesPanel
-        studentId={studentId}
-        termId={term.id}
-        editable={editable}
-        dirty={dirty}
-        entries={picks}
-        offerings={offerings}
-        draftVersion={schedule.version}
-        onDraftChanged={handleCourseRemoved}
-        onSlotsRemoved={handleSlotsRemoved}
-        onPickSlots={(offeringId) => setPicker({ offeringId, replacing: null })}
-      />
-
-      <ConfirmDialog
-        open={Boolean(removing)}
-        title={removing?.title}
-        description={removing?.text}
-        confirmLabel="Remove"
-        tone="error"
-        onConfirm={confirmRemoval}
-        onClose={() => setRemoving(null)}
-      />
-      <ConfirmDialog
-        open={Boolean(step)}
-        title={step?.title}
-        description={step?.text}
-        confirmLabel={step?.button}
-        tone={step?.tone}
-        loading={moving}
-        onConfirm={handleConfirm}
-        onClose={() => setConfirm(null)}
-      />
-      <FormDialog
-        open={reopen.open}
-        title="Reopen this schedule?"
-        submitLabel="Reopen"
-        loading={reopen.busy}
-        error={reopen.error}
-        onSubmit={handleReopen}
-        onClose={() => setReopen({ open: false, reason: '', error: '', busy: false })}
-      >
-        <Typography variant="body2" color="textSecondary">
-          {student.fullName}&apos;s schedule goes back to Draft and is hidden from the student. Its
-          slots and seats are kept.
-        </Typography>
-        <TextField
-          label="Reason for reopening"
-          value={reopen.reason}
-          onChange={(e) => setReopen((r) => ({ ...r, reason: e.target.value, error: '' }))}
-          required
-          multiline
-          minRows={3}
-          slotProps={{ htmlInput: { maxLength: 500 } }}
-          helperText={`${reopen.reason.trim().length}/500, at least 5 characters`}
-          autoFocus
-        />
-      </FormDialog>
-      {picker && (
-        <SlotPickerDialog
-          key={`${picker.offeringId}:${picker.replacing?.slotId ?? ''}`}
-          open
-          studentId={studentId}
-          offeringId={picker.offeringId}
-          replacing={picker.replacing}
-          picks={picks}
-          sessions={sessions}
-          editable={editable}
-          onClose={() => setPicker(null)}
-          onAssign={(offeringId, slotId) => setPicks((p) => togglePick(p, offeringId, slotId))}
-          onRemove={(slotId) => setPicks((p) => p.filter((x) => x.slotId !== slotId))}
-          onReplace={replaceSlot}
-        />
-      )}
-
-      {/* 02: REQ-076/077/078 the assigned slots, next to the week they make */}
-      <Box
-        sx={{
-          display: 'grid',
-          gap: 3,
-          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 7fr)' },
-          alignItems: 'start',
-        }}
-      >
-        <SectionCard icon={EventNoteOutlinedIcon}
-          title="Assigned slots"
-          description="Change a slot, set an every-other-week slot to week A or B, or remove it."
-        >
-          {sessions.length === 0 ? (
-            <Typography color="textSecondary">
-              Nothing assigned yet. Use Pick slots next to a course above.
-            </Typography>
-          ) : (
-            <Stack spacing={1}>
-              {[...credits.keys()].map((offeringId) => {
-                const own = sessions.filter((s) => s.offeringId === offeringId);
-                return (
-                  <Box key={offeringId} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
-                    <Stack direction="row" sx={{ alignItems: 'center' }}>
-                      <Typography sx={(t) => ({ ...mono(t), flex: 1 })}>
-                        {own[0].courseCode}{' '}
-                        <Typography component="span" variant="body2" color="textSecondary">
-                          {own[0].creditHours} cr
-                        </Typography>
-                      </Typography>
-                      {editable && (
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setRemoving({
-                              slotIds: own.map((s) => s.slotId),
-                              title: `Remove the slots of ${own[0].courseCode}?`,
-                              text: `All ${own.length} ${own.length === 1 ? 'slot' : 'slots'} of ${own[0].courseCode} leave the draft and their seats are given back when it is saved, so another student can take them. The course stays in the draft without slots.`,
-                            })
-                          }
-                        >
-                          Remove its slots
-                        </Button>
-                      )}
-                    </Stack>
-                    {own.map((s) => (
-                      <Box key={s.slotId} sx={{ py: 0.75 }}>
-                        <Typography variant="body2">{slotText(s)}</Typography>
-                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
-                          <TextField
-                            select
-                            size="small"
-                            value={s.week ?? ''}
-                            onChange={(e) =>
-                              setPicks((p) => setPickWeek(p, s.slotId, e.target.value))
-                            }
-                            disabled={!editable}
-                            sx={{ width: 140 }}
-                            slotProps={{
-                              select: { displayEmpty: true },
-                              htmlInput: {
-                                'aria-label': `${s.courseCode} ${typeLabel(s.type)} week`,
-                              },
-                            }}
-                          >
-                            <MenuItem value="">Every week</MenuItem>
-                            <MenuItem value="A">Week A</MenuItem>
-                            <MenuItem value="B">Week B</MenuItem>
-                          </TextField>
-                          {editable && (
-                            <>
-                              <Button
-                                size="small"
-                                onClick={() =>
-                                  setPicker({
-                                    offeringId: s.offeringId,
-                                    replacing: { slotId: s.slotId, type: s.type },
-                                  })
-                                }
-                              >
-                                Change
-                              </Button>
-                              <IconButton
-                                size="small"
-                                aria-label={`Remove ${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}`}
-                                onClick={() =>
-                                  setRemoving({
-                                    slotIds: [s.slotId],
-                                    title: `Remove ${s.courseCode} ${typeLabel(s.type).toLowerCase()} ${s.groupNumber}?`,
-                                    text: `The slot leaves the draft and its seat is given back when it is saved, so another student can take it.`,
-                                  })
-                                }
-                              >
-                                <CloseIcon fontSize="small" />
-                              </IconButton>
-                            </>
-                          )}
-                        </Stack>
-                      </Box>
-                    ))}
-                  </Box>
-                );
-              })}
-            </Stack>
-          )}
-        </SectionCard>
-
-        <SectionCard icon={CalendarViewWeekOutlinedIcon} title="Week preview">
-          <WeeklyCalendar days={days} />
-        </SectionCard>
-      </Box>
-
-      {/* 03: REQ-079 validation, REQ-080 mark ready, REQ-081 process, REQ-082 reopen */}
-      {['draft', 'ready_for_review'].includes(schedule.status) && (
-        <ValidationCard
-          status={schedule.status}
-          readiness={data.readiness ?? { canMarkReady: false, canProcess: false, issues: [] }}
-          dirty={dirty}
-          editable={editable}
-          busy={moving}
-          checking={checking}
-          onCheck={handleCheck}
-          onAction={() => setConfirm(schedule.status === 'draft' ? 'ready' : 'process')}
-        />
-      )}
-      {schedule.status === 'processed' && (
-        <SectionCard icon={LockOpenOutlinedIcon}
-          title="Reopen schedule"
-          description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
-          actions={
-            schedule.canReopen && (
-              <Button
-                variant="outlined"
-                color="warning"
-                startIcon={<LockOpenOutlinedIcon />}
-                onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
-              >
-                Reopen schedule
-              </Button>
-            )
+    <Box ref={pageRef} data-agent-page sx={pageShift}>
+      <PageContainer maxWidth="xl">
+        <PageHeader
+          title={schedule.status === 'draft' ? 'Edit draft schedule' : 'Advising schedule'}
+          description={`${student.fullName} · ${student.studentId} · ${term.season} ${term.academicYear}`}
+          meta={
+            <StatusChip
+              status={schedule.reopened ? 'reopened' : schedule.status}
+              label={
+                schedule.reopened
+                  ? 'Reopened draft'
+                  : (STATUS_LABELS[schedule.status] ?? schedule.status)
+              }
+            />
           }
-        >
-          <Typography color="textSecondary">
-            {schedule.canReopen
-              ? 'A reason is required. The student is told that the schedule was reopened.'
-              : 'The advising deadline has passed, so only the Coordinator can reopen this schedule.'}
+          actions={
+            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+              {showAgent && <AgentHeaderActions agent={agent} editable={editable} dirty={dirty} />}
+              <Button
+                variant="contained"
+                onClick={handleSave}
+                disabled={!editable || !dirty || clashes.length > 0}
+                loading={saving}
+                startIcon={<SaveOutlinedIcon />}
+              >
+                Save draft
+              </Button>
+            </Stack>
+          }
+        />
+        {showAgent && (
+          <ScheduleAgentPanel
+            agent={agent}
+            canBuild={editable && !dirty}
+            dirty={dirty}
+            width={agentWidth}
+            onWidthChange={setAgentWidth}
+            onResizingChange={setAgentResizing}
+          />
+        )}
+  
+        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          {saving ? (
+            <Typography variant="body2" color="textSecondary" role="status">
+              Saving…
+            </Typography>
+          ) : dirty ? (
+            <Chip
+              label={
+                clashes.length
+                  ? 'Not saved: fix the overlapping slots'
+                  : picks === failedPicks
+                    ? 'Not saved: check the message and try again'
+                    : 'Unsaved changes'
+              }
+              color="warning"
+              variant="outlined"
+            />
+          ) : (
+            <Typography variant="body2" color="textSecondary">
+              Saved {dayjs(schedule.updatedAt).format(DATE_TIME)}
+            </Typography>
+          )}
+          <Typography variant="body2" color="textSecondary" sx={{ ml: { sm: 'auto' } }}>
+            {credits.size} {credits.size === 1 ? 'course' : 'courses'} · {totalCredits} credit hours ·{' '}
+            {sessions.length} {sessions.length === 1 ? 'slot' : 'slots'}
           </Typography>
-        </SectionCard>
-      )}
-    </PageContainer>
+        </Stack>
+  
+        <WorkflowStepper steps={FLOW} activeStep={FLOW_STEP[schedule.status] ?? 0} />
+  
+        {schedule.reopened && (
+          <InlineAlert severity="warning" title="Reopened schedule">
+            Reopened {dayjs(schedule.reopened.at).format(DATE_TIME)}. Reason:{' '}
+            {schedule.reopened.reason}. The student cannot see it until it is marked ready for review
+            again.
+          </InlineAlert>
+        )}
+        {!editable && (
+          <InlineAlert severity="info">
+            {schedule.status === 'draft'
+              ? schedule.reopened
+                ? 'After the advising deadline, only the Coordinator can edit a reopened schedule.'
+                : 'The advising deadline has passed, so this draft can no longer be edited.'
+              : schedule.status === 'ready_for_review'
+                ? "This schedule is ready for the student's review, so it can no longer be edited here."
+                : schedule.status === 'processed'
+                  ? `This schedule is processed (final)${schedule.processedAt ? ` since ${dayjs(schedule.processedAt).format(DATE_TIME)}` : ''}.`
+                  : 'Only a draft can be edited. Reopen the schedule first.'}
+          </InlineAlert>
+        )}
+        {clashes.length > 0 && (
+          <InlineAlert severity="error" title="Overlapping slots">
+            {clashes
+              .map(
+                (s) => `${s.courseCode} ${typeLabel(s.type).toLowerCase()} (${s.day} ${s.startTime})`,
+              )
+              .join(', ')}{' '}
+            overlap. Change or remove one of them before saving.
+          </InlineAlert>
+        )}
+  
+        {/* 01: REQ-063/064 mandatory courses, REQ-070/071/072 eligible and added courses, REQ-073 hours */}
+        <DraftCoursesPanel
+          key={agentRevision}
+          studentId={studentId}
+          termId={term.id}
+          editable={editable}
+          dirty={dirty}
+          entries={picks}
+          offerings={offerings}
+          draftVersion={schedule.version}
+          onDraftChanged={handleCourseRemoved}
+          onSlotsRemoved={handleSlotsRemoved}
+          onPickSlots={(offeringId) => setPicker({ offeringId, replacing: null })}
+        />
+  
+        <ConfirmDialog
+          open={Boolean(removing)}
+          title={removing?.title}
+          description={removing?.text}
+          confirmLabel="Remove"
+          tone="error"
+          onConfirm={confirmRemoval}
+          onClose={() => setRemoving(null)}
+        />
+        <ConfirmDialog
+          open={Boolean(step)}
+          title={step?.title}
+          description={step?.text}
+          confirmLabel={step?.button}
+          tone={step?.tone}
+          loading={moving}
+          onConfirm={handleConfirm}
+          onClose={() => setConfirm(null)}
+        />
+        <FormDialog
+          open={reopen.open}
+          title="Reopen this schedule?"
+          submitLabel="Reopen"
+          loading={reopen.busy}
+          error={reopen.error}
+          onSubmit={handleReopen}
+          onClose={() => setReopen({ open: false, reason: '', error: '', busy: false })}
+        >
+          <Typography variant="body2" color="textSecondary">
+            {student.fullName}&apos;s schedule goes back to Draft and is hidden from the student. Its
+            slots and seats are kept.
+          </Typography>
+          <TextField
+            label="Reason for reopening"
+            value={reopen.reason}
+            onChange={(e) => setReopen((r) => ({ ...r, reason: e.target.value, error: '' }))}
+            required
+            multiline
+            minRows={3}
+            slotProps={{ htmlInput: { maxLength: 500 } }}
+            helperText={`${reopen.reason.trim().length}/500, at least 5 characters`}
+            autoFocus
+          />
+        </FormDialog>
+        {picker && (
+          <SlotPickerDialog
+            key={`${picker.offeringId}:${picker.replacing?.slotId ?? ''}`}
+            open
+            studentId={studentId}
+            offeringId={picker.offeringId}
+            replacing={picker.replacing}
+            picks={picks}
+            sessions={sessions}
+            editable={editable}
+            onClose={() => setPicker(null)}
+            onAssign={(offeringId, slotId) => setPicks((p) => togglePick(p, offeringId, slotId))}
+            onRemove={(slotId) => setPicks((p) => p.filter((x) => x.slotId !== slotId))}
+            onReplace={replaceSlot}
+          />
+        )}
+  
+        {/* 02: REQ-076/077/078 the assigned slots, next to the week they make */}
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 3,
+            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 5fr) minmax(0, 7fr)' },
+            alignItems: 'start',
+          }}
+        >
+          <SectionCard icon={EventNoteOutlinedIcon}
+            title="Assigned slots"
+            description="Change a slot, set an every-other-week slot to week A or B, or remove it."
+          >
+            {sessions.length === 0 ? (
+              <Typography color="textSecondary">
+                Nothing assigned yet. Use Pick slots next to a course above.
+              </Typography>
+            ) : (
+              <Stack spacing={1}>
+                {[...credits.keys()].map((offeringId) => {
+                  const own = sessions.filter((s) => s.offeringId === offeringId);
+                  return (
+                    <Box key={offeringId} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
+                      <Stack direction="row" sx={{ alignItems: 'center' }}>
+                        <Typography sx={(t) => ({ ...mono(t), flex: 1 })}>
+                          {own[0].courseCode}{' '}
+                          <Typography component="span" variant="body2" color="textSecondary">
+                            {own[0].creditHours} cr
+                          </Typography>
+                        </Typography>
+                        {editable && (
+                          <Button
+                            size="small"
+                            onClick={() =>
+                              setRemoving({
+                                slotIds: own.map((s) => s.slotId),
+                                title: `Remove the slots of ${own[0].courseCode}?`,
+                                text: `All ${own.length} ${own.length === 1 ? 'slot' : 'slots'} of ${own[0].courseCode} leave the draft and their seats are given back when it is saved, so another student can take them. The course stays in the draft without slots.`,
+                              })
+                            }
+                          >
+                            Remove its slots
+                          </Button>
+                        )}
+                      </Stack>
+                      {own.map((s) => (
+                        <Box key={s.slotId} sx={{ py: 0.75 }}>
+                          <Typography variant="body2">{slotText(s)}</Typography>
+                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+                            <TextField
+                              select
+                              size="small"
+                              value={s.week ?? ''}
+                              onChange={(e) =>
+                                setPicks((p) => setPickWeek(p, s.slotId, e.target.value))
+                              }
+                              disabled={!editable}
+                              sx={{ width: 140 }}
+                              slotProps={{
+                                select: { displayEmpty: true },
+                                htmlInput: {
+                                  'aria-label': `${s.courseCode} ${typeLabel(s.type)} week`,
+                                },
+                              }}
+                            >
+                              <MenuItem value="">Every week</MenuItem>
+                              <MenuItem value="A">Week A</MenuItem>
+                              <MenuItem value="B">Week B</MenuItem>
+                            </TextField>
+                            {editable && (
+                              <>
+                                <Button
+                                  size="small"
+                                  onClick={() =>
+                                    setPicker({
+                                      offeringId: s.offeringId,
+                                      replacing: { slotId: s.slotId, type: s.type },
+                                    })
+                                  }
+                                >
+                                  Change
+                                </Button>
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Remove ${s.courseCode} ${typeLabel(s.type)} ${s.groupNumber}`}
+                                  onClick={() =>
+                                    setRemoving({
+                                      slotIds: [s.slotId],
+                                      title: `Remove ${s.courseCode} ${typeLabel(s.type).toLowerCase()} ${s.groupNumber}?`,
+                                      text: `The slot leaves the draft and its seat is given back when it is saved, so another student can take it.`,
+                                    })
+                                  }
+                                >
+                                  <CloseIcon fontSize="small" />
+                                </IconButton>
+                              </>
+                            )}
+                          </Stack>
+                        </Box>
+                      ))}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+          </SectionCard>
+  
+          <SectionCard icon={CalendarViewWeekOutlinedIcon} title="Week preview">
+            <WeeklyCalendar days={days} />
+          </SectionCard>
+        </Box>
+  
+        {/* 03: REQ-079 validation, REQ-080 mark ready, REQ-081 process, REQ-082 reopen */}
+        {['draft', 'ready_for_review'].includes(schedule.status) && (
+          <ValidationCard
+            status={schedule.status}
+            readiness={data.readiness ?? { canMarkReady: false, canProcess: false, issues: [] }}
+            dirty={dirty}
+            editable={editable}
+            busy={moving}
+            checking={checking}
+            onCheck={handleCheck}
+            onAction={() => setConfirm(schedule.status === 'draft' ? 'ready' : 'process')}
+          />
+        )}
+        {schedule.status === 'processed' && (
+          <SectionCard icon={LockOpenOutlinedIcon}
+            title="Reopen schedule"
+            description="Reopening makes the schedule a draft again and hides it from the student until it is marked ready again."
+            actions={
+              schedule.canReopen && (
+                <Button
+                  variant="outlined"
+                  color="warning"
+                  startIcon={<LockOpenOutlinedIcon />}
+                  onClick={() => setReopen({ open: true, reason: '', error: '', busy: false })}
+                >
+                  Reopen schedule
+                </Button>
+              )
+            }
+          >
+            <Typography color="textSecondary">
+              {schedule.canReopen
+                ? 'A reason is required. The student is told that the schedule was reopened.'
+                : 'The advising deadline has passed, so only the Coordinator can reopen this schedule.'}
+            </Typography>
+          </SectionCard>
+        )}
+      </PageContainer>
+    </Box>
   );
 }

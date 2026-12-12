@@ -45,7 +45,7 @@ next deadline). Everything below comes from the theme and the kit; pages never r
   `<sidebar page> › <this page>` automatically (for example `Advising students › Details`). There is no Back button
   (PM feedback: it repeated the breadcrumb). Do not build your own.
 - Schedules: every weekly schedule is drawn by `Timetable` (through `WeeklyCalendar` or `WeeklySchedule`): GUC days as
-  rows on the left, the five GUC slots as columns across the top, lecture / tutorial / lab colours from the theme.
+  rows on the left, the four GUC slots as columns across the top, lecture / tutorial / lab colours from the theme.
   Pass `onSessionClick` to make the classes buttons (My schedule opens the course details). Never draw a timetable by hand.
 
 ### 2.1 UI revamp rules (PM feedback week, November 2026)

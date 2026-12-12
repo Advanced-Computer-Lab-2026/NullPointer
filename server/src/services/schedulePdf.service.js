@@ -1,13 +1,12 @@
 import PDFDocument from 'pdfkit';
 import { WEEK_DAYS, SLOT_TYPE_VALUES } from '../config/constants.js';
 
-// GUC teaching slots, used as the columns of the printed timetable.
+// GUC teaching slots, used as the columns of the printed timetable: four 2-hour slots, the same as the weekly calendar.
 export const PDF_TIME_SLOTS = [
-  { label: '1st', start: '08:15', end: '09:45' },
-  { label: '2nd', start: '10:00', end: '11:30' },
-  { label: '3rd', start: '11:45', end: '13:15' },
-  { label: '4th', start: '13:45', end: '15:15' },
-  { label: '5th', start: '15:45', end: '17:15' },
+  { label: '1st', start: '08:30', end: '10:30' },
+  { label: '2nd', start: '10:45', end: '12:45' },
+  { label: '3rd', start: '13:00', end: '15:00' },
+  { label: '4th', start: '15:15', end: '17:15' },
 ];
 
 const COLORS = {

@@ -277,3 +277,69 @@ export const CREDIT_HOUR_LIMITS = Object.freeze({
   // A student who will not graduate within a year may take at most this many hours above the allowance.
   extraHoursMaxNotGraduatingWithinYear: 3,
 });
+
+// Advisor office hours and booking: an Advisor publishes one-time dated times for the coming week ("YYYY-MM-DD",
+// "HH:mm" Cairo times, Saturday to Thursday) and an advising student books a meeting with their own advisor inside them.
+// There is no check against the student's classes.
+export const ADVISOR_MEETING_STATUS = Object.freeze({
+  BOOKED: 'booked',
+  CANCELLED: 'cancelled',
+  ATTENDED: 'attended',
+  NO_SHOW: 'no_show',
+});
+export const ADVISOR_MEETING_STATUS_VALUES = Object.values(ADVISOR_MEETING_STATUS);
+export const ADVISOR_MEETING_RULES = Object.freeze({
+  slotMinutes: 15, // every meeting is 15 minutes; availability windows start and end on a quarter hour
+  changeCutoffHours: 2, // a student can cancel or reschedule until 2 hours before the meeting starts
+  bookingWindowDays: 7, // a student sees and books times from today to 6 days ahead
+  maxUpcomingPerStudent: 1, // a student holds at most one booked meeting that has not started yet
+  reminderHoursBefore: 24, // the reminder email goes out about 24 hours before the meeting
+  maxWindowsPerAdvisor: 30,
+  noteMaxLength: 500,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sprint 3: Smart Swap Marketplace (normal students). A ranked marketplace entry per student and term, and the
+// matches the system finds between entries (a direct swap or a three-student cycle, the "double switch").
+// ---------------------------------------------------------------------------------------------------------------
+export const SWAP_ENTRY_STATUS = Object.freeze({
+  SEARCHING: 'searching',
+  ON_HOLD: 'on_hold', // part of a pending match: cannot be edited or join another match
+  COMPLETED: 'completed',
+  WITHDRAWN: 'withdrawn',
+  EXPIRED: 'expired',
+});
+export const SWAP_ENTRY_STATUS_VALUES = Object.values(SWAP_ENTRY_STATUS);
+// Entry statuses that still count as the student's one active entry.
+export const SWAP_ENTRY_ACTIVE_STATUSES = Object.freeze([SWAP_ENTRY_STATUS.SEARCHING, SWAP_ENTRY_STATUS.ON_HOLD]);
+
+// What happened to an entry, kept in SwapEntry.history (append-only).
+export const SWAP_ENTRY_EVENTS = Object.freeze({
+  JOINED: 'joined',
+  EDITED: 'edited',
+  MATCHED: 'matched',
+  CONFIRMED: 'confirmed',
+  DECLINED: 'declined',
+  RELEASED: 'released', // the match was cancelled or expired and the entry went back to searching
+  COMPLETED: 'completed',
+  WITHDRAWN: 'withdrawn',
+  EXPIRED: 'expired',
+});
+export const SWAP_ENTRY_EVENT_VALUES = Object.values(SWAP_ENTRY_EVENTS);
+
+export const SWAP_MATCH_STATUS = Object.freeze({
+  PENDING: 'pending',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+  EXPIRED: 'expired',
+});
+export const SWAP_MATCH_STATUS_VALUES = Object.values(SWAP_MATCH_STATUS);
+
+export const SWAP_MATCH_TYPES = Object.freeze({ DIRECT: 'direct', CYCLE3: 'cycle3' });
+export const SWAP_MATCH_TYPE_VALUES = Object.values(SWAP_MATCH_TYPES);
+
+export const SWAP_MARKET = Object.freeze({
+  MAX_PREFERENCES: 3, // a student ranks 1 to 3 groups
+  CONFIRM_HOURS: 24, // a match waits this long for confirmations (never past the term's swap deadline)
+  SWEEP_MINUTES: 15, // how often the background sweep expires matches and runs matching again
+});
