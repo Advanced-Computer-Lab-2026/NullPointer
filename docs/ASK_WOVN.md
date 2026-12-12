@@ -87,7 +87,7 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
 AI_MODEL=claude-haiku-4-5-20251001
 ```
 
-`AI_MODEL` is optional. If both keys are present, add `AI_PROVIDER=openai` or `AI_PROVIDER=anthropic` to select one. If neither key is present, model requests return 503. Start Python separately with `ai/.venv/Scripts/python.exe -m ai.server` from the repository root. `npm run dev` starts only Node and the client. If the Python service uses another URL, set `AI_URL` for Node. Keep the Python listener on loopback; it has no public authentication and is intended only for Node-to-AI calls.
+`AI_MODEL` is optional. If both keys are present, add `AI_PROVIDER=openai` or `AI_PROVIDER=anthropic` to select one. If neither key is present, model requests return 503. `npm run dev` starts the Node API, client, and Python AI service together; `npm run dev:ai` starts only the AI service. If the Python service uses another URL, set `AI_URL` for Node. Keep the Python listener on loopback; it has no public authentication and is intended only for Node-to-AI calls.
 
 No `.env` file was manually opened or edited while implementing this feature. The live model test uses the configured key at runtime without displaying it.
 

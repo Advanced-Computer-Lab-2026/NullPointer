@@ -452,7 +452,7 @@ Then load the data and start:
 
 ```bash
 npm run seed:eval    # DROPS the database in MONGODB_URI and builds the evaluation data (see below)
-npm run dev          # API on http://localhost:5000, client on http://localhost:5173
+npm run dev          # API, client, and Ask Wovn AI service
 ```
 
 ### Run Ask Wovn without the frontend
@@ -469,13 +469,13 @@ python -m venv ai/.venv
 Put `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the private `ai/.env`. Keep `server/.env` configured for MongoDB and JWT.
 See [the Ask Wovn guide](docs/ASK_WOVN.md) for provider selection and model settings.
 
-In one terminal, from the repository root, start the AI service:
+`npm run dev` starts the API, client, and AI service together. To run only the AI service from the repository root:
 
 ```powershell
-.\ai\.venv\Scripts\python.exe -m ai.server
+npm run dev:ai
 ```
 
-In a second terminal, from the same directory, start only the Node API:
+To run only the Node API:
 
 ```powershell
 npm run dev:server
