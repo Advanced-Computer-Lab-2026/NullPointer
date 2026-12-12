@@ -1,5 +1,6 @@
 import { runAdvisingDeadlineReminders } from './reminders.job.js';
 import { runProbationWarnings } from './probationWarning.job.js';
+import { runAdvisorMeetingReminders } from './advisorMeetingReminders.job.js';
 import { runSwapMarketSweep } from '../services/swapMatching.service.js';
 import { SWAP_MARKET } from '../config/constants.js';
 
@@ -11,8 +12,17 @@ const SWAP_SWEEP_INTERVAL_MS = SWAP_MARKET.SWEEP_MINUTES * 60 * 1000;
 // its outcome is { error } and the failure is logged.
 export async function runJobs(now = new Date()) {
   return {
-    advisingDeadlineReminders: await runOne('advisingDeadlineReminders', runAdvisingDeadlineReminders, now),
+    advisingDeadlineReminders: await runOne(
+      'advisingDeadlineReminders',
+      runAdvisingDeadlineReminders,
+      now,
+    ),
     probationWarnings: await runOne('probationWarnings', runProbationWarnings, now),
+    advisorMeetingReminders: await runOne(
+      'advisorMeetingReminders',
+      runAdvisorMeetingReminders,
+      now,
+    ),
     swapMarketSweep: await runOne('swapMarketSweep', runSwapMarketSweep, now),
   };
 }
