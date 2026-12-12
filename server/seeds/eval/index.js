@@ -12,6 +12,7 @@ import {
   SHEET_COUNTS,
   administrator,
   advisingStudents,
+  agentDemoStudents,
   advisors,
   coordinator,
   evalTerm,
@@ -56,7 +57,9 @@ const counts = {
   administrators: await User.countDocuments({ role: ROLES.ADMINISTRATOR }),
   coordinators: await User.countDocuments({ role: ROLES.COORDINATOR }),
   advisors: await Advisor.countDocuments({ status: 'active' }),
-  advisingStudents: await User.countDocuments({ role: ROLES.ADVISING_STUDENT }),
+  // the sheet's 10; the schedule-agent demo students (Sprint 3) come on top
+  advisingStudents:
+    (await User.countDocuments({ role: ROLES.ADVISING_STUDENT })) - agentDemoStudents.length,
   electives: await Course.countDocuments({ type: 'elective' }),
 };
 const wrong = Object.entries(SHEET_COUNTS).filter(([key, expected]) => counts[key] !== expected);
@@ -113,7 +116,7 @@ const rows = [
       s.email,
       `${s.major} ${s.currentSemester}, ${statusOf.get(s.studentId)}`,
     ]),
-  ...advisingStudents.map((s) => [
+  ...[...advisingStudents, ...agentDemoStudents].map((s) => [
     'Advising student',
     s.email,
     `${s.major} ${s.currentSemester}, ${s.active ? statusOf.get(s.studentId) : 'INACTIVE'}`,
@@ -125,6 +128,12 @@ for (const [role, email, note] of rows)
 console.log('\nWhat each advising student is for:');
 for (const s of advisingStudents)
   console.log(`  ${s.fullName.padEnd(14)} ${s.studentId}  ${s.story}`);
+
+console.log(
+  `\nSchedule agent (Sprint 3): log in as ${advisors[0].fullName} (${advisors[0].email}), open each student's draft and let the agent build it. None has a draft yet.`,
+);
+for (const s of agentDemoStudents)
+  console.log(`  ${s.fullName.padEnd(14)} ${s.studentId}  ${s.story.replace(/^Agent: /, '')}`);
 
 const castOf = (market) => normalStudents.find((s) => s.market === market);
 const login = (market) => `${castOf(market).fullName} (${castOf(market).email})`;

@@ -39,6 +39,7 @@ import {
   DOUBLE_SWITCH_GROUPS,
   SHEET_COUNTS,
   advisingStudents,
+  agentDemoStudents,
   advisors,
   buildEvalTerm,
   cohorts,
@@ -283,6 +284,42 @@ describe('evaluation seed data', () => {
     );
     // two students are left for the Coordinator to assign live (REQ-030)
     expect(normalStudents.filter((s) => !s.groupNumber)).toHaveLength(2);
+  });
+
+  describe('schedule agent demo students (Sprint 3)', () => {
+    const hoursOf = (s) =>
+      Object.keys(s.events).reduce(
+        (sum, code) => sum + evalCourses.find((c) => c.code === code).creditHours,
+        0,
+      );
+    const byKey = (key) => agentDemoStudents.find((s) => s.key === key);
+
+    it('adds six students of Hana Adel on top of the sheet, with their own IDs and no draft', () => {
+      expect(agentDemoStudents).toHaveLength(6);
+      expect(advisingStudents).toHaveLength(SHEET_COUNTS.advisingStudents);
+      const ids = [...advisingStudents, ...normalStudents].map((s) => s.studentId);
+      const emails = [...advisingStudents, ...normalStudents].map((s) => s.email);
+      for (const s of agentDemoStudents) {
+        expect(advisors[s.advisor].fullName).toBe('Hana Adel');
+        expect(s.active).toBe(true);
+        expect(s.group).toBeUndefined();
+        expect(ids).not.toContain(s.studentId);
+        expect(emails).not.toContain(s.email);
+        expect(() => recordsFor(s)).not.toThrow();
+      }
+    });
+
+    it('builds each case with the hours and standing it needs', () => {
+      const standing = (key) => summarize(byKey(key), recordsFor(byKey(key))).academicStanding;
+      expect(hoursOf(byKey('omarKhairy'))).toBe(12); // fits in 28
+      expect(hoursOf(byKey('hazemMansour'))).toBe(28); // above 24, not on probation: extra hours
+      expect(standing('hazemMansour')).not.toBe('Probation');
+      expect(hoursOf(byKey('sherifGalal'))).toBe(22); // above 18 on probation: a removal
+      expect(standing('sherifGalal')).toBe('Probation');
+      expect(byKey('nadaHesham').agent.removal in byKey('nadaHesham').events).toBe(true);
+      expect(byKey('hanaSobhy').agent.fullCourse in byKey('hanaSobhy').events).toBe(true);
+      expect(byKey('mostafaNabil').agent.extraHours).toEqual(['CSEN 911']);
+    });
   });
 
   describe('swap marketplace (Sprint 3), run through the real matching rules', () => {

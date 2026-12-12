@@ -9,7 +9,11 @@ import { env } from '../../src/config/env.js';
 import {
   ADVISING_WORKFLOW_STATUSES,
   APP_NAME,
+  EXTRA_HOURS_DECISION,
+  EXTRA_HOURS_RATES,
+  MANDATORY_REMOVAL_REASONS,
   ROLES,
+  SETTLEMENT_STATUS,
   SWAP_REQUEST_STATUS,
 } from '../../src/config/constants.js';
 import User from '../../src/models/User.js';
@@ -38,6 +42,10 @@ import {
   withdrawSwapRequest,
 } from '../../src/services/swapRequest.service.js';
 import { recomputeWorkflowState } from '../../src/services/workflowState.service.js';
+import ExtraHoursRequest from '../../src/models/ExtraHoursRequest.js';
+import { createRemovalRequest } from '../../src/services/mandatoryRemoval.service.js';
+import { decideRemovalRequest } from '../../src/services/mandatoryRemovalReview.service.js';
+import { checkEligibility, hoursPicture } from '../../src/services/extraHours.service.js';
 import { createEntry, withdrawMyEntry } from '../../src/services/swapEntry.service.js';
 import { confirmMatch, declineMatch } from '../../src/services/swapMatch.service.js';
 import { runAdvisingDeadlineReminders } from '../../src/jobs/reminders.job.js';
@@ -49,7 +57,8 @@ import { workflowSteps } from './workflow.js';
 import { datingSteps } from './timeline.js';
 import {
   administrator,
-  advisingStudents,
+  advisingStudents as sheetAdvisingStudents,
+  agentDemoStudents,
   advisors,
   coordinator,
   evalTerm,
@@ -64,6 +73,9 @@ import {
 } from './data.js';
 
 const SEEDED_AT = new Date('2026-09-01T09:00:00+03:00'); // when the advisors and assignments "happened"
+// The 10 advising students of the Evaluation DB sheet plus the 6 schedule-agent demo students (Sprint 3): accounts,
+// advisors, academic history and preferences are built the same way for both.
+const advisingStudents = [...sheetAdvisingStudents, ...agentDemoStudents];
 
 // 1. Accounts and student profiles. Every account gets SEED_PASSWORD (hashed by the User model).
 async function accounts() {
@@ -582,6 +594,92 @@ async function preferences() {
   return `${withPreferences.length} preference sets`;
 }
 
+// Schedule agent (Sprint 3 extra feature): what seeds/21-schedule-agent-demo.seed.js adds on top of the students'
+// records (see `agentDemoStudents` in data.js). Their preferences come from the preferences step.
+async function scheduleAgentDemo() {
+  const term = ctx.term;
+  const coordinatorUser = userOf(coordinator.email);
+  const done = [];
+  for (const s of agentDemoStudents.filter((x) => x.agent)) {
+    const student = studentOf(s.email);
+    const advisorUser = userOf(advisors[s.advisor].email);
+
+    // An approved extra-hours request whose payment choice is still pending (built like the dev seed builds it: the
+    // request service needs a draft above the allowance, and the agent is what builds the draft).
+    if (s.agent.extraHours) {
+      const courses = s.agent.extraHours.map((code) => ctx.courses.get(code));
+      const rate = EXTRA_HOURS_RATES.NEW_COURSE_PER_HOUR;
+      const totalHours = courses.reduce((sum, c) => sum + c.creditHours, 0);
+      const fresh = await Student.findById(student._id).lean();
+      const picture = await hoursPicture(fresh, term);
+      const { eligibility } = checkEligibility(fresh, picture, totalHours, { onRequest: false });
+      const asked = new Date(Date.now() - 6 * DAY);
+      const decided = new Date(Date.now() - 4 * DAY);
+      const note = 'Approved: the student graduates soon and needs this course.';
+      await ExtraHoursRequest.create({
+        student: student._id,
+        term: term._id,
+        requestedBy: advisorUser._id,
+        courses: courses.map((c) => ({
+          course: c._id,
+          courseCode: c.code,
+          hours: c.creditHours,
+          isRepeat: false,
+          rate,
+          subtotal: c.creditHours * rate,
+        })),
+        totalHours,
+        totalCost: totalHours * rate,
+        eligibility,
+        status: EXTRA_HOURS_DECISION.APPROVED,
+        decidedBy: coordinatorUser._id,
+        decidedAt: decided,
+        responseNote: note,
+        settlement: { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE },
+        history: [
+          { status: EXTRA_HOURS_DECISION.PENDING, by: advisorUser._id, at: asked },
+          { status: EXTRA_HOURS_DECISION.APPROVED, by: coordinatorUser._id, at: decided, note },
+          { status: SETTLEMENT_STATUS.AWAITING_PAYMENT_CHOICE, at: decided },
+        ],
+        createdAt: asked,
+      });
+      done.push(
+        `${s.fullName}: approved extra hours for ${s.agent.extraHours.join(', ')}, payment pending`,
+      );
+    }
+
+    // A removal of one mandatory course, requested by the advisor and approved by the Coordinator (REQ-064, 069).
+    if (s.agent.removal) {
+      const created = await createRemovalRequest(advisorUser, {
+        studentId: s.studentId,
+        termId: String(term._id),
+        courseCode: s.agent.removal,
+        reason: MANDATORY_REMOVAL_REASONS.MAKEUP_ELIGIBILITY,
+        note: 'First makeup applies: the course was marked mandatory by mistake.',
+      });
+      await decideRemovalRequest(coordinatorUser, created.id, {
+        decision: 'approved',
+        note: 'Approved.',
+      });
+      done.push(`${s.fullName}: removal of ${s.agent.removal} approved`);
+    }
+
+    // Every slot of the mandatory course is full: it has one group, so no legal schedule can include it.
+    if (s.agent.fullCourse) {
+      const offering = await Offering.findOne({
+        course: ctx.courses.get(s.agent.fullCourse)._id,
+        term: term._id,
+      });
+      if (!offering) throw new Error(`${s.agent.fullCourse} is not offered this term`);
+      for (const slot of offering.slots) slot.assignedCount = slot.maxCapacity;
+      await offering.save();
+      done.push(`${s.fullName}: every ${s.agent.fullCourse} slot is full`);
+    }
+    await recomputeWorkflowState(student._id);
+  }
+  return `${agentDemoStudents.length} schedule-agent students (${done.join('; ')})`;
+}
+
 // Last: a welcome notification for everybody (read), under the notifications the real services created above (unread).
 async function welcomeNotifications() {
   const createdAt = new Date(Date.now() - 30 * DAY);
@@ -625,6 +723,7 @@ export const steps = [
   ['wallets', wallets],
   ['preferences', preferences],
   ...workflowSteps,
+  ['schedule agent demo (Sprint 3)', scheduleAgentDemo],
   ...datingSteps,
   ['welcome notifications', welcomeNotifications],
   ['advising-deadline reminders', deadlineReminders],

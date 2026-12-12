@@ -664,6 +664,128 @@ export const studentByKey = (key) => {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Schedule agent (Sprint 3 extra feature): the six cases of seeds/21-schedule-agent-demo.seed.js, rebuilt on the
+// evaluation term (same names and student IDs). They are advising students of Hana Adel with no draft yet, so the
+// advisor opens each one in the draft editor and lets the agent build it. They are kept OUT of `advisingStudents`:
+// the Evaluation DB sheet asks for exactly 10 advising students, and the runner still checks those 10.
+//   agent.extraHours   an approved extra-hours request for these courses, its payment choice still pending
+//   agent.removal      a removal of this mandatory course, requested by the advisor and approved by the Coordinator
+//   agent.fullCourse   every slot of this course (it has one group) is full, so no legal schedule exists (capacity)
+// Mandatory hours = failed or unattended courses offered this Winter. Allowance: 28 in semester 7, 24 from semester 8,
+// 25% less on probation (GPA 3.7 or worse).
+// ---------------------------------------------------------------------------------------------
+export const agentDemoStudents = [
+  {
+    key: 'omarKhairy',
+    fullName: 'Omar Khairy',
+    studentId: '64-14003',
+    major: 'CS',
+    currentSemester: 7,
+    active: true,
+    advisor: HANA,
+    profile: 'average',
+    events: { 'CSEN 501': 'failed', 'CSEN 301': 'unattended' },
+    preferences: {
+      items: [
+        { type: 'desiredDayOff', day: 'Thursday' },
+        { type: 'avoidedTimeRange', day: 'Tuesday', startTime: '13:45', endTime: '17:15' },
+        { type: 'preferredGroup', groupNumber: 1, courseCode: 'CSEN 501', slotType: 'lecture' },
+      ],
+      note: 'I work on Tuesday afternoons, so I cannot attend classes after 13:00 on Tuesdays.',
+    },
+    story:
+      'Agent: 2 mandatory courses that fit (CSEN 501 failed, CSEN 301 unattended, 12 h of 28), eligible courses to add, 3 ranked preferences and a note.',
+  },
+  {
+    key: 'mostafaNabil',
+    fullName: 'Mostafa Nabil',
+    studentId: '64-14005',
+    major: 'CS',
+    currentSemester: 9,
+    active: true,
+    advisor: HANA,
+    profile: 'average',
+    events: { 'CSEN 701': 'failed' },
+    agent: { extraHours: ['CSEN 911'] },
+    story:
+      'Agent: 1 mandatory course (CSEN 701) and an APPROVED extra-hours request for CSEN 911 whose payment choice is still pending.',
+  },
+  {
+    key: 'nadaHesham',
+    fullName: 'Nada Hesham',
+    studentId: '64-14006',
+    major: 'CS',
+    currentSemester: 7,
+    active: true,
+    advisor: HANA,
+    profile: 'average',
+    events: { 'CSEN 501': 'failed', 'CSEN 503': 'failed' },
+    agent: { removal: 'CSEN 503' },
+    story:
+      'Agent: 2 failed courses, but the removal of CSEN 503 was APPROVED, so only CSEN 501 is mandatory.',
+  },
+  {
+    key: 'hazemMansour',
+    fullName: 'Hazem Mansour',
+    studentId: '68-10001',
+    major: 'CS',
+    currentSemester: 9,
+    active: true,
+    advisor: HANA,
+    profile: 'average',
+    // every CS 5 course: 28 hours, from a cohort with 2 groups so the search stays quick
+    events: {
+      'MATH 501': 'failed',
+      'DMET 501': 'failed',
+      'CSEN 501': 'failed',
+      'CSEN 502': 'failed',
+      'CSEN 503': 'failed',
+      'CSEN 605': 'failed',
+    },
+    story:
+      'Agent: 28 mandatory hours, above his 24-hour allowance; he graduates within a year, so extra hours are possible (REQ-083).',
+  },
+  {
+    key: 'sherifGalal',
+    fullName: 'Sherif Galal',
+    studentId: '68-10005',
+    major: 'CS',
+    currentSemester: 9,
+    active: true,
+    advisor: HANA,
+    profile: 'weak',
+    // 20 hours of CS 5 and 2 of CS 3: 22 hours
+    events: {
+      'MATH 501': 'failed',
+      'CSEN 501': 'failed',
+      'CSEN 502': 'failed',
+      'CSEN 503': 'failed',
+      'RPW 401': 'failed',
+    },
+    story:
+      'Agent: 22 mandatory hours, above his allowance on PROBATION (18): no extra hours, so the agent suggests a removal.',
+  },
+  {
+    key: 'hanaSobhy',
+    fullName: 'Hana Sobhy',
+    studentId: '67-20005',
+    major: 'CS',
+    currentSemester: 10,
+    active: true,
+    advisor: HANA,
+    profile: 'average',
+    events: { 'CSEN 903': 'failed' },
+    agent: { fullCourse: 'CSEN 903' },
+    story:
+      'Agent: the mandatory course CSEN 903 has one group and it is FULL: no legal schedule (capacity).',
+  },
+].map((s) => ({
+  ...s,
+  email: `${s.fullName.toLowerCase().replace(/\s+/g, '.')}@student.guc.edu.eg`,
+  role: ROLES.ADVISING_STUDENT,
+}));
+
+// ---------------------------------------------------------------------------------------------
 // Extra-hours requests (REQ-083 to 102), in the order the seed makes them. Every one goes through the real services
 // (request, decision, payment choice, payment or deferral, refund or cancellation); only the two card results are
 // stored directly, because the seed cannot type a card at the gateway.
