@@ -278,8 +278,9 @@ export const CREDIT_HOUR_LIMITS = Object.freeze({
   extraHoursMaxNotGraduatingWithinYear: 3,
 });
 
-// Advisor office hours and booking: an Advisor publishes weekly availability (`SLOT_DAYS`, "HH:mm" Cairo times) and an
-// advising student books a meeting with their own advisor inside it. There is no check against the student's classes.
+// Advisor office hours and booking: an Advisor publishes one-time dated times for the coming week ("YYYY-MM-DD",
+// "HH:mm" Cairo times, Saturday to Thursday) and an advising student books a meeting with their own advisor inside them.
+// There is no check against the student's classes.
 export const ADVISOR_MEETING_STATUS = Object.freeze({
   BOOKED: 'booked',
   CANCELLED: 'cancelled',
@@ -295,6 +296,8 @@ export const ADVISOR_MEETING_RULES = Object.freeze({
   reminderHoursBefore: 24, // the reminder email goes out about 24 hours before the meeting
   maxWindowsPerAdvisor: 30,
   noteMaxLength: 500,
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sprint 3: Smart Swap Marketplace (normal students). A ranked marketplace entry per student and term, and the
 // matches the system finds between entries (a direct swap or a three-student cycle, the "double switch").
