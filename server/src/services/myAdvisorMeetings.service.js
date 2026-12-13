@@ -11,7 +11,7 @@ import User from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { startOfLocalDay } from '../utils/localDay.js';
 import { paginate } from '../utils/pagination.js';
-import { findAdvisorWindows, toMinutes } from './advisorAvailability.service.js';
+import { findAdvisorWindows, toMinutes, weekdayOf } from './advisorAvailability.service.js';
 import { sendAdvisorMeetingReminder } from './advisorMeetingReminders.service.js';
 
 // Advisor office hours: an advising student sees their advisor's free 15-minute times, books one, and cancels or
@@ -20,7 +20,6 @@ import { sendAdvisorMeetingReminder } from './advisorMeetingReminders.service.js
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const { BOOKED, CANCELLED } = ADVISOR_MEETING_STATUS;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -41,37 +40,32 @@ const addDays = (date, days) => {
   return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
 };
 
-const weekdayOf = (date) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-};
-
 const timeOf = (minutes) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
-// Every 15-minute start inside the windows, from now to the end of the booking window (today + 6 days), Saturday to
-// Thursday, Cairo time. A time that has already started is left out.
+// Every 15-minute start inside the dated windows, from now to the end of the booking window (today + 6 days),
+// Saturday to Thursday, Cairo time. A time that has already started is left out.
 export function buildSlots(windows, now = new Date()) {
   const step = ADVISOR_MEETING_RULES.slotMinutes;
   const today = localDate(now);
+  const lastDate = addDays(today, ADVISOR_MEETING_RULES.bookingWindowDays - 1);
   const slots = [];
-  for (let offset = 0; offset < ADVISOR_MEETING_RULES.bookingWindowDays; offset += 1) {
-    const date = addDays(today, offset);
+  for (const window of windows) {
+    const { date } = window;
+    if (!date || date < today || date > lastDate) continue;
     const day = weekdayOf(date);
     if (!SLOT_DAYS.includes(day)) continue;
     const midnight = startOfLocalDay(date).getTime();
-    for (const window of windows.filter((w) => w.day === day)) {
-      const end = toMinutes(window.endTime);
-      for (let minute = toMinutes(window.startTime); minute + step <= end; minute += step) {
-        const startAt = new Date(midnight + minute * MINUTE_MS);
-        if (startAt <= now) continue;
-        slots.push({
-          date,
-          day,
-          time: timeOf(minute),
-          startAt,
-          endAt: new Date(startAt.getTime() + step * MINUTE_MS),
-        });
-      }
+    const end = toMinutes(window.endTime);
+    for (let minute = toMinutes(window.startTime); minute + step <= end; minute += step) {
+      const startAt = new Date(midnight + minute * MINUTE_MS);
+      if (startAt <= now) continue;
+      slots.push({
+        date,
+        day,
+        time: timeOf(minute),
+        startAt,
+        endAt: new Date(startAt.getTime() + step * MINUTE_MS),
+      });
     }
   }
   return slots.sort((a, b) => a.startAt - b.startAt);
@@ -79,7 +73,7 @@ export function buildSlots(windows, now = new Date()) {
 
 // The free times of one advisor: their slots minus the times already booked with them.
 async function freeSlotsOf(advisorId, now) {
-  const slots = buildSlots(await findAdvisorWindows(advisorId), now);
+  const slots = buildSlots(await findAdvisorWindows(advisorId, now), now);
   if (!slots.length) return { slots, free: [] };
   const taken = await AdvisorMeeting.find({
     advisor: advisorId,

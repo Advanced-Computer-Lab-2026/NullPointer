@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button, Stack } from '@mui/material';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import EventOutlinedIcon from '@mui/icons-material/EventOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import { getErrorMessage } from '../../api/http';
@@ -14,7 +13,6 @@ import {
 import {
   ConfirmDialog,
   DataTable,
-  DetailsList,
   EmptyState,
   ErrorState,
   FormDialog,
@@ -33,7 +31,7 @@ import { formatDay, formatWhen } from './format';
 
 // Advisor office hours, student side (recipe: request page): the advising student books a 15-minute meeting with
 // their advisor in a free time, and cancels or reschedules it until 2 hours before it starts. One upcoming meeting
-// at a time. Below, every meeting they had, newest first.
+// at a time. Below, every meeting they had, newest first; the upcoming one's row has Reschedule and Cancel meeting.
 export default function MyAdvisorMeetingsPage() {
   const notify = useNotify();
   const [version, setVersion] = useState(0);
@@ -144,10 +142,40 @@ export default function MyAdvisorMeetingsPage() {
     );
   };
 
+  // The buttons act on `upcoming` (from the slots call), not on the row, so the dialogs work whichever page of the
+  // table is open; the row only decides where they are shown.
+  const actionsOf = (row) =>
+    upcoming && row.id === upcoming.id ? (
+      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={openMove}
+          disabled={!upcoming.canReschedule}
+        >
+          Reschedule
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          color="error"
+          onClick={() => setCancelOpen(true)}
+          disabled={!upcoming.canCancel}
+        >
+          Cancel meeting
+        </Button>
+      </Stack>
+    ) : null;
+
   const columns = [
-    { key: 'startAt', header: 'When', render: (row) => formatWhen(row.startAt) },
-    { key: 'advisor', header: 'Advisor', render: (row) => row.advisor?.name ?? '-' },
+    { key: 'startAt', header: 'Date', render: (row) => formatWhen(row.startAt) },
+    {
+      key: 'changeDeadline',
+      header: 'Change until',
+      render: (row) => (row.changeDeadline ? formatWhen(row.changeDeadline) : '-'),
+    },
     { key: 'status', header: 'Status', render: (row) => <StatusChip status={row.status} /> },
+    { key: 'actions', header: 'Actions', align: 'right', render: actionsOf },
   ];
 
   return (
@@ -157,67 +185,31 @@ export default function MyAdvisorMeetingsPage() {
       {slots.loading && <LoadingState variant="sections" />}
       {!slots.loading && slots.error && <ErrorState message={slots.error} onRetry={slots.reload} />}
 
-      {data && !slots.loading && upcoming && (
-        <SectionCard
-          icon={EventAvailableOutlinedIcon}
-          title="Your next meeting"
-          description={formatWhen(upcoming.startAt)}
-          actions={
-            <Stack direction="row" spacing={1}>
-              <Button variant="outlined" onClick={openMove} disabled={!upcoming.canReschedule}>
-                Reschedule
-              </Button>
-              <Button
-                variant="outlined"
-                color="error"
-                onClick={() => setCancelOpen(true)}
-                disabled={!upcoming.canCancel}
-              >
-                Cancel meeting
-              </Button>
-            </Stack>
-          }
-        >
-          <Stack spacing={2}>
-            {!upcoming.canCancel && (
-              <InlineAlert severity="info">
-                {`It starts in less than ${cutoff} hours, so it can no longer be cancelled or rescheduled.`}
-              </InlineAlert>
-            )}
-            <DetailsList
-              items={[
-                { label: 'Status', value: <StatusChip status={upcoming.status} /> },
-                { label: 'Advisor', value: upcoming.advisor?.name ?? '-' },
-                { label: 'Length', value: `${data.slotMinutes} minutes` },
-                { label: 'Change until', value: formatWhen(upcoming.changeDeadline) },
-              ]}
-            />
-          </Stack>
-        </SectionCard>
-      )}
-
       {data && !slots.loading && !upcoming && (
-        <SectionCard
-          icon={EventOutlinedIcon}
-          title="Book a meeting"
-          description="Pick a free time. Times are in Cairo time."
-        >
+        <SectionCard icon={EventOutlinedIcon} title="Book a meeting">
           {freeTimesSection()}
         </SectionCard>
       )}
 
       <SectionCard icon={HistoryOutlinedIcon} title="Your meetings" flush>
-        <DataTable
-          columns={columns}
-          rows={history.data?.items ?? []}
-          loading={history.loading}
-          error={history.error}
-          onRetry={history.reload}
-          meta={history.data?.meta ?? null}
-          onPageChange={setPage}
-          emptyTitle="No meetings yet"
-          emptyDescription="The meetings you book, cancel or attend appear here."
-        />
+        <Stack spacing={2}>
+          {upcoming && !upcoming.canCancel && (
+            <InlineAlert severity="info">
+              {`Your next meeting starts in less than ${cutoff} hours, so it can no longer be cancelled or rescheduled.`}
+            </InlineAlert>
+          )}
+          <DataTable
+            columns={columns}
+            rows={history.data?.items ?? []}
+            loading={history.loading}
+            error={history.error}
+            onRetry={history.reload}
+            meta={history.data?.meta ?? null}
+            onPageChange={setPage}
+            emptyTitle="No meetings yet"
+            emptyDescription="The meetings you book, cancel or attend appear here."
+          />
+        </Stack>
       </SectionCard>
 
       <ConfirmDialog
@@ -233,7 +225,7 @@ export default function MyAdvisorMeetingsPage() {
       <ConfirmDialog
         open={cancelOpen}
         title="Cancel this meeting?"
-        description={`Your meeting on ${upcoming ? formatWhen(upcoming.startAt) : ''} is cancelled and the time is freed for other students. You can book a new time afterwards.`}
+        description="Your meeting will be cancelled. You can book a new time afterwards."
         confirmLabel="Cancel meeting"
         cancelLabel="Keep meeting"
         tone="error"

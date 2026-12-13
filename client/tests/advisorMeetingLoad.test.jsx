@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdvisorMeetingLoadPage from '../src/pages/advisorMeetingLoad/AdvisorMeetingLoadPage';
 import { getAdvisorMeetingLoad } from '../src/api/advisorMeetingLoad';
@@ -52,25 +52,13 @@ describe('Advising meetings (coordinator)', () => {
     }
   });
 
-  it('loads again when a date changes', async () => {
+  it('has no date filters and asks for every meeting', async () => {
     getAdvisorMeetingLoad.mockResolvedValue(listOf([row]));
     renderPage();
     await screen.findByText('Hana Adel');
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
-    await waitFor(() =>
-      expect(getAdvisorMeetingLoad).toHaveBeenLastCalledWith({
-        from: '2026-12-01',
-        to: undefined,
-        page: 1,
-      }),
-    );
-  });
-
-  it('explains an invalid range and does not ask the server', async () => {
-    renderPage('/meeting-load?from=2026-12-14&to=2026-12-13');
-    expect(await screen.findByText('Check the dates')).toBeTruthy();
-    expect(screen.getByText('Pick a date on or after the From date.')).toBeTruthy();
-    expect(getAdvisorMeetingLoad).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('From')).toBeNull();
+    expect(screen.queryByLabelText('To')).toBeNull();
+    expect(getAdvisorMeetingLoad).toHaveBeenCalledWith({ page: 1 });
   });
 
   it('shows an empty state', async () => {

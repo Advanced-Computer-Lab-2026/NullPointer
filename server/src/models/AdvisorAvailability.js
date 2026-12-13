@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADVISOR_MEETING_RULES, SLOT_DAYS, SLOT_TIME_REGEX } from '../config/constants.js';
+import { ADVISOR_MEETING_RULES, SLOT_TIME_REGEX } from '../config/constants.js';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -8,10 +8,11 @@ function endsAfterStart(endTime) {
   return endTime > this.startTime;
 }
 
-// One weekly window, for example Sunday 10:00 to 12:00. Students book 15-minute meetings inside it.
+// One dated window, for example 19 Dec 2026 10:00 to 10:15, Cairo time. It is used once: students book 15-minute
+// meetings inside it, and it is left out once its last meeting time has started.
 const windowSchema = new mongoose.Schema(
   {
-    day: { type: String, enum: SLOT_DAYS, required: true },
+    date: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, required: true },
     startTime: { type: String, match: SLOT_TIME_REGEX, required: true },
     endTime: {
       type: String,
@@ -23,7 +24,7 @@ const windowSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// Advisor office hours: the weekly availability one Advisor publishes. Saving replaces every window at once; meetings
+// Advisor office hours: the dated times one Advisor publishes. Saving replaces every window at once; meetings
 // already booked stay booked even if their time is no longer inside a window. Owner: Omar Ahmed.
 const advisorAvailabilitySchema = new mongoose.Schema(
   {

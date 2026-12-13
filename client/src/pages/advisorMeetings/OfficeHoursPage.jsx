@@ -1,7 +1,7 @@
 import { useState } from 'react';
+import dayjs from 'dayjs';
 import { Button, MenuItem, Stack, TextField } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
 import { getErrorMessage } from '../../api/http';
 import { getMyAvailability, saveMyAvailability } from '../../api/advisorMeetings';
 import { getFieldErrors } from '../../utils/formErrors';
@@ -18,8 +18,9 @@ import {
 import useRemoteData from '../extraHours/useRemoteData';
 
 const SLOT_MINUTES = 15;
-const EMPTY = { day: 'Sunday', startTimes: ['10:00'] };
 const LAST_START = '23:30'; // the meeting has to end on the same day
+const DATE_FORMAT = 'YYYY-MM-DD';
+const WEEK_DAYS = 7; // office hours can be added for today and the next 6 days, the week students book in
 
 // "10:45" -> "11:00": every time added is one meeting long.
 const endOf = (startTime) => {
@@ -27,72 +28,95 @@ const endOf = (startTime) => {
   const end = h * 60 + m + SLOT_MINUTES;
   return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 };
-const label = (w) => `${w.day} ${w.startTime}-${w.endTime}`;
+const weekdayOf = (date) => dayjs(date).format('dddd');
+const isOfficeDay = (date) => SLOT_DAYS.includes(weekdayOf(date));
+const startOf = (date, time) => dayjs(`${date}T${time}`);
+// "Saturday 19 Dec 10:00-10:15"
+const label = (w) =>
+  `${weekdayOf(w.date)} ${dayjs(w.date).format('D MMM')} ${w.startTime}-${w.endTime}`;
 const isQuarter = (time) => Number(String(time).split(':')[1]) % SLOT_MINUTES === 0;
 
-// The window a start time stands for.
-const slotAt = (day, startTime) => ({ day, startTime, endTime: endOf(startTime) });
+// The days the advisor can pick: today and the next 6 days, Saturday to Thursday. Each weekday appears once, so it
+// stands for its date this week: on a Sunday, "Saturday" is the coming Saturday.
+const weekDates = (now = dayjs()) =>
+  Array.from({ length: WEEK_DAYS }, (_, offset) =>
+    now.add(offset, 'day').format(DATE_FORMAT),
+  ).filter(isOfficeDay);
+const emptyForm = () => ({ date: weekDates()[0], startTimes: ['10:00'] });
 
-// The 15-minute slots of the saved windows (a window can be longer), by day and time. Each keeps its window.
-const slotsOf = (windows) =>
+// The window a start time stands for. Only these fields are sent to the server.
+const slotAt = (date, startTime) => ({ date, startTime, endTime: endOf(startTime) });
+const toSaved = ({ date, startTime, endTime }) => ({ date, startTime, endTime });
+
+// The 15-minute slots of the saved windows (a window can be longer) that have not started yet, by date and time.
+// Each keeps its window. A slot leaves the list once it starts; the server drops the window when its last one does.
+const slotsOf = (windows, now = dayjs()) =>
   windows
     .flatMap((window) => {
       const slots = [];
       for (let time = window.startTime; time < window.endTime; time = endOf(time)) {
-        slots.push({ ...slotAt(window.day, time), window });
+        if (startOf(window.date, time).isAfter(now)) {
+          slots.push({ ...slotAt(window.date, time), day: weekdayOf(window.date), window });
+        }
       }
       return slots;
     })
-    .sort(
-      (a, b) =>
-        SLOT_DAYS.indexOf(a.day) - SLOT_DAYS.indexOf(b.day) ||
-        a.startTime.localeCompare(b.startTime),
-    );
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
 // The windows without one slot: its window is cut into what is before and after the slot.
 const withoutSlot = (windows, slot) =>
   windows.flatMap((window) => {
-    if (window !== slot.window) return [window];
-    const { day, startTime, endTime } = window;
+    if (window !== slot.window) return [toSaved(window)];
+    const { date, startTime, endTime } = window;
     return [
-      { day, startTime, endTime: slot.startTime },
-      { day, startTime: slot.endTime, endTime },
+      { date, startTime, endTime: slot.startTime },
+      { date, startTime: slot.endTime, endTime },
     ].filter((piece) => piece.startTime < piece.endTime);
   });
 
+// Checks the day of the new times. Returns the problem as a text, or null.
+function checkDate(date) {
+  return weekDates().includes(date) ? null : 'Pick a day.';
+}
+
 // Checks one new start time against the rules the server applies. Returns the problem as a text, or null.
-function checkStart(day, startTime, windows) {
+function checkStart(date, startTime, windows, now = dayjs()) {
   if (!startTime) return 'Enter a start time.';
   if (!isQuarter(startTime)) return 'Use quarter hours, for example 10:00, 10:15, 10:30 or 10:45.';
   if (startTime > LAST_START) return `The latest start time is ${LAST_START}.`;
+  if (!startOf(date, startTime).isAfter(now))
+    return 'This time has already started. Pick a later time.';
   const endTime = endOf(startTime);
   const clash = windows.find(
-    (w) => w.day === day && startTime < w.endTime && w.startTime < endTime,
+    (w) => w.date === date && startTime < w.endTime && w.startTime < endTime,
   );
   return clash ? `This overlaps ${label(clash)}.` : null;
 }
 
-// The first problem among the new start times, so the advisor sees it on the right field. Each one is also checked
-// against the ones above it.
-function checkSlots({ day, startTimes }, windows) {
+// The first problem in the form, so the advisor sees it on the right field: the date first, then each start time,
+// checked also against the ones above it.
+function checkForm({ date, startTimes }, windows) {
+  const dateProblem = checkDate(date);
+  if (dateProblem) return { field: 'date', message: dateProblem };
   const taken = [...windows];
   for (const [index, startTime] of startTimes.entries()) {
-    const message = checkStart(day, startTime, taken);
+    const message = checkStart(date, startTime, taken);
     if (message) return { index, message };
-    taken.push(slotAt(day, startTime));
+    taken.push(slotAt(date, startTime));
   }
   return null;
 }
 
-// Advisor office hours (recipe: list page): the Advisor's weekly availability. Advising students book 15-minute
-// meetings inside these times. Adding or removing a time saves the whole list at once.
+// Advisor office hours (recipe: list page): the dated times the Advisor is free. Advising students book 15-minute
+// meetings inside them; each time is used once and leaves the list when it starts. Adding or removing a time saves
+// the whole list at once.
 export default function OfficeHoursPage() {
   const notify = useNotify();
   const { data, loading, error, reload } = useRemoteData(getMyAvailability, 'office-hours');
   const windows = data?.windows ?? [];
 
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(emptyForm);
   const [fieldError, setFieldError] = useState(null);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -100,13 +124,16 @@ export default function OfficeHoursPage() {
   const [removeBusy, setRemoveBusy] = useState(false);
 
   const openAdd = () => {
-    setForm(EMPTY);
+    setForm(emptyForm());
     setFieldError(null);
     setFormError('');
     setAdding(true);
   };
   const closeAdd = () => !saving && setAdding(false);
-  const changeDay = (event) => setForm((f) => ({ ...f, day: event.target.value }));
+  const changeDate = (event) => {
+    setFieldError(null);
+    setForm((f) => ({ ...f, date: event.target.value }));
+  };
   const setStartTimes = (next) => {
     setFieldError(null);
     setForm((f) => ({ ...f, startTimes: next(f.startTimes) }));
@@ -125,15 +152,18 @@ export default function OfficeHoursPage() {
   const removeSlot = (index) => () => setStartTimes((times) => times.filter((_, i) => i !== index));
 
   const add = async () => {
-    const problem = checkSlots(form, windows);
+    const problem = checkForm(form, windows);
     setFieldError(problem);
     if (problem) return;
     setSaving(true);
     setFormError('');
-    const added = form.startTimes.map((startTime) => slotAt(form.day, startTime));
+    const added = form.startTimes.map((startTime) => slotAt(form.date, startTime));
     try {
-      await saveMyAvailability([...windows, ...added]);
-      const what = added.length === 1 ? label(added[0]) : `${added.length} slots on ${form.day}`;
+      await saveMyAvailability([...windows.map(toSaved), ...added]);
+      const what =
+        added.length === 1
+          ? label(added[0])
+          : `${added.length} slots on ${weekdayOf(form.date)} ${dayjs(form.date).format('D MMM')}`;
       notify.success(`Added ${what}. Your students can book now.`);
       setAdding(false);
       reload();
@@ -173,6 +203,7 @@ export default function OfficeHoursPage() {
 
   const columns = [
     { key: 'day', header: 'Day' },
+    { key: 'date', header: 'Date', render: (slot) => dayjs(slot.date).format('D MMM YYYY') },
     { key: 'startTime', header: 'From' },
     { key: 'endTime', header: 'To' },
     {
@@ -196,15 +227,10 @@ export default function OfficeHoursPage() {
     <PageContainer>
       <PageHeader
         title="Office hours"
-        description="The weekly times your advising students can book a 15-minute meeting with you."
+        description="The times your advising students can book a 15-minute meeting with you."
         actions={addButton}
       />
-      <SectionCard
-        icon={ScheduleOutlinedIcon}
-        title="Weekly availability"
-        description="Saturday to Thursday, Cairo time. Students see these times for the next 7 days."
-        flush
-      >
+      <SectionCard flush>
         <DataTable
           columns={columns}
           rows={slotsOf(windows)}
@@ -213,7 +239,7 @@ export default function OfficeHoursPage() {
           error={error}
           onRetry={reload}
           emptyTitle="No office hours yet"
-          emptyDescription="Add the times you are free each week. Your advising students can book only inside them."
+          emptyDescription="Add the dates and times you are free. Your advising students can book only these times."
         />
       </SectionCard>
 
@@ -231,10 +257,18 @@ export default function OfficeHoursPage() {
           </Button>
         }
       >
-        <TextField select label="Day" value={form.day} onChange={changeDay} required>
-          {SLOT_DAYS.map((day) => (
-            <MenuItem key={day} value={day}>
-              {day}
+        <TextField
+          select
+          label="Day"
+          value={form.date}
+          onChange={changeDate}
+          required
+          error={fieldError?.field === 'date'}
+          helperText={fieldError?.field === 'date' ? fieldError.message : undefined}
+        >
+          {weekDates().map((date) => (
+            <MenuItem key={date} value={date}>
+              {weekdayOf(date)}
             </MenuItem>
           ))}
         </TextField>
@@ -250,11 +284,7 @@ export default function OfficeHoursPage() {
               fullWidth
               slotProps={{ htmlInput: { step: SLOT_MINUTES * 60 }, inputLabel: { shrink: true } }}
               error={fieldError?.index === index}
-              helperText={
-                fieldError?.index === index
-                  ? fieldError.message
-                  : `One ${SLOT_MINUTES}-minute meeting. Quarter hours, for example 10:15.`
-              }
+              helperText={fieldError?.index === index ? fieldError.message : undefined}
             />
             {form.startTimes.length > 1 && (
               <Button

@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 describe('the reminder notification', () => {
-  it('says the date and time in Cairo time', () => {
+  it('says the date and time of the meeting', () => {
     expect(formatMeetingTime('2026-12-13T08:00:00Z')).toBe('Sunday 13 Dec 2026, 10:00');
   });
 
@@ -46,7 +46,7 @@ describe('the reminder notification', () => {
     const event = NOTIFICATION_EVENTS['advisorMeeting.reminder'];
     expect(event.audience).toEqual(['advising_student', 'advisor']);
     expect(event.message({ withName: 'Hana Adel', when: 'Sunday 13 Dec 2026, 10:00' })).toBe(
-      'Your meeting with Hana Adel is on Sunday 13 Dec 2026, 10:00 (Cairo time).',
+      'Your meeting with Hana Adel is on Sunday 13 Dec 2026, 10:00.',
     );
   });
 });

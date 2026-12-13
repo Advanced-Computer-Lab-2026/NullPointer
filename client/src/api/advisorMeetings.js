@@ -2,11 +2,13 @@ import http from './http';
 
 // Advisor office hours and booking. Owner: Omar Ahmed.
 
-// Advisor: GET /api/advisor-availability -> { windows: [{ day, startTime, endTime }], slotMinutes, updatedAt }
+// Advisor: GET /api/advisor-availability -> { windows: [{ date, day, startTime, endTime }], slotMinutes, updatedAt },
+// only the windows that have not started yet
 export const getMyAvailability = () =>
   http.get('/advisor-availability').then((res) => res.data.data);
 
-// Advisor: PUT /api/advisor-availability { windows } replaces every window and returns the same shape as above.
+// Advisor: PUT /api/advisor-availability { windows: [{ date, startTime, endTime }] } replaces every window and
+// returns the same shape as above.
 export const saveMyAvailability = (windows) =>
   http.put('/advisor-availability', { windows }).then((res) => res.data.data);
 

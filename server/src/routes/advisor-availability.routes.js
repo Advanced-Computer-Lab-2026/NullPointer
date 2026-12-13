@@ -4,9 +4,9 @@ import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import * as controller from '../controllers/advisorAvailability.controller.js';
-import { ADVISOR_MEETING_RULES, ROLES, SLOT_DAYS, SLOT_TIME_REGEX } from '../config/constants.js';
+import { ADVISOR_MEETING_RULES, ROLES, SLOT_TIME_REGEX } from '../config/constants.js';
 
-// Advisor office hours: an Advisor's weekly availability. Mounted automatically at /api/advisor-availability.
+// Advisor office hours: an Advisor's dated, one-time availability. Mounted automatically at /api/advisor-availability.
 // Owner: Omar Ahmed.
 const router = Router();
 
@@ -20,9 +20,10 @@ const saveBody = Joi.object({
   windows: Joi.array()
     .items(
       Joi.object({
-        day: Joi.string()
-          .valid(...SLOT_DAYS)
-          .required(),
+        date: Joi.string()
+          .pattern(/^\d{4}-\d{2}-\d{2}$/)
+          .required()
+          .messages({ 'string.pattern.base': 'date must be a date like 2026-12-19' }),
         startTime: time('startTime'),
         endTime: time('endTime'),
       }),

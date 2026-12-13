@@ -34,8 +34,8 @@ const ADVISOR = { _id: ADVISOR_ID, fullName: 'Hana Adel', email: 'hana@guc.edu.e
 const NOW = new Date('2026-12-06T08:00:00Z');
 const at = (iso) => new Date(iso);
 const WINDOWS = [
-  { day: 'Sunday', startTime: '10:00', endTime: '11:00' },
-  { day: 'Monday', startTime: '09:00', endTime: '09:30' },
+  { date: '2026-12-06', startTime: '10:00', endTime: '11:00' },
+  { date: '2026-12-07', startTime: '09:00', endTime: '09:30' },
 ];
 
 // A query chain: builder methods return the chain, lean() resolves the value.
@@ -110,10 +110,24 @@ describe('buildSlots', () => {
     expect(slots.at(-1)).toMatchObject({ date: '2026-12-07', time: '09:15' });
   });
 
-  it('leaves out a last part shorter than 15 minutes and days outside Saturday to Thursday', () => {
-    const slots = buildSlots([{ day: 'Tuesday', startTime: '12:00', endTime: '12:15' }], NOW);
-    expect(slots.map((s) => s.date)).toEqual(['2026-12-08']);
-    expect(slots.every((s) => s.day !== 'Friday')).toBe(true);
+  it('uses each window once, on its own date', () => {
+    const slots = buildSlots([{ date: '2026-12-08', startTime: '12:00', endTime: '12:15' }], NOW);
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatchObject({ date: '2026-12-08', day: 'Tuesday', time: '12:00' });
+  });
+
+  it('leaves out past dates, dates after the booking window, Fridays and windows without a date', () => {
+    const slots = buildSlots(
+      [
+        { date: '2026-12-05', startTime: '12:00', endTime: '12:15' }, // yesterday
+        { date: '2026-12-13', startTime: '12:00', endTime: '12:15' }, // 7 days ahead, outside
+        { date: '2026-12-11', startTime: '12:00', endTime: '12:15' }, // Friday
+        { day: 'Monday', startTime: '12:00', endTime: '12:15' }, // saved before windows had dates
+        { date: '2026-12-12', startTime: '12:00', endTime: '12:15' }, // Saturday, last day
+      ],
+      NOW,
+    );
+    expect(slots.map((s) => s.date)).toEqual(['2026-12-12']);
   });
 });
 

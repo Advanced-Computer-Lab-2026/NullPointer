@@ -122,7 +122,7 @@ export const NOTIFICATION_EVENTS = Object.freeze({
   'advisorMeeting.reminder': {
     audience: Object.freeze([...ADVISING, ...ADVISOR]), type: 'advising', recipients: USERS, ref: ref('AdvisorMeeting'),
     title: () => 'Advisor meeting reminder',
-    message: (p) => `Your meeting with ${text(p.withName, 'your advisor')} is on ${text(p.when, 'the booked time')} (Cairo time).`,
+    message: (p) => `Your meeting with ${text(p.withName, 'your advisor')} is on ${text(p.when, 'the booked time')}.`,
   },
 
   // ---- Coordinators (REQ-120) ----

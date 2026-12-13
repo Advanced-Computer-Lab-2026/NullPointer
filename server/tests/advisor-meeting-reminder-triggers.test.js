@@ -50,7 +50,7 @@ beforeEach(() => {
   Student.findOne.mockReturnValue(chain({ _id: 's1', advisor: 'a1' }));
   User.findOne.mockReturnValue(chain({ _id: 'a1', fullName: 'Hana Adel' }));
   AdvisorAvailability.findOne.mockReturnValue(
-    chain({ windows: [{ day: 'Monday', startTime: '09:00', endTime: '09:30' }] }),
+    chain({ windows: [{ date: '2026-12-07', startTime: '09:00', endTime: '09:30' }] }),
   );
   AdvisorMeeting.find.mockReturnValue(chain([]));
   AdvisorMeeting.findOne.mockReturnValue(chain(null));
